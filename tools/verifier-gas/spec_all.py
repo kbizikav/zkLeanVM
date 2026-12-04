@@ -1,0 +1,36 @@
+# Top-level phases of the grouped terminal verifier, for probe.py.
+V = "src/leanvm/LeanVmGroupedTerminalVerifier.sol"
+E = "src/leanvm/LeanVmGroupedExecution.sol"
+W = "src/leanvm/LeanVmWhir.sol"
+PROBES = [
+    (V, "verifyGroupedLogupV1", "Execution.Config memory executionConfig = rootConfig();", "enter", None),
+    (V, "verifyGroupedLogupV1", "Grouped.verifyWithPublicMemory(", "T1 config+publicinfo", None),
+    (E, "verifyWithPublicMemory", "Transcript.State memory state = Transcript.initialize(config.capacity);", "E0 validate", None),
+    (E, "verifyWithPublicMemory", "Whir.Commitment[3] memory commitments;", "E1 transcript-init+observe-public", None),
+    (E, "verifyWithPublicMemory", "(uint256[] memory point, uint256 value) =", "E2 roots+challenges", None),
+    (E, "verifyWithPublicMemory", "Grouped.Claims memory claims;", "E3 air-sumcheck", None),
+    (E, "verifyWithPublicMemory", "require(Grouped.evaluate(l, claims, challenges, point) == value", "E4 read-claims", None),
+    (E, "verifyWithPublicMemory", "uint256[] memory publicValues = new uint256[](8);", "E5 air-evaluate", None),
+    (E, "verifyWithPublicMemory", "Whir.Statement[][3] memory groups = buildStatements(", "E6 public-statements", None),
+    (E, "verifyWithPublicMemory", "Whir.Cursor memory cursor;", "E7 build-statements", None),
+    (E, "verifyWithPublicMemory", "state.finish(transcript);", "E8 whir-final-check", None),
+    (W, "verifyThreeCommitments", "TwoCommitmentInitial memory initial = initializeThreeCommitments(", "W0 validate-statements", None),
+    (W, "verifyThreeCommitments", "Constraints[] memory constraints = new Constraints[](config.rounds.length);", "W1 initialize(batch,ood)", None),
+    (W, "verifyThreeCommitments", "Commitment memory commitment;", "W2 first-sumcheck", None),
+    (W, "verifyThreeCommitments", "Queries memory queried;", "W3 parse-commitment+ood", None),
+    (W, "verifyThreeCommitments", "(constraints[i], target) =", "W4 fold-leaves", None),
+    (W, "verifyThreeCommitments", "(folding[i + 1], target) =", "W5 combine-continuation", None),
+    (W, "verifyThreeCommitments", "commitment = nextCommitment;", "W6 round-sumcheck", None),
+    (W, "verifyThreeCommitments", "Queries memory finalQueries = stirWithCodec(", "W7 read-final-coeffs", None),
+    (W, "verifyThreeCommitments", "require(\n            Poly.hornerBaseAllEqual(", "W4 fold-leaves", None),
+    (W, "verifyThreeCommitments", "(folding[folding.length - 1], target) =", "W9 final-poly-check", None),
+    (W, "verifyThreeCommitments", "uint256[] memory allPoint = new uint256[](config.variables);", "W10 final-sumcheck", None),
+    (W, "verifyThreeCommitments", "uint256 skipped = folding[0].length;", "W11 initial-weights", None),
+    (W, "verifyThreeCommitments", "uint256 finalValue =", "W12 continuation-weights", None),
+    (W, "stirThreeCommitments", "uint256 weightsPtr;", "S0 pow+indices", None),
+    (W, "stirThreeCommitments", "uint256 primaryOffset = cursor.offset;", "S1 prepare-fold-weights", None),
+    (W, "stirThreeCommitments", "uint256 secondaryOffset = primaryOffset + batchBytes;", "S2 merkle", None),
+    (W, "stirWithCodec", "queries.points = powBaseMany(params.generator, height, indices);", "S0 pow+indices", None),
+    (W, "stirWithCodec", "if (batchCodec) {", "S1 prepare-fold-weights", None),
+    (W, "stirWithCodec", "for (uint256 i; i < indices.length; ++i) {\n                queries.values[i] =", "S2 merkle", None),
+]

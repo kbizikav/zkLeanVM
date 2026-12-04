@@ -1,0 +1,34 @@
+[profile.default]
+src = "src"
+out = "out"
+libs = ["lib"]
+test = "test"
+script = "script"
+solc = "0.8.28"
+via_ir = true
+optimizer = true
+# Measured on the terminal verifier (tools/verifier-gas/measure.sh): gas falls up to about
+# 2000-2800 runs, because frequent 32-byte constants turn from code copies into literals.
+# Somewhere between 2800 and 3000 the runtime jumps past 80 KiB and gas gets worse, so stay
+# well below that.
+optimizer_runs = 2000
+# Tests deploy the build that keeps revert reasons, which is larger than the deployable one.
+code_size_limit = 1048576
+fs_permissions = [
+  { access = "read", path = "./testdata" }
+]
+
+# The deployable build. Revert reasons cost about 5 KiB of runtime, and the verifier needs
+# that room to stay under the 64 KiB limit of EIP-7954 (EIP-170 networks retain 24 KiB).
+[profile.deploy]
+revert_strings = "strip"
+code_size_limit = 65536
+out = "out-deploy"
+cache_path = "cache-deploy"
+
+[fmt]
+line_length = 100
+bracket_spacing = true
+int_types = "long"
+quote_style = "double"
+number_underscore = "thousands"
