@@ -110,18 +110,40 @@ cargo run --release -- 4 profiles/demo_90_n3.json ../verifier   # native: also w
 ./build-wasm.sh                                       # wasm threads into pkg/ (wasm-pack, rust-src)
 node run-node.mjs 4 profiles/demo_90_n3.json 8 [dir]  # the wasm prover on 8 threads, as in a browser
 node web/gpu-grind.test.mjs                           # grinding protocol, on a CPU copy of the shader
+node web/send.test.mjs                                # transaction signing, against a local anvil
 node web/serve.mjs                                    # the demo page, http://127.0.0.1:8080/web/
 ```
 
 The page (`web/`) proves in the tab and sends the program and the proof to
-`TerminalDemo.submit` on Sepolia through the browser wallet. That contract is the verifier
-with an event: it logs `programId` and `applicationRoot`. Deploy it and its three
+`TerminalDemo.submit` on Sepolia. It signs the transaction itself (`web/send.js`) with a key
+it makes and keeps in the browser, to be funded with a little Sepolia ETH, and hands it to an
+RPC endpoint that allows cross-origin requests. A browser wallet is not an option: MetaMask
+answers a request of this size, 250 KB of hex, with "Request too large". The contract is the
+verifier with an event: it logs `programId` and `applicationRoot`. Deploy it and its three
 parts first, four transactions, and paste the address of `TerminalDemo` into the page:
 
 ```sh
 cd verifier && FOUNDRY_PROFILE=deploy forge script script/TerminalDemo.s.sol:Deploy \
     --rpc-url <sepolia rpc> --private-key <key> --broadcast
 ```
+
+This needs forge 1.10 or later. Sepolia's current fork (Amsterdam) charges far more for
+creating a contract than before: the four deployments used 113,626,285 gas there, which forge
+1.10.1 predicts exactly, against 14.9M under the Cancun rules. forge 1.5.1 simulates the old
+rules and its transactions run out of gas; `--skip-simulation` makes it ask the node instead.
+Verifying is hardly affected: `tools/verifier-gas/txgas.py ... amsterdam` gives 8,931,928 gas
+for `submit` with `demo_90_n3`, 4,800 less than under Cancun.
+
+A deployment from this repository at `5d93025` (2026-12-05), with sources verified on
+Etherscan, which `http://127.0.0.1:8080/web/?verifier=0x5980531C582B0354Db3Bd56f1Fa0BC7C53591651`
+uses:
+
+| contract | Sepolia address |
+|---|---|
+| `TerminalDemo` | `0x5980531C582B0354Db3Bd56f1Fa0BC7C53591651` |
+| `LeanVmExecutionClaims` | `0x59dC215c564Fc05E5A83205027DA4ebAd9560f2C` |
+| `LeanVmConstraints` | `0x203076D97B40d3aF59A8d0F6AFA490D96436A67f` |
+| `LeanVmWhirRounds` | `0x9ED2A4cf552ec23174DC8E9551259d8B88b1f5c0` |
 
 The deployment does not depend on the profile or on the program, so it is not repeated when
 they change. With `demo_90_n3` and the aggregation program of this repository, `programId` is
@@ -176,8 +198,8 @@ security level of each layer under the Johnson and the capacity assumption.
 - WebGPU: the terminal node spends much of its time on Keccak proof-of-work (four searches of
   about 2^28 hashes). `web/gpu-grind.js` runs them in a compute shader; the prover checks each
   answer and falls back to the CPU. The shader passes naga's validation and its CPU
-  transcription passes `gpu-grind.test.mjs`, but it has not been run on a GPU yet, and neither
-  has the page in a browser.
+  transcription passes `gpu-grind.test.mjs`. The page has proved 4 signatures in a browser in
+  28 seconds; whether that run took the GPU path was not recorded.
 - Proofs are deterministic up to the proof-of-work witnesses: a native and a wasm run of
   `demo_90_n2` gave byte-identical calldata.
 

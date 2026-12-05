@@ -9,7 +9,7 @@
       label { display: block; margin: 0.5rem 0; }
       input { font: inherit; padding: 0.2rem 0.4rem; }
       input[type="number"] { width: 5rem; }
-      #verifier { width: 100%; box-sizing: border-box; }
+      #verifier, #rpc, #key { width: 100%; box-sizing: border-box; }
       button { font: inherit; padding: 0.4rem 1rem; margin: 0.5rem 0.5rem 0.5rem 0; }
       pre { background: #f4f4f4; color: #111; padding: 0.8rem; overflow-x: auto; white-space: pre-wrap; min-height: 8rem; }
       @media (prefers-color-scheme: dark) {
@@ -22,11 +22,16 @@
     <h1>XMSS aggregation in the browser</h1>
     <p>
       Signs one message with several XMSS keys, proves in this tab (leanVM compiled to WebAssembly) that every
-      signature is valid, and sends the proof to a verifier contract on Sepolia.
+      signature is valid, and sends the proof to a verifier contract on Sepolia. The transaction is signed here,
+      with a key this page made and keeps in the browser: wallets refuse a request of this size. Use it for
+      testnet funds only.
     </p>
     <label>Signatures (1 to 8) <input id="count" type="number" min="1" max="8" value="4" /></label>
     <label>Threads <input id="threads" type="number" min="1" /></label>
     <label>Verifier contract on Sepolia <input id="verifier" placeholder="0x…" spellcheck="false" /></label>
+    <label>Sepolia RPC endpoint <input id="rpc" placeholder="https://…" spellcheck="false" /></label>
+    <label>Sender key <input id="key" type="password" spellcheck="false" autocomplete="off" /></label>
+    <p>Sender to fund with Sepolia ETH: <code id="sender"></code> <span id="balance"></span></p>
     <button id="prove">Prove</button>
     <button id="send" disabled>Send to Sepolia</button>
     <pre id="log" aria-live="polite"></pre>

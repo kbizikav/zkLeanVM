@@ -18,11 +18,11 @@ fs_permissions = [
   { access = "read", path = "./testdata" }
 ]
 
-# The deployable build, without revert reasons: each of the four contracts stays under the
-# 24,576 bytes of EIP-170 (forge's default code size limit, which this profile keeps).
+# The deployable build, without revert reasons. Each of the four contracts stays under the
+# 24,576 bytes of EIP-170, which the chain and the anvil of tools/verifier-gas/txgas.py enforce;
+# forge's own limit stays raised, as the deploy script holds all four and is not deployed.
 [profile.deploy]
 revert_strings = "strip"
-code_size_limit = 24576
 out = "out-deploy"
 cache_path = "cache-deploy"
 
