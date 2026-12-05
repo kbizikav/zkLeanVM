@@ -20,7 +20,7 @@ pub use binary_recursion::{
     compile_lifted_execution_bytecode_for_fixed_shape_with_options, compile_lifted_execution_bytecode_with_options,
     compile_lifted_execution_bytecode_with_profile, compile_terminal_binary_node_bytecode_for_dimension_with_options,
     compile_terminal_binary_node_bytecode_for_fixed_shape_with_options,
-    compile_terminal_binary_node_bytecode_with_options, lift_execution_proof, lift_execution_proof_with_profiles,
+    compile_terminal_binary_node_bytecode_with_options, lift_execution_proof, lift_execution_proof_with_profiles, prepare_lifted_execution_with_profiles,
     prepare_binary_node_with_profiles, prepare_terminal_binary_node_with_profiles, prove_binary_node,
     prove_binary_node_with_profiles, prove_binary_node_with_profiles_and_hash,
     prove_terminal_binary_node_c1_v1_with_preprocessing, prove_terminal_binary_node_c1_v1_with_profiles,
@@ -57,6 +57,7 @@ pub struct InnerVerified {
     pub bytecode_evaluation: Evaluation<EF>,
     pub raw_proof: RawProof<F>,
     pub sorted_table_perm: Vec<usize>,
+    pub zk_pad_weights: Vec<EF>,
 }
 
 pub(crate) fn verify_inner(input_data: Vec<F>, proof: Proof<F>) -> Result<InnerVerified, ProofError> {
@@ -69,6 +70,7 @@ pub(crate) fn verify_inner(input_data: Vec<F>, proof: Proof<F>) -> Result<InnerV
         bytecode_evaluation: verif.bytecode_evaluation,
         raw_proof,
         sorted_table_perm: verif.sorted_table_perm,
+        zk_pad_weights: verif.zk_pad_weights,
     })
 }
 

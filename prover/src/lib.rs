@@ -77,9 +77,15 @@ fn report(
         &dims[2..],
         system_info::peak_rss_bytes() as f64 / (1u64 << 30) as f64,
     ));
-    let config = WhirConfig::<EF>::new(&profile.whir_config(), variables);
+    let mut config = WhirConfig::<EF>::new(&profile.whir_config(), variables);
+    let mut hiding = String::new();
+    if profile.zk_whir {
+        let zk = lean_prover::zk_whir_config(&profile.whir_config(), variables).unwrap();
+        hiding = format!(" (hiding, {} spot checks on the masks)", zk.mask_queries);
+        config = zk.whir;
+    }
     log(&format!(
-        "  whir: rate 1/{}, rounds (queries, query pow, folding pow) {:?}, final ({}, {})",
+        "  whir{hiding}: rate 1/{}, rounds (queries, query pow, folding pow) {:?}, final ({}, {})",
         1 << profile.log_inv_rate,
         config.round_parameters.iter().map(|r| (r.num_queries, r.query_pow_bits, r.folding_pow_bits)).collect::<Vec<_>>(),
         config.final_queries,

@@ -19,6 +19,8 @@ pub mod verify_execution;
 
 use backend::*;
 use lean_vm::*;
+use std::collections::BTreeMap;
+use sub_protocols::*;
 #[cfg(test)]
 mod test_zkvm;
 
@@ -39,6 +41,163 @@ pub const SNARK_DOMAIN_SEP: [F; 8] = F::new_array([
 
 pub fn fiat_shamir_domain_sep(bytecode: &Bytecode) -> [F; 8] {
     poseidon16_compress_pair(bytecode.hash(), &SNARK_DOMAIN_SEP)
+}
+
+/// Hiding WHIR opening (`whir::ZkWhirConfig`): coefficients of a sumcheck mask, and the rate
+/// of the mask codes.
+pub const ZK_WHIR_ELL: usize = 3;
+pub const ZK_WHIR_MASK_LOG_INV_RATE: usize = 6;
+
+/// Version, mask length and mask rate are part of the mode.
+pub fn zk_whir_mode_observation() -> [F; 8] {
+    [0x5a4b_5731, ZK_WHIR_ELL, ZK_WHIR_MASK_LOG_INV_RATE, 0, 0, 0, 0, 0].map(F::from_usize)
+}
+
+/// A pad is the multilinear extension of `2^ZK_PAD_VARS` cells: more cells than the extension
+/// field has dimensions, so that a pad is uniform in it.
+pub const ZK_PAD_VARS: usize = 3;
+
+/// The recursive verifier checks the pad weights it is given in rows of this many.
+pub const ZK_PAD_WEIGHTS_ROW: usize = 32;
+
+pub fn zk_piop_mode_observation() -> [F; 8] {
+    [0x5a4b_5032, ZK_PAD_VARS, 0, 0, 0, 0, 0, 0].map(F::from_usize)
+}
+
+/// The pads a masked proof spends at these sizes, in order: the index of the first LogUp
+/// value's pad, of the AIR sumcheck's first, and their number.
+pub fn zk_pad_layout(log_memory: usize, log_bytecode: usize, table_n_vars: &BTreeMap<Table, VarCount>) -> [usize; 3] {
+    let gkr_vars = compute_total_logup_log_size(log_memory, log_bytecode, &sort_tables_by_height(table_n_vars));
+    // the top layer on a line, then per layer: a mask of degree 3 per round, a line of 4 and its 2 coefficients
+    let gkr = (3 << N_VARS_TO_SEND_GKR_COEFFS) + (N_VARS_TO_SEND_GKR_COEFFS..gkr_vars).map(|n| 4 * n + 6).sum::<usize>();
+    // two memory values and a bytecode one, then per bus its two values or the columns it is first to read
+    let sealed = |table: &Table| {
+        let mut seen = std::collections::BTreeSet::new();
+        let values = |bus: BusInteraction| match bus.multiplicity {
+            BusMultiplicity::Column(_) => 2,
+            BusMultiplicity::One => bus.data.iter().filter(|e| e.column().is_some_and(|col| seen.insert(col))).count(),
+        };
+        table.bus_interactions().into_iter().map(values).sum::<usize>()
+    };
+    let air = gkr + 3 + ALL_TABLES.iter().map(sealed).sum::<usize>();
+    let degree = ALL_TABLES.iter().map(|t| t.degree_air() + 1).max().unwrap();
+    let columns = ALL_TABLES.iter().map(|t| t.n_columns() + t.n_shift_columns()).sum::<usize>();
+    // a mask per round, then the column evaluations on a line
+    [gkr, air, air + table_n_vars.values().max().unwrap() * (degree + 1) + columns + degree - 1]
+}
+
+/// Size of the pad region, the last cells of the stacked polynomial.
+pub fn zk_pad_cells(log_memory: usize, log_bytecode: usize, table_n_vars: &BTreeMap<Table, VarCount>) -> usize {
+    (zk_pad_layout(log_memory, log_bytecode, table_n_vars)[2] << ZK_PAD_VARS).next_power_of_two()
+}
+
+/// The sum the AIR sumcheck proves: the bus claims LogUp leaves, batched.
+pub(crate) fn air_initial_sum<V: LinearValue<EF>>(
+    logup: &GenericLogupStatements<V>,
+    logup_c: EF,
+    air_alpha_powers: &[EF],
+) -> V {
+    let mut sum = V::constant(EF::ZERO);
+    let mut alpha_offset = 0;
+    for table in ALL_TABLES {
+        let sign = match table.bus_interactions()[0].direction {
+            BusDirection::Pull => EF::NEG_ONE,
+            BusDirection::Push => EF::ONE,
+        };
+        sum.add_scaled(air_alpha_powers[alpha_offset] * sign, &logup.bus_numerators_values[&table]);
+        sum.add_scaled(air_alpha_powers[alpha_offset + 1] * logup_c, &V::constant(EF::ONE));
+        sum.add_scaled(-air_alpha_powers[alpha_offset + 1], &logup.bus_denominators_values[&table]);
+        alpha_offset += table.n_constraints();
+    }
+    sum
+}
+
+/// The AIR sumcheck's summand at its last point, from the column evaluations of every table
+/// (in table order, each its columns then its shifted columns).
+pub(crate) fn air_final_value(
+    col_evals: &[EF],
+    table_n_vars: &BTreeMap<Table, VarCount>,
+    gkr_point: &[EF],
+    air_point: &[EF],
+    logup_alphas_eq_poly: &[EF],
+    air_alpha_powers: &[EF],
+) -> EF {
+    let mut value = EF::ZERO;
+    let (mut alpha_offset, mut col_offset) = (0, 0);
+    for table in ALL_TABLES {
+        let evals = col_evals[col_offset..][..table.n_columns() + table.n_shift_columns()].to_vec();
+        let alphas = air_alpha_powers[alpha_offset..][..table.n_constraints()].to_vec();
+        let extra_data = ExtraDataForBuses::new(logup_alphas_eq_poly, alphas);
+        macro_rules! eval_constraint {
+            ($t:expr) => {{ <_ as SumcheckComputation<EF>>::eval_extension($t, &evals, &extra_data) }};
+        }
+        let constraint_eval = delegate_to_inner!(&table => eval_constraint);
+        let log_n = table_n_vars[&table];
+        value += verify_execution::back_loaded_table_contribution(
+            from_end(gkr_point, log_n),
+            air_point,
+            &natural_ordering_point_for_session(air_point, log_n),
+            constraint_eval,
+        );
+        alpha_offset += table.n_constraints();
+        col_offset += evals.len();
+    }
+    value
+}
+
+/// A masked proof's statement has public values; each stands for an evaluation plus a multiple
+/// of one pad. To learn which pad, per value of the global statement, the statement is built
+/// (`global`) a second time, from tags in place of the values.
+pub(crate) fn zk_statement_corrections(
+    logup: &GenericLogupStatements<Affine<EF>>,
+    air_forms: &[Affine<EF>],
+    air_point: &[EF],
+    table_n_vars: &BTreeMap<Table, VarCount>,
+    mut previous: Vec<SparseStatement<EF>>,
+    global: impl FnOnce(Vec<SparseStatement<EF>>, &CommittedStatements) -> Vec<SparseStatement<EF>>,
+) -> Vec<Option<(usize, EF)>> {
+    // A tag is not in the base field, which the constants a statement adds are.
+    let mut tagged: Vec<(usize, EF)> = vec![];
+    let mut tag = |form: &Affine<EF>| {
+        let &[(pad, coeff)] = &form.pads[..] else {
+            unreachable!("a statement value hides behind one pad")
+        };
+        tagged.push((pad, -coeff));
+        EF::from_basis_coefficients_fn(|i| F::from_usize(if i == 1 { tagged.len() } else { 0 }))
+    };
+    previous.iter_mut().flat_map(|statement| &mut statement.values).for_each(|value| value.value = EF::ZERO);
+    previous[0].values[0].value = tag(&logup.value_memory);
+    previous[0].values[1].value = tag(&logup.value_memory_acc);
+    previous[2].values[0].value = tag(&logup.value_bytecode_acc);
+
+    let mut committed: CommittedStatements = Default::default();
+    let mut col_offset = 0;
+    for table in ALL_TABLES {
+        let log_n = table_n_vars[&table];
+        let lookups = logup.columns_values[&table].iter().map(|(column, form)| (*column, tag(form))).collect();
+        let n_cols = table.n_columns() + table.n_shift_columns();
+        let tags: Vec<EF> = air_forms[col_offset..][..n_cols].iter().map(&mut tag).collect();
+        col_offset += n_cols;
+        let point = natural_ordering_point_for_session(air_point, log_n);
+        macro_rules! split {
+            ($t:expr) => {{ columns_evals_flat_and_shift($t, &tags, &point) }};
+        }
+        let air = delegate_to_inner!(&table => split);
+        committed.insert(table, vec![(MultilinearPoint(vec![]), lookups, BTreeMap::new()), air]);
+    }
+    let statements = global(previous, &committed);
+    let values = statements.iter().flat_map(|statement| &statement.values);
+    values
+        .map(|value| {
+            let tag = BasedVectorSpace::<F>::as_basis_coefficients_slice(&value.value)[1].to_usize();
+            (tag > 0).then(|| tagged[tag - 1])
+        })
+        .collect()
+}
+
+/// The hiding opening of a stacked polynomial with `n_vars` variables.
+pub fn zk_whir_config(builder: &WhirConfigBuilder, n_vars: usize) -> Result<ZkWhirConfig<EF>, &'static str> {
+    ZkWhirConfig::new(builder, n_vars, ZK_WHIR_ELL, ZK_WHIR_MASK_LOG_INV_RATE)
 }
 
 pub fn default_whir_config(starting_log_inv_rate: usize) -> WhirConfigBuilder {

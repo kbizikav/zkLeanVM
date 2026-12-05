@@ -28,6 +28,8 @@ fn terminal_hash_profiles_verify_complete_execution_and_reject_changed_context()
                 rs_domain_initial_reduction_factor: 3,
                 max_num_variables_to_send_coeffs: 3,
                 log_inv_rate: 4,
+                zk_whir: false,
+                zk_piop: false,
             };
             let mut input = [F::ZERO; PUBLIC_INPUT_LEN];
             input[0] = F::ONE;

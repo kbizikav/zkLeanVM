@@ -1,4 +1,7 @@
-use crate::{ENDIANNESS_PIVOT_GKR, prove_gkr_quotient, verify_gkr_quotient};
+use crate::{
+    Affine, ENDIANNESS_PIVOT_GKR, LinearValue, ZkProver, ZkVerifier, prove_gkr_quotient, prove_gkr_quotient_zk,
+    verify_gkr_quotient, verify_gkr_quotient_zk,
+};
 use backend::ansi::Colorize;
 use backend::*;
 use lean_vm::*;
@@ -7,25 +10,119 @@ use std::collections::BTreeMap;
 use tracing::instrument;
 
 #[derive(Debug, PartialEq, Hash, Clone)]
-pub struct GenericLogupStatements {
+pub struct GenericLogupStatements<V = EF> {
     pub memory_and_acc_point: MultilinearPoint<EF>,
-    pub value_memory: EF,
-    pub value_memory_acc: EF,
+    pub value_memory: V,
+    pub value_memory_acc: V,
     pub bytecode_and_acc_point: MultilinearPoint<EF>,
-    pub value_bytecode_acc: EF,
-    pub bus_numerators_values: BTreeMap<Table, EF>,
-    pub bus_denominators_values: BTreeMap<Table, EF>,
+    pub value_bytecode_acc: V,
+    pub bus_numerators_values: BTreeMap<Table, V>,
+    pub bus_denominators_values: BTreeMap<Table, V>,
     pub gkr_point: Vec<EF>,
-    pub columns_values: BTreeMap<Table, BTreeMap<ColIndex, EF>>,
+    pub columns_values: BTreeMap<Table, BTreeMap<ColIndex, V>>,
     // Used in recursion
     pub total_gkr_n_vars: usize,
     pub bytecode_evaluation: Option<Evaluation<EF>>,
+}
+
+impl<V> GenericLogupStatements<V> {
+    pub fn map<W>(&self, f: impl Fn(&V) -> W) -> GenericLogupStatements<W> {
+        let on_tables = |values: &BTreeMap<Table, V>| values.iter().map(|(table, value)| (*table, f(value))).collect();
+        GenericLogupStatements {
+            memory_and_acc_point: self.memory_and_acc_point.clone(),
+            value_memory: f(&self.value_memory),
+            value_memory_acc: f(&self.value_memory_acc),
+            bytecode_and_acc_point: self.bytecode_and_acc_point.clone(),
+            value_bytecode_acc: f(&self.value_bytecode_acc),
+            bus_numerators_values: on_tables(&self.bus_numerators_values),
+            bus_denominators_values: on_tables(&self.bus_denominators_values),
+            gkr_point: self.gkr_point.clone(),
+            columns_values: (self.columns_values.iter())
+                .map(|(table, columns)| (*table, columns.iter().map(|(column, value)| (*column, f(value))).collect()))
+                .collect(),
+            total_gkr_n_vars: self.total_gkr_n_vars,
+            bytecode_evaluation: self.bytecode_evaluation.clone(),
+        }
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
 #[instrument(skip_all)]
 pub fn prove_generic_logup(
     prover_state: &mut impl FSProver<EF>,
+    c: EF,
+    alphas: &[EF],
+    alphas_eq_poly: &[EF],
+    memory: &[F],
+    memory_acc: &[F],
+    bytecode_multilinear: &[F],
+    bytecode_acc: &[F],
+    traces: &BTreeMap<Table, TableTrace>,
+) -> GenericLogupStatements {
+    let gkr = |fs: &mut _, nums: &[PFPacking<EF>], dens: ArenaVec<EFPacking<EF>>, pivot: usize| {
+        let (sum, point) = prove_gkr_quotient::<EF>(fs, nums, dens, pivot);
+        assert_eq!(sum, EF::ZERO); // sanity check
+        point
+    };
+    let send = |fs: &mut _, values: &[EF]| FSProver::add_extension_scalars(fs, values);
+    #[rustfmt::skip]
+    let statements = prove_logup(prover_state, gkr, send, c, alphas, alphas_eq_poly, memory, memory_acc, bytecode_multilinear, bytecode_acc, traces);
+    statements
+}
+
+/// [`prove_generic_logup`] in zero knowledge: what it would send is hidden, and the statements
+/// are forms over the pads.
+#[allow(clippy::too_many_arguments)]
+pub fn prove_generic_logup_zk<P: FSProver<EF>>(
+    zk: &mut ZkProver<'_, EF, P>,
+    c: EF,
+    alphas: &[EF],
+    alphas_eq_poly: &[EF],
+    memory: &[F],
+    memory_acc: &[F],
+    bytecode_multilinear: &[F],
+    bytecode_acc: &[F],
+    traces: &BTreeMap<Table, TableTrace>,
+) -> GenericLogupStatements<Affine<EF>> {
+    type State<'a, 'b, P> = (&'a mut ZkProver<'b, EF, P>, Option<[Affine<EF>; 3]>, Vec<Affine<EF>>);
+    let gkr = |state: &mut State<'_, '_, P>, nums: &[PFPacking<EF>], dens: ArenaVec<EFPacking<EF>>, pivot: usize| {
+        let (top, point, num, den) = prove_gkr_quotient_zk(&mut *state.0, nums, dens, pivot);
+        state.1 = Some([top, num, den]);
+        point
+    };
+    let send = |state: &mut State<'_, '_, P>, values: &[EF]| {
+        let sealed: Vec<_> = values.iter().map(|&value| state.0.seal(value)).collect();
+        state.2.extend(sealed);
+    };
+    let mut state: State<'_, '_, P> = (zk, None, vec![]);
+    #[rustfmt::skip]
+    let plain = prove_logup(&mut state, gkr, send, c, alphas, alphas_eq_poly, memory, memory_acc, bytecode_multilinear, bytecode_acc, traces);
+    let (zk, gkr_claims, sealed) = state;
+    let [top, num, den] = gkr_claims.unwrap();
+    zk.assert_zero(top);
+    let mut sealed = sealed.into_iter();
+    let (statements, numerators, denominators) = logup_claims(
+        |n| Ok(sealed.by_ref().take(n).collect()),
+        c,
+        alphas,
+        alphas_eq_poly,
+        log2_strict_usize(memory.len()),
+        bytecode_multilinear,
+        &traces.iter().map(|(table, trace)| (*table, trace.log_n_rows)).collect(),
+        MultilinearPoint(plain.gkr_point),
+    )
+    .unwrap();
+    zk.assert_zero(Affine::combine([(EF::ONE, &numerators), (EF::NEG_ONE, &num)]));
+    zk.assert_zero(Affine::combine([(EF::ONE, &denominators), (EF::NEG_ONE, &den)]));
+    statements
+}
+
+/// The LogUp prover, given how to run the GKR and how to send the evaluations.
+#[allow(clippy::too_many_arguments)]
+fn prove_logup<S>(
+    prover_state: &mut S,
+    gkr: impl FnOnce(&mut S, &[PFPacking<EF>], ArenaVec<EFPacking<EF>>, usize) -> MultilinearPoint<EF>,
+    mut send: impl FnMut(&mut S, &[EF]),
     c: EF,
     alphas: &[EF],
     alphas_eq_poly: &[EF],
@@ -234,27 +331,19 @@ pub fn prove_generic_logup(
         .blue()
     );
 
-    let (sum, claim_point_gkr) = prove_gkr_quotient::<EF>(
-        prover_state,
-        PFPacking::<EF>::pack_slice(&numerators),
-        denominators,
-        pivot,
-    );
-
-    // sanity check
-    assert_eq!(sum, EF::ZERO);
+    let claim_point_gkr = gkr(prover_state, PFPacking::<EF>::pack_slice(&numerators), denominators, pivot);
 
     // Memory: ...
     let memory_and_acc_point = MultilinearPoint(from_end(&claim_point_gkr, log2_strict_usize(memory.len())).to_vec());
     let value_memory_acc = eval_base_packed::<EF, true>(memory_acc, &memory_and_acc_point.0);
-    prover_state.add_extension_scalar(value_memory_acc);
+    send(prover_state, &[value_memory_acc]);
 
     let value_memory = eval_base_packed::<EF, true>(memory, &memory_and_acc_point.0);
-    prover_state.add_extension_scalar(value_memory);
+    send(prover_state, &[value_memory]);
 
     let bytecode_and_acc_point = MultilinearPoint(from_end(&claim_point_gkr, log_bytecode).to_vec());
     let value_bytecode_acc = eval_base_packed::<EF, true>(bytecode_acc, &bytecode_and_acc_point.0);
-    prover_state.add_extension_scalar(value_bytecode_acc);
+    send(prover_state, &[value_bytecode_acc]);
 
     let mut bytecode_point = bytecode_and_acc_point.0.clone();
     bytecode_point.extend(from_end(alphas, log2_ceil_usize(N_INSTRUCTION_COLUMNS)));
@@ -286,10 +375,10 @@ pub fn prove_generic_logup(
                 BusMultiplicity::Column(mult_col) => {
                     let eval_on_multiplicity = eval_base_packed::<EF, true>(&trace.columns[mult_col], &inner_point.0)
                         * bus.direction.to_field_flag();
-                    prover_state.add_extension_scalar(eval_on_multiplicity);
+                    send(prover_state, &[eval_on_multiplicity]);
                     let data_evals: Vec<EF> = bus.data.iter().map(|e| resolve_ef(*e)).collect();
                     let eval_on_data = c - finger_print(resolve_ef(bus.domainsep), &data_evals, alphas_eq_poly);
-                    prover_state.add_extension_scalar(eval_on_data);
+                    send(prover_state, &[eval_on_data]);
                     bus_numerators_values.insert(table, eval_on_multiplicity);
                     bus_denominators_values.insert(table, eval_on_data);
                 }
@@ -313,7 +402,7 @@ pub fn prove_generic_logup(
                             })
                         })
                         .collect();
-                    prover_state.add_extension_scalars(&col_evals);
+                    send(prover_state, &col_evals);
                 }
             }
         }
@@ -336,6 +425,11 @@ pub fn prove_generic_logup(
     }
 }
 
+fn logup_n_vars(log_memory: usize, bytecode_multilinear: &[F], table_log_n_rows: &BTreeMap<Table, VarCount>) -> usize {
+    let log_bytecode = log2_strict_usize(bytecode_multilinear.len() / N_INSTRUCTION_COLUMNS.next_power_of_two());
+    compute_total_logup_log_size(log_memory, log_bytecode, &sort_tables_by_height(table_log_n_rows))
+}
+
 #[allow(clippy::too_many_arguments)]
 pub fn verify_generic_logup(
     verifier_state: &mut impl FSVerifier<EF>,
@@ -346,18 +440,90 @@ pub fn verify_generic_logup(
     bytecode_multilinear: &[F],
     table_log_n_rows: &BTreeMap<Table, VarCount>,
 ) -> ProofResult<GenericLogupStatements> {
-    let tables_heights_sorted = sort_tables_by_height(table_log_n_rows);
-    let log_bytecode = log2_strict_usize(bytecode_multilinear.len() / N_INSTRUCTION_COLUMNS.next_power_of_two());
-    let total_gkr_n_vars = compute_total_logup_log_size(log_memory, log_bytecode, &tables_heights_sorted);
-
+    let total_gkr_n_vars = logup_n_vars(log_memory, bytecode_multilinear, table_log_n_rows);
     let (sum, point_gkr, numerators_value, denominators_value) = verify_gkr_quotient(verifier_state, total_gkr_n_vars)?;
 
     if sum != EF::ZERO {
         return Err(ProofError::InvalidProof);
     }
+    let (statements, retrieved_numerators_value, retrieved_denominators_value) = logup_claims(
+        |n| verifier_state.next_extension_scalars_vec(n),
+        c,
+        alphas,
+        alphas_eq_poly,
+        log_memory,
+        bytecode_multilinear,
+        table_log_n_rows,
+        point_gkr,
+    )?;
+    if retrieved_numerators_value != numerators_value {
+        return Err(ProofError::InvalidProof);
+    }
+    if retrieved_denominators_value != denominators_value {
+        return Err(ProofError::InvalidProof);
+    }
+    Ok(statements)
+}
 
-    let mut retrieved_numerators_value = EF::ZERO;
-    let mut retrieved_denominators_value = EF::ZERO;
+/// [`verify_generic_logup`] in zero knowledge: the checks become forms that must vanish.
+#[allow(clippy::too_many_arguments)]
+pub fn verify_generic_logup_zk<V: FSVerifier<EF>>(
+    zk: &mut ZkVerifier<'_, EF, V>,
+    c: EF,
+    alphas: &[EF],
+    alphas_eq_poly: &[EF],
+    log_memory: usize,
+    bytecode_multilinear: &[F],
+    table_log_n_rows: &BTreeMap<Table, VarCount>,
+) -> ProofResult<GenericLogupStatements<Affine<EF>>> {
+    let total_gkr_n_vars = logup_n_vars(log_memory, bytecode_multilinear, table_log_n_rows);
+    let (top, point_gkr, num, den) = verify_gkr_quotient_zk(zk, total_gkr_n_vars)?;
+    zk.assert_zero(top);
+    let (statements, numerators, denominators) = logup_claims(
+        |n| (0..n).map(|_| zk.seal()).collect(),
+        c,
+        alphas,
+        alphas_eq_poly,
+        log_memory,
+        bytecode_multilinear,
+        table_log_n_rows,
+        point_gkr,
+    )?;
+    zk.assert_zero(Affine::combine([(EF::ONE, &numerators), (EF::NEG_ONE, &num)]));
+    zk.assert_zero(Affine::combine([(EF::ONE, &denominators), (EF::NEG_ONE, &den)]));
+    Ok(statements)
+}
+
+/// What the evaluations the prover sends (`next(n)` reads `n` of them) say the two GKR claims
+/// at `point_gkr` are. Linear in the evaluations, so it runs on values and on forms alike.
+#[allow(clippy::too_many_arguments)]
+fn logup_claims<V: LinearValue<EF>>(
+    mut next: impl FnMut(usize) -> ProofResult<Vec<V>>,
+    c: EF,
+    alphas: &[EF],
+    alphas_eq_poly: &[EF],
+    log_memory: usize,
+    bytecode_multilinear: &[F],
+    table_log_n_rows: &BTreeMap<Table, VarCount>,
+    point_gkr: MultilinearPoint<EF>,
+) -> ProofResult<(GenericLogupStatements<V>, V, V)> {
+    let tables_heights_sorted = sort_tables_by_height(table_log_n_rows);
+    let log_bytecode = log2_strict_usize(bytecode_multilinear.len() / N_INSTRUCTION_COLUMNS.next_power_of_two());
+    let total_gkr_n_vars = compute_total_logup_log_size(log_memory, log_bytecode, &tables_heights_sorted);
+    let one = V::constant(EF::ONE);
+
+    let mut retrieved_numerators_value = V::constant(EF::ZERO);
+    let mut retrieved_denominators_value = V::constant(EF::ZERO);
+    // acc += pref * (c - finger_print(domainsep, data)), each datum a constant plus a value
+    let add_denominator = |acc: &mut V, pref: EF, domainsep: EF, data: &[(EF, Option<V>)]| {
+        let constants: Vec<EF> = data.iter().map(|datum| datum.0).collect();
+        acc.add_scaled(pref * (c - finger_print(domainsep, &constants, alphas_eq_poly)), &one);
+        for (alpha, (_, value)) in alphas_eq_poly.iter().zip(data) {
+            if let Some(value) = value {
+                acc.add_scaled(-pref * *alpha, value);
+            }
+        }
+    };
 
     let pref_at = |offset: usize, log_height: usize| {
         let n_missing = total_gkr_n_vars - log_height;
@@ -365,31 +531,32 @@ pub fn verify_generic_logup(
         MultilinearPoint(bits).eq_poly_outside(&MultilinearPoint(point_gkr[..n_missing].to_vec()))
     };
 
+    // Memory: ...
     let memory_and_acc_point = MultilinearPoint(from_end(&point_gkr, log_memory).to_vec());
     let pref = pref_at(0, log_memory);
 
-    let value_memory_acc = verifier_state.next_extension_scalar()?;
-    retrieved_numerators_value -= pref * value_memory_acc;
+    let value_memory_acc = next(1)?.pop().unwrap();
+    retrieved_numerators_value.add_scaled(-pref, &value_memory_acc);
 
-    let value_memory = verifier_state.next_extension_scalar()?;
+    let value_memory = next(1)?.pop().unwrap();
     let value_index = mle_of_01234567_etc(&memory_and_acc_point);
-    retrieved_denominators_value += pref
-        * (c - finger_print(
-            EF::from_usize(LOGUP_MEMORY_DOMAINSEP),
-            &[value_index, value_memory],
-            alphas_eq_poly,
-        ));
+    add_denominator(
+        &mut retrieved_denominators_value,
+        pref,
+        EF::from_usize(LOGUP_MEMORY_DOMAINSEP),
+        &[(value_index, None), (EF::ZERO, Some(value_memory.clone()))],
+    );
     let mut offset = 1 << log_memory;
 
+    // Bytecode
     let log_bytecode_padded = log_bytecode.max(tables_heights_sorted[0].1);
     let bytecode_and_acc_point = MultilinearPoint(from_end(&point_gkr, log_bytecode).to_vec());
     let pref = pref_at(offset, log_bytecode);
     let pref_padded = pref_at(offset, log_bytecode_padded);
 
-    let value_bytecode_acc = verifier_state.next_extension_scalar()?;
-    retrieved_numerators_value -= pref * value_bytecode_acc;
+    let value_bytecode_acc = next(1)?.pop().unwrap();
+    retrieved_numerators_value.add_scaled(-pref, &value_bytecode_acc);
 
-    // Bytecode denominator - computed directly by verifier
     let bytecode_index_value = mle_of_01234567_etc(&bytecode_and_acc_point);
 
     let mut bytecode_point = bytecode_and_acc_point.0.clone();
@@ -401,16 +568,16 @@ pub fn verify_generic_logup(
             .iter()
             .map(|x| EF::ONE - *x)
             .product::<EF>();
-    retrieved_denominators_value += pref
+    let bytecode_denominator = pref
         * (c - (bytecode_value_corrected
             + bytecode_index_value * alphas_eq_poly[N_INSTRUCTION_COLUMNS]
             + *alphas_eq_poly.last().unwrap() * F::from_usize(LOGUP_BYTECODE_DOMAINSEP)));
     // Padding for bytecode
-    retrieved_denominators_value +=
+    let bytecode_padding =
         pref_padded * mle_of_zeros_then_ones(1 << log_bytecode, from_end(&point_gkr, log_bytecode_padded));
+    retrieved_denominators_value.add_scaled(bytecode_denominator + bytecode_padding, &one);
     offset += 1 << log_bytecode_padded;
 
-    // ... Rest of the tables.
     let mut layout_offsets: BTreeMap<Table, usize> = BTreeMap::new();
     let mut layout_offset = offset;
     for &(table, log_n_rows) in &tables_heights_sorted {
@@ -419,22 +586,24 @@ pub fn verify_generic_logup(
     }
     let final_offset = layout_offset;
 
+    // Canonical proof order: walk tables in ALL_TABLES order; each table's GKR row offset
+    // is looked up from `layout_offsets` (derived from the size-sorted commitment layout).
     let mut bus_numerators_values = BTreeMap::new();
     let mut bus_denominators_values = BTreeMap::new();
     let mut columns_values = BTreeMap::new();
     for table in ALL_TABLES {
         let log_n_rows = table_log_n_rows[&table];
         let mut offset_within_table = layout_offsets[&table];
-        let mut table_values = BTreeMap::<ColIndex, EF>::new();
+        let mut table_values = BTreeMap::<ColIndex, V>::new();
 
         for bus in table.bus_interactions() {
             let pref = pref_at(offset_within_table, log_n_rows);
             match bus.multiplicity {
                 BusMultiplicity::Column(_) => {
-                    let eval_on_multiplicity = verifier_state.next_extension_scalar()?;
-                    let eval_on_data = verifier_state.next_extension_scalar()?;
-                    retrieved_numerators_value += pref * eval_on_multiplicity;
-                    retrieved_denominators_value += pref * eval_on_data;
+                    let eval_on_multiplicity = next(1)?.pop().unwrap();
+                    let eval_on_data = next(1)?.pop().unwrap();
+                    retrieved_numerators_value.add_scaled(pref, &eval_on_multiplicity);
+                    retrieved_denominators_value.add_scaled(pref, &eval_on_data);
                     bus_numerators_values.insert(table, eval_on_multiplicity);
                     bus_denominators_values.insert(table, eval_on_data);
                 }
@@ -444,24 +613,18 @@ pub fn verify_generic_logup(
                         .iter()
                         .filter(|e| e.column().is_some_and(|col| !table_values.contains_key(&col)))
                         .count();
-                    let col_evals = verifier_state.next_extension_scalars_vec(n_col_entries)?;
+                    let col_evals = next(n_col_entries)?;
                     let mut eval_iter = col_evals.into_iter();
-                    let data_evals: Vec<EF> = bus
+                    let data_evals: Vec<(EF, Option<V>)> = bus
                         .data
                         .iter()
                         .map(|entry| match *entry {
-                            BusData::Constant(val) => EF::from_usize(val),
+                            BusData::Constant(val) => (EF::from_usize(val), None),
                             BusData::Column(col) | BusData::ColumnPlusConstant(col, _) => {
-                                let v = if let Some(&cached) = table_values.get(&col) {
-                                    cached
-                                } else {
-                                    let v = eval_iter.next().unwrap();
-                                    table_values.insert(col, v);
-                                    v
-                                };
+                                let v = table_values.entry(col).or_insert_with(|| eval_iter.next().unwrap()).clone();
                                 match *entry {
-                                    BusData::ColumnPlusConstant(_, ofs) => v + F::from_usize(ofs),
-                                    _ => v,
+                                    BusData::ColumnPlusConstant(_, ofs) => (EF::from_usize(ofs), Some(v)),
+                                    _ => (EF::ZERO, Some(v)),
                                 }
                             }
                         })
@@ -469,9 +632,8 @@ pub fn verify_generic_logup(
                     let BusData::Constant(domainsep) = bus.domainsep else {
                         unreachable!("multiplicity-One bus domsep must be a constant");
                     };
-                    retrieved_numerators_value += pref * bus.direction.to_field_flag();
-                    retrieved_denominators_value +=
-                        pref * (c - finger_print(EF::from_usize(domainsep), &data_evals, alphas_eq_poly));
+                    retrieved_numerators_value.add_scaled(pref * bus.direction.to_field_flag(), &one);
+                    add_denominator(&mut retrieved_denominators_value, pref, EF::from_usize(domainsep), &data_evals);
                 }
             }
             offset_within_table += 1 << log_n_rows;
@@ -480,16 +642,9 @@ pub fn verify_generic_logup(
         columns_values.insert(table, table_values);
     }
 
-    // Compensates for the final padding `xxx..xxx111...1`
-    retrieved_denominators_value += mle_of_zeros_then_ones(final_offset, &point_gkr);
-    if retrieved_numerators_value != numerators_value {
-        return Err(ProofError::InvalidProof);
-    }
-    if retrieved_denominators_value != denominators_value {
-        return Err(ProofError::InvalidProof);
-    }
+    retrieved_denominators_value.add_scaled(mle_of_zeros_then_ones(final_offset, &point_gkr), &one);
 
-    Ok(GenericLogupStatements {
+    let statements = GenericLogupStatements {
         memory_and_acc_point,
         value_memory,
         value_memory_acc,
@@ -501,7 +656,8 @@ pub fn verify_generic_logup(
         columns_values,
         total_gkr_n_vars,
         bytecode_evaluation: Some(Evaluation::new(bytecode_point, bytecode_value)),
-    })
+    };
+    Ok((statements, retrieved_numerators_value, retrieved_denominators_value))
 }
 
 fn offset_for_table(table: &Table, log_n_rows: usize) -> usize {

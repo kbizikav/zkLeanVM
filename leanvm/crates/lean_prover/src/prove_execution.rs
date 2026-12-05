@@ -258,6 +258,16 @@ fn prove_execution_inner(
     grouped_logup: bool,
     vm_profiler: bool,
 ) -> Result<ExecutionProof, ProverError> {
+    // The hiding opening (`whir::ZkWhirConfig`) replaces the plain one.
+    // ponytail: only the opening hides the witness. The LogUp and AIR sumchecks and the column
+    // evaluations still leak it; the proof is zero knowledge once those are masked too.
+    let zk_whir = profile.is_some_and(|profile| profile.zk_whir);
+    let zk_piop = profile.is_some_and(|profile| profile.zk_piop);
+    if zk_whir && (two_commitment_input.is_some() || grouped_logup || hash_profile != ProofHashProfile::Poseidon1) {
+        return Err(ProverError::InvalidWhirProfile(
+            "the hiding opening supports one Poseidon commitment only",
+        ));
+    }
     if let Some(region) = public_memory_region {
         region.validate().map_err(ProverError::InvalidPublicMemory)?;
     }
@@ -329,6 +339,12 @@ fn prove_execution_inner(
     let mut prover_state = ProverState::new_with_hash_profile(get_poseidon16().clone(), cap, hash_profile);
     if grouped_logup {
         prover_state.observe_scalars(&crate::grouped_logup_mode_observation());
+    }
+    if zk_whir {
+        prover_state.observe_scalars(&crate::zk_whir_mode_observation());
+    }
+    if zk_piop {
+        prover_state.observe_scalars(&crate::zk_piop_mode_observation());
     }
     prover_state.observe_scalars(public_input);
     if let Some(region) = public_memory_region {
@@ -405,16 +421,50 @@ fn prove_execution_inner(
 
     // 1st Commitment
     let StackedPcsPolynomial {
-        stacked_n_vars,
+        mut stacked_n_vars,
         actual_data_len: stacked_actual_data_len,
-        global_polynomial,
+        mut global_polynomial,
     } = stack_polynomials(&memory, &memory_acc, &bytecode_acc, &traces);
+    // Pads: fresh randomness in the last cells of the committed polynomial.
+    let mut pad_first_cell = 0;
+    if zk_piop {
+        let heights = traces.iter().map(|(table, trace)| (*table, trace.log_n_rows)).collect();
+        let pad_cells = zk_pad_cells(log2_strict_usize(memory.len()), bytecode.log_size(), &heights);
+        let MleOwned::Base(cells) = &mut global_polynomial else {
+            unreachable!("the stacked polynomial is over the base field")
+        };
+        if stacked_actual_data_len + pad_cells > cells.len() {
+            stacked_n_vars += 1;
+            let mut longer = unsafe { ArenaVec::<F>::zeroed(1 << stacked_n_vars) };
+            longer[..cells.len()].copy_from_slice(cells);
+            *cells = longer;
+        }
+        pad_first_cell = cells.len() - pad_cells;
+        let mut rng = rand::rng();
+        cells[pad_first_cell..].iter_mut().for_each(|cell| *cell = rand::RngExt::random(&mut rng));
+    }
+    let (mut pad_zeta, mut pads) = (vec![], vec![]);
     let whir = WhirConfig::new(whir_config, stacked_n_vars);
-    let mut inner_witness = if two_commitment_input.is_some() {
-        whir.commit_without_ood(&mut prover_state, &global_polynomial, stacked_actual_data_len)
+    let mut zk = None;
+    let mut inner_witness = None;
+    if zk_whir {
+        let config = zk_whir_config(whir_config, stacked_n_vars).map_err(ProverError::InvalidWhirProfile)?;
+        let base = global_polynomial.as_base().expect("the stacked polynomial is over the base field");
+        let witness = config.commit(&mut prover_state, base, &mut rand::rng());
+        if zk_piop {
+            pad_zeta = prover_state.sample_vec(ZK_PAD_VARS);
+            prover_state.duplex();
+            let weights = eval_eq(&pad_zeta);
+            let pad = |cells: &[F]| cells.iter().zip(weights.iter()).map(|(&cell, &w)| w * cell).sum::<EF>();
+            pads = base[pad_first_cell..].chunks(1 << ZK_PAD_VARS).map(pad).collect();
+        }
+        zk = Some((config, witness));
+    } else if two_commitment_input.is_some() {
+        inner_witness = Some(whir.commit_without_ood(&mut prover_state, &global_polynomial, stacked_actual_data_len));
     } else {
-        whir.commit(&mut prover_state, &global_polynomial, stacked_actual_data_len)
-    };
+        inner_witness = Some(whir.commit(&mut prover_state, &global_polynomial, stacked_actual_data_len));
+    }
+    let plain = "the plain opening has a plain commitment";
     let secondary_commitment = if let Some(input) = two_commitment_input {
         let secondary_n_vars = input.validate().map_err(ProverError::InvalidTwoCommitmentWhir)?;
         if secondary_n_vars != stacked_n_vars {
@@ -448,9 +498,10 @@ fn prove_execution_inner(
     };
 
     const REBUILD_COMMITMENT_MIN_VARS: usize = 28;
-    let rebuild_commitment = secondary_commitment.is_none() && stacked_n_vars >= REBUILD_COMMITMENT_MIN_VARS;
+    let rebuild_commitment =
+        zk.is_none() && secondary_commitment.is_none() && stacked_n_vars >= REBUILD_COMMITMENT_MIN_VARS;
     if rebuild_commitment {
-        inner_witness.prover_data.discard_leaf();
+        inner_witness.as_mut().expect(plain).prover_data.discard_leaf();
     }
 
     // logup (GKR)
@@ -465,7 +516,7 @@ fn prove_execution_inner(
             &whir,
             stacked_n_vars,
             global_polynomial,
-            inner_witness,
+            inner_witness.expect(plain),
             secondary_commitment.ok_or(ProverError::InvalidGroupedLogup("missing fixed commitment"))?,
             bytecode,
             public_input,
@@ -485,17 +536,18 @@ fn prove_execution_inner(
         });
     }
 
-    let logup_statements = prove_generic_logup(
-        &mut prover_state,
-        logup_c,
-        &logup_alphas,
-        &logup_alphas_eq_poly,
-        &memory,
-        &memory_acc,
-        bytecode.instructions_multilinear(),
-        &bytecode_acc,
-        &traces,
-    );
+    // From here to the opening the transcript may mask: what LogUp and the AIR sumcheck send.
+    let mut zkp = ZkProver::new(&mut prover_state, &pads);
+    #[rustfmt::skip]
+    let logup_forms = zk_piop.then(|| prove_generic_logup_zk(&mut zkp, logup_c, &logup_alphas, &logup_alphas_eq_poly, &memory, &memory_acc, bytecode.instructions_multilinear(), &bytecode_acc, &traces));
+    #[rustfmt::skip]
+    let logup_statements = match &logup_forms {
+        // the values sent, each its evaluation plus a pad
+        Some(forms) => forms.map(|form| form.constant),
+        None => prove_generic_logup(&mut zkp, logup_c, &logup_alphas, &logup_alphas_eq_poly, &memory, &memory_acc, bytecode.instructions_multilinear(), &bytecode_acc, &traces),
+    };
+    let logup_values = logup_forms.as_ref().map(|forms| forms.map(|form| zkp.value(form)));
+    let logup_values = logup_values.as_ref().unwrap_or(&logup_statements);
     let memory_log_size = log2_strict_usize(memory.len());
     let public_memory = memory[..PUBLIC_INPUT_LEN].to_vec();
     drop(memory_acc);
@@ -515,7 +567,7 @@ fn prove_execution_inner(
         );
     }
 
-    let air_alpha = prover_state.sample();
+    let air_alpha = zkp.sample();
     let air_alpha_powers: Vec<EF> = air_alpha.powers().collect_n(total_air_constraints());
 
     let tables_log_heights: BTreeMap<Table, VarCount> =
@@ -543,8 +595,8 @@ fn prove_execution_inner(
     for (idx, table) in ALL_TABLES.iter().enumerate() {
         let log_n_rows = tables_log_heights[table];
         let n_constraints = table.n_constraints();
-        let bus_numerator_value = logup_statements.bus_numerators_values[table];
-        let bus_denominator_value = logup_statements.bus_denominators_values[table];
+        let bus_numerator_value = logup_values.bus_numerators_values[table];
+        let bus_denominator_value = logup_values.bus_denominators_values[table];
         let signed_numerator = bus_numerator_value
             * match table.bus_interactions()[0].direction {
                 BusDirection::Pull => EF::NEG_ONE,
@@ -584,23 +636,49 @@ fn prove_execution_inner(
         alpha_offset += n_constraints;
     }
 
-    let sumcheck_air_point =
-        info_span!("batched AIR sumcheck").in_scope(|| prove_batched_air_sumcheck(&mut prover_state, &mut sessions));
+    let sumcheck_air_point;
+    let mut col_evals: Vec<EF>;
+    let mut air_forms = None;
+    let air_span = info_span!("batched AIR sumcheck").entered();
+    if let Some(logup_forms) = &logup_forms {
+        let degree = ALL_TABLES.iter().map(|t| t.degree_air() + 1).max().unwrap();
+        let n_max = *tables_log_heights.values().max().unwrap();
+        let claim = air_initial_sum(logup_forms, logup_c, &air_alpha_powers);
+        let summand;
+        (sumcheck_air_point, summand) =
+            zkp.sumcheck(n_max, degree, &claim, |zk| prove_batched_air_sumcheck(zk, &mut sessions));
+        col_evals = sessions.iter().flat_map(|session| session.final_column_evals()).collect();
+        #[rustfmt::skip]
+        let on_line = |evals: &[EF]| air_final_value(evals, &tables_log_heights, gkr_point, &sumcheck_air_point.0, &logup_alphas_eq_poly, &air_alpha_powers);
+        let (forms, image) = zkp.line(&col_evals, degree - 1, on_line);
+        zkp.assert_zero(Affine::combine([(EF::ONE, &summand), (EF::NEG_ONE, &image)]));
+        col_evals = forms.iter().map(|form| form.constant).collect();
+        air_forms = Some(forms);
+    } else {
+        sumcheck_air_point = prove_batched_air_sumcheck(&mut zkp, &mut sessions);
+        col_evals = vec![];
+        for session in &sessions {
+            let evals = session.final_column_evals();
+            zkp.add_extension_scalars(&evals);
+            col_evals.extend(evals);
+        }
+    }
+    drop(air_span);
 
-    for (idx, table) in ALL_TABLES.iter().enumerate() {
-        let col_evals = sessions[idx].final_column_evals();
-        prover_state.add_extension_scalars(&col_evals);
-
+    let mut col_offset = 0;
+    for table in ALL_TABLES.iter() {
+        let col_evals = &col_evals[col_offset..][..table.n_columns() + table.n_shift_columns()];
+        col_offset += col_evals.len();
         let natural_ordering_point =
             natural_ordering_point_for_session(&sumcheck_air_point.0, traces[table].log_n_rows);
         macro_rules! split {
-            ($t:expr) => {{ columns_evals_flat_and_shift($t, &col_evals, &natural_ordering_point) }};
+            ($t:expr) => {{ columns_evals_flat_and_shift($t, col_evals, &natural_ordering_point) }};
         }
         let claim = delegate_to_inner!(table => split);
         committed_statements.get_mut(table).unwrap().push(claim);
     }
 
-    let public_memory_random_point = MultilinearPoint(prover_state.sample_vec(log2_strict_usize(PUBLIC_INPUT_LEN)));
+    let public_memory_random_point = MultilinearPoint(zkp.sample_vec(log2_strict_usize(PUBLIC_INPUT_LEN)));
     let public_memory_eval = public_memory.evaluate(&public_memory_random_point);
 
     let mut previous_statements = vec![
@@ -628,7 +706,7 @@ fn prove_execution_inner(
     ];
 
     if let Some(region) = public_memory_region {
-        let point = MultilinearPoint(prover_state.sample_vec(region.num_variables()));
+        let point = MultilinearPoint(zkp.sample_vec(region.num_variables()));
         let value = region.values.evaluate(&point);
         previous_statements.push(SparseStatement::new(
             stacked_n_vars,
@@ -637,22 +715,37 @@ fn prove_execution_inner(
         ));
     }
 
-    let global_statements_base = stacked_pcs_global_statements(
-        stacked_n_vars,
-        memory_log_size,
-        bytecode.log_size(),
-        bytecode.ending_pc(),
-        previous_statements,
-        &tables_log_heights,
-        &committed_statements,
-    );
+    let global = |previous, committed: &CommittedStatements| {
+        stacked_pcs_global_statements(
+            stacked_n_vars,
+            memory_log_size,
+            bytecode.log_size(),
+            bytecode.ending_pc(),
+            previous,
+            &tables_log_heights,
+            committed,
+        )
+    };
+    let pad_claim = if let (Some(logup_forms), Some(air_forms)) = (&logup_forms, &air_forms) {
+        let previous = previous_statements.clone();
+        #[rustfmt::skip]
+        let corrections = zk_statement_corrections(logup_forms, air_forms, &sumcheck_air_point.0, &tables_log_heights, previous, global);
+        let (covector, target) = zkp.finish();
+        Some(PadClaim { first_cell: pad_first_cell, zeta: pad_zeta, covector, target, corrections })
+    } else {
+        None
+    };
+    let global_statements_base = global(previous_statements, &committed_statements);
 
     drop(sessions);
     drop(shifted_rows);
     drop(committed_statements);
     drop(traces);
 
-    if let Some(mut secondary) = secondary_commitment {
+    if let Some((zk, zk_witness)) = zk {
+        let base = global_polynomial.as_base().expect("the stacked polynomial is over the base field");
+        zk.prove(&mut prover_state, global_statements_base, pad_claim.as_ref(), zk_witness, base, &mut rand::rng());
+    } else if let Some(mut secondary) = secondary_commitment {
         let bytecode_evaluation = logup_statements
             .bytecode_evaluation
             .as_ref()
@@ -672,7 +765,7 @@ fn prove_execution_inner(
             &mut prover_state,
             secondary.two_commitment_batching_pow_bits,
             global_statements_base,
-            inner_witness,
+            inner_witness.expect(plain),
             &global_polynomial.by_ref(),
             secondary.secondary_statements,
             secondary.secondary_witness,
@@ -682,7 +775,7 @@ fn prove_execution_inner(
         whir.prove_rebuilding_commitment_leaf(
             &mut prover_state,
             global_statements_base,
-            inner_witness,
+            inner_witness.expect(plain),
             global_polynomial,
             stacked_actual_data_len,
         );
@@ -690,7 +783,7 @@ fn prove_execution_inner(
         whir.prove(
             &mut prover_state,
             global_statements_base,
-            inner_witness,
+            inner_witness.expect(plain),
             &global_polynomial.by_ref(),
         );
     }

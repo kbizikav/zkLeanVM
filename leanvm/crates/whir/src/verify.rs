@@ -727,7 +727,7 @@ fn statement_value_count<EF>(statement: &[SparseStatement<EF>]) -> usize {
     statement.iter().map(|constraint| constraint.values.len()).sum()
 }
 
-fn valid_initial_statement<EF>(statement: &[SparseStatement<EF>], num_variables: usize) -> bool {
+pub(crate) fn valid_initial_statement<EF>(statement: &[SparseStatement<EF>], num_variables: usize) -> bool {
     !statement.is_empty()
         && statement.iter().all(|constraint| {
             if constraint.total_num_variables != num_variables || constraint.values.is_empty() {

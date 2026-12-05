@@ -315,6 +315,14 @@ pub struct WhirExecutionProfile {
     pub rs_domain_initial_reduction_factor: usize,
     pub max_num_variables_to_send_coeffs: usize,
     pub log_inv_rate: usize,
+    /// Open the commitment with the hiding WHIR (`whir::ZkWhirConfig`). Bound into the
+    /// transcript by `zk_whir_mode_observation`.
+    #[serde(default)]
+    pub zk_whir: bool,
+    /// Also mask what the proof sends before the opening (`sub_protocols::ZkProver`), with
+    /// pads in the last cells of the committed polynomial. Needs `zk_whir`.
+    #[serde(default)]
+    pub zk_piop: bool,
 }
 
 impl WhirExecutionProfile {
@@ -335,6 +343,8 @@ impl WhirExecutionProfile {
             rs_domain_initial_reduction_factor: 5,
             max_num_variables_to_send_coeffs: 8,
             log_inv_rate,
+            zk_whir: false,
+            zk_piop: false,
         }
     }
 
@@ -397,6 +407,15 @@ impl WhirExecutionProfile {
             .unwrap();
         if actual_grinding > self.grinding_bits {
             return Err("derived grinding exceeds the requested budget");
+        }
+        if self.zk_piop && !self.zk_whir {
+            return Err("masking the proof needs the hiding opening");
+        }
+        if self.zk_whir {
+            let zk = crate::zk_whir_config(&self.whir_config(), n_vars)?;
+            if zk.whir.round_parameters.iter().any(|round| round.num_queries >= 400) || zk.whir.final_queries >= 400 {
+                return Err("derived query counts exceed recursive verifier bounds");
+            }
         }
         Ok(())
     }

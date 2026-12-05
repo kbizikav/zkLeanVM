@@ -254,5 +254,6 @@ pub(crate) fn verify_grouped_tail(
             .into_iter()
             .map(|(t, _)| t.index())
             .collect(),
+        zk_pad_weights: vec![],
     })
 }

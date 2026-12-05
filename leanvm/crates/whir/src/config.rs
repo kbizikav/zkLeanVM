@@ -144,7 +144,7 @@ where
     ///
     /// Both errors are decreasing functions in `log_c`. Among feasible `m ∈ [3, 100]` (with `log_c = log2(2m)`,
     /// and `folding_pow_bits ≤ pow_bits`) we pick the smallest `m` that achieves the minimum query count.
-    fn compute_optimal_log_c_for_rate(
+    pub(crate) fn compute_optimal_log_c_for_rate(
         whir_parameters: &WhirConfigBuilder,
         field_size_bits: usize,
         num_variables: usize,

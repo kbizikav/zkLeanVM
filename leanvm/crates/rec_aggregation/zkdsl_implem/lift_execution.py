@@ -1,4 +1,5 @@
 from recursion import *
+from zk_piop import *
 
 LEAF_INFO_DOMAIN = 1279677489  # "LFT1"
 BYTECODE_CLAIM_OFFSET = DIGEST_LEN
@@ -29,7 +30,8 @@ def main():
         child_cap[k] = EXPECTED_CHILD_CAP[k]
 
     application_digest = leaf_info + APPLICATION_DIGEST_OFFSET
-    child_bytecode_claim = recursion(application_digest, child_cap)
+    # recursion(application_digest, child_cap), or zk_recursion for a masked proof
+    child_bytecode_claim = LIFT_RECURSION_PLACEHOLDER
     claims = Array(1)
     claims[0] = child_bytecode_claim
     reduce_bytecode_claims(claims, 1, leaf_info + BYTECODE_CLAIM_OFFSET, child_cap)

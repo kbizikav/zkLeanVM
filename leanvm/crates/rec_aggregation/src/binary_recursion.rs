@@ -402,6 +402,7 @@ pub fn verify_lifted_execution_proof(
         bytecode_evaluation: verification.bytecode_evaluation,
         raw_proof,
         sorted_table_perm: verification.sorted_table_perm,
+        zk_pad_weights: verification.zk_pad_weights,
     })
 }
 
@@ -486,6 +487,7 @@ pub fn verify_binary_node(
         bytecode_evaluation: verification.bytecode_evaluation,
         raw_proof,
         sorted_table_perm: verification.sorted_table_perm,
+        zk_pad_weights: verification.zk_pad_weights,
     })
 }
 
@@ -511,6 +513,7 @@ fn verify_child(
         bytecode_evaluation: verification.bytecode_evaluation,
         raw_proof,
         sorted_table_perm: verification.sorted_table_perm,
+        zk_pad_weights: verification.zk_pad_weights,
     })
 }
 
@@ -622,6 +625,11 @@ fn recursion_hints(bytecode: &Bytecode, verified: &[InnerVerified], reduction: &
                 })
                 .collect(),
         );
+    }
+    if bytecode.has_hint("zk_pad_weights") {
+        let weights = |child: &InnerVerified| backend::flatten_scalars_to_base::<F, EF>(&child.zk_pad_weights);
+        let weights = verified.iter().map(|child| ArenaVec::from_slice(&weights(child))).collect();
+        hints.insert(bytecode, "zk_pad_weights", weights);
     }
     let (merkle_leaf, merkle_path) = extract_merkle_hints(verified.iter().map(|child| &child.raw_proof));
     hints.insert(bytecode, "merkle_leaf", merkle_leaf);
@@ -926,6 +934,20 @@ pub fn lift_execution_proof_with_profiles(
     lift_profile: &WhirExecutionProfile,
     vm_profiler: bool,
 ) -> Result<LiftedExecutionProof, AggregationError> {
+    let (info, public_input, witness) =
+        prepare_lifted_execution_with_profiles(child_bytecode, lifted_bytecode, application_digest, child_proof, child_profile)?;
+    let proof = prove_execution_with_profile(lifted_bytecode, &public_input, &witness, lift_profile, vm_profiler)?;
+    Ok(LiftedExecutionProof { info, proof })
+}
+
+/// The lift guest's public input and witness for a child proof that verifies natively.
+pub fn prepare_lifted_execution_with_profiles(
+    child_bytecode: &Bytecode,
+    lifted_bytecode: &Bytecode,
+    application_digest: &[F; PUBLIC_INPUT_LEN],
+    child_proof: &ExecutionProof,
+    child_profile: &WhirExecutionProfile,
+) -> Result<(LiftedExecutionInfo, [F; PUBLIC_INPUT_LEN], ExecutionWitness), AggregationError> {
     let verified = verify_child_with_profile(child_bytecode, application_digest, child_proof, child_profile)?;
     let reduction = reduce_evaluations_for_bytecode_with_cap(
         child_bytecode,
@@ -949,8 +971,7 @@ pub fn lift_execution_proof_with_profiles(
         hints,
         min_table_log_n_rows: BTreeMap::new(),
     };
-    let proof = prove_execution_with_profile(lifted_bytecode, &public_input, &witness, lift_profile, vm_profiler)?;
-    Ok(LiftedExecutionProof { info, proof })
+    Ok((info, public_input, witness))
 }
 
 pub fn verify_lifted_execution_proof_with_profiles(
@@ -971,6 +992,7 @@ pub fn verify_lifted_execution_proof_with_profiles(
         bytecode_evaluation: verification.bytecode_evaluation,
         raw_proof,
         sorted_table_perm: verification.sorted_table_perm,
+        zk_pad_weights: verification.zk_pad_weights,
     })
 }
 
@@ -1560,6 +1582,7 @@ fn verify_terminal_binary_node_fixed_programs_inner(
         bytecode_evaluation: verification.bytecode_evaluation,
         raw_proof,
         sorted_table_perm: verification.sorted_table_perm,
+        zk_pad_weights: verification.zk_pad_weights,
     })
 }
 
@@ -1621,6 +1644,7 @@ pub fn verify_terminal_binary_node_with_profiles_and_hash(
         bytecode_evaluation: verification.bytecode_evaluation,
         raw_proof,
         sorted_table_perm: verification.sorted_table_perm,
+        zk_pad_weights: verification.zk_pad_weights,
     })
 }
 
@@ -1668,6 +1692,7 @@ pub fn verify_binary_node_with_profiles_and_hash(
         bytecode_evaluation: verification.bytecode_evaluation,
         raw_proof,
         sorted_table_perm: verification.sorted_table_perm,
+        zk_pad_weights: verification.zk_pad_weights,
     })
 }
 
@@ -1685,6 +1710,7 @@ fn verify_child_with_profile(
         bytecode_evaluation: verification.bytecode_evaluation,
         raw_proof,
         sorted_table_perm: verification.sorted_table_perm,
+        zk_pad_weights: verification.zk_pad_weights,
     })
 }
 
@@ -1702,6 +1728,8 @@ mod tests {
             rs_domain_initial_reduction_factor: 2,
             max_num_variables_to_send_coeffs: 3,
             log_inv_rate: 1,
+            zk_whir: false,
+            zk_piop: false,
         }
     }
 

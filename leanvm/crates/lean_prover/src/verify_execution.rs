@@ -9,6 +9,9 @@ use sub_protocols::*;
 pub struct ProofVerificationDetails {
     pub bytecode_evaluation: Evaluation<EF>,
     pub sorted_table_perm: Vec<usize>,
+    /// Of a masked proof: what each pad weighs at the opening's point (`PadClaim::weights_at`),
+    /// as many as the recursive verifier checks.
+    pub zk_pad_weights: Vec<EF>,
 }
 
 /// `bytecode` is trusted to be well-formed here (valid hash, valid instructions, etc)
@@ -168,6 +171,11 @@ fn verify_execution_inner(
     two_commitment_input: Option<TwoCommitmentWhirVerifierInput>,
     grouped_logup: bool,
 ) -> Result<(ProofVerificationDetails, RawProof<F>), ProofError> {
+    let zk_whir = profile.is_some_and(|profile| profile.zk_whir);
+    let zk_piop = profile.is_some_and(|profile| profile.zk_piop);
+    if zk_whir && (two_commitment_input.is_some() || grouped_logup || hash_profile != ProofHashProfile::Poseidon1) {
+        return Err(ProofError::InvalidProof);
+    }
     if let Some(region) = public_memory_region {
         region.validate().map_err(|_| ProofError::InvalidProof)?;
     }
@@ -198,6 +206,12 @@ fn verify_execution_inner(
         VerifierState::<EF, _>::new_with_hash_profile(proof, get_poseidon16().clone(), cap, hash_profile)?;
     if grouped_logup {
         verifier_state.observe_scalars(&crate::grouped_logup_mode_observation());
+    }
+    if zk_whir {
+        verifier_state.observe_scalars(&crate::zk_whir_mode_observation());
+    }
+    if zk_piop {
+        verifier_state.observe_scalars(&crate::zk_piop_mode_observation());
     }
     verifier_state.observe_scalars(public_input);
     if let Some(region) = public_memory_region {
@@ -255,6 +269,11 @@ fn verify_execution_inner(
         return Err(ProofError::InvalidProof);
     }
 
+    let pad_cells = if zk_piop {
+        zk_pad_cells(log_memory, bytecode.log_size(), &table_n_vars)
+    } else {
+        0
+    };
     if let Some(profile) = profile {
         let max_height = table_n_vars.values().copied().max().unwrap().max(bytecode.log_size());
         let entries = 2 * (1 << log_memory)
@@ -264,10 +283,20 @@ fn verify_execution_inner(
                 .map(|(table, height)| table.n_columns() * (1 << height))
                 .sum::<usize>();
         profile
-            .validate_for_n_vars(log2_ceil_usize(entries))
+            .validate_for_n_vars(log2_ceil_usize(entries + pad_cells))
             .map_err(|_| ProofError::InvalidProof)?;
     }
-    let (parsed_commitment, secondary_commitment) = if let Some(input) = &two_commitment_input {
+    let (parsed_commitment, secondary_commitment) = if zk_whir {
+        // The hiding commitment is a root alone.
+        let parsed_commitment = stacked_pcs_parse_commitment_without_ood(
+            &whir_config,
+            &mut verifier_state,
+            log_memory,
+            bytecode.log_size(),
+            &table_n_vars,
+        )?;
+        (parsed_commitment, None)
+    } else if let Some(input) = &two_commitment_input {
         let parsed_commitment = stacked_pcs_parse_commitment_without_ood(
             &whir_config,
             &mut verifier_state,
@@ -297,6 +326,18 @@ fn verify_execution_inner(
         )
     };
 
+    // Pads: the last cells of the committed polynomial, which then may need a variable more.
+    let mut parsed_commitment = parsed_commitment;
+    let mut pad_zeta = vec![];
+    if zk_piop {
+        let entries = (2 << log_memory)
+            + (1 << bytecode.log_size().max(*table_n_vars.values().max().unwrap()))
+            + table_n_vars.iter().map(|(table, height)| table.n_columns() << height).sum::<usize>();
+        parsed_commitment.num_variables = log2_ceil_usize(entries + pad_cells);
+        pad_zeta = verifier_state.sample_vec(ZK_PAD_VARS);
+        verifier_state.duplex();
+    }
+
     let logup_c = verifier_state.sample();
     verifier_state.duplex();
     let logup_alphas = verifier_state.sample_vec(LOG_MAX_BUS_WIDTH);
@@ -322,15 +363,21 @@ fn verify_execution_inner(
         return Ok((details, verifier_state.into_raw_proof()));
     }
 
-    let logup_statements = verify_generic_logup(
-        &mut verifier_state,
-        logup_c,
-        &logup_alphas,
-        &logup_alphas_eq_poly,
-        log_memory,
-        bytecode.instructions_multilinear(),
-        &table_n_vars,
-    )?;
+    // From here to the opening the transcript may be masked: what LogUp and the AIR sumcheck send.
+    let mut zkv = ZkVerifier::new(&mut verifier_state);
+    let bytecode_multilinear = bytecode.instructions_multilinear();
+    #[rustfmt::skip]
+    let logup_forms = if zk_piop {
+        Some(verify_generic_logup_zk(&mut zkv, logup_c, &logup_alphas, &logup_alphas_eq_poly, log_memory, bytecode_multilinear, &table_n_vars)?)
+    } else {
+        None
+    };
+    #[rustfmt::skip]
+    let logup_statements = match &logup_forms {
+        // the values sent, each its evaluation plus a pad
+        Some(forms) => forms.map(|form| form.constant),
+        None => verify_generic_logup(&mut *zkv.fs, logup_c, &logup_alphas, &logup_alphas_eq_poly, log_memory, bytecode_multilinear, &table_n_vars)?,
+    };
     let gkr_point = &logup_statements.gkr_point;
     let mut committed_statements: CommittedStatements = Default::default();
     for table in ALL_TABLES {
@@ -345,78 +392,51 @@ fn verify_execution_inner(
         );
     }
 
-    let air_alpha = verifier_state.sample();
+    let air_alpha = zkv.fs.sample();
     let air_alpha_powers: Vec<EF> = air_alpha.powers().collect_n(total_air_constraints());
-
-    struct TableVerifyData {
-        table: Table,
-        extra_data: ExtraDataForBuses<EF>,
-    }
-    let mut verify_data: Vec<TableVerifyData> = Vec::new();
-    let mut initial_sum = EF::ZERO;
-    let mut alpha_offset = 0;
-
-    for table in ALL_TABLES {
-        let n_constraints = table.n_constraints();
-        let bus_numerator_value = logup_statements.bus_numerators_values[&table];
-        let bus_denominator_value = logup_statements.bus_denominators_values[&table];
-        let signed_numerator = bus_numerator_value
-            * match table.bus_interactions()[0].direction {
-                BusDirection::Pull => EF::NEG_ONE,
-                BusDirection::Push => EF::ONE,
-            };
-        initial_sum += air_alpha_powers[alpha_offset] * signed_numerator
-            + air_alpha_powers[alpha_offset + 1] * (logup_c - bus_denominator_value);
-
-        let alpha_slice = air_alpha_powers[alpha_offset..alpha_offset + n_constraints].to_vec();
-        verify_data.push(TableVerifyData {
-            table,
-            extra_data: ExtraDataForBuses::new(&logup_alphas_eq_poly, alpha_slice),
-        });
-
-        alpha_offset += n_constraints;
-    }
-
     let max_full_degree = ALL_TABLES.iter().map(|t| t.degree_air() + 1).max().unwrap();
-
     let n_max = *table_n_vars.values().max().unwrap();
-    let Evaluation {
-        point: sumcheck_air_point,
-        value: claimed_air_final_value,
-    } = sumcheck_verify(&mut verifier_state, n_max, max_full_degree, initial_sum, None)?;
+    #[rustfmt::skip]
+    let final_value = |col_evals: &[EF], point: &[EF]| air_final_value(col_evals, &table_n_vars, gkr_point, point, &logup_alphas_eq_poly, &air_alpha_powers);
 
-    let mut my_air_final_value = EF::ZERO;
-    for vd in &verify_data {
-        let n_cols_total = vd.table.n_columns() + vd.table.n_shift_columns();
-        let col_evals = verifier_state.next_extension_scalars_vec(n_cols_total)?;
-
-        macro_rules! eval_constraint {
-            ($t:expr) => {{ <_ as SumcheckComputation<EF>>::eval_extension($t, &col_evals, &vd.extra_data) }};
+    let sumcheck_air_point: Vec<EF>;
+    let col_evals: Vec<EF>;
+    let mut air_forms = None;
+    if let Some(logup_forms) = &logup_forms {
+        let claim = air_initial_sum(logup_forms, logup_c, &air_alpha_powers);
+        let summand;
+        (sumcheck_air_point, summand) = zkv.sumcheck(n_max, max_full_degree, &claim)?;
+        let n_cols = ALL_TABLES.iter().map(|t| t.n_columns() + t.n_shift_columns()).sum();
+        let (forms, image) = zkv.line(n_cols, max_full_degree - 1, |evals| final_value(evals, &sumcheck_air_point))?;
+        zkv.assert_zero(Affine::combine([(EF::ONE, &summand), (EF::NEG_ONE, &image)]));
+        col_evals = forms.iter().map(|form| form.constant).collect();
+        air_forms = Some(forms);
+    } else {
+        let initial_sum = air_initial_sum(&logup_statements, logup_c, &air_alpha_powers);
+        let last = sumcheck_verify(&mut *zkv.fs, n_max, max_full_degree, initial_sum, None)?;
+        let mut sent = vec![];
+        for table in ALL_TABLES {
+            sent.extend(zkv.fs.next_extension_scalars_vec(table.n_columns() + table.n_shift_columns())?);
         }
-        let constraint_eval = delegate_to_inner!(&vd.table => eval_constraint);
+        if final_value(&sent, &last.point.0) != last.value {
+            return Err(ProofError::InvalidProof);
+        }
+        (sumcheck_air_point, col_evals) = (last.point.0, sent);
+    }
 
-        let bus_point = from_end(gkr_point, table_n_vars[&vd.table]);
-        let natural_ordering_point = natural_ordering_point_for_session(&sumcheck_air_point.0, table_n_vars[&vd.table]);
-        my_air_final_value += back_loaded_table_contribution(
-            bus_point,
-            &sumcheck_air_point.0,
-            &natural_ordering_point,
-            constraint_eval,
-        );
-
+    let mut col_offset = 0;
+    for table in ALL_TABLES {
+        let col_evals = &col_evals[col_offset..][..table.n_columns() + table.n_shift_columns()];
+        col_offset += col_evals.len();
+        let natural_ordering_point = natural_ordering_point_for_session(&sumcheck_air_point, table_n_vars[&table]);
         macro_rules! split {
-            ($t:expr) => {{ columns_evals_flat_and_shift($t, &col_evals, &natural_ordering_point) }};
+            ($t:expr) => {{ columns_evals_flat_and_shift($t, col_evals, &natural_ordering_point) }};
         }
-        let claim = delegate_to_inner!(&vd.table => split);
-
-        committed_statements.get_mut(&vd.table).unwrap().push(claim);
+        let claim = delegate_to_inner!(&table => split);
+        committed_statements.get_mut(&table).unwrap().push(claim);
     }
 
-    if my_air_final_value != claimed_air_final_value {
-        return Err(ProofError::InvalidProof);
-    }
-
-    let public_memory_random_point = MultilinearPoint(verifier_state.sample_vec(log2_strict_usize(public_input.len())));
+    let public_memory_random_point = MultilinearPoint(zkv.fs.sample_vec(log2_strict_usize(public_input.len())));
     let public_memory_eval = public_input.evaluate(&public_memory_random_point);
 
     let mut previous_statements = vec![
@@ -444,7 +464,7 @@ fn verify_execution_inner(
     ];
 
     if let Some(region) = public_memory_region {
-        let point = MultilinearPoint(verifier_state.sample_vec(region.num_variables()));
+        let point = MultilinearPoint(zkv.fs.sample_vec(region.num_variables()));
         let value = region.values.evaluate(&point);
         previous_statements.push(SparseStatement::new(
             parsed_commitment.num_variables,
@@ -453,15 +473,29 @@ fn verify_execution_inner(
         ));
     }
 
-    let global_statements_base = stacked_pcs_global_statements(
-        parsed_commitment.num_variables,
-        log_memory,
-        bytecode.log_size(),
-        bytecode.ending_pc(),
-        previous_statements,
-        &table_n_vars,
-        &committed_statements,
-    );
+    let global = |previous, committed: &CommittedStatements| {
+        stacked_pcs_global_statements(
+            parsed_commitment.num_variables,
+            log_memory,
+            bytecode.log_size(),
+            bytecode.ending_pc(),
+            previous,
+            &table_n_vars,
+            committed,
+        )
+    };
+    let pad_claim = if let (Some(logup_forms), Some(air_forms)) = (&logup_forms, &air_forms) {
+        let previous = previous_statements.clone();
+        #[rustfmt::skip]
+        let corrections = zk_statement_corrections(logup_forms, air_forms, &sumcheck_air_point, &table_n_vars, previous, global);
+        let (covector, target) = zkv.finish();
+        debug_assert_eq!(covector.len(), zk_pad_layout(log_memory, bytecode.log_size(), &table_n_vars)[2]);
+        let first_cell = (1 << parsed_commitment.num_variables) - pad_cells;
+        Some(PadClaim { first_cell, zeta: pad_zeta, covector, target, corrections })
+    } else {
+        None
+    };
+    let global_statements_base = global(previous_statements, &committed_statements);
 
     // sanity check (not necessary for soundness)
     let num_whir_statements = global_statements_base.iter().map(|s| s.values.len()).sum::<usize>();
@@ -471,7 +505,16 @@ fn verify_execution_inner(
     );
 
     let whir = WhirConfig::new(&whir_config, parsed_commitment.num_variables);
-    if let (Some(mut input), Some(secondary_commitment)) = (two_commitment_input, secondary_commitment) {
+    let mut zk_pad_weights = vec![];
+    if zk_whir {
+        let n_vars = parsed_commitment.num_variables;
+        let point = zk_whir_config(&whir_config, n_vars)
+            .map_err(|_| ProofError::InvalidProof)?
+            .verify(&mut verifier_state, &parsed_commitment.root, global_statements_base, pad_claim.as_ref())?;
+        if let Some(pads) = &pad_claim {
+            zk_pad_weights = pads.weights_at(&point, pads.covector.len().next_multiple_of(ZK_PAD_WEIGHTS_ROW));
+        }
+    } else if let (Some(mut input), Some(secondary_commitment)) = (two_commitment_input, secondary_commitment) {
         let bytecode_evaluation = logup_statements
             .bytecode_evaluation
             .as_ref()
@@ -506,12 +549,13 @@ fn verify_execution_inner(
         ProofVerificationDetails {
             bytecode_evaluation: logup_statements.bytecode_evaluation.unwrap(),
             sorted_table_perm,
+            zk_pad_weights,
         },
         verifier_state.into_raw_proof(),
     ))
 }
 
-fn back_loaded_table_contribution<EF: KoalaBearExtension>(
+pub(crate) fn back_loaded_table_contribution<EF: KoalaBearExtension>(
     bus_point: &[EF],
     sumcheck_air_point: &[EF],
     natural_ordering_point: &[EF],

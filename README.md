@@ -218,6 +218,63 @@ security level of each layer under the Johnson and the capacity assumption.
 - Proofs are deterministic up to the proof-of-work witnesses: a native and a wasm run of
   `demo_90_n2` gave byte-identical calldata.
 
+### Zero-knowledge application layer (an unreviewed construction)
+
+`upstream_100_zk` is `upstream_100` with `"zk_whir": true` and `"zk_piop": true` on the
+application layer. The terminal node and the contracts do not change; the lift is another
+program, so `programId` is
+`0x3efe85d4dd65abf05cf3ab95bf4817be5d82f519227b8f4cc6218e8b9e0fc624`.
+
+- `zk_whir`: the aggregation's polynomial commitment is opened with hiding WHIR (eprint
+  2026/391; `leanvm/crates/whir/src/zk.rs`). Alone it is not zero knowledge: the rest of the
+  proof still sends values that depend on the witness (the round polynomials of the AIR
+  sumcheck, the layers of the LogUp GKR, the column evaluations).
+- `zk_piop` masks those (`leanvm/crates/sub_protocols/src/zk_pads.rs`): the prover puts random
+  *pads* in the last cells of the committed polynomial, runs every sumcheck on
+  `eps * summand + random polynomial` (Libra's masking), sends the values the verifier uses
+  linearly with a pad added, and opens the values of each non-linear check on a random line.
+  The verifier's checks become linear forms over the pads, combined into one claim that the
+  hiding opening proves with the evaluation claims.
+
+The lift verifies both in the guest (`zkdsl_implem/zk_whir.py`, `zk_piop.py`). The guest
+cannot hold forms over a thousand pads, so it takes as a hint what each pad weighs in the
+opened covector at the opening's point, computes with those weights in place of the pads, and
+checks the hint once it has drawn the point.
+
+**What this gives, and what it does not.** With both flags, two application proofs of one
+statement share only the five public sizes they start with
+(`lean_prover/tests/zk_whir_execution.rs`), and the lift and the terminal node see nothing but
+that proof. Still:
+
+- The masking is this repository's own composition of known techniques. It has had no outside
+  review, and its soundness and zero-knowledge arguments are the comments in `zk_pads.rs`,
+  not a written proof. Do not put value behind it before someone else has checked it.
+- The soundness analysis of hiding WHIR is the reference implementation's and was not
+  re-derived here (query counts are recomputed for the rate the blinding leaves; see the
+  module's header). The layout of the mask codes (one domain, shared trees, one combined spot
+  check) and the last sumcheck on the revealed message differ from the paper and are argued
+  in the code only.
+- Public by design: the table heights (pad them with `min_table_logs`), the public input, and
+  the program.
+- Whoever runs the application prover sees the witness. This page's backend proves all three
+  layers, so here that is the server. The application layer alone fits a browser: the wasm
+  build proves it in 2.1 s on 8 threads in Node (0.65 GiB at peak). The lift of a hiding
+  proof does not fit wasm32, so a private deployment proves the application layer on the
+  client and hands that proof to a server; this repository has no such split yet.
+
+4 signatures, natively:
+
+| | `upstream_100` | `zk_whir` alone | `upstream_100_zk` |
+|---|---|---|---|
+| application proof | 141,418 B | 305,721 B | 315,244 B |
+| lift: bytecode | 116,574 | 125,046 | 74,857 |
+| lift: cycles, tables, stacked size | 83,134, `[17, 15, 13]`, 2^23 | 156,116, `[18, 17, 14]`, 2^24 | 176,489, `[18, 17, 14]`, 2^24 |
+| lift: time, peak memory | 6.4 s, 4.0 GiB | 7.5 s, 7.1 GiB | 7.5 s, 6.2 GiB |
+| calldata | 100,772 B | 101,092 B | 101,892 B |
+
+The lift's bytecode shrinks because a program that reads masked proofs leaves the plain
+verifier out (`PLAIN_PIOP_ONLY_PLACEHOLDER` in `recursion.py`).
+
 ### Changes to leanVM
 
 `leanvm/` is [Client-Side-Proving/leanVM](https://github.com/Client-Side-Proving/leanVM) at
@@ -233,6 +290,9 @@ security level of each layer under the Johnson and the capacity assumption.
   (`run_worker`), `zk-alloc` (no mmap), `whir` (64-bit domain sizes), `xmss`, a timer that
   does not use `Instant`, and the simd128 field backend with its differential tests.
 - `sub_protocols`: a shift that underflowed with the scalar field packing.
+- `whir`: hiding WHIR (`zk.rs`); `sub_protocols`: masking of the proof before the opening
+  (`zk_pads.rs`); `lean_prover`: the profile flags `zk_whir` and `zk_piop`;
+  `rec_aggregation`: the guest verifiers of both, chosen when the lift is compiled.
 
 ## Origin and license
 

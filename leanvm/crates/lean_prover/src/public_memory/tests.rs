@@ -111,6 +111,8 @@ fn public_memory_proof_roundtrip_and_statement_substitution() {
         rs_domain_initial_reduction_factor: 3,
         max_num_variables_to_send_coeffs: 4,
         log_inv_rate: 1,
+        zk_whir: false,
+        zk_piop: false,
     };
     let hash = ProofHashProfile::Keccak240;
     let proof = prove_execution_with_profile_hash_and_public_memory(

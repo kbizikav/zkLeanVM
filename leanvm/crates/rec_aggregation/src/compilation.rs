@@ -2,7 +2,9 @@ use backend::*;
 use lean_compiler::{CompilationFlags, ProgramSource, compile_program_with_flags};
 use lean_prover::{
     GRINDING_BITS, MAX_NUM_VARIABLES_TO_SEND_COEFFS, RS_DOMAIN_INITIAL_REDUCTION_FACTOR, WHIR_INITIAL_FOLDING_FACTOR,
-    WHIR_SUBSEQUENT_FOLDING_FACTOR, WhirExecutionProfile, default_whir_config,
+    WHIR_SUBSEQUENT_FOLDING_FACTOR, WhirExecutionProfile, ZK_PAD_VARS, ZK_PAD_WEIGHTS_ROW, ZK_WHIR_ELL,
+    default_whir_config, zk_pad_cells, zk_pad_layout, zk_piop_mode_observation, zk_whir_config,
+    zk_whir_mode_observation,
 };
 use lean_vm::*;
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -176,6 +178,43 @@ fn build_replacements_for_dimension(
     });
 
     let mut replacements = BTreeMap::new();
+    // A masked child proof is read by zk_recursion (zk_piop.py), which the lift calls; the plain
+    // verifier, inlined nowhere, then stays out of the program.
+    let zk_piop = profile.is_some_and(|profile| profile.zk_piop);
+    replacements.extend(zk_piop_replacements(None));
+    replacements.insert(
+        "PLAIN_PIOP_ONLY_PLACEHOLDER".to_string(),
+        if zk_piop { "@inline" } else { "" }.to_string(),
+    );
+    replacements.insert(
+        "LIFT_RECURSION_PLACEHOLDER".to_string(),
+        if zk_piop {
+            "zk_recursion(application_digest, child_cap, ZK_N_PADS)"
+        } else {
+            "recursion(application_digest, child_cap)"
+        }
+        .to_string(),
+    );
+    let zk = profile.filter(|profile| profile.zk_whir).map(|profile| {
+        let n_vars = child_num_variables.expect("the hiding opening is compiled for one child dimension");
+        zk_whir_config(&profile.whir_config(), n_vars).expect("validated with the child dimension")
+    });
+    replacements.extend(zk_whir_replacements(zk.as_ref()));
+    // The compiler includes every function a program names: name only the opening in use.
+    // The plain text is the program's original one, so plain programs keep their bytecode.
+    let (commitment, open) = if zk.is_some() {
+        (
+            "fs, num_ood_at_commitment, whir_base_root, whir_base_ood_points, whir_base_ood_evals = zk_parse_commitment(fs, 1)",
+            "zk_whir_open(fs, whir_base_root, whir_sum, ZK_N_ROUNDS)",
+        )
+    } else {
+        (
+            "num_oods = get_num_oods(whir_log_inv_rate, stacked_n_vars)\n    num_ood_at_commitment = num_oods[0]\n    fs, whir_base_root, whir_base_ood_points, whir_base_ood_evals = parse_commitment(fs, num_ood_at_commitment)",
+            "whir_open(fs, stacked_n_vars, whir_log_inv_rate, whir_base_root, whir_base_ood_points, combination_randomness_powers, whir_sum)",
+        )
+    };
+    replacements.insert("WHIR_COMMITMENT_PLACEHOLDER".to_string(), commitment.to_string());
+    replacements.insert("WHIR_OPEN_PLACEHOLDER".to_string(), open.to_string());
     replacements.insert(
         "EXTENSION_SUBTRACTIONS_PLACEHOLDER".to_string(),
         usize::from(options.extension_subtractions).to_string(),
@@ -597,6 +636,129 @@ fn build_replacements_for_dimension(
     replacements
 }
 
+/// Constants of zk_whir.py: the geometry of the hiding opening of one child dimension. Without
+/// one, the verifier is unused and gets the constants of an arbitrary valid opening.
+fn zk_whir_replacements(zk: Option<&ZkWhirConfig<EF>>) -> BTreeMap<String, String> {
+    assert_eq!(ZK_WHIR_ELL, 3, "zk_whir.py reads round polynomials of degree 2");
+    let fallback;
+    let config = match zk {
+        Some(config) => config,
+        None => {
+            fallback = zk_whir_config(&WhirExecutionProfile::security_100(4).whir_config(), 24).unwrap();
+            &fallback
+        }
+    };
+    let whir = &config.whir;
+    let n_rounds = whir.n_rounds();
+    let folds: Vec<usize> = (0..=n_rounds).map(|i| whir.folding_factor.at_round(i)).collect();
+    let vars: Vec<usize> = (0..=n_rounds)
+        .map(|i| whir.num_variables - folds[..i].iter().sum::<usize>())
+        .collect();
+    let final_vars = vars[n_rounds] - folds[n_rounds];
+    let queries: Vec<usize> = whir
+        .round_parameters
+        .iter()
+        .map(|round| round.num_queries)
+        .chain([whir.final_queries])
+        .collect();
+    let oods: Vec<usize> = whir.round_parameters.iter().map(|round| round.ood_samples).collect();
+    let rounds = |f: fn(&RoundConfig<EF>) -> usize| whir.round_parameters.iter().map(f).collect::<Vec<_>>();
+    let scales: Vec<usize> = (0..=n_rounds)
+        .map(|b| {
+            let bound_later = folds[b + 1..].iter().sum::<usize>() as u64;
+            F::TWO.exp_u64(bound_later).inverse().as_canonical_u32() as usize
+        })
+        .collect();
+    // Masks in commitment order: batch 0, then each code switch's mask and the next batch.
+    let batch_offsets: Vec<usize> = (0..=n_rounds).map(|b| b + folds[..b].iter().sum::<usize>()).collect();
+    let longest_mask = (0..n_rounds).map(|r| queries[r] + oods[r]).fold(ZK_WHIR_ELL, usize::max);
+    let arrays = [
+        ("ZK_WHIR_MODE", zk_whir_mode_observation().map(|x| x.as_canonical_u32() as usize).to_vec()),
+        ("ZK_FOLDS", folds.clone()),
+        ("ZK_VARS", vars.clone()),
+        (
+            "ZK_HEIGHTS",
+            (0..=n_rounds).map(|i| vars[i] - folds[i] + whir.log_inv_rate_at(i)).collect(),
+        ),
+        (
+            "ZK_LEAF_CHUNKS",
+            (0..=n_rounds)
+                .map(|i| (if i == 0 { 1 } else { DIMENSION }) << folds[i] >> 3)
+                .collect(),
+        ),
+        ("ZK_QUERIES", queries.clone()),
+        ("ZK_OODS", oods.clone()),
+        (
+            "ZK_QUERY_GRINDING",
+            [rounds(|round| round.query_pow_bits), vec![whir.final_query_pow_bits]].concat(),
+        ),
+        (
+            "ZK_FOLD_GRINDING",
+            [vec![whir.starting_folding_pow_bits], rounds(|round| round.folding_pow_bits)].concat(),
+        ),
+        ("ZK_BATCH_OFFSETS", batch_offsets.clone()),
+        (
+            "ZK_MASK_TREE_OFFSETS",
+            (0..=n_rounds).map(|g| batch_offsets[g] - usize::from(g > 0)).collect(),
+        ),
+        (
+            "ZK_MASK_TREE_WIDTHS",
+            (0..=n_rounds).map(|g| folds[g] + usize::from(g > 0)).collect(),
+        ),
+        ("ZK_SCALES", scales),
+    ];
+    let scalars = [
+        ("ZK_WHIR", usize::from(zk.is_some())),
+        ("ZK_N_ROUNDS", n_rounds),
+        ("ZK_FINAL_VARS", final_vars),
+        ("ZK_FINAL_LEN", (1 << final_vars) + queries[n_rounds]),
+        ("ZK_MASK_QUERIES", config.mask_queries),
+        ("ZK_MASK_HEIGHT", config.mask_log_domain()),
+        ("ZK_N_MASKS", n_rounds + folds.iter().sum::<usize>()),
+        ("ZK_MASK_MAX_LEN", longest_mask + config.mask_queries),
+    ];
+    assert!(n_rounds >= 1 && folds.iter().all(|&fold| fold >= 3), "zk_whir.py reads rows of whole digests");
+    arrays
+        .into_iter()
+        .map(|(name, values)| (format!("{name}_PLACEHOLDER"), format_usize_array(&values)))
+        .chain(scalars.map(|(name, value)| (format!("{name}_PLACEHOLDER"), value.to_string())))
+        .collect()
+}
+
+/// Constants of zk_piop.py: where a masked child proof of one shape spends its pads. Without a
+/// shape the verifier is unused and gets the constants of an arbitrary one.
+fn zk_piop_replacements(shape: Option<(usize, usize, &BTreeMap<Table, usize>)>) -> BTreeMap<String, String> {
+    assert_eq!(ZK_PAD_WEIGHTS_ROW, 32, "zk_piop.py checks the pad weights in rows of 32");
+    assert_eq!(ZK_PAD_VARS, 3, "zk_piop.py samples a pad point of 3 variables");
+    let (layout, pad_cells, gkr_vars) = match shape {
+        Some((log_memory, log_bytecode, heights)) => (
+            zk_pad_layout(log_memory, log_bytecode, heights),
+            zk_pad_cells(log_memory, log_bytecode, heights),
+            compute_total_logup_log_size(log_memory, log_bytecode, &sort_tables_by_height(heights)),
+        ),
+        None => ([0, 0, 32], 32 << ZK_PAD_VARS, N_VARS_TO_SEND_GKR_COEFFS),
+    };
+    assert!(pad_cells >= ZK_PAD_WEIGHTS_ROW << ZK_PAD_VARS);
+    let air_evals: Vec<usize> = ALL_TABLES.iter().map(|t| t.n_columns() + t.n_shift_columns()).collect();
+    let air_eval_offsets: Vec<usize> = (0..N_TABLES).map(|t| air_evals[..t].iter().sum()).collect();
+    let mode: Vec<usize> = zk_piop_mode_observation().map(|x| x.as_canonical_u32() as usize).to_vec();
+    let scalars = [
+        ("ZK_PAD_LOG_SLOTS", pad_cells.ilog2() as usize - ZK_PAD_VARS),
+        ("ZK_PAD_SEALS", layout[0]),
+        ("ZK_PAD_AIR", layout[1]),
+        ("ZK_N_PADS", layout[2]),
+        // per GKR layer its sumcheck and its check; the top layer, the two LogUp claims, and
+        // the AIR sumcheck with its check
+        ("ZK_N_RELATIONS", 2 * (gkr_vars - N_VARS_TO_SEND_GKR_COEFFS) + 5),
+        ("ZK_AIR_EVALS", air_evals.iter().sum()),
+    ];
+    [("ZK_PIOP_MODE", mode), ("ZK_AIR_EVAL_OFFSETS", air_eval_offsets)]
+        .into_iter()
+        .map(|(name, values)| (format!("{name}_PLACEHOLDER"), format_usize_array(&values)))
+        .chain(scalars.map(|(name, value)| (format!("{name}_PLACEHOLDER"), value.to_string())))
+        .collect()
+}
+
 fn format_usize_array(values: &[usize]) -> String {
     format!(
         "[{}]",
@@ -675,7 +837,13 @@ impl RecursiveChildShape {
             gkr_active_len += rows * (one_bus_count + 1);
             stacked_active_len += rows * table.n_columns();
         }
-        let stacked_n_vars = log2_ceil_usize(stacked_active_len);
+        // a masked proof keeps its pads in the last cells
+        let pad_cells = if profile.zk_piop {
+            zk_pad_cells(self.log_memory, inner_bytecode.log_size(), &table_dimensions)
+        } else {
+            0
+        };
+        let stacked_n_vars = log2_ceil_usize(stacked_active_len + pad_cells);
         profile
             .validate_for_n_vars(stacked_n_vars)
             .expect("fixed child shape has invalid WHIR geometry");
@@ -687,6 +855,10 @@ impl RecursiveChildShape {
         );
 
         let mut replacements = BTreeMap::new();
+        if profile.zk_piop {
+            let shape = (self.log_memory, inner_bytecode.log_size(), &table_dimensions);
+            replacements.extend(zk_piop_replacements(Some(shape)));
+        }
         for (key, value) in [
             ("FIXED_CHILD_SHAPE_PLACEHOLDER", 1),
             ("FIXED_WHIR_LOG_INV_RATE_PLACEHOLDER", profile.log_inv_rate),
@@ -762,6 +934,10 @@ pub(crate) fn compile_recursive_entry_for_dimension(
     options: RecursiveVerifierOptions,
     child_num_variables: Option<usize>,
 ) -> Bytecode {
+    assert!(
+        entry == "lift_execution.py" || profile.is_none_or(|profile| !profile.zk_piop),
+        "only the lift reads a masked proof"
+    );
     let bytecode_zero_eval = inner_bytecode.instructions_multilinear()[0];
     let mut replacements = build_replacements_for_dimension(
         inner_bytecode.log_size(),
@@ -1208,6 +1384,8 @@ fn fixed_dimension_limits_generated_whir_geometry() {
         rs_domain_initial_reduction_factor: 1,
         max_num_variables_to_send_coeffs: 3,
         log_inv_rate: 4,
+        zk_whir: false,
+        zk_piop: false,
     };
     let replacements = build_replacements_for_dimension(
         18,
@@ -1252,6 +1430,8 @@ fn explicit_dimension_dispatch_rejects_derived_grinding_above_budget() {
         rs_domain_initial_reduction_factor: 1,
         max_num_variables_to_send_coeffs: 2,
         log_inv_rate: 1,
+        zk_whir: false,
+        zk_piop: false,
     };
     assert!(profile.validate_for_n_vars(18).is_ok());
     assert!(profile.validate_for_n_vars(26).is_err());

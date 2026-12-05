@@ -1,5 +1,6 @@
 from snark_lib import *
 from whir import *
+from zk_whir import *
 from hashing import *
 
 N_TABLES = N_TABLES_PLACEHOLDER
@@ -62,12 +63,20 @@ FIXED_STACKED_TABLE_BASE_OFFSETS = FIXED_STACKED_TABLE_BASE_OFFSETS_PLACEHOLDER
 FIXED_GKR_ACTIVE_LEN = FIXED_GKR_ACTIVE_LEN_PLACEHOLDER
 
 
+# A program that reads masked proofs (zk_piop.py) inlines this function, which it never calls.
+PLAIN_PIOP_ONLY_PLACEHOLDER
 def recursion(inner_public_memory, initial_fiat_shamir_cap):
     proof_transcript_size_buf = Array(1)
     hint_witness("proof_transcript_size", proof_transcript_size_buf)
     proof_transcript = Array(proof_transcript_size_buf[0])
     hint_witness("proof_transcript", proof_transcript)
     fs: Mut = fs_new(proof_transcript, initial_fiat_shamir_cap)
+    if ZK_WHIR == 1:
+        # compiled for one child dimension only (the compiler refuses otherwise)
+        zk_mode = Array(DIGEST_LEN)
+        for i in unroll(0, DIGEST_LEN):
+            zk_mode[i] = ZK_WHIR_MODE[i]
+        fs = fs_observe_chunks(fs, zk_mode, 1)
 
     fs = fs_observe(fs, inner_public_memory, PUB_INPUT_SIZE)  # observe public input (the data digest)
 
@@ -166,9 +175,8 @@ def recursion(inner_public_memory, initial_fiat_shamir_cap):
             gkr_cumul += n_rows * n_buses_per_table[ti]
             stacked_cumul += n_rows * n_cols_per_table[ti]
 
-    num_oods = get_num_oods(whir_log_inv_rate, stacked_n_vars)
-    num_ood_at_commitment = num_oods[0]
-    fs, whir_base_root, whir_base_ood_points, whir_base_ood_evals = parse_commitment(fs, num_ood_at_commitment)
+    # The plain commitment (a root and out-of-domain answers), or the hiding one (a root).
+    WHIR_COMMITMENT_PLACEHOLDER
 
     fs, logup_gamma = fs_sample_ef(fs)
 
@@ -421,7 +429,11 @@ def recursion(inner_public_memory, initial_fiat_shamir_cap):
         combination_randomness_gen, num_ood_at_commitment + TOTAL_WHIR_STATEMENTS
     )
     whir_sum: Mut = Array(DIM)
-    dot_product_ee_dynamic(whir_base_ood_evals, combination_randomness_powers, whir_sum, num_ood_at_commitment)
+    if ZK_WHIR == 1:
+        for i in unroll(0, DIM):
+            whir_sum[i] = 0
+    else:
+        dot_product_ee_dynamic(whir_base_ood_evals, combination_randomness_powers, whir_sum, num_ood_at_commitment)
     curr_randomness: Mut = combination_randomness_powers + num_ood_at_commitment * DIM
 
     whir_sum = add_extension_ret(mul_extension_ret(value_memory, curr_randomness), whir_sum)
@@ -467,15 +479,9 @@ def recursion(inner_public_memory, initial_fiat_shamir_cap):
     eval_weights: Mut
     final_value: Mut
     end_sum: Mut
-    fs, folding_randomness_global, eval_weights, final_value, end_sum = whir_open(
-        fs,
-        stacked_n_vars,
-        whir_log_inv_rate,
-        whir_base_root,
-        whir_base_ood_points,
-        combination_randomness_powers,
-        whir_sum,
-    )
+    # whir_open or zk_whir_open: the compiler includes every function a program names, so the
+    # one that is not used must not be named.
+    fs, folding_randomness_global, eval_weights, final_value, end_sum = WHIR_OPEN_PLACEHOLDER
 
     curr_randomness = combination_randomness_powers + num_ood_at_commitment * DIM
 
@@ -659,6 +665,7 @@ def fingerprint_n(domsep, data_evals, n, logup_beta_eq_poly):
     return res
 
 
+PLAIN_PIOP_ONLY_PLACEHOLDER
 def verify_gkr_quotient(prev_fs, n_vars):
     fs: Mut = prev_fs
     fs, nums = fs_receive_ef_inlined(fs, LOGUP_GKR_N_COEFFS_SENT)
@@ -706,6 +713,7 @@ def verify_gkr_quotient(prev_fs, n_vars):
     )
 
 
+PLAIN_PIOP_ONLY_PLACEHOLDER
 def verify_gkr_quotient_step(prev_fs, n_vars, point, claim_num, claim_den):
     fs: Mut = prev_fs
     fs = fs_duplex(fs)
