@@ -1,6 +1,12 @@
 //! XMSS aggregation -> lift -> terminal binary node (Keccak, grouped LogUp), with native
 //! verification of every layer, and the export the Solidity verifier takes.
 mod export;
+#[cfg(target_arch = "wasm32")]
+mod thread_cache;
+
+#[cfg(target_arch = "wasm32")]
+#[global_allocator]
+static ALLOCATOR: thread_cache::ThreadCache = thread_cache::ThreadCache;
 
 use backend::{Air, PrimeField32, RawProof, WhirConfig};
 use lean_prover::{WhirExecutionProfile, prove_execution::ExecutionProof, verify_execution::verify_execution_with_profile};

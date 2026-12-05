@@ -103,6 +103,10 @@ decide the contract, so one deployment serves one profile. `[13, 8, 11]` fits up
 | `upstream_100` | 100 bit | 1/64 | 98,340 B | 7,746,555 | no: 2 GiB allocations |
 | `demo_90_n2` | 90 bit | 1/4 | 148,612 B | 10,101,450 | yes, but over the 128 KB transaction size limit of geth |
 | `demo_90_n3` | 90 bit | 1/8 | 118,340 B | 8,717,741 | yes |
+| `demo_90_n3_g24` | 90 bit | 1/8 | 125,476 B | 9,015,375 | yes |
+
+`demo_90_n3_g24` lowers the terminal node's proof-of-work from 28 to 24 bits and pays with a
+few more queries: 16 times less searching, but calldata 5.6 KB below the transaction size limit.
 
 Constraints behind this: wasm32 addresses 4 GiB; a transaction must stay under 128 KB and
 2^24 gas; the terminal verifier needs the programs to have sizes 2^18, 2^17, 2^17.
@@ -114,8 +118,12 @@ The wasm rows ran in Node on 12 threads, without a GPU, and peak at 3.2 GiB of m
 | | setup | aggregate | lift | terminal node | total |
 |---|---|---|---|---|---|
 | native | 3 | 0.7 | 5 | 13 to 17 | about 25 |
-| wasm, threads and simd128 | 3 | 1.9 | 12 | 78 | 102 |
-| wasm, threads only, before the faster proof-of-work search | 3 | 6 | 64 to 95 | 250 | 361 |
+| wasm | 3 | 1.9 | 12 | about 40 | about 60 |
+| wasm, `demo_90_n3_g24` | 3 | 1.9 | 12 | 3 | 24 |
+
+The terminal node at 28 bits is almost all proof-of-work, so its time varies with the load on
+the machine. `cargo run --release --example conjectured -- <profile> 21 23 23` prints the
+security level of each layer under the Johnson and the capacity assumption.
 
 ### What runs where
 
@@ -123,6 +131,8 @@ The wasm rows ran in Node on 12 threads, without a GPU, and peak at 3.2 GiB of m
   one worker per thread on a shared memory (`pool_worker`). The page must be cross-origin
   isolated (`web/serve.mjs` sets the headers).
 - SIMD: `leanvm/crates/backend/koala-bear` has a 4-lane simd128 backend next to NEON and AVX.
+- Allocator: std's wasm allocator is one spin lock, which cost the terminal node 45 of its
+  49 seconds; `src/thread_cache.rs` keeps small freed blocks per thread.
 - WebGPU: the terminal node spends much of its time on Keccak proof-of-work (four searches of
   about 2^28 hashes). `web/gpu-grind.js` runs them in a compute shader; the prover checks each
   answer and falls back to the CPU. The shader passes naga's validation and its CPU
