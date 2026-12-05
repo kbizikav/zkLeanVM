@@ -21,18 +21,20 @@
   <body>
     <h1>XMSS aggregation in the browser</h1>
     <p>
-      Signs one message with several XMSS keys, proves in this tab (leanVM compiled to WebAssembly) that every
-      signature is valid, and sends the proof to a verifier contract on Sepolia. The transaction is signed here,
+      Signs one message with several XMSS keys, proves that every signature is valid, and sends the proof to a
+      verifier contract on Sepolia. The server proves at 100 bits of security with its native prover; this tab
+      can prove at 90 bits (leanVM compiled to WebAssembly, within 4 GiB). The transaction is signed here,
       with a key this page made and keeps in the browser: wallets refuse a request of this size. Use it for
       testnet funds only.
     </p>
     <label>Signatures (1 to 8) <input id="count" type="number" min="1" max="8" value="4" /></label>
-    <label>Threads <input id="threads" type="number" min="1" /></label>
+    <label>Threads, when proving in this tab <input id="threads" type="number" min="1" /></label>
     <label>Verifier contract on Sepolia <input id="verifier" placeholder="0x…" spellcheck="false" /></label>
     <label>Sepolia RPC endpoint <input id="rpc" placeholder="https://…" spellcheck="false" /></label>
     <label>Sender key <input id="key" type="password" spellcheck="false" autocomplete="off" /></label>
     <p>Sender to fund with Sepolia ETH: <code id="sender"></code> <span id="balance"></span></p>
-    <button id="prove">Prove</button>
+    <button id="remote">Prove on the server (100 bit)</button>
+    <button id="prove">Prove in this tab (90 bit)</button>
     <button id="send" disabled>Send to Sepolia</button>
     <pre id="log" aria-live="polite"></pre>
     <script type="module" src="main.js"></script>

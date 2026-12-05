@@ -6,7 +6,7 @@ const PROFILES = "../profiles/demo_90_n3.json";
 const SEPOLIA = 11155111n;
 // TerminalDemo.submit(Program, Proof); the prover's calldata is for verify, same arguments.
 const SUBMIT = [0x2d, 0x2d, 0x7e, 0x23];
-const GAS = 12_000_000n; // submit needs about 9.0M to 9.3M
+const GAS = 12_000_000n; // submit needs 7.9M (server, 100 bit) to 9.3M (this tab, 90 bit)
 const TIP = 50_000_000n; // priority fee per gas, in wei (0.05 gwei): raise it if transactions wait
 const $ = (id) => document.getElementById(id);
 const log = (line) => ($("log").textContent += line + "\n");
@@ -44,14 +44,49 @@ const compiled = WebAssembly.compileStreaming(fetch("../pkg/xmss_terminal_bg.was
 const grinder = createGrinder().catch(() => null);
 let workers = [];
 let calldata;
+/** Clears the log and returns a logger that stamps the time since now. */
+const started = () => {
+  $("prove").disabled = $("remote").disabled = $("send").disabled = true;
+  $("log").textContent = "";
+  const begin = performance.now();
+  return (line) => log(`[${((performance.now() - begin) / 1000).toFixed(1)}s] ${line}`);
+};
+const ready = (stamp, bytes) => {
+  calldata = bytes;
+  stamp(`proof ready: ${calldata.length} bytes of calldata`);
+  $("prove").disabled = $("remote").disabled = $("send").disabled = false;
+};
+
+// The server's native prover: 100 bits at a terminal rate of 1/64, which needs 11 GiB.
+$("remote").onclick = async () => {
+  const stamp = started();
+  try {
+    const response = await fetch(`/prove?count=${Number($("count").value)}`, { method: "POST" });
+    if (!response.ok) throw new Error(await response.text());
+    const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+    let proof;
+    for (let pending = ""; ; ) {
+      const { value, done } = await reader.read();
+      const lines = (pending + (value ?? "")).split("\n");
+      pending = lines.pop();
+      for (const line of lines) {
+        if (line.startsWith("calldata 0x")) proof = Uint8Array.from(line.slice(11).match(/../g), (pair) => parseInt(pair, 16));
+        else stamp(line);
+      }
+      if (done) break;
+    }
+    if (!proof) throw new Error("the server sent no proof");
+    ready(stamp, proof);
+  } catch (error) {
+    stamp(`failed: ${error.message}`);
+    $("prove").disabled = $("remote").disabled = false;
+  }
+};
 
 $("prove").onclick = async () => {
   if (!crossOriginIsolated) return log("This page is not cross-origin isolated: serve it with web/serve.mjs.");
-  $("prove").disabled = $("send").disabled = true;
-  $("log").textContent = "";
+  const stamp = started();
   workers.forEach((worker) => worker.terminate());
-  const begin = performance.now();
-  const stamp = (line) => log(`[${((performance.now() - begin) / 1000).toFixed(1)}s] ${line}`);
 
   const [module, profiles, grind] = await Promise.all([compiled, fetch(PROFILES).then((r) => r.text()), grinder]);
   // A fresh memory per run; every worker instantiates the module on it.
@@ -73,13 +108,11 @@ $("prove").onclick = async () => {
   workers.push(prover);
   prover.onerror = (event) => {
     stamp(`failed: ${event.message}`);
-    $("prove").disabled = false;
+    $("prove").disabled = $("remote").disabled = false;
   };
   prover.onmessage = ({ data }) => {
     if (data.log) return stamp(data.log);
-    calldata = data.calldata;
-    stamp(`proof ready: ${calldata.length} bytes of calldata`);
-    $("prove").disabled = $("send").disabled = false;
+    ready(stamp, data.calldata);
   };
 };
 

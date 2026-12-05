@@ -111,11 +111,17 @@ cargo run --release -- 4 profiles/demo_90_n3.json ../verifier   # native: also w
 node run-node.mjs 4 profiles/demo_90_n3.json 8 [dir]  # the wasm prover on 8 threads, as in a browser
 node web/gpu-grind.test.mjs                           # grinding protocol, on a CPU copy of the shader
 node web/send.test.mjs                                # transaction signing, against a local anvil
-node web/serve.mjs                                    # the demo page, http://127.0.0.1:8080/web/
+node web/serve.mjs                                    # the demo page and its prover, http://127.0.0.1:8080/web/
 ```
 
-The page (`web/`) proves in the tab and sends the program and the proof to
-`TerminalDemo.submit` on Sepolia. It signs the transaction itself (`web/send.js`) with a key
+The page (`web/`) gets a proof and sends the program and the proof to `TerminalDemo.submit` on
+Sepolia. The proof comes from the server by default: `POST /prove?count=N` on `web/serve.mjs`
+runs the native prover (`cargo build --release` first) under `upstream_100`, 100 bits at a
+terminal rate of 1/64, and streams its log and then the calldata. That takes 28 seconds and
+10.8 GiB for 8 signatures on a 14-core Apple Silicon machine, one proof at a time; the prover
+signs the demo message itself, so nothing secret crosses. The tab can prove instead, at 90 bits
+(`demo_90_n3`). None of the three layers is zero knowledge: a proof may leak parts of the
+signatures it was made from, which are public here. The page signs the transaction itself (`web/send.js`) with a key
 it makes and keeps in the browser, to be funded with a little Sepolia ETH, and hands it to an
 RPC endpoint that allows cross-origin requests. A browser wallet is not an option: MetaMask
 answers a request of this size, 250 KB of hex, with "Request too large". The contract is the
@@ -155,19 +161,28 @@ A profile (`prover/profiles/*.json`) fixes the WHIR parameters of the three laye
 heights the aggregation is padded to (`min_table_logs`). Together with the programs these
 decide the program a proof is checked against. `[13, 8, 11]` fits up to 8 signatures.
 
-The first two rows were measured with one contract that had the program compiled in, before
-the split; there the calldata is the proof alone. The last two are `verify(program, proof)` on
+The `demo_90_n2` row was measured with one contract that had the program compiled in, before
+the split; there the calldata is the proof alone. The others are `verify(program, proof)` on
 the four contracts.
 
 | profile | security | terminal rate | calldata | transaction gas | fits a browser |
 |---|---|---|---|---|---|
-| `upstream_100` | 100 bit | 1/64 | 98,340 B | 7,746,555 | no: 2 GiB allocations |
+| `upstream_100` | 100 bit | 1/64 | 100,772 B | 7,930,807 | no: 10.8 GiB at peak; the page's server proves with it |
 | `demo_90_n2` | 90 bit | 1/4 | 148,612 B | 10,101,450 | yes, but over the 128 KB transaction size limit of geth |
 | `demo_90_n3` | 90 bit | 1/8 | 121,252 B | 8,931,704 | yes |
 | `demo_90_n3_g24` | 90 bit | 1/8 | 128,388 B | 9,234,390 | yes |
 
 `demo_90_n3_g24` lowers the terminal node's proof-of-work from 28 to 24 bits and pays with a
 few more queries: 16 times less searching, but calldata 2.7 KB below the transaction size limit.
+
+"100 bit" is the parameter each layer's WHIR queries are derived from, under the Johnson bound
+and counting the proof-of-work. For these parameters `leanvm/SECURITY_ACCOUNTING.md` computes a
+composed error of 2^-96.4 over a chain that also holds two client proofs, which this demo does
+not have. At 100 bits the terminal rate decides whether a proof can be sent at all: 1/8 gives
+138,468 B, over the size limit (9,672,826 gas); 1/16 gives 121,668 B and 8,874,950 gas with
+5.3 GiB at peak natively; 1/64 is the row above. With `upstream_100`, `programId` is
+`0xbf970bdfa9dcfb81a9be49b3cf0beb43e1b7e6623fc01a591c6aaef0f54b6ef9` and Sepolia estimates
+8,037,020 gas for `submit`.
 
 Constraints behind this: wasm32 addresses 4 GiB; a transaction must stay under 128 KB and
 2^24 gas; the terminal verifier needs the programs to have sizes 2^18, 2^17, 2^17.
