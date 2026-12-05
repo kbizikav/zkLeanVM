@@ -474,7 +474,8 @@ pub(super) fn quotient_sumcheck_prove_reduced_initial<EF: KoalaBearExtension>(
 
     let outer_point = remaining_eq[..head_len].to_vec();
     let eq_outer: ArenaVec<EF> = eval_eq(&outer_point);
-    let active_chunks = (initial_nums.len() << (w - 1)) >> layer_chunk_log;
+    // Written so that it also holds for the scalar packing (w = 0).
+    let active_chunks = (initial_nums.len() << w) >> (layer_chunk_log + 1);
     let padding_sum = alpha * mle_of_zeros_then_ones(active_chunks, &outer_point);
 
     let eq_alpha_0 = *remaining_eq.last().unwrap();

@@ -109,7 +109,8 @@ pub struct RoundConfig<EF: Field> {
     pub log_inv_rate: usize,
     pub num_variables: usize,
     pub folding_factor: usize,
-    pub domain_size: usize,
+    /// u64: programs are compiled for domains up to 2^33, beyond a 32-bit usize.
+    pub domain_size: u64,
     pub folded_domain_gen: PF<EF>,
 }
 
@@ -196,7 +197,7 @@ where
         let mut log_inv_rate = whir_parameters.starting_log_inv_rate;
 
         let log_domain_size = num_variables + log_inv_rate;
-        let mut domain_size: usize = 1 << log_domain_size;
+        let mut domain_size: u64 = 1 << log_domain_size;
 
         let log_folded_domain_size = log_domain_size - whir_parameters.folding_factor.at_round(0);
         assert!(
@@ -512,7 +513,7 @@ impl SecurityAssumption {
                 let rho = 1. / f64::from(1 << log_inv_rate);
                 let rho_sqrt = rho.sqrt();
                 let gamma = 1. - rho_sqrt - eta;
-                let n = (1usize << (log_degree + log_inv_rate)) as f64;
+                let n = (1u64 << (log_degree + log_inv_rate)) as f64;
                 let m = (rho_sqrt / (2. * eta)).ceil().max(3.);
                 let num_1 = (2. * (m + 0.5).powi(5) + 3. * (m + 0.5) * gamma * rho) * n;
                 let den_1 = 3. * rho * rho_sqrt;

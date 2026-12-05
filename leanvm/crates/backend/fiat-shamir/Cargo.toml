@@ -10,3 +10,4 @@ symetric = { path = "../symetric", package = "symetric" }
 utils = { path = "../utils", package = "utils" }
 serde.workspace = true
 parallel.workspace = true
+keccak = "0.2" # the permutation sha3 uses, for sponge states handed to an external grinder

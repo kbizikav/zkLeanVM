@@ -15,6 +15,12 @@ pub const MADV_NOHUGEPAGE: usize = 15;
 /// # Safety
 /// Always safe to call; returns a page-aligned pointer or null on failure, and the caller owns the
 /// resulting mapping.
+#[cfg(target_arch = "wasm32")]
+pub unsafe fn mmap_anonymous(_size: usize) -> *mut u8 {
+    ptr::null_mut() // no mmap: the arena stays off and `ArenaVec` uses the system allocator
+}
+
+#[cfg(not(target_arch = "wasm32"))]
 #[inline]
 pub unsafe fn mmap_anonymous(size: usize) -> *mut u8 {
     let flags = libc::MAP_PRIVATE | libc::MAP_ANON;

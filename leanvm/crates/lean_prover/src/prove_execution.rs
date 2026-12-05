@@ -477,6 +477,7 @@ fn prove_execution_inner(
             logup_c,
             &logup_alphas,
         )?;
+        tracing::info!("total pow_grinding time: {} ms", pow_grinding_time().as_millis());
         reset_pow_grinding_time();
         return Ok(ExecutionProof {
             proof: prover_state.into_proof(),

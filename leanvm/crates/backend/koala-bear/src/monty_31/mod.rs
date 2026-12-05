@@ -13,11 +13,13 @@ pub(crate) mod utils;
 #[cfg(not(any(
     all(target_arch = "aarch64", target_feature = "neon"),
     all(target_arch = "x86_64", target_feature = "avx2",),
+    all(target_arch = "wasm32", target_feature = "simd128"),
 )))]
 pub(crate) mod no_packing;
 #[cfg(not(any(
     all(target_arch = "aarch64", target_feature = "neon"),
     all(target_arch = "x86_64", target_feature = "avx2",),
+    all(target_arch = "wasm32", target_feature = "simd128"),
 )))]
 pub use no_packing::*;
 
@@ -35,6 +37,11 @@ pub use x86_64_avx2::*;
 pub(crate) mod x86_64_avx512;
 #[cfg(all(target_arch = "x86_64", target_feature = "avx512f"))]
 pub use x86_64_avx512::*;
+
+#[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
+pub(crate) mod wasm32_simd128;
+#[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
+pub use wasm32_simd128::*;
 
 pub use data_traits::*;
 pub use monty_31::*;

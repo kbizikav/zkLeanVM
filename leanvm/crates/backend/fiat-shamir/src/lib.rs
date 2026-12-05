@@ -9,6 +9,7 @@ pub use utils::*;
 
 mod challenger;
 mod keccak_challenger;
+pub use keccak_challenger::KeccakGrindJob;
 
 mod traits;
 pub use traits::*;

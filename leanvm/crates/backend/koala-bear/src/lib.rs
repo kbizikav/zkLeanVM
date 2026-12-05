@@ -13,6 +13,8 @@ pub mod symmetric;
 
 #[cfg(test)]
 mod benchmark_poseidons;
+#[cfg(test)]
+mod packed_differential_tests;
 
 #[cfg(all(target_arch = "aarch64", target_feature = "neon"))]
 mod aarch64_neon;
@@ -22,6 +24,9 @@ mod x86_64_avx2;
 
 #[cfg(all(target_arch = "x86_64", target_feature = "avx512f"))]
 mod x86_64_avx512;
+
+#[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
+mod wasm32_simd128;
 
 pub use extension_bound::*;
 pub use koala_bear::*;
@@ -37,3 +42,6 @@ pub use x86_64_avx2::*;
 
 #[cfg(all(target_arch = "x86_64", target_feature = "avx512f"))]
 pub use x86_64_avx512::*;
+
+#[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
+pub use wasm32_simd128::*;

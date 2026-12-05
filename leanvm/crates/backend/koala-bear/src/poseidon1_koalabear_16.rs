@@ -507,7 +507,8 @@ struct Precomputed {
     // --- SIMD pre-packed constants (NEON / AVX2 / AVX512) ---
     #[cfg(any(
         all(target_arch = "aarch64", target_feature = "neon"),
-        all(target_arch = "x86_64", target_feature = "avx2")
+        all(target_arch = "x86_64", target_feature = "avx2"),
+        all(target_arch = "wasm32", target_feature = "simd128")
     ))]
     simd: SimdPrecomputed,
 }
@@ -519,11 +520,14 @@ type Rc = core::arch::aarch64::int32x4_t;
 type Rc = core::arch::x86_64::__m256i;
 #[cfg(all(target_arch = "x86_64", target_feature = "avx512f"))]
 type Rc = core::arch::x86_64::__m512i;
+#[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
+type Rc = core::arch::wasm32::v128;
 
 /// Common field parameters type used across all architectures.
 #[cfg(any(
     all(target_arch = "aarch64", target_feature = "neon"),
-    all(target_arch = "x86_64", target_feature = "avx2")
+    all(target_arch = "x86_64", target_feature = "avx2"),
+    all(target_arch = "wasm32", target_feature = "simd128")
 ))]
 type FP = crate::KoalaBearParameters;
 
@@ -534,10 +538,13 @@ type PackedKB = crate::PackedKoalaBearNeon;
 type PackedKB = crate::PackedKoalaBearAVX2;
 #[cfg(all(target_arch = "x86_64", target_feature = "avx512f"))]
 type PackedKB = crate::PackedKoalaBearAVX512;
+#[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
+type PackedKB = crate::PackedKoalaBearWasm;
 
 #[cfg(any(
     all(target_arch = "aarch64", target_feature = "neon"),
-    all(target_arch = "x86_64", target_feature = "avx2")
+    all(target_arch = "x86_64", target_feature = "avx2"),
+    all(target_arch = "wasm32", target_feature = "simd128")
 ))]
 struct SimdPrecomputed {
     /// Initial full round constants in negative form (only first 3 rounds;
@@ -564,7 +571,8 @@ struct SimdPrecomputed {
 
 #[cfg(any(
     all(target_arch = "aarch64", target_feature = "neon"),
-    all(target_arch = "x86_64", target_feature = "avx2")
+    all(target_arch = "x86_64", target_feature = "avx2"),
+    all(target_arch = "wasm32", target_feature = "simd128")
 ))]
 impl std::fmt::Debug for SimdPrecomputed {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -607,7 +615,8 @@ fn precomputed() -> &'static Precomputed {
         // --- SIMD pre-packed constants (same layout for NEON / AVX2 / AVX512) ---
         #[cfg(any(
             all(target_arch = "aarch64", target_feature = "neon"),
-            all(target_arch = "x86_64", target_feature = "avx2")
+            all(target_arch = "x86_64", target_feature = "avx2"),
+            all(target_arch = "wasm32", target_feature = "simd128")
         ))]
         let simd = {
             use crate::convert_to_vec_neg_form;
@@ -669,7 +678,8 @@ fn precomputed() -> &'static Precomputed {
             lambda_over_16,
             #[cfg(any(
                 all(target_arch = "aarch64", target_feature = "neon"),
-                all(target_arch = "x86_64", target_feature = "avx2")
+                all(target_arch = "x86_64", target_feature = "avx2"),
+                all(target_arch = "wasm32", target_feature = "simd128")
             ))]
             simd,
         }
@@ -928,7 +938,8 @@ impl Poseidon1KoalaBear16 {
     ///  - Pre-packed sparse matrix constants
     #[cfg(any(
         all(target_arch = "aarch64", target_feature = "neon"),
-        all(target_arch = "x86_64", target_feature = "avx2")
+        all(target_arch = "x86_64", target_feature = "avx2"),
+        all(target_arch = "wasm32", target_feature = "simd128")
     ))]
     #[inline(always)]
     fn permute_simd(&self, state: &mut [PackedKB; 16]) {
@@ -1038,7 +1049,8 @@ impl<R: Algebra<KoalaBear> + InjectiveMonomial<3> + Send + Sync + 'static> Permu
         // On targets with a SIMD fast path, dispatch to it when R is the arch-specific packed type.
         #[cfg(any(
             all(target_arch = "aarch64", target_feature = "neon"),
-            all(target_arch = "x86_64", target_feature = "avx2")
+            all(target_arch = "x86_64", target_feature = "avx2"),
+            all(target_arch = "wasm32", target_feature = "simd128")
         ))]
         {
             if std::any::TypeId::of::<R>() == std::any::TypeId::of::<PackedKB>() {

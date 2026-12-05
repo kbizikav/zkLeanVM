@@ -36,6 +36,11 @@ pub struct Proof<F> {
 }
 
 impl<F: Field> Proof<F> {
+    /// The pruned Merkle multiproofs, one per opened commitment, in transcript order.
+    pub fn merkle_paths(&self) -> &[PrunedMerklePaths<F, F>] {
+        &self.merkle_paths
+    }
+
     pub fn proof_size_fe(&self) -> usize {
         let merkle_size: usize = self
             .merkle_paths

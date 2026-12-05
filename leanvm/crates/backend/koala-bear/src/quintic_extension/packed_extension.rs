@@ -153,6 +153,9 @@ impl_packed_ext_scalar_ops!(crate::PackedKoalaBearAVX2);
 #[cfg(all(target_arch = "x86_64", target_feature = "avx512f"))]
 impl_packed_ext_scalar_ops!(crate::PackedKoalaBearAVX512);
 
+#[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
+impl_packed_ext_scalar_ops!(crate::PackedKoalaBearWasm);
+
 impl<F, PF> PrimeCharacteristicRing for PackedQuinticExtensionField<F, PF>
 where
     F: QuinticExtendable,

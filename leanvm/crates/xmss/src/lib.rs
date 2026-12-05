@@ -111,7 +111,7 @@ pub(crate) fn poseidon_prf(domain: u32, seed: &[u8; 32], indices: [usize; 2]) ->
     input[9] = F::from_usize(high_bits);
 
     for (i, &idx) in indices.iter().enumerate() {
-        assert!(idx < 1 << 60);
+        assert!((idx as u64) < 1 << 60);
         input[10 + 2 * i] = F::from_usize(idx & mask);
         input[11 + 2 * i] = F::from_usize(idx >> 30);
     }

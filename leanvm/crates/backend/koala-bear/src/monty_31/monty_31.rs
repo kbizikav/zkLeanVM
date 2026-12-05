@@ -377,10 +377,13 @@ impl<FP: FieldParameters> Field for MontyField31<FP> {
     type Packing = crate::PackedMontyField31AVX2<FP>;
     #[cfg(all(target_arch = "x86_64", target_feature = "avx512f"))]
     type Packing = crate::PackedMontyField31AVX512<FP>;
+    #[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
+    type Packing = crate::PackedMontyField31Wasm<FP>;
     #[cfg(not(any(
         all(target_arch = "aarch64", target_feature = "neon"),
         all(target_arch = "x86_64", target_feature = "avx2", not(target_feature = "avx512f")),
         all(target_arch = "x86_64", target_feature = "avx512f"),
+        all(target_arch = "wasm32", target_feature = "simd128"),
     )))]
     type Packing = Self;
 

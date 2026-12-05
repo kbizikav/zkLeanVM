@@ -1,7 +1,8 @@
 use crate::error::AggregationError;
 use backend::*;
 use lean_prover::fiat_shamir_domain_sep;
-use lean_prover::prove_execution::{ExecutionProof, prove_execution};
+use lean_prover::WhirExecutionProfile;
+use lean_prover::prove_execution::{ExecutionProof, prove_execution, prove_execution_with_profile};
 use lean_vm::*;
 use tracing::instrument;
 use xmss::CHAIN_LENGTH;
@@ -150,6 +151,11 @@ impl SingleMessageInfo {
         flatten_bytecode_claim(&self.core.bytecode_claim)
     }
 
+    /// The public input of the aggregation proof: the hash of everything the proof attests.
+    pub fn public_input(&self) -> [F; DIGEST_LEN] {
+        poseidon_hash_slice(&self.build_input_data())
+    }
+
     pub(crate) fn build_input_data(&self) -> Vec<F> {
         let tweak_table = compute_tweak_table(self.core.slot);
         let tweaks_hash = poseidon_hash_slice(&tweak_table);
@@ -275,6 +281,28 @@ pub fn aggregate_single_message_signatures(
         slot,
         log_inv_rate,
         BTreeMap::new(),
+        None,
+    )
+}
+
+/// Aggregate raw XMSS signatures under an explicit WHIR profile, so that the proof can be
+/// lifted (`lift_execution_proof_with_profiles`) and wrapped into a terminal proof.
+/// `min_table_log_n_rows` pads tables, to give different signature counts one proof shape.
+pub fn aggregate_raw_xmss_with_profile(
+    raw_xmss: Vec<(XmssPublicKey, XmssSignature)>,
+    message: [u8; MESSAGE_LEN_BYTES],
+    slot: u32,
+    profile: &WhirExecutionProfile,
+    min_table_log_n_rows: BTreeMap<Table, usize>,
+) -> Result<SingleMessageAggregateSignature, AggregationError> {
+    aggregate_single_message_signatures_with_min_padding(
+        &[],
+        raw_xmss,
+        message,
+        slot,
+        profile.log_inv_rate,
+        min_table_log_n_rows,
+        Some(profile),
     )
 }
 
@@ -285,6 +313,7 @@ pub(crate) fn aggregate_single_message_signatures_with_min_padding(
     slot: u32,
     log_inv_rate: usize,
     min_table_log_n_rows: BTreeMap<Table, usize>,
+    profile: Option<&WhirExecutionProfile>,
 ) -> Result<SingleMessageAggregateSignature, AggregationError> {
     let _phase = enter_phase();
     if children.len() > MAX_RECURSIONS {
@@ -495,7 +524,10 @@ pub(crate) fn aggregate_single_message_signatures_with_min_padding(
         hints,
         min_table_log_n_rows,
     };
-    let proof = prove_execution(bytecode, &public_input, &witness, &whir_config, false)?;
+    let proof = match profile {
+        Some(profile) => prove_execution_with_profile(bytecode, &public_input, &witness, profile, false)?,
+        None => prove_execution(bytecode, &public_input, &witness, &whir_config, false)?,
+    };
 
     Ok(SingleMessageAggregateSignature {
         info: SingleMessageInfo {
@@ -555,6 +587,7 @@ mod tests {
             slot,
             log_inv_rate,
             min_padding,
+            None,
         )
         .unwrap();
         verify_single_message_aggregate(&inner).unwrap();

@@ -506,7 +506,7 @@ where
         verifier_state.check_pow_grinding(params.query_pow_bits)?;
 
         let stir_challenges_indexes = get_challenge_stir_queries(
-            params.domain_size >> params.folding_factor,
+            (params.domain_size >> params.folding_factor) as usize,
             params.num_queries,
             verifier_state,
         );
@@ -515,7 +515,7 @@ where
         // dbg!(verifier_state.challenger().state());
 
         let dimensions = [Dimensions {
-            height: params.domain_size >> params.folding_factor,
+            height: (params.domain_size >> params.folding_factor) as usize,
             width: 1 << params.folding_factor,
         }];
         let answers = self.verify_merkle_proof::<F>(
@@ -566,12 +566,12 @@ where
         }
         verifier_state.check_pow_grinding(params.query_pow_bits)?;
         let indexes = get_challenge_stir_queries(
-            params.domain_size >> params.folding_factor,
+            (params.domain_size >> params.folding_factor) as usize,
             params.num_queries,
             verifier_state,
         );
         let dimensions = [Dimensions {
-            height: params.domain_size >> params.folding_factor,
+            height: (params.domain_size >> params.folding_factor) as usize,
             width: 1 << params.folding_factor,
         }];
         let mut folds = vec![EF::ZERO; indexes.len()];

@@ -25,7 +25,10 @@ macro_rules! arena_vec {
     ($($x:expr),+ $(,)?) => { $crate::ArenaVec::from_iter([$($x),+]) };
 }
 
+#[cfg(target_pointer_width = "64")]
 const SLAB_SIZE: usize = 8 << 30; // 8 GiB; per-thread soft cap, overflow falls back to System
+#[cfg(not(target_pointer_width = "64"))]
+const SLAB_SIZE: usize = 0; // the arena is never enabled on 32-bit targets
 const SLACK: usize = 4; // extra slabs for non-pool threads that allocate in a phase
 
 fn max_threads() -> usize {
@@ -85,7 +88,10 @@ pub fn enable_arena() {
         // Disable mmap for large allocations, routing everything through the heap instead
         libc::mallopt(libc::M_MMAP_MAX, 0);
     }
-    ARENA_ENGAGED.store(true, Ordering::Release);
+    // Without mmap (wasm32) the arena stays off.
+    if cfg!(not(target_arch = "wasm32")) {
+        ARENA_ENGAGED.store(true, Ordering::Release);
+    }
 }
 
 /// Activate the arena and reset every thread's slab (overwriting the previous phase). No-op until

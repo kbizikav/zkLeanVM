@@ -32,10 +32,14 @@ pub trait PackedMontyParameters: crate::MontyParametersAVX2 + MontyParameters {}
 #[cfg(all(target_arch = "x86_64", target_feature = "avx512f"))]
 /// PackedMontyParameters contains constants needed for MONTY operations for packings of Monty31 fields.
 pub trait PackedMontyParameters: crate::MontyParametersAVX512 + MontyParameters {}
+#[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
+/// PackedMontyParameters contains constants needed for MONTY operations for packings of Monty31 fields.
+pub trait PackedMontyParameters: crate::MontyParametersWasm + MontyParameters {}
 #[cfg(not(any(
     all(target_arch = "aarch64", target_feature = "neon"),
     all(target_arch = "x86_64", target_feature = "avx2", not(target_feature = "avx512f")),
     all(target_arch = "x86_64", target_feature = "avx512f"),
+    all(target_arch = "wasm32", target_feature = "simd128"),
 )))]
 /// PackedMontyParameters contains constants needed for MONTY operations for packings of Monty31 fields.
 pub trait PackedMontyParameters: MontyParameters {}

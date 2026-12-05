@@ -1,11 +1,25 @@
 use std::sync::OnceLock;
 
-const _: () = assert!(usize::BITS == 64, "this project requires a 64-bit target (for now)");
+// wasm32 is the one supported 32-bit target: sizes there stay below 2^32 by construction.
+const _: () = assert!(
+    usize::BITS == 64 || cfg!(target_arch = "wasm32"),
+    "this project requires a 64-bit target (for now)"
+);
+
+static NUM_THREADS: OnceLock<usize> = OnceLock::new();
+
+/// Fixes the thread count, for targets that cannot detect it (wasm: the host must also start
+/// that many pool workers). Only takes effect before the first [`num_threads`] call.
+pub fn set_num_threads(count: usize) {
+    let _ = NUM_THREADS.set(count);
+}
 
 #[must_use]
 pub fn num_threads() -> usize {
-    static CACHE: OnceLock<usize> = OnceLock::new();
-    *CACHE.get_or_init(|| {
+    *NUM_THREADS.get_or_init(|| {
+        if cfg!(target_arch = "wasm32") {
+            return 1;
+        }
         std::thread::available_parallelism()
             .expect("failed to detect available parallelism")
             .get()
@@ -23,6 +37,13 @@ pub fn l1_cache_size() -> usize {
     })
 }
 
+/// On wasm the linear memory never shrinks, so its size is the peak.
+#[cfg(target_arch = "wasm32")]
+pub fn peak_rss_bytes() -> u64 {
+    core::arch::wasm32::memory_size(0) as u64 * 65536
+}
+
+#[cfg(not(target_arch = "wasm32"))]
 pub fn peak_rss_bytes() -> u64 {
     let mut ru: libc::rusage = unsafe { std::mem::zeroed() };
     unsafe { libc::getrusage(libc::RUSAGE_SELF, &raw mut ru) };

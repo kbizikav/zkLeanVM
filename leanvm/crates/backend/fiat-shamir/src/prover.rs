@@ -9,12 +9,35 @@ use koala_bear::KoalaBearExtension;
 use koala_bear::symmetric::Permutation;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Duration;
-use std::{fmt::Debug, sync::Mutex, time::Instant};
+use std::{fmt::Debug, sync::Mutex};
+#[cfg(not(target_arch = "wasm32"))]
+use std::time::Instant;
 use symetric::CAPACITY;
 use symetric::RATE;
 use symetric::WIDTH;
 
 static POW_GRINDING_NANOS: AtomicU64 = AtomicU64::new(0);
+
+/// Optional external solver for Keccak grinding, e.g. a GPU. Its answer is checked: on `None`
+/// or a wrong witness the CPU search runs.
+pub static KECCAK_GRINDER: std::sync::OnceLock<fn(&KeccakGrindJob) -> Option<u32>> = std::sync::OnceLock::new();
+
+/// Diagnostic timer. `Instant::now` panics on wasm32-unknown-unknown, so it is a no-op there.
+struct GrindingTimer(#[cfg(not(target_arch = "wasm32"))] Instant);
+
+impl GrindingTimer {
+    fn start() -> Self {
+        Self(
+            #[cfg(not(target_arch = "wasm32"))]
+            Instant::now(),
+        )
+    }
+
+    fn stop(self) {
+        #[cfg(not(target_arch = "wasm32"))]
+        POW_GRINDING_NANOS.fetch_add(self.0.elapsed().as_nanos() as u64, Ordering::Relaxed);
+    }
+}
 
 pub fn pow_grinding_time() -> Duration {
     Duration::from_nanos(POW_GRINDING_NANOS.load(Ordering::Relaxed))
@@ -60,6 +83,32 @@ impl<EF: KoalaBearExtension, P: Permutation<[PF<EF>; WIDTH]>> ProverState<EF, P>
             transcript: self.transcript,
             merkle_paths: self.merkle_paths,
         }
+    }
+}
+
+impl<EF: KoalaBearExtension, P: Permutation<[PF<EF>; WIDTH]>> ProverState<EF, P> {
+    /// Searches a Keccak grinding witness on the thread pool.
+    fn grind_keccak(&self, bits: usize) -> PF<EF> {
+        let check = self.challenger.keccak_grind_job(bits).checker();
+        let next = AtomicU64::new(0);
+        let found = AtomicBool::new(false);
+        let result = Mutex::new(None);
+        parallel::for_each_index(parallel::num_threads(), |_| {
+            while !found.load(Ordering::Relaxed) {
+                let start = next.fetch_add(64, Ordering::Relaxed);
+                if start >= PF::<EF>::ORDER_U64 {
+                    return;
+                }
+                for candidate in start..(start + 64).min(PF::<EF>::ORDER_U64) {
+                    if check(candidate as u32) {
+                        *result.lock().unwrap() = Some(PF::<EF>::from_u32(candidate as u32));
+                        found.store(true, Ordering::Relaxed);
+                        return;
+                    }
+                }
+            }
+        });
+        result.into_inner().unwrap().expect("failed to find grinding witness")
     }
 }
 
@@ -132,31 +181,17 @@ impl<EF: KoalaBearExtension, P: Permutation<[PF<EF>; WIDTH]> + Permutation<[<PF<
             return;
         }
 
-        let time = Instant::now();
+        let time = GrindingTimer::start();
 
         if self.challenger.hash_profile() == symetric::ProofHashProfile::Keccak240 {
-            let next = AtomicU64::new(0);
-            let found = AtomicBool::new(false);
-            let result = Mutex::new(None);
-            parallel::for_each_index(parallel::num_threads(), |_| {
-                while !found.load(Ordering::Relaxed) {
-                    let start = next.fetch_add(64, Ordering::Relaxed);
-                    if start >= PF::<EF>::ORDER_U64 {
-                        return;
-                    }
-                    for candidate in start..(start + 64).min(PF::<EF>::ORDER_U64) {
-                        if self.challenger.check_keccak_witness(bits, candidate as u32) {
-                            *result.lock().unwrap() = Some(PF::<EF>::from_u32(candidate as u32));
-                            found.store(true, Ordering::Relaxed);
-                            return;
-                        }
-                    }
-                }
-            });
-            let witness = result.into_inner().unwrap().expect("failed to find grinding witness");
+            let external = KECCAK_GRINDER
+                .get()
+                .and_then(|grind| grind(&self.challenger.keccak_grind_job(bits)))
+                .filter(|&w| (w as u64) < PF::<EF>::ORDER_U64 && self.challenger.check_keccak_witness(bits, w));
+            let witness = external.map(PF::<EF>::from_u32).unwrap_or_else(|| self.grind_keccak(bits));
             assert!(self.challenger.absorb_keccak_witness(bits, witness));
             self.transcript.push(witness);
-            POW_GRINDING_NANOS.fetch_add(time.elapsed().as_nanos() as u64, Ordering::Relaxed);
+            time.stop();
             return;
         }
 
@@ -218,7 +253,6 @@ impl<EF: KoalaBearExtension, P: Permutation<[PF<EF>; WIDTH]> + Permutation<[<PF<
         // Refresh the rate after constraining one of its words.
         self.challenger.duplex();
 
-        let elapsed = time.elapsed();
-        POW_GRINDING_NANOS.fetch_add(elapsed.as_nanos() as u64, Ordering::Relaxed);
+        time.stop();
     }
 }

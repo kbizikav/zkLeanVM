@@ -1,4 +1,4 @@
-use crate::keccak_challenger::KeccakByteChallenger;
+use crate::keccak_challenger::{KeccakByteChallenger, KeccakGrindJob};
 use field::PrimeField64;
 use koala_bear::symmetric::Permutation;
 use symetric::{CAPACITY, ProofHashProfile, RATE, WIDTH};
@@ -54,6 +54,10 @@ impl<F: PrimeField64, P: Permutation<[F; WIDTH]>> Challenger<F, P> {
             .as_ref()
             .expect("Keccak profile")
             .check_witness(bits, witness)
+    }
+
+    pub fn keccak_grind_job(&self, bits: usize) -> KeccakGrindJob {
+        self.keccak.as_ref().expect("Keccak profile").grind_job(bits)
     }
 
     pub fn absorb_keccak_witness(&mut self, bits: usize, witness: F) -> bool {

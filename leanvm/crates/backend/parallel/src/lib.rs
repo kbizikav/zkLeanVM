@@ -173,6 +173,8 @@ fn pool() -> &'static Pool {
             dispatch: Mutex::new(()),
             panic: Mutex::new(None),
         }));
+        // wasm cannot spawn threads: the host starts each worker through `run_worker`.
+        #[cfg(not(target_arch = "wasm32"))]
         for id in 1..n {
             std::thread::Builder::new()
                 .name(format!("parallel-worker-{id}"))
@@ -181,6 +183,13 @@ fn pool() -> &'static Pool {
         }
         p
     })
+}
+
+/// Body of pool worker `id` (in `1..num_threads()`), for hosts that own the threads: on wasm
+/// each Web Worker calls this once. Never returns.
+#[cfg(target_arch = "wasm32")]
+pub fn run_worker(id: usize) {
+    worker_main(pool(), id);
 }
 
 fn worker_main(pool: &'static Pool, id: usize) {
