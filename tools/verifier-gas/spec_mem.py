@@ -1,36 +1,4 @@
-# Free memory pointer at the end of each top-level phase (the number in brackets), for probe.py.
-V = "src/leanvm/LeanVmGroupedTerminalVerifier.sol"
-E = "src/leanvm/LeanVmGroupedExecution.sol"
-W = "src/leanvm/LeanVmWhir.sol"
-PROBES = [
-    (V, "verifyGroupedLogupV1", "Execution.Config memory executionConfig = rootConfig();", "enter", "GasProbe.free()"),
-    (V, "verifyGroupedLogupV1", "Grouped.verifyWithPublicMemory(", "T1 config+publicinfo", "GasProbe.free()"),
-    (E, "verifyWithPublicMemory", "Transcript.State memory state = Transcript.initialize(config.capacity);", "E0 validate", "GasProbe.free()"),
-    (E, "verifyWithPublicMemory", "Whir.Commitment[3] memory commitments;", "E1 transcript-init+observe-public", "GasProbe.free()"),
-    (E, "verifyWithPublicMemory", "(uint256[] memory point, uint256 value) =", "E2 roots+challenges", "GasProbe.free()"),
-    (E, "verifyWithPublicMemory", "Grouped.Claims memory claims;", "E3 air-sumcheck", "GasProbe.free()"),
-    (E, "verifyWithPublicMemory", "require(Grouped.evaluate(l, claims, challenges, point) == value", "E4 read-claims", "GasProbe.free()"),
-    (E, "verifyWithPublicMemory", "uint256[] memory publicValues = new uint256[](8);", "E5 air-evaluate", "GasProbe.free()"),
-    (E, "verifyWithPublicMemory", "Whir.Statement[][3] memory groups = buildStatements(", "E6 public-statements", "GasProbe.free()"),
-    (E, "verifyWithPublicMemory", "Whir.Cursor memory cursor;", "E7 build-statements", "GasProbe.free()"),
-    (E, "verifyWithPublicMemory", "state.finish(transcript);", "E8 whir-final-check", "GasProbe.free()"),
-    (W, "verifyThreeCommitments", "TwoCommitmentInitial memory initial = initializeThreeCommitments(", "W0 validate-statements", "GasProbe.free()"),
-    (W, "verifyThreeCommitments", "Constraints[] memory constraints = new Constraints[](config.rounds.length);", "W1 initialize(batch,ood)", "GasProbe.free()"),
-    (W, "verifyThreeCommitments", "Commitment memory commitment;", "W2 first-sumcheck", "GasProbe.free()"),
-    (W, "verifyThreeCommitments", "Queries memory queried;", "W3 parse-commitment+ood", "GasProbe.free()"),
-    (W, "verifyThreeCommitments", "(constraints[i], target) =", "W4 fold-leaves", "GasProbe.free()"),
-    (W, "verifyThreeCommitments", "(folding[i + 1], target) =", "W5 combine-continuation", "GasProbe.free()"),
-    (W, "verifyThreeCommitments", "commitment = nextCommitment;", "W6 round-sumcheck", "GasProbe.free()"),
-    (W, "verifyThreeCommitments", "Queries memory finalQueries = stirWithCodec(", "W7 read-final-coeffs", "GasProbe.free()"),
-    (W, "verifyThreeCommitments", "require(\n            Poly.hornerBaseAllEqual(", "W4 fold-leaves", "GasProbe.free()"),
-    (W, "verifyThreeCommitments", "(folding[folding.length - 1], target) =", "W9 final-poly-check", "GasProbe.free()"),
-    (W, "verifyThreeCommitments", "uint256[] memory allPoint = new uint256[](config.variables);", "W10 final-sumcheck", "GasProbe.free()"),
-    (W, "verifyThreeCommitments", "uint256 skipped = folding[0].length;", "W11 initial-weights", "GasProbe.free()"),
-    (W, "verifyThreeCommitments", "uint256 finalValue =", "W12 continuation-weights", "GasProbe.free()"),
-    (W, "stirThreeCommitments", "uint256 weightsPtr;", "S0 pow+indices", "GasProbe.free()"),
-    (W, "stirThreeCommitments", "uint256 primaryOffset = cursor.offset;", "S1 prepare-fold-weights", "GasProbe.free()"),
-    (W, "stirThreeCommitments", "uint256 secondaryOffset = primaryOffset + batchBytes;", "S2 merkle", "GasProbe.free()"),
-    (W, "stirWithCodec", "queries.points = powBaseMany(params.generator, height, indices);", "S0 pow+indices", "GasProbe.free()"),
-    (W, "stirWithCodec", "if (batchCodec) {", "S1 prepare-fold-weights", "GasProbe.free()"),
-    (W, "stirWithCodec", "for (uint256 i; i < indices.length; ++i) {\n                queries.values[i] =", "S2 merkle", "GasProbe.free()"),
-]
+# The phases of spec_all.py with the free memory pointer at the end of each (the number in brackets).
+import runpy
+from pathlib import Path
+PROBES = [p[:4] + ("GasProbe.free()",) for p in runpy.run_path(str(Path(__file__).with_name("spec_all.py")))["PROBES"]]

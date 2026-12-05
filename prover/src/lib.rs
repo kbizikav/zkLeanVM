@@ -21,15 +21,8 @@ pub struct Profiles {
     node: WhirExecutionProfile,
     verifier_options: RecursiveVerifierOptions,
     /// Aggregation table heights (execution, extension op, Poseidon) are padded up to these, so
-    /// that every signature count that fits has one proof shape, hence one verifier contract.
+    /// that every signature count that fits has one proof shape, hence one program id.
     min_table_logs: [usize; lean_vm::N_TABLES],
-}
-
-pub struct Output {
-    /// Calldata for `verifyGroupedLogupV1(Proof)`.
-    pub calldata: Vec<u8>,
-    /// The Solidity contract that accepts it: pins the three programs and the terminal profile.
-    pub contract: String,
 }
 
 /// Seconds since some fixed point. `Instant` panics on wasm32-unknown-unknown.
@@ -103,7 +96,7 @@ pub fn prove(
     slot: u32,
     profiles: &Profiles,
     log: &dyn Fn(&str),
-) -> Output {
+) -> Vec<u8> {
     let Profiles { direct, lift, node, verifier_options: options, min_table_logs } = profiles;
     let padding = lean_vm::ALL_TABLES.into_iter().zip(*min_table_logs).collect();
     let child = get_aggregation_bytecode();
@@ -147,18 +140,7 @@ pub fn prove(
     log("native verification passed at every layer");
 
     let config = WhirConfig::<EF>::new(&node.whir_config(), variables);
-    Output {
-        calldata: export::calldata(&root, &verified, &config),
-        contract: export::contract(
-            "XmssTerminal",
-            [child, &lift_code, &node_code],
-            node,
-            &preprocessing,
-            &root,
-            &verified,
-            &config,
-        ),
-    }
+    export::calldata([child, &lift_code, &node_code], node, &preprocessing, &root, &verified, &config)
 }
 
 /// Body of pool worker `id` in `1..threads`: each one runs in its own Web Worker, on the same
@@ -203,7 +185,7 @@ pub fn grinder_works(grind: &js_sys::Function) -> bool {
     })
 }
 
-/// Browser and Node entry point: proves `count` demo signatures; returns `[calldata, contract]`.
+/// Browser and Node entry point: proves `count` demo signatures; returns the calldata.
 /// With `threads` > 1 it must not run on the browser main thread, which may not block.
 /// `grind`, if given, solves Keccak proof-of-work jobs (on a GPU): it takes the job words and
 /// returns a witness, or nothing to leave the search to the CPU.
@@ -215,7 +197,7 @@ pub fn prove_demo(
     threads: usize,
     log: &js_sys::Function,
     grind: Option<js_sys::Function>,
-) -> js_sys::Array {
+) -> Vec<u8> {
     console_error_panic_hook::set_once();
     system_info::set_num_threads(threads);
     if grind.is_some() {
@@ -233,6 +215,5 @@ pub fn prove_demo(
     let t = now();
     let signatures = demo_signatures(count, &message, 111);
     log(&format!("{count} signatures: {:.3} s", now() - t));
-    let output = prove(signatures, message, 111, &profiles, &log);
-    js_sys::Array::of2(&js_sys::Uint8Array::from(output.calldata.as_slice()), &output.contract.into())
+    prove(signatures, message, 111, &profiles, &log)
 }

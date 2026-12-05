@@ -7,12 +7,29 @@ import { LeanVmPackedPolynomial as PackedPoly } from "./LeanVmPackedPolynomial.s
 import { LeanVmWhir as Whir } from "./LeanVmWhir.sol";
 import { LeanVmGroupedLogUp as Grouped } from "./LeanVmGroupedLogUp.sol";
 import { LeanVmTwoCommitmentExecution as Core } from "./LeanVmTwoCommitmentExecution.sol";
+import { LeanVmConstraints } from "./LeanVmConstraints.sol";
+import { LeanVmWhirRounds } from "./LeanVmWhirRounds.sol";
 
 /// @dev Experimental grouped LogUp execution mode. The mode observation binds the
 /// inverse group width, three commitments and four-bit batching work before challenges.
+/// Verification is `claim` followed by `open`. The constraint polynomial inside `claim` and
+/// the WHIR rounds inside `open` run in contracts of their own, and so can `claim`
+/// (LeanVmExecutionClaims): each is a function of its arguments alone.
 library LeanVmGroupedExecution {
     using Transcript for Transcript.State;
     uint256 internal constant ONE = uint256(1) << 224;
+
+    /// @dev What `claim` leaves to `open`: the transcript after the last challenge, the three
+    /// commitment roots, and the evaluations claimed of the committed polynomials.
+    struct Claimed {
+        Transcript.State state;
+        bytes32[3] roots;
+        Grouped.Layout layout;
+        Grouped.Claims claims;
+        uint256[] beta;
+        Whir.Statement publicStatement;
+        Whir.Statement regionStatement;
+    }
 
     function consecutive(uint256 start, uint256 count) private pure returns (uint256[] memory out) {
         out = new uint256[](count);
@@ -140,17 +157,19 @@ library LeanVmGroupedExecution {
         groups[1][1] = Whir.dense(n, lift, fixedClaims.liftValue);
     }
 
-    function verifyWithPublicMemory(
+    /// @dev First part: checks the constraints at a random point, which reduces the proof to
+    /// claims about the committed polynomials. Reads the transcript up to those claims.
+    function claim(
         bytes calldata transcript,
-        bytes calldata openings,
         uint256[8] memory publicInput,
         Core.Config memory config,
         uint256 fixedBytecodeValue,
         uint256[] memory publicMemory,
         uint256 publicMemoryOffset,
         Core.TwoCommitmentConfig memory fixedConfig,
-        Core.FixedProgramClaims memory fixedClaims
-    ) internal pure {
+        Core.FixedProgramClaims memory fixedClaims,
+        LeanVmConstraints constraints
+    ) internal view returns (Claimed memory claimed) {
         require(publicMemory.length != 0, "PUBLIC_MEMORY_EMPTY");
         Core.validateTwoCommitmentConfig(config, fixedConfig);
         Core.validateFixedProgramPublicMemory(publicMemory, fixedConfig, fixedClaims);
@@ -177,20 +196,19 @@ library LeanVmGroupedExecution {
                 && publicMemory.length <= memorySize - publicMemoryOffset,
             "PUBLIC_MEMORY_RANGE"
         );
-        Whir.Commitment[3] memory commitments;
-        commitments[0] = Whir.parseRoot(state, transcript, l.variables);
-        commitments[1] = Whir.parseRoot(state, transcript, l.variables);
+        claimed.roots[0] = Transcript.digest(state.readBase(transcript, 8));
+        claimed.roots[1] = Transcript.digest(state.readBase(transcript, 8));
         uint256[] memory root = new uint256[](8);
         for (uint256 i; i < 8; ++i) {
             root[i] = fixedConfig.expectedSecondaryRoot[i];
         }
-        require(commitments[1].root == Transcript.digest(root), "FIXED_PROGRAM_ROOT");
+        require(claimed.roots[1] == Transcript.digest(root), "FIXED_PROGRAM_ROOT");
         Grouped.Challenges memory challenges;
         challenges.gamma = state.sample();
         state.duplex();
         uint256[] memory beta = state.sampleMany(4);
         challenges.betaEq = Grouped.eqValues(beta);
-        commitments[2] = Whir.parseRoot(state, transcript, l.variables);
+        claimed.roots[2] = Transcript.digest(state.readBase(transcript, 8));
         state.duplex();
         challenges.equality = state.sampleMany(l.maximum);
         challenges.alpha = state.sample();
@@ -204,39 +222,64 @@ library LeanVmGroupedExecution {
             claims.values[kind] = state.readExtension(transcript, Grouped.claimCount(kind));
             claims.points[kind] = Poly.reverse(Poly.slice(point, point.length - h, h));
         }
-        require(Grouped.evaluate(l, claims, challenges, point) == value, "GROUPED_AIR_EVALUATION");
+        require(
+            constraints.evaluate(l, claims, challenges, point) == value, "GROUPED_AIR_EVALUATION"
+        );
         require(fixedBytecodeValue == claims.values[1][0], "GROUPED_BYTECODE_VALUE");
         uint256[] memory publicValues = new uint256[](8);
         for (uint256 i; i < 8; ++i) {
             publicValues[i] = publicInput[i];
         }
         uint256[] memory publicPoint = state.sampleMany(3);
-        Whir.Statement memory publicStatement = Whir.dense(
+        claimed.publicStatement = Whir.dense(
             l.variables, publicPoint, PackedPoly.evaluateBaseHypercube(publicValues, publicPoint)
         );
         uint256[] memory regionPoint = state.sampleMany(regionLog);
-        Whir.Statement memory regionStatement = Whir.Statement(
+        claimed.regionStatement = Whir.Statement(
             l.variables,
             regionPoint,
             single(publicMemoryOffset >> regionLog),
             single(PackedPoly.evaluateBaseHypercube(publicMemory, regionPoint)),
             false
         );
+        claimed.state = state;
+        claimed.layout = l;
+        claimed.claims = claims;
+        claimed.beta = beta;
+    }
+
+    /// @dev Second part: opens the three commitments at the claimed evaluations. Reads the
+    /// rest of the transcript and every opening.
+    function open(
+        bytes calldata transcript,
+        bytes calldata openings,
+        Core.Config memory config,
+        Core.TwoCommitmentConfig memory fixedConfig,
+        Core.FixedProgramClaims memory fixedClaims,
+        Claimed memory claimed,
+        LeanVmWhirRounds rounds
+    ) internal view {
         Whir.Statement[][3] memory groups = buildStatements(
-            l,
-            claims,
-            beta,
+            claimed.layout,
+            claimed.claims,
+            claimed.beta,
             fixedClaims,
             fixedConfig,
-            publicStatement,
-            regionStatement,
+            claimed.publicStatement,
+            claimed.regionStatement,
             config.endingPc
         );
-        Whir.Cursor memory cursor;
-        Whir.verifyThreeCommitments(
-            state, transcript, openings, cursor, config.whir, 4, commitments, groups
+        Whir.TwoCommitmentInitial memory initial =
+            Whir.beginThreeCommitments(claimed.state, transcript, config.whir, 4, groups);
+        Whir.Reduced memory reduced = rounds.verify(
+            transcript,
+            openings,
+            claimed.state,
+            config.whir,
+            claimed.roots,
+            initial.target,
+            initial.polynomialRandomness
         );
-        state.finish(transcript);
-        require(cursor.offset == openings.length, "UNUSED_OPENINGS");
+        Whir.finishThreeCommitments(initial, groups, reduced);
     }
 }

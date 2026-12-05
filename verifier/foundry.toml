@@ -18,11 +18,11 @@ fs_permissions = [
   { access = "read", path = "./testdata" }
 ]
 
-# The deployable build. Revert reasons cost about 5 KiB of runtime, and the verifier needs
-# that room to stay under the 64 KiB limit of EIP-7954 (EIP-170 networks retain 24 KiB).
+# The deployable build, without revert reasons: each of the four contracts stays under the
+# 24,576 bytes of EIP-170 (forge's default code size limit, which this profile keeps).
 [profile.deploy]
 revert_strings = "strip"
-code_size_limit = 65536
+code_size_limit = 24576
 out = "out-deploy"
 cache_path = "cache-deploy"
 

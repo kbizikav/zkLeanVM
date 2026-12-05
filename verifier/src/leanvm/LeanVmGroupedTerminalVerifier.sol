@@ -3,15 +3,26 @@ pragma solidity ^0.8.28;
 
 import { KoalaBearExt5 as EF } from "../field/KoalaBearExt5.sol";
 import { LeanVmTwoCommitmentExecution as Execution } from "./LeanVmTwoCommitmentExecution.sol";
-
-/// @dev Experimental terminal grouped LogUp verifier. Generated contracts pin the execution
-/// profile, fixed-program commitment, program layout, and lifted verifier capacity.
 import { LeanVmGroupedExecution as Grouped } from "./LeanVmGroupedExecution.sol";
+import { LeanVmExecutionClaims } from "./LeanVmExecutionClaims.sol";
+import { LeanVmWhirRounds } from "./LeanVmWhirRounds.sol";
 
-abstract contract LeanVmGroupedTerminalVerifier {
+/// @dev Experimental terminal grouped LogUp verifier. The program a proof is checked against is
+/// an argument, so one deployment serves every program and WHIR profile.
+contract LeanVmGroupedTerminalVerifier {
     uint256 internal constant PUBLIC_MEMORY_OFFSET = 4096;
     uint256 internal constant PUBLIC_MEMORY_LENGTH = 256;
     uint256 internal constant MODULUS = 2_130_706_433;
+
+    /// @dev Two parts of the verification that live in contracts of their own. They hold
+    /// nothing specific to a program, so any deployment of them serves.
+    LeanVmExecutionClaims internal immutable EXECUTION_CLAIMS;
+    LeanVmWhirRounds internal immutable WHIR_ROUNDS;
+
+    constructor(LeanVmExecutionClaims executionClaims, LeanVmWhirRounds whirRounds) {
+        EXECUTION_CLAIMS = executionClaims;
+        WHIR_ROUNDS = whirRounds;
+    }
 
     struct Proof {
         bytes transcript;
@@ -24,13 +35,14 @@ abstract contract LeanVmGroupedTerminalVerifier {
         uint256 rootValue;
     }
 
-    function rootConfig() internal pure virtual returns (Execution.Config memory);
-    function fixedProgramConfig()
-        internal
-        pure
-        virtual
-        returns (Execution.TwoCommitmentConfig memory);
-    function liftedCapacity() internal pure virtual returns (uint256[8] memory);
+    /// @dev What a proof is checked against, the verifying key: the execution profile with its
+    /// WHIR parameters, the commitment to the three fixed programs and their layout, and the
+    /// lifted verifier capacity. It decides both what was proved and how securely.
+    struct Program {
+        Execution.Config root;
+        Execution.TwoCommitmentConfig fixedPrograms;
+        uint256[8] liftedCapacity;
+    }
 
     function flattenClaim(uint256[] memory point, uint256 value)
         internal
@@ -54,7 +66,11 @@ abstract contract LeanVmGroupedTerminalVerifier {
         }
     }
 
-    function publicNodeInfo(Proof calldata proof) internal pure returns (uint256[] memory info) {
+    function publicNodeInfo(Proof calldata proof, uint256[8] memory capacity)
+        internal
+        pure
+        returns (uint256[] memory info)
+    {
         uint256[] memory spark = flattenClaim(proof.sparkPoint, proof.sparkValue);
         uint256[] memory lift = flattenClaim(proof.liftPoint, proof.liftValue);
         info = new uint256[](24 + spark.length + lift.length);
@@ -64,7 +80,6 @@ abstract contract LeanVmGroupedTerminalVerifier {
         for (uint256 i; i < lift.length; ++i) {
             info[at++] = lift[i];
         }
-        uint256[8] memory capacity = liftedCapacity();
         for (uint256 i; i < 8; ++i) {
             info[at++] = capacity[i];
         }
@@ -78,16 +93,23 @@ abstract contract LeanVmGroupedTerminalVerifier {
         require(at == info.length, "PUBLIC_MEMORY_LAYOUT");
     }
 
-    /// @notice Verify the experimental grouped LogUp terminal proof.
-    function verifyGroupedLogupV1(Proof calldata proof) external pure returns (bool) {
-        Execution.Config memory executionConfig = rootConfig();
-        Execution.TwoCommitmentConfig memory commitmentConfig = fixedProgramConfig();
+    /// @notice Reverts unless `proof` is a valid terminal proof of `program`; returns the
+    /// identifier of `program`.
+    /// @dev A valid proof of a program nobody vetted proves nothing: the program also carries
+    /// the WHIR parameters, down to a single query. Compare the identifier with the expected
+    /// one, as well as `proof.applicationRoot`.
+    function verify(Program calldata pinned, Proof calldata proof)
+        public
+        view
+        returns (bytes32 programId)
+    {
+        Program memory program = pinned;
         require(
-            proof.sparkPoint.length == commitmentConfig.programDimensions[0]
-                && proof.liftPoint.length == commitmentConfig.programDimensions[1],
+            proof.sparkPoint.length == program.fixedPrograms.programDimensions[0]
+                && proof.liftPoint.length == program.fixedPrograms.programDimensions[1],
             "CARRIED_CLAIM_DIM"
         );
-        uint256[] memory info = publicNodeInfo(proof);
+        uint256[] memory info = publicNodeInfo(proof, program.liftedCapacity);
         require(info.length == PUBLIC_MEMORY_LENGTH, "PUBLIC_MEMORY_PROFILE");
         Execution.FixedProgramClaims memory claims = Execution.FixedProgramClaims({
             sparkPoint: proof.sparkPoint,
@@ -95,17 +117,26 @@ abstract contract LeanVmGroupedTerminalVerifier {
             liftPoint: proof.liftPoint,
             liftValue: proof.liftValue
         });
-        Grouped.verifyWithPublicMemory(
+        Grouped.Claimed memory claimed = EXECUTION_CLAIMS.claim(
             proof.transcript,
-            proof.openings,
             proof.applicationRoot,
-            executionConfig,
+            program.root,
             proof.rootValue,
             info,
             PUBLIC_MEMORY_OFFSET,
-            commitmentConfig,
+            program.fixedPrograms,
             claims
         );
-        return true;
+        Grouped.open(
+            proof.transcript,
+            proof.openings,
+            program.root,
+            program.fixedPrograms,
+            claims,
+            claimed,
+            WHIR_ROUNDS
+        );
+        // Of the canonical encoding, whatever offsets the calldata used.
+        return keccak256(abi.encode(program));
     }
 }

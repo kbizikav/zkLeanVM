@@ -3,7 +3,8 @@ import init from "../pkg/xmss_terminal.js";
 
 const PROFILES = "../profiles/demo_90_n3.json";
 const SEPOLIA = "0xaa36a7";
-const SUBMIT = "f037e9e2"; // XmssDemo.submit(Proof); the prover's calldata targets verifyGroupedLogupV1
+// TerminalDemo.submit(Program, Proof); the prover's calldata is for verify, same arguments.
+const SUBMIT = "2d2d7e23";
 const $ = (id) => document.getElementById(id);
 const log = (line) => ($("log").textContent += line + "\n");
 

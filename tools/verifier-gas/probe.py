@@ -3,6 +3,7 @@
 usage: probe.py <project> <workdir> <spec.py>
 spec.py defines PROBES = [(file, function, anchor, label, key_expr_or_None), ...]; a probe goes
 immediately before `anchor` inside `function`. key_expr is a Solidity uint expression logged with the label.
+Gas is counted between consecutive probes of the same contract, so the output has one block per contract.
 """
 import re, runpy, shutil, subprocess, sys
 from pathlib import Path
@@ -15,7 +16,7 @@ pragma solidity ^0.8.28;
 import { console2 } from "forge-std/console2.sol";
 library GasProbe {
     function mark(string memory label, uint256 key) internal view {
-        console2.log(label, key, gasleft());
+        console2.log(label, key, gasleft(), address(this));
     }
     /// The free memory pointer, usable as a key expression: memory in use at the mark.
     function free() internal pure returns (uint256 pointer) {
@@ -38,13 +39,15 @@ for file, fn, anchor, label, key in spec["PROBES"]:
     f.write_text(s[:a] + body.replace(anchor, 'GasProbe.mark("%s", %s);\n        %s' % (label, key or "0", anchor)) + s[b:])
 out = subprocess.run(["forge", "test", "--offline", "--threads", "1", "--code-size-limit", "1048576",
                       "--match-test", spec.get("TEST", "testCompleteGroupedTerminal"), "-vv"], cwd=work, capture_output=True, text=True).stdout
-rows = [(m.group(1), int(m.group(2)), int(m.group(3))) for m in (re.match(r"\s+(\S.*?)\s+(\d+)\s+(\d{6,})$", l) for l in out.splitlines()) if m]
+rows = [m.groups() for m in (re.match(r"\s+(\S.*?)\s+(\d+)\s+(\d{6,})\s+(0x[0-9a-fA-F]{40})$", l) for l in out.splitlines()) if m]
 if not rows: print(out[-3000:]); sys.exit(1)
-agg, order = {}, []
-for (_, _, g0), (lab, key, g1) in zip(rows, rows[1:]):
-    k = (lab, key)
-    if k not in agg: order.append(k)
-    agg[k] = agg.get(k, 0) + g0 - g1
-for lab, key in order:
-    print(f"{agg[(lab, key)]:>10,}  {lab} [{key}]")
-print(f"{rows[0][2] - rows[-1][2]:>10,}  total between first and last probe")
+contracts = {}
+for lab, key, gas, address in rows: contracts.setdefault(address, []).append((lab, int(key), int(gas)))
+for address, marks in contracts.items():
+    agg = {}
+    for (_, _, g0), (lab, key, g1) in zip(marks, marks[1:]):
+        agg[(lab, key)] = agg.get((lab, key), 0) + g0 - g1
+    print(f"contract at {address}, entered at '{marks[0][0]}' [{marks[0][1]}]")
+    for (lab, key), g in agg.items():
+        print(f"{g:>10,}  {lab} [{key}]")
+    print(f"{marks[0][2] - marks[-1][2]:>10,}  total between its first and last probe")

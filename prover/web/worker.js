@@ -15,6 +15,5 @@ onmessage = ({ data: { module, memory, threads, id, count, profiles, slot } }) =
     log("GPU grinding failed its self-test: using the CPU");
     grind = undefined;
   }
-  const [calldata] = prove_demo(count, profiles, threads, log, grind);
-  postMessage({ calldata });
+  postMessage({ calldata: prove_demo(count, profiles, threads, log, grind) });
 };

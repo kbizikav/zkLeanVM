@@ -18,12 +18,8 @@ if (isMainThread) {
   });
   prover.on("message", (message) => {
     if (typeof message === "string") return console.log(message);
-    const [calldata, contract] = message;
-    console.log(`calldata ${calldata.length} B`);
-    if (out) {
-      fs.writeFileSync(`${out}/calldata.bin`, calldata);
-      fs.writeFileSync(`${out}/XmssTerminal.sol`, contract);
-    }
+    console.log(`calldata ${message.length} B`);
+    if (out) fs.writeFileSync(`${out}/calldata.bin`, message);
     process.exit(0); // the pool workers never return
   });
 } else {

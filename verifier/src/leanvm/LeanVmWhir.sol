@@ -1312,34 +1312,58 @@ library LeanVmWhir {
         }
     }
 
-    /// @dev Shared continuation for execution, fixed-program and inverse-helper commitments.
-    function verifyThreeCommitments(
+    /// @dev What the rounds leave to check: the sumcheck claim, the point it was reduced to,
+    /// the weight of the rounds' own constraints there, and the final polynomial's value.
+    struct Reduced {
+        uint256[] point;
+        uint256 target;
+        uint256 continuationWeights;
+        uint256 finalValue;
+    }
+
+    /// @dev First part of the shared opening of the execution, fixed-program and
+    /// inverse-helper commitments, each of `config.variables` and without out-of-domain
+    /// samples of its own: batches the statements into one sumcheck claim.
+    function beginThreeCommitments(
         Transcript.State memory state,
         bytes calldata transcript,
-        bytes calldata openings,
-        Cursor memory cursor,
         Config memory config,
         uint256 batchingPowBits,
-        Commitment[3] memory commitments,
         Statement[][3] memory groups
-    ) internal pure {
+    ) internal pure returns (TwoCommitmentInitial memory) {
         require(config.openingsCodec == 1, "OPENINGS_CODEC");
         require(config.rounds.length != 0 && config.commitmentOod != 0, "THREE_COMMITMENT_CONFIG");
         for (uint256 i; i < 3; ++i) {
-            require(
-                commitments[i].variables == config.variables && commitments[i].ood.length == 0,
-                "THREE_COMMITMENT_CONFIG"
-            );
             require(validInitialStatements(groups[i], config.variables), "INITIAL_STATEMENT");
         }
-        cursor.codec = 1;
-        TwoCommitmentInitial memory initial = initializeThreeCommitments(
+        return initializeThreeCommitments(
             state, transcript, config.variables, config.commitmentOod, batchingPowBits, groups
         );
+    }
+
+    /// @dev Middle part: every sumcheck and query round. Consumes the rest of the transcript
+    /// and all openings. It never sees the statements, so it can run in another contract
+    /// (LeanVmWhirRounds); `roots` are the three commitments, each of `config.variables`.
+    function threeCommitmentRounds(
+        Transcript.State memory state,
+        bytes calldata transcript,
+        bytes calldata openings,
+        Config memory config,
+        bytes32[3] memory roots,
+        uint256 target,
+        uint256 polynomialRandomness
+    ) internal pure returns (Reduced memory reduced) {
+        require(config.openingsCodec == 1 && config.rounds.length != 0, "THREE_COMMITMENT_CONFIG");
+        Cursor memory cursor;
+        cursor.codec = 1;
+        Commitment[3] memory commitments;
+        for (uint256 i; i < 3; ++i) {
+            commitments[i].variables = config.variables;
+            commitments[i].root = roots[i];
+        }
 
         Constraints[] memory constraints = new Constraints[](config.rounds.length);
         uint256[][] memory folding = new uint256[][](config.rounds.length + 2);
-        uint256 target = initial.target;
         (folding[0], target) =
             Poly.sumcheck(state, transcript, target, config.firstFold, 2, config.firstPow);
 
@@ -1358,7 +1382,7 @@ library LeanVmWhir {
                     params,
                     commitments,
                     folding[0],
-                    initial.polynomialRandomness
+                    polynomialRandomness
                 );
             } else {
                 queried = stirWithCodec(
@@ -1390,44 +1414,54 @@ library LeanVmWhir {
             Poly.hornerBaseAllEqual(coefficients, finalQueries.points, finalQueries.values),
             "FINAL_STIR"
         );
-        (folding[folding.length - 1], target) =
+        (folding[folding.length - 1], reduced.target) =
             Poly.sumcheck(state, transcript, target, config.finalRounds, 2, 0);
+        state.finish(transcript);
+        require(cursor.offset == openings.length, "UNUSED_OPENINGS");
 
-        uint256[] memory allPoint = new uint256[](config.variables);
+        reduced.point = new uint256[](config.variables);
         uint256 written;
         for (uint256 i; i < folding.length; ++i) {
             for (uint256 j; j < folding[i].length; ++j) {
-                allPoint[written++] = folding[i][j];
+                reduced.point[written++] = folding[i][j];
             }
         }
         require(written == config.variables, "FOLDING_DIM");
 
-        uint256 evaluatedWeights;
-        {
-            uint256 thetaPower = ONE;
-            for (uint256 i; i < initial.oodStatements.length; ++i) {
-                evaluatedWeights = EF.add(
-                    evaluatedWeights,
-                    Packed.mul(thetaPower, statementCommon(initial.oodStatements[i], allPoint))
-                );
-                thetaPower = Packed.mul(thetaPower, initial.theta);
-            }
-            evaluatedWeights = EF.add(
-                evaluatedWeights,
-                evaluateThreeGroupWeights(
-                    groups, initial.gamma, initial.theta, thetaPower, allPoint
-                )
-            );
-        }
         uint256 skipped = folding[0].length;
         for (uint256 i; i < constraints.length; ++i) {
-            uint256[] memory point = Poly.slice(allPoint, skipped, allPoint.length - skipped);
-            evaluatedWeights =
-                EF.add(evaluatedWeights, evaluateContinuationWeights(constraints[i], point));
+            uint256[] memory point =
+                Poly.slice(reduced.point, skipped, reduced.point.length - skipped);
+            reduced.continuationWeights = EF.add(
+                reduced.continuationWeights, evaluateContinuationWeights(constraints[i], point)
+            );
             skipped += folding[i + 1].length;
         }
-        uint256 finalValue =
+        reduced.finalValue =
             Poly.coefficients(coefficients, Poly.reverse(folding[folding.length - 1]));
-        require(target == EF.mul(evaluatedWeights, finalValue), "WHIR_FINAL");
+    }
+
+    /// @dev Last part: the statements' weights at the point the rounds reduced to.
+    function finishThreeCommitments(
+        TwoCommitmentInitial memory initial,
+        Statement[][3] memory groups,
+        Reduced memory reduced
+    ) internal pure {
+        uint256 evaluatedWeights = reduced.continuationWeights;
+        uint256 thetaPower = ONE;
+        for (uint256 i; i < initial.oodStatements.length; ++i) {
+            evaluatedWeights = EF.add(
+                evaluatedWeights,
+                Packed.mul(thetaPower, statementCommon(initial.oodStatements[i], reduced.point))
+            );
+            thetaPower = Packed.mul(thetaPower, initial.theta);
+        }
+        evaluatedWeights = EF.add(
+            evaluatedWeights,
+            evaluateThreeGroupWeights(
+                groups, initial.gamma, initial.theta, thetaPower, reduced.point
+            )
+        );
+        require(reduced.target == EF.mul(evaluatedWeights, reduced.finalValue), "WHIR_FINAL");
     }
 }

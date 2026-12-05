@@ -2,43 +2,42 @@
 pragma solidity ^0.8.28;
 
 import { Test, console2 } from "forge-std/Test.sol";
-import { LeanVmGroupedTerminalVerifier } from "../src/leanvm/LeanVmGroupedTerminalVerifier.sol";
 import {
-    LeanVmTwoCommitmentExecution as Execution
-} from "../src/leanvm/LeanVmTwoCommitmentExecution.sol";
-import {
-    LeanVmGroupedTerminal_KeccakPow28T6
-} from "../src/leanvm/generated/LeanVmGroupedTerminal_KeccakPow28T6.sol";
-
-contract LeanVmGroupedTerminal_KeccakPow28T6WrongRoot is LeanVmGroupedTerminal_KeccakPow28T6 {
-    function fixedProgramConfig()
-        internal
-        pure
-        override
-        returns (Execution.TwoCommitmentConfig memory config)
-    {
-        config = super.fixedProgramConfig();
-        config.expectedSecondaryRoot[0] ^= 1;
-    }
-}
+    LeanVmGroupedTerminalVerifier
+} from "../src/leanvm/LeanVmGroupedTerminalVerifier.sol";
+import { LeanVmConstraints } from "../src/leanvm/LeanVmConstraints.sol";
+import { LeanVmExecutionClaims } from "../src/leanvm/LeanVmExecutionClaims.sol";
+import { LeanVmWhirRounds } from "../src/leanvm/LeanVmWhirRounds.sol";
 
 contract LeanVmGroupedTerminal_KeccakPow28T6Test is Test {
-    LeanVmGroupedTerminal_KeccakPow28T6 private verifier;
+    string private constant FIXTURE = "testdata/leanvm_terminal/GroupedLogupKeccakPow28T6/";
+
+    LeanVmGroupedTerminalVerifier private verifier;
 
     function setUp() external {
-        verifier = new LeanVmGroupedTerminal_KeccakPow28T6();
+        verifier = new LeanVmGroupedTerminalVerifier(
+            new LeanVmExecutionClaims(new LeanVmConstraints()), new LeanVmWhirRounds()
+        );
+    }
+
+    /// The program upstream's generated contract LeanVmGroupedTerminal_KeccakPow28T6 pinned.
+    function loadProgram() internal view returns (LeanVmGroupedTerminalVerifier.Program memory) {
+        return abi.decode(
+            vm.readFileBinary(string.concat(FIXTURE, "program.abi")),
+            (LeanVmGroupedTerminalVerifier.Program)
+        );
     }
 
     function loadProof() internal view returns (LeanVmGroupedTerminalVerifier.Proof memory) {
         return abi.decode(
-            vm.readFileBinary("testdata/leanvm_terminal/GroupedLogupKeccakPow28T6/proof.abi"),
+            vm.readFileBinary(string.concat(FIXTURE, "proof.abi")),
             (LeanVmGroupedTerminalVerifier.Proof)
         );
     }
 
     function testCompleteGroupedTerminal() external view {
         uint256 beforeGas = gasleft();
-        require(verifier.verifyGroupedLogupV1(loadProof()), "VERIFY");
+        verifier.verify(loadProgram(), loadProof());
         console2.log("complete grouped terminal call gas", beforeGas - gasleft());
     }
 
@@ -46,124 +45,124 @@ contract LeanVmGroupedTerminal_KeccakPow28T6Test is Test {
         LeanVmGroupedTerminalVerifier.Proof memory proof = loadProof();
         proof.applicationRoot[0] ^= 1;
         vm.expectRevert();
-        verifier.verifyGroupedLogupV1(proof);
+        verifier.verify(loadProgram(), proof);
     }
 
     function testRejectSparkPoint() external {
         LeanVmGroupedTerminalVerifier.Proof memory proof = loadProof();
         proof.sparkPoint[0] ^= uint256(1) << 224;
         vm.expectRevert();
-        verifier.verifyGroupedLogupV1(proof);
+        verifier.verify(loadProgram(), proof);
     }
 
     function testRejectSparkValue() external {
         LeanVmGroupedTerminalVerifier.Proof memory proof = loadProof();
         proof.sparkValue ^= uint256(1) << 224;
         vm.expectRevert();
-        verifier.verifyGroupedLogupV1(proof);
+        verifier.verify(loadProgram(), proof);
     }
 
     function testRejectLiftPoint() external {
         LeanVmGroupedTerminalVerifier.Proof memory proof = loadProof();
         proof.liftPoint[0] ^= uint256(1) << 224;
         vm.expectRevert();
-        verifier.verifyGroupedLogupV1(proof);
+        verifier.verify(loadProgram(), proof);
     }
 
     function testRejectLiftValue() external {
         LeanVmGroupedTerminalVerifier.Proof memory proof = loadProof();
         proof.liftValue ^= uint256(1) << 224;
         vm.expectRevert();
-        verifier.verifyGroupedLogupV1(proof);
+        verifier.verify(loadProgram(), proof);
     }
 
     function testRejectRootValue() external {
         LeanVmGroupedTerminalVerifier.Proof memory proof = loadProof();
         proof.rootValue ^= uint256(1) << 224;
         vm.expectRevert();
-        verifier.verifyGroupedLogupV1(proof);
+        verifier.verify(loadProgram(), proof);
     }
 
     function testRejectPrimaryCommitment() external {
         LeanVmGroupedTerminalVerifier.Proof memory proof = loadProof();
         proof.transcript[32] ^= bytes1(0x01);
         vm.expectRevert();
-        verifier.verifyGroupedLogupV1(proof);
+        verifier.verify(loadProgram(), proof);
     }
 
     function testRejectSecondaryCommitment() external {
         LeanVmGroupedTerminalVerifier.Proof memory proof = loadProof();
         proof.transcript[64] ^= bytes1(0x01);
         vm.expectRevert("FIXED_PROGRAM_ROOT");
-        verifier.verifyGroupedLogupV1(proof);
+        verifier.verify(loadProgram(), proof);
     }
 
     function testRejectPrimaryInitialOpening() external {
         LeanVmGroupedTerminalVerifier.Proof memory proof = loadProof();
         proof.openings[3] ^= bytes1(uint8(1));
         vm.expectRevert("MERKLE_ROOT");
-        verifier.verifyGroupedLogupV1(proof);
+        verifier.verify(loadProgram(), proof);
     }
 
     function testRejectSecondaryInitialOpening() external {
         LeanVmGroupedTerminalVerifier.Proof memory proof = loadProof();
         proof.openings[17_153] ^= bytes1(uint8(1));
         vm.expectRevert("MERKLE_ROOT");
-        verifier.verifyGroupedLogupV1(proof);
+        verifier.verify(loadProgram(), proof);
     }
 
     function testRejectCrossValue() external {
         LeanVmGroupedTerminalVerifier.Proof memory proof = loadProof();
         proof.transcript[9696] ^= bytes1(uint8(1));
         vm.expectRevert();
-        verifier.verifyGroupedLogupV1(proof);
+        verifier.verify(loadProgram(), proof);
     }
 
     function testRejectCombinedOodValue() external {
         LeanVmGroupedTerminalVerifier.Proof memory proof = loadProof();
         proof.transcript[9856] ^= bytes1(uint8(1));
         vm.expectRevert();
-        verifier.verifyGroupedLogupV1(proof);
+        verifier.verify(loadProgram(), proof);
     }
 
     function testRejectWrongTrustedRoot() external {
-        LeanVmGroupedTerminal_KeccakPow28T6WrongRoot wrong =
-            new LeanVmGroupedTerminal_KeccakPow28T6WrongRoot();
+        LeanVmGroupedTerminalVerifier.Program memory wrong = loadProgram();
+        wrong.fixedPrograms.expectedSecondaryRoot[0] ^= 1;
         vm.expectRevert("FIXED_PROGRAM_ROOT");
-        wrong.verifyGroupedLogupV1(loadProof());
+        verifier.verify(wrong, loadProof());
     }
 
     function testRejectTrailingTranscript() external {
         LeanVmGroupedTerminalVerifier.Proof memory proof = loadProof();
         proof.transcript = bytes.concat(proof.transcript, new bytes(32));
         vm.expectRevert("UNUSED_TRANSCRIPT");
-        verifier.verifyGroupedLogupV1(proof);
+        verifier.verify(loadProgram(), proof);
     }
 
     function testRejectTrailingOpenings() external {
         LeanVmGroupedTerminalVerifier.Proof memory proof = loadProof();
         proof.openings = bytes.concat(proof.openings, new bytes(32));
         vm.expectRevert("UNUSED_OPENINGS");
-        verifier.verifyGroupedLogupV1(proof);
+        verifier.verify(loadProgram(), proof);
     }
 
     function testRejectHelperCommitment() external {
         LeanVmGroupedTerminalVerifier.Proof memory proof = loadProof();
         proof.transcript[96] ^= bytes1(0x01);
         vm.expectRevert();
-        verifier.verifyGroupedLogupV1(proof);
+        verifier.verify(loadProgram(), proof);
     }
 
     function testRejectHelperInitialOpening() external {
         LeanVmGroupedTerminalVerifier.Proof memory proof = loadProof();
         proof.openings[34_303] ^= bytes1(uint8(1));
         vm.expectRevert("MERKLE_ROOT");
-        verifier.verifyGroupedLogupV1(proof);
+        verifier.verify(loadProgram(), proof);
     }
 
     function testCalldataMatchesExport() external view {
         assertEq(
-            abi.encodeCall(verifier.verifyGroupedLogupV1, (loadProof())),
+            abi.encodeCall(verifier.verify, (loadProgram(), loadProof())),
             vm.readFileBinary("testdata/leanvm_terminal/GroupedLogupKeccakPow28T6/calldata.bin")
         );
     }
@@ -176,7 +175,7 @@ contract LeanVmGroupedTerminal_KeccakPow28T6Test is Test {
         for (uint256 i; i < 21; ++i) {
             proof.transcript[5024 + 20 * i] ^= bytes1(uint8(masks[i]));
             vm.expectRevert();
-            verifier.verifyGroupedLogupV1(proof);
+            verifier.verify(loadProgram(), proof);
             proof.transcript[5024 + 20 * i] ^= bytes1(uint8(masks[i]));
         }
     }
@@ -189,7 +188,7 @@ contract LeanVmGroupedTerminal_KeccakPow28T6Test is Test {
         for (uint256 i; i < 21; ++i) {
             proof.transcript[6528 + 20 * i] ^= bytes1(uint8(masks[i]));
             vm.expectRevert();
-            verifier.verifyGroupedLogupV1(proof);
+            verifier.verify(loadProgram(), proof);
             proof.transcript[6528 + 20 * i] ^= bytes1(uint8(masks[i]));
         }
     }
@@ -202,7 +201,7 @@ contract LeanVmGroupedTerminal_KeccakPow28T6Test is Test {
         for (uint256 i; i < 27; ++i) {
             proof.transcript[4480 + 20 * i] ^= bytes1(uint8(masks[i]));
             vm.expectRevert();
-            verifier.verifyGroupedLogupV1(proof);
+            verifier.verify(loadProgram(), proof);
             proof.transcript[4480 + 20 * i] ^= bytes1(uint8(masks[i]));
         }
     }
@@ -266,7 +265,7 @@ contract LeanVmGroupedTerminal_KeccakPow28T6Test is Test {
         for (uint256 i; i < 52; ++i) {
             proof.transcript[5472 + 20 * i] ^= bytes1(uint8(masks[i]));
             vm.expectRevert();
-            verifier.verifyGroupedLogupV1(proof);
+            verifier.verify(loadProgram(), proof);
             proof.transcript[5472 + 20 * i] ^= bytes1(uint8(masks[i]));
         }
     }
@@ -413,7 +412,7 @@ contract LeanVmGroupedTerminal_KeccakPow28T6Test is Test {
         for (uint256 i; i < 135; ++i) {
             proof.transcript[6976 + 20 * i] ^= bytes1(uint8(masks[i]));
             vm.expectRevert();
-            verifier.verifyGroupedLogupV1(proof);
+            verifier.verify(loadProgram(), proof);
             proof.transcript[6976 + 20 * i] ^= bytes1(uint8(masks[i]));
         }
     }
@@ -424,7 +423,7 @@ contract LeanVmGroupedTerminal_KeccakPow28T6Test is Test {
         for (uint256 i; i < 6; ++i) {
             proof.transcript[9696 + 20 * i] ^= bytes1(uint8(masks[i]));
             vm.expectRevert();
-            verifier.verifyGroupedLogupV1(proof);
+            verifier.verify(loadProgram(), proof);
             proof.transcript[9696 + 20 * i] ^= bytes1(uint8(masks[i]));
         }
     }
@@ -436,7 +435,7 @@ contract LeanVmGroupedTerminal_KeccakPow28T6Test is Test {
         for (uint256 i; i < 6; ++i) {
             proof.openings[starts[i] + 3] ^= bytes1(uint8(masks[i]));
             vm.expectRevert("MERKLE_ROOT");
-            verifier.verifyGroupedLogupV1(proof);
+            verifier.verify(loadProgram(), proof);
             proof.openings[starts[i] + 3] ^= bytes1(uint8(masks[i]));
         }
     }
@@ -447,7 +446,7 @@ contract LeanVmGroupedTerminal_KeccakPow28T6Test is Test {
         for (uint256 i; i < 6; ++i) {
             proof.openings[ends[i] - 1] ^= bytes1(0x01);
             vm.expectRevert();
-            verifier.verifyGroupedLogupV1(proof);
+            verifier.verify(loadProgram(), proof);
             proof.openings[ends[i] - 1] ^= bytes1(0x01);
         }
     }
