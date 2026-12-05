@@ -1,0 +1,232 @@
+//! XMSS aggregation -> lift -> terminal binary node (Keccak, grouped LogUp), with native
+//! verification of every layer, and the export the Solidity verifier takes.
+mod export;
+
+use backend::{Air, PrimeField32, RawProof, WhirConfig};
+use lean_prover::{WhirExecutionProfile, prove_execution::ExecutionProof, verify_execution::verify_execution_with_profile};
+use lean_vm::{Bytecode, EF, F};
+use rec_aggregation::*;
+use xmss::{MESSAGE_LEN_BYTES, XmssPublicKey, XmssSignature, xmss_key_gen_from_seed, xmss_sign};
+
+#[derive(serde::Deserialize)]
+pub struct Profiles {
+    direct: WhirExecutionProfile,
+    lift: WhirExecutionProfile,
+    node: WhirExecutionProfile,
+    verifier_options: RecursiveVerifierOptions,
+    /// Aggregation table heights (execution, extension op, Poseidon) are padded up to these, so
+    /// that every signature count that fits has one proof shape, hence one verifier contract.
+    min_table_logs: [usize; lean_vm::N_TABLES],
+}
+
+pub struct Output {
+    /// Calldata for `verifyGroupedLogupV1(Proof)`.
+    pub calldata: Vec<u8>,
+    /// The Solidity contract that accepts it: pins the three programs and the terminal profile.
+    pub contract: String,
+}
+
+/// Seconds since some fixed point. `Instant` panics on wasm32-unknown-unknown.
+fn now() -> f64 {
+    #[cfg(target_arch = "wasm32")]
+    return js_sys::Date::now() / 1000.0;
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+        START.get_or_init(std::time::Instant::now).elapsed().as_secs_f64()
+    }
+}
+
+/// `count` signers with deterministic keys, all signing `message` at `slot`.
+pub fn demo_signatures(count: usize, message: &[u8; MESSAGE_LEN_BYTES], slot: u32) -> Vec<(XmssPublicKey, XmssSignature)> {
+    (0..count)
+        .map(|i| {
+            let mut seed = [0; 32];
+            seed[..8].copy_from_slice(&(i as u64).to_le_bytes());
+            let (public, secret) = xmss_key_gen_from_seed(seed, slot as u64, 1).unwrap();
+            (public, xmss_sign(&secret, slot, message).unwrap())
+        })
+        .collect()
+}
+
+/// Describes one proved layer and returns the number of variables of its stacked polynomial.
+fn report(
+    name: &str,
+    code: &Bytecode,
+    proof: &ExecutionProof,
+    raw: &RawProof<F>,
+    seconds: f64,
+    profile: &WhirExecutionProfile,
+    log: &dyn Fn(&str),
+) -> usize {
+    let dims: Vec<usize> =
+        raw.transcript[..2 + lean_vm::N_TABLES].iter().map(|v| v.as_canonical_u32() as usize).collect();
+    let mut entries = 0;
+    let mut tallest = code.code().len();
+    for (i, table) in lean_vm::ALL_TABLES.iter().enumerate() {
+        entries += table.n_columns() << dims[i + 2];
+        tallest = tallest.max(1 << dims[i + 2]);
+    }
+    let variables = ((2usize << dims[1]) + tallest + entries).next_power_of_two().ilog2() as usize;
+    log(&format!(
+        "{name}: {seconds:.3} s, proof {} B, bytecode {} (2^{}), cycles {}, log memory {}, table logs {:?}, stacked 2^{variables}, peak memory {:.2} GiB",
+        postcard::to_allocvec(&proof.proof).unwrap().len(),
+        code.unpadded_size(),
+        code.code().len().ilog2(),
+        proof.metadata.as_ref().unwrap().cycles,
+        dims[1],
+        &dims[2..],
+        system_info::peak_rss_bytes() as f64 / (1u64 << 30) as f64,
+    ));
+    let config = WhirConfig::<EF>::new(&profile.whir_config(), variables);
+    log(&format!(
+        "  whir: rate 1/{}, rounds (queries, query pow, folding pow) {:?}, final ({}, {})",
+        1 << profile.log_inv_rate,
+        config.round_parameters.iter().map(|r| (r.num_queries, r.query_pow_bits, r.folding_pow_bits)).collect::<Vec<_>>(),
+        config.final_queries,
+        config.final_query_pow_bits,
+    ));
+    variables
+}
+
+/// Proves that every signature is valid for `(message, slot)` and wraps the proof for the EVM.
+/// Call `lean_multisig::setup_prover_without_arena()` once before.
+pub fn prove(
+    signatures: Vec<(XmssPublicKey, XmssSignature)>,
+    message: [u8; MESSAGE_LEN_BYTES],
+    slot: u32,
+    profiles: &Profiles,
+    log: &dyn Fn(&str),
+) -> Output {
+    let Profiles { direct, lift, node, verifier_options: options, min_table_logs } = profiles;
+    let padding = lean_vm::ALL_TABLES.into_iter().zip(*min_table_logs).collect();
+    let child = get_aggregation_bytecode();
+
+    let t = now();
+    let aggregate = aggregate_raw_xmss_with_profile(signatures, message, slot, direct, padding).unwrap();
+    let seconds = now() - t;
+    let input = aggregate.info.public_input();
+    let (_, raw) = verify_execution_with_profile(child, &input, aggregate.proof.proof.clone(), direct).unwrap();
+    report("aggregate", child, &aggregate.proof, &raw, seconds, direct, log);
+    let shape = RecursiveChildShape::from_verified_raw_proof(&raw).unwrap();
+
+    let lift_code = compile_lifted_execution_bytecode_for_fixed_shape_with_options(child, direct, options, &shape);
+    let t = now();
+    let lifted = lift_execution_proof_with_profiles(child, &lift_code, &input, &aggregate.proof, direct, lift, false).unwrap();
+    let seconds = now() - t;
+    let verified = verify_lifted_execution_proof_with_profiles(child, &lift_code, &lifted, direct, lift).unwrap();
+    report("lift", &lift_code, &lifted.proof, &verified.raw_proof, seconds, lift, log);
+    let lift_shape = RecursiveChildShape::from_verified_raw_proof(&verified.raw_proof).unwrap();
+
+    let node_code =
+        compile_terminal_binary_node_bytecode_for_fixed_shape_with_options(child, &lift_code, lift, options, &lift_shape);
+    // ponytail: assumes the minimal dimension; a node whose stack outgrows it needs
+    // terminal_c1_fixed_programs_for_dimension with the node's own dimension.
+    let fixed = terminal_c1_fixed_programs(child, &lift_code, &node_code, node).unwrap();
+    let secondary = fixed.preprocess_keccak240();
+    let preprocessing = fixed.verifier_preprocessing_with_root(secondary.root);
+    let t = now();
+    // ponytail: the same lifted proof fills both child slots; aggregate two halves when a
+    // real statement needs both.
+    let root = prove_terminal_binary_node_grouped_logup_with_preprocessing(
+        child, &lift_code, &node_code, [&lifted, &lifted], direct, lift, node, fixed, secondary, false,
+    )
+    .unwrap();
+    let seconds = now() - t;
+    let verified = verify_terminal_binary_node_grouped_logup_with_preprocessing(
+        child, &lift_code, &node_code, &root, lift, node, &preprocessing,
+    )
+    .unwrap();
+    let variables = report("terminal node", &node_code, &root.proof, &verified.raw_proof, seconds, node, log);
+    log("native verification passed at every layer");
+
+    let config = WhirConfig::<EF>::new(&node.whir_config(), variables);
+    Output {
+        calldata: export::calldata(&root, &verified, &config),
+        contract: export::contract(
+            "XmssTerminal",
+            [child, &lift_code, &node_code],
+            node,
+            &preprocessing,
+            &root,
+            &verified,
+            &config,
+        ),
+    }
+}
+
+/// Body of pool worker `id` in `1..threads`: each one runs in its own Web Worker, on the same
+/// module and shared memory as the caller of [`prove_demo`]. Never returns.
+#[cfg(target_arch = "wasm32")]
+#[wasm_bindgen::prelude::wasm_bindgen]
+pub fn pool_worker(id: usize, threads: usize) {
+    system_info::set_num_threads(threads); // whichever worker comes first sizes the pool
+    backend::parallel::run_worker(id);
+}
+
+#[cfg(target_arch = "wasm32")]
+thread_local! {
+    /// The host's Keccak grinding solver, see [`prove_demo`].
+    static GRINDER: std::cell::RefCell<Option<js_sys::Function>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Hands a grinding job to a host solver as one word array: state (50), blocks (68), block
+/// count, witness offset, bits.
+#[cfg(target_arch = "wasm32")]
+fn grind_with(grind: &js_sys::Function, job: &backend::KeccakGrindJob) -> Option<u32> {
+    let words: Vec<u32> =
+        job.state.iter().chain(&job.blocks).copied().chain([job.n_blocks, job.offset, job.bits]).collect();
+    let answer = grind.call1(&wasm_bindgen::JsValue::NULL, &js_sys::Uint32Array::from(words.as_slice())).ok()?;
+    answer.as_f64().map(|witness| witness as u32)
+}
+
+#[cfg(target_arch = "wasm32")]
+fn grind_in_host(job: &backend::KeccakGrindJob) -> Option<u32> {
+    GRINDER.with_borrow(|grind| grind_with(grind.as_ref()?, job))
+}
+
+/// Checks a host solver on three jobs: a short input, a witness that straddles two blocks, and
+/// a long input. A wrong solver would silently fall back to the CPU, so test it before proving.
+#[cfg(target_arch = "wasm32")]
+#[wasm_bindgen::prelude::wasm_bindgen]
+pub fn grinder_works(grind: &js_sys::Function) -> bool {
+    [7, 133, 300].into_iter().all(|len| {
+        let input: Vec<u8> = (0..len).map(|i| (i * 7 + 3) as u8).collect();
+        let job = backend::KeccakGrindJob::new(&input, 16);
+        grind_with(grind, &job).is_some_and(|witness| job.accepts(witness))
+    })
+}
+
+/// Browser and Node entry point: proves `count` demo signatures; returns `[calldata, contract]`.
+/// With `threads` > 1 it must not run on the browser main thread, which may not block.
+/// `grind`, if given, solves Keccak proof-of-work jobs (on a GPU): it takes the job words and
+/// returns a witness, or nothing to leave the search to the CPU.
+#[cfg(target_arch = "wasm32")]
+#[wasm_bindgen::prelude::wasm_bindgen]
+pub fn prove_demo(
+    count: usize,
+    profiles_json: &str,
+    threads: usize,
+    log: &js_sys::Function,
+    grind: Option<js_sys::Function>,
+) -> js_sys::Array {
+    console_error_panic_hook::set_once();
+    system_info::set_num_threads(threads);
+    if grind.is_some() {
+        GRINDER.set(grind);
+        let _ = backend::KECCAK_GRINDER.set(grind_in_host);
+    }
+    let log = |line: &str| {
+        let _ = log.call1(&wasm_bindgen::JsValue::NULL, &line.into());
+    };
+    let profiles: Profiles = serde_json::from_str(profiles_json).unwrap();
+    let t = now();
+    lean_multisig::setup_prover_without_arena();
+    log(&format!("setup: {:.3} s", now() - t));
+    let message = std::array::from_fn(|i| i as u8);
+    let t = now();
+    let signatures = demo_signatures(count, &message, 111);
+    log(&format!("{count} signatures: {:.3} s", now() - t));
+    let output = prove(signatures, message, 111, &profiles, &log);
+    js_sys::Array::of2(&js_sys::Uint8Array::from(output.calldata.as_slice()), &output.contract.into())
+}

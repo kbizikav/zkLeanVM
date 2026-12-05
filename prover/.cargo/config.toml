@@ -1,0 +1,22 @@
+# Same settings as leanvm/.cargo/config.toml: worker threads need a deep stack.
+[env]
+RUST_MIN_STACK = "536870912"
+
+[target.'cfg(not(target_arch = "wasm32"))']
+rustflags = ["-C", "target-cpu=native"]
+
+# Wasm threads on a shared memory of up to 4 GiB. std has to be rebuilt with atomics, so build
+# with ./build-wasm.sh. The deep stack the prover needs is given per thread by the host.
+[target.wasm32-unknown-unknown]
+rustflags = [
+  "--cfg", 'getrandom_backend="wasm_js"',
+  "-C", "target-feature=+atomics,+bulk-memory,+mutable-globals,+simd128",
+  "-C", "link-arg=--shared-memory",
+  "-C", "link-arg=--import-memory",
+  "-C", "link-arg=--max-memory=4294967296",
+  # Thread-local storage symbols wasm-bindgen needs to set up each thread.
+  "-C", "link-arg=--export=__wasm_init_tls",
+  "-C", "link-arg=--export=__tls_size",
+  "-C", "link-arg=--export=__tls_align",
+  "-C", "link-arg=--export=__tls_base",
+]

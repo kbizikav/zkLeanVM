@@ -8,6 +8,8 @@ root proof is checked on chain by a Solidity terminal verifier.
 |---|---|
 | `verifier/` | Foundry project: the leanVM grouped terminal verifier and its tests |
 | `tools/verifier-gas/` | Gas measurement and profiling scripts for the verifier |
+| `leanvm/` | The leanVM fork the proofs come from, patched to build for WebAssembly |
+| `prover/` | XMSS signature aggregation proved natively or in a browser, for that verifier |
 
 ## Verifier
 
@@ -17,7 +19,7 @@ proof. It does not depend on the program proved inside the recursion.
 Needs [Foundry](https://getfoundry.sh) (`forge`, `anvil`) and Python 3 (standard library only).
 
 ```sh
-cd verifier && forge test          # 42 tests
+cd verifier && forge test          # 44 tests
 tools/verifier-gas/measure.sh      # tests, deployable build, gas of one real transaction
 ```
 
@@ -62,6 +64,88 @@ python3 tools/verifier-gas/probe.py $PWD/verifier <scratch dir> tools/verifier-g
 accepted proof and a set of corrupted proofs that must be rejected. The `*Diff.t.sol` suites
 fuzz each rewritten routine against the unmodified upstream sources kept in `test/ref/src/`.
 `txgas.py` also checks that the deployable build rejects a corrupted proof.
+
+## XMSS aggregation in the browser
+
+`prover/` proves that a set of XMSS (hash-based) signatures on one message is valid, in a form
+the terminal verifier accepts. The chain is: leanVM's aggregation proof (Poseidon), a lift
+proof, then one terminal node (Keccak Merkle trees, grouped LogUp). The same Rust code runs
+natively and as WebAssembly; `src/export.rs` writes the calldata and the Solidity contract
+that pins the three programs and the terminal WHIR parameters.
+
+```sh
+cd prover
+cargo run --release -- 4 profiles/demo_90_n3.json ../verifier   # native: also writes the contract and calldata
+(cd ../verifier && forge test --match-contract XmssTerminal)    # the verifier accepts that proof
+
+./build-wasm.sh                                       # wasm threads into pkg/ (wasm-pack, rust-src)
+node run-node.mjs 4 profiles/demo_90_n3.json 8 [dir]  # the wasm prover on 8 threads, as in a browser
+node web/gpu-grind.test.mjs                           # grinding protocol, on a CPU copy of the shader
+node web/serve.mjs                                    # the demo page, http://127.0.0.1:8080/web/
+```
+
+The page (`web/`) proves in the tab and sends the proof to `XmssDemo.submit` on Sepolia through
+the browser wallet. Deploy that contract first and paste its address into the page:
+
+```sh
+cd verifier && FOUNDRY_PROFILE=deploy forge create src/XmssDemo.sol:XmssDemo \
+    --rpc-url <sepolia rpc> --private-key <key> --broadcast
+```
+
+### Profiles
+
+A profile (`prover/profiles/*.json`) fixes the WHIR parameters of the three layers and the table
+heights the aggregation is padded to (`min_table_logs`). Together with the programs these
+decide the contract, so one deployment serves one profile. `[13, 8, 11]` fits up to 8 signatures.
+
+| profile | security | terminal rate | calldata | transaction gas | fits a browser |
+|---|---|---|---|---|---|
+| `upstream_100` | 100 bit | 1/64 | 98,340 B | 7,746,555 | no: 2 GiB allocations |
+| `demo_90_n2` | 90 bit | 1/4 | 148,612 B | 10,101,450 | yes, but over the 128 KB transaction size limit of geth |
+| `demo_90_n3` | 90 bit | 1/8 | 118,340 B | 8,717,741 | yes |
+
+Constraints behind this: wasm32 addresses 4 GiB; a transaction must stay under 128 KB and
+2^24 gas; the terminal verifier needs the programs to have sizes 2^18, 2^17, 2^17.
+`XmssDemo.submit` costs 8,777,421 gas with `demo_90_n3`.
+
+Proving time for 8 signatures with `demo_90_n3` on a 14-core Apple Silicon machine, in seconds.
+The wasm rows ran in Node on 12 threads, without a GPU, and peak at 3.2 GiB of memory:
+
+| | setup | aggregate | lift | terminal node | total |
+|---|---|---|---|---|---|
+| native | 3 | 0.7 | 5 | 13 to 17 | about 25 |
+| wasm, threads and simd128 | 3 | 1.9 | 12 | 78 | 102 |
+| wasm, threads only, before the faster proof-of-work search | 3 | 6 | 64 to 95 | 250 | 361 |
+
+### What runs where
+
+- Threads: `leanvm/crates/backend/parallel` cannot spawn threads on wasm, so the host starts
+  one worker per thread on a shared memory (`pool_worker`). The page must be cross-origin
+  isolated (`web/serve.mjs` sets the headers).
+- SIMD: `leanvm/crates/backend/koala-bear` has a 4-lane simd128 backend next to NEON and AVX.
+- WebGPU: the terminal node spends much of its time on Keccak proof-of-work (four searches of
+  about 2^28 hashes). `web/gpu-grind.js` runs them in a compute shader; the prover checks each
+  answer and falls back to the CPU. The shader passes naga's validation and its CPU
+  transcription passes `gpu-grind.test.mjs`, but it has not been run on a GPU yet, and neither
+  has the page in a browser.
+- Proofs are deterministic up to the proof-of-work witnesses: a native and a wasm run of
+  `demo_90_n2` gave byte-identical calldata.
+
+### Changes to leanVM
+
+`leanvm/` is [Client-Side-Proving/leanVM](https://github.com/Client-Side-Proving/leanVM) at
+`fb0909d0dc3ab4cffd1910c065998effd44a5ee3` (branch `recursive-verifier`, Apache-2.0) without
+`crates/spartan_whir_guest`, plus:
+
+- `rec_aggregation`: `aggregate_raw_xmss_with_profile` (aggregation under an explicit WHIR
+  profile) and `SingleMessageInfo::public_input`.
+- `fiat-shamir`: `Proof::merkle_paths`; `KeccakGrindJob` and `KECCAK_GRINDER`, the hook for an
+  external proof-of-work solver.
+  The CPU search now starts from the absorbed sponge state instead of rehashing the input.
+- wasm32 support: `system-info` (thread count set by the host, memory size), `parallel`
+  (`run_worker`), `zk-alloc` (no mmap), `whir` (64-bit domain sizes), `xmss`, a timer that
+  does not use `Instant`, and the simd128 field backend with its differential tests.
+- `sub_protocols`: a shift that underflowed with the scalar field packing.
 
 ## Origin and license
 
