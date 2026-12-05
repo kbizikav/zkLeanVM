@@ -1,0 +1,16 @@
+[package]
+name = "zk-alloc"
+version.workspace = true
+edition.workspace = true
+description = "Bump+reset arena allocator for ZK proving workloads"
+
+[dependencies]
+system-info.workspace = true
+parallel.workspace = true
+libc.workspace = true
+
+[dev-dependencies]
+parallel = { workspace = true, features = ["forbid-parallelism"] }
+
+[lints]
+workspace = true
