@@ -39,7 +39,7 @@ program:
 Needs [Foundry](https://getfoundry.sh) (`forge`, `anvil`) and Python 3 (standard library only).
 
 ```sh
-cd verifier && forge test          # 53 tests
+cd verifier && forge test          # 54 tests
 tools/verifier-gas/measure.sh      # tests, deployable build, gas of one real transaction
 ```
 
@@ -369,11 +369,11 @@ The contract (`Zerc20.sol`):
   `H(TAG_COMMIT, to, salt)`, says who may spend the note and not its value: the note is of
   whatever was deposited, so no deposit is lost to a commitment of another amount.
 - `spend(nullifiers, outRoot, recipient, data, signatures)` checks no proof. A nullifier is
-  the hash of a one-time key, and each key signs the transfer; the contract marks the
+  a key (below), and each key signs the transfer; the contract marks the
   nullifiers used and adds the links. If the transfer withdraws, `recipient` is who is paid.
-- `spendPaid(nullifiers, outRoot, refundRoot, payTo, payValue, deadline, data, signatures)`
-  is a transfer that whoever sends it pays for: it lands as the sender pays `payValue` of the
-  token to `payTo`, or not at all (below).
+- `spendPaid(nullifiers, outRoot, payTo, payValue, deadline, data, signatures)` is a transfer
+  that whoever sends it pays for: until `deadline` it lands as the sender pays `payValue` of
+  the token to `payTo`, or not at all (below).
 - `claim(anchor, payments, program, proof)` pays out: it computes the digest from a recent
   chain (one of the last 64) and the `(event index, value)` pairs, checks the proof of an
   exit for it under the pinned program id, and pays each event's recipient once. Anyone may
@@ -390,29 +390,35 @@ it spends together, naming itself as the recipient, and claims with one proof:
 and `claim`, this costs the agent's spending of the note (57,000 gas and a step of proving)
 and its fee; what it buys is that the seller does not wait for a proof, and it is the agent
 who waits for the batch to fill.
-A key signs once, and two signatures of it would let others forge a third. So a sale that the
-agent never sends must not leave the notes unspendable: after `deadline` the same signatures
-land the transfer unpaid, for anyone, with the notes of `refundRoot`, which the seller makes
-for themselves (their proof is only needed when those notes are spent). Before the deadline
-the seller waits. Whoever sends it pays: if someone else does in the agent's place, the agent
-has the note for nothing.
+If the agent does not send it, the offer ends at `deadline` and the seller signs another, to
+another agent or as a plain `spend`: a key signs 16 times. Until the deadline both
+signatures stand, and whichever lands first spends the notes. Whoever sends a sale pays: if
+someone else does in the agent's place, the agent has the note for nothing.
 
-**One-time signatures** (`Wots.sol`) are Winternitz chains with tweaked hashes (as WOTS-TW of
-SPHINCS+), 16-byte values so that a step hashes one word with Keccak, and, in place of checksum
-chains, digits that must sum to a target (the target-sum encoding of eprint 2025/055): the
-signer tries nonces until they do, and a high target leaves the verifier few hashes.
-`test/Wots.t.sol` measures the widths of a digit over a 128-bit digest, at the highest target
-a signer reaches in 2^16 tries on average:
+**Signatures** (`Xmss.sol`) are of a Merkle tree of 16 one-time keys, as XMSS is, in
+parameters of this repository's own (not RFC 8391, and not reviewed); the nullifier is the
+hash of the tree's root. A wallet keeps count of the one-time keys a note has signed with,
+also for offers that never landed: one that signs twice lets others forge. A one-time key is
+Winternitz chains with tweaked hashes (as WOTS-TW of SPHINCS+), 16-byte values so that a step
+hashes one word with Keccak, and, in place of checksum chains, digits that must sum to a
+target (the target-sum encoding of eprint 2025/055): the signer tries nonces until they do,
+and a high target leaves the verifier few hashes. `test/Xmss.t.sol` measures the widths of a
+digit over a 128-bit digest, at the highest target a signer reaches in 2^16 tries on average,
+for a one-time key alone, and then what the tree adds:
 
-| digit | chains | signature | execution | calldata | total |
-|---|---|---|---|---|---|
-| 2 bits | 64 | 1,056 B | 19,536 | 16,656 | 36,192 |
-| **3 bits** | 43 | 720 B | 19,136 | 11,292 | **30,428** |
-| 4 bits | 32 | 544 B | 22,666 | 8,500 | 31,166 |
-| 5 bits (2^12 tries) | 26 | 448 B | 36,268 | 6,928 | 43,196 |
+| digit | chains | keys | signature | execution | calldata | total |
+|---|---|---|---|---|---|---|
+| 2 bits | 64 | 1 | 1,056 B | 19,751 | 16,668 | 36,419 |
+| 3 bits | 43 | 1 | 720 B | 19,351 | 11,316 | 30,667 |
+| 4 bits | 32 | 1 | 544 B | 22,881 | 8,476 | 31,357 |
+| 5 bits (2^12 tries) | 26 | 1 | 448 B | 36,483 | 6,964 | 43,447 |
+| 3 bits | 43 | 4 | 752 B | 19,815 | 11,816 | 31,631 |
+| **3 bits** | 43 | **16** | 784 B | 20,279 | 12,316 | **32,595** |
+| 3 bits | 43 | 64 | 816 B | 20,743 | 12,840 | 33,583 |
 
-The contract uses 3 bits (43 chains, target 207). Calldata is counted at 16 gas a non-zero
-byte; where it costs more, 4 bits is the cheaper one.
+The contract uses 3 bits (43 chains, target 207) and 16 keys: a level of the tree is 480 gas.
+Calldata is counted at 16 gas a non-zero byte; where it costs more, 4 bits is the cheaper
+width.
 
 What differs from the minimal spec:
 
@@ -490,11 +496,11 @@ payout. Gas as transactions (the 21,000 and the calldata included):
 | call | gas |
 |---|---|
 | `deposit` | 73,241 (124,504 for the first) |
-| `spend` of 1 note, naming a recipient | 136,161, and 57,144 more per note (`testSpendPerNote`) |
-| `spendPaid` of 1 note, with the test's token | 147,571 |
-| `claim` of 1 payment | 8,109,917, of which the verifier executes 6,454,495 |
+| `spend` of 1 note, naming a recipient | 136,872, and 57,039 more per note (`testSpendPerNote`) |
+| `spendPaid` of 1 note, with the test's token | 148,378 |
+| `claim` of 1 payment | 8,114,432, of which the verifier executes 6,460,216 |
 
-The proof is 102,340 bytes of calldata (it varies by a kilobyte or two between runs), under
+The proof is 102,276 bytes of calldata (it varies by a kilobyte or two between runs), under
 the program id `0x6b81…1a6b`.
 
 **In a browser.** What a wallet must run itself is the proof of a transfer, which reads the

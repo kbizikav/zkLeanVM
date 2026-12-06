@@ -4,14 +4,15 @@ pragma solidity ^0.8.28;
 import {
     LeanVmGroupedTerminalVerifier as Verifier
 } from "../leanvm/LeanVmGroupedTerminalVerifier.sol";
-import { Wots } from "./Wots.sol";
+import { Xmss } from "./Xmss.sol";
 
 interface IERC20 {
     function transfer(address to, uint256 value) external returns (bool);
     function transferFrom(address from, address to, uint256 value) external returns (bool);
 }
 
-/// zERC20: notes of a token, spent by one-time signatures, with no proof checked at a transfer.
+/// zERC20: notes of a token, spent by signatures of their keys, with no proof checked at a
+/// transfer.
 /// The contract keeps the chain of what happened and who signed; that a transfer was valid is
 /// proved off chain to whoever receives it, and to this contract only when it pays out
 /// (leanvm/crates/rec_aggregation/zkdsl_implem/zerc20.py says what the proofs state).
@@ -23,11 +24,12 @@ interface IERC20 {
 ///   2: data = nullifier                         a transfer's nullifiers but for the last
 ///   3: data = the last nullifier | outRoot      a transfer
 contract Zerc20 {
-    /// Wots: digits of 3 bits, a target a signer reaches in 2^16 tries on average. Of the
-    /// widths, this one costs the least gas to check (test/Wots.t.sol).
+    /// Xmss: digits of 3 bits, a target a signer reaches in 2^16 tries on average. Of the
+    /// widths, this one costs the least gas to check (test/Xmss.t.sol). A key signs 16 times.
     uint256 private constant WOTS_BITS = 3;
     uint256 private constant WOTS_CHAINS = 43;
     uint256 private constant WOTS_TARGET = 207;
+    uint256 private constant XMSS_HEIGHT = 4;
     uint256 private constant RECENT = 64;
 
     IERC20 public immutable TOKEN;
@@ -84,7 +86,7 @@ contract Zerc20 {
         emit Deposited(record(next), value, commitment, next);
     }
 
-    /// A transfer: spends the notes of `nullifiers`, each the hash of a one-time key that signs
+    /// A transfer: spends the notes of `nullifiers`, each a key that signs
     /// here, and makes the notes of `outRoot`. No proof is checked: whoever receives a note
     /// checks the transfer's. `data` is whatever else the keys sign (where the proof and the
     /// encrypted notes are). If the transfer withdraws, `recipient` is who `claim` pays.
@@ -103,42 +105,30 @@ contract Zerc20 {
         emit Spent(index, nullifiers, outRoot, recipient, data, chain);
     }
 
-    /// A transfer that whoever sends it pays for: it lands, with the notes of `outRoot`, as the
-    /// sender pays `payValue` of the token to `payTo`, or not at all. This is how a note is
-    /// sold for the token at once: `outRoot` holds a note for an agent, who checks the
-    /// transfer's proof off chain, sends this, and later withdraws many such notes in one go.
-    /// After `deadline` it lands unpaid, for anyone, with the notes of `refundRoot` instead
-    /// (the seller's own): the keys sign once, so a signature nobody acts on must not leave
-    /// the notes spent for nothing or unspendable.
+    /// A transfer that whoever sends it pays for: until `deadline` it lands as the sender pays
+    /// `payValue` of the token to `payTo`, or not at all. This is how a note is sold for the
+    /// token at once: `outRoot` holds a note for an agent, who checks the transfer's proof off
+    /// chain, sends this, and later withdraws many such notes in one go. If the agent does not
+    /// send it, the keys sign something else: they sign several times (`Xmss`).
     function spendPaid(
         bytes32[] calldata nullifiers,
         bytes32 outRoot,
-        bytes32 refundRoot,
         address payTo,
         uint64 payValue,
         uint64 deadline,
         bytes32 data,
         bytes[] calldata signatures
     ) external {
-        // nine words before the nullifiers, where `spend` signs six: no message is of both
+        require(block.timestamp <= deadline, "EXPIRED");
+        // eight words before the nullifiers, where `spend` signs six: no message is of both
         bytes32 message = keccak256(
             abi.encode(
-                block.chainid,
-                address(this),
-                nullifiers,
-                outRoot,
-                refundRoot,
-                payTo,
-                payValue,
-                deadline,
-                data
+                block.chainid, address(this), nullifiers, outRoot, payTo, payValue, deadline, data
             )
         );
-        bool paid = block.timestamp <= deadline;
-        bytes32 root = paid ? outRoot : refundRoot;
-        uint256 index = consume(nullifiers, root, message, signatures);
-        emit Spent(index, nullifiers, root, address(0), data, chain);
-        if (paid) require(TOKEN.transferFrom(msg.sender, payTo, payValue), "TOKEN");
+        uint256 index = consume(nullifiers, outRoot, message, signatures);
+        emit Spent(index, nullifiers, outRoot, address(0), data, chain);
+        require(TOKEN.transferFrom(msg.sender, payTo, payValue), "TOKEN");
     }
 
     /// Spends the notes of `nullifiers`, whose keys sign `message`, and adds the transfer to
@@ -157,8 +147,9 @@ contract Zerc20 {
             require(!nullifierUsed[nullifier], "SPENT");
             nullifierUsed[nullifier] = true;
             require(
-                Wots.recover(message, signatures[i], WOTS_BITS, WOTS_CHAINS, WOTS_TARGET)
-                    == nullifier,
+                Xmss.recover(
+                        message, signatures[i], WOTS_BITS, WOTS_CHAINS, WOTS_TARGET, XMSS_HEIGHT
+                    ) == nullifier,
                 "SIGNATURE"
             );
             next = i < last

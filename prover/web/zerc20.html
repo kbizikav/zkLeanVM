@@ -21,7 +21,7 @@
   <body>
     <h1>zERC20: what a wallet proves, in the browser</h1>
     <p>
-      A zERC20 transfer goes on chain with one-time signatures and no proof. The proof that it is valid goes to
+      A zERC20 transfer goes on chain with signatures of its notes' keys and no proof. The proof that it is valid goes to
       whoever receives its notes, and only the sender can make it, since it reads the notes' secrets. This tab
       makes those proofs (leanVM compiled to WebAssembly, within 4 GiB, at 100 bits of security) in zero
       knowledge, by a construction that has had no outside review, and checks them as a receiver does:

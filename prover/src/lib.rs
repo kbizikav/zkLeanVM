@@ -201,10 +201,10 @@ fn terminal(
 /// transfer's nullifiers and `out_root`, what it withdraws, and the chain after the three.
 pub fn zerc20_exit(profiles: &Profiles, shape: &[usize], log: &dyn Fn(&str)) -> (Vec<u8>, Vec<u8>) {
     use rec_aggregation::zerc20::*;
-    // the hashes of the one-time keys of verifier/test/Zerc20.t.sol (its `testKeys` logs them)
+    // the keys of verifier/test/Zerc20.t.sol (its `testKeys` logs them)
     const KEYS: [&str; 2] = [
-        "7045a6e1f64586d0206203b1d4fb0c3266af4e2e496233acf0cb653ee451b5bf",
-        "bf3dfa1f604f5e1f031e2412cadadc01333d0bb99f0d3146345b15103813b6ed",
+        "f71a54a006d73e0e35fcb5324b4c68bc8e4d4a1cd7bca3ec8ebcd348da9c25eb",
+        "f00c4e88d2be3d59206b989e95495c323858928b9542f924e461f44b1bef8eb9",
     ];
     let keys = KEYS.map(|key| -> Bytes32 { std::array::from_fn(|i| u8::from_str_radix(&key[2 * i..2 * i + 2], 16).unwrap()) });
     let shape = RecursiveChildShape { log_memory: shape[0], table_log_heights: shape[1..].try_into().unwrap() };
@@ -306,7 +306,7 @@ pub fn zerc20_wallet(profiles: &Profiles, shape: &[usize], log: &dyn Fn(&str)) {
     let program = StepProgram::compile(profiles.direct, profiles.verifier_options, shape, 2, "zerc20", &CONSTANTS);
     log(&format!("the step program, compiled once: {:.1} s", now() - t));
     let digest = |seed: usize| -> Digest { std::array::from_fn(|i| F::from_usize(1000 * seed + i)) };
-    let key = |seed: usize| -> Bytes32 { [seed as u8; 32] }; // on chain, the hash of a one-time key
+    let key = |seed: usize| -> Bytes32 { [seed as u8; 32] }; // on chain, the key that signs
     let cost = |what: &str, t: f64, proof: &StepProof| {
         log(&format!(
             "{what}: {:.1} s, proof {} KB, {} cycles, peak memory {:.2} GiB",
