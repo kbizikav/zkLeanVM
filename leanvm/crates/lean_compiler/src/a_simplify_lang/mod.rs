@@ -418,6 +418,7 @@ fn compile_time_transform_in_program(
             processed.insert(func_name.clone());
             let func = program.functions.get_mut(&func_name).unwrap();
             let mut new_functions = BTreeMap::new();
+            let mut scope: BTreeSet<Var> = func.arguments.iter().map(|arg| arg.name.clone()).collect();
             compile_time_transform_in_lines(
                 &mut func.body,
                 &const_arrays,
@@ -427,6 +428,7 @@ fn compile_time_transform_in_program(
                 unroll_counter,
                 inline_counter,
                 &BTreeMap::new(),
+                &mut scope,
             )?;
             for (name, new_func) in new_functions {
                 program.functions.entry(name).or_insert(new_func);
@@ -446,8 +448,12 @@ fn compile_time_transform_in_lines(
     unroll_counter: &mut Counter,
     inline_counter: &mut Counter,
     parent_const_var_exprs: &BTreeMap<Var, F>,
+    scope: &mut BTreeSet<Var>,
 ) -> Result<(), String> {
     let mut const_var_exprs: BTreeMap<Var, F> = parent_const_var_exprs.clone(); // used to simplify expressions containing variables with known constant values
+    // `scope` is the variables declared so far, here and in the enclosing blocks: an unrolled
+    // loop that assigns one of them assigns that one, and not a variable of its own.
+    let mut declared_here: Vec<Var> = Vec::new();
 
     let mut i = 0;
     while i < lines.len() {
@@ -496,11 +502,26 @@ fn compile_time_transform_in_lines(
                 {
                     specialize_const_call(function_name, args, func, existing_functions, new_functions)?;
                 }
+                // A variable is a known constant until it is assigned anything else.
+                for target in targets.iter() {
+                    if let AssignmentTarget::Var { var, .. } = target {
+                        const_var_exprs.remove(var);
+                        if scope.insert(var.clone()) {
+                            declared_here.push(var.clone());
+                        }
+                    }
+                }
                 if targets.len() == 1
                     && let AssignmentTarget::Var { var, is_mutable: false } = &targets[0]
                     && let Some(value_const) = value.as_scalar()
                 {
                     const_var_exprs.insert(var.clone(), value_const);
+                }
+            }
+
+            Line::ForwardDeclaration { var, .. } => {
+                if scope.insert(var.clone()) {
+                    declared_here.push(var.clone());
                 }
             }
 
@@ -539,7 +560,8 @@ fn compile_time_transform_in_lines(
                     ));
                 }
                 let unroll_index = unroll_counter.get_next();
-                let (internal_vars, _) = find_variable_usage(body, const_arrays);
+                let (mut internal_vars, _) = find_variable_usage(body, const_arrays);
+                internal_vars.retain(|var| !scope.contains(var));
                 let iterator = iterator.clone();
                 let body = body.clone();
                 let mut unrolled = Vec::new();
@@ -578,12 +600,39 @@ fn compile_time_transform_in_lines(
                 unroll_counter,
                 inline_counter,
                 parent,
+                scope,
             )?;
+        }
+        // What a block assigns is no longer the constant it was before the block.
+        let mut assigned = BTreeSet::new();
+        for block in lines[i].nested_blocks() {
+            assigned_vars(block, &mut assigned);
+        }
+        for var in &assigned {
+            const_var_exprs.remove(var);
         }
 
         i += 1;
     }
+    for var in &declared_here {
+        scope.remove(var);
+    }
     Ok(())
+}
+
+fn assigned_vars(lines: &[Line], assigned: &mut BTreeSet<Var>) {
+    for line in lines {
+        if let Line::Statement { targets, .. } = line {
+            for target in targets {
+                if let AssignmentTarget::Var { var, .. } = target {
+                    assigned.insert(var.clone());
+                }
+            }
+        }
+        for block in line.nested_blocks() {
+            assigned_vars(block, assigned);
+        }
+    }
 }
 
 /// Rewrite a call to a const-arg function into a call to a specialized clone
@@ -2395,8 +2444,14 @@ impl SimplifiedRhs {
                 let [index] = index.as_slice() else {
                     return Err("Multidimensional indexing is only supported on compile-time const arrays".into());
                 };
+                // The version the array has now: the target may be the same mutable (`ptr = ptr[i]`),
+                // whose version moves on before the read is emitted.
+                let array = match array.as_var() {
+                    Some(name) => state.mut_tracker.current_name(name).into(),
+                    None => array.clone(),
+                };
                 Self::ArrayRead {
-                    array: array.clone(),
+                    array,
                     index: simplify_expr(ctx, state, const_malloc, index, res)?,
                 }
             }

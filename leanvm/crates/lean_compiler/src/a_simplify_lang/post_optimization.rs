@@ -8,7 +8,7 @@ pub fn propagate_copies(program: &mut SimpleProgram) {
     for func in program.functions.values_mut() {
         // Pass 1: copy propagation. `var = mem_expr + 0` with `var`
         // single-defined ⇒ rewrite uses with `mem_expr`, drop the assignment.
-        let refs = get_var_refs(&func.instructions);
+        let refs = get_var_refs(func);
         let mut subst = BTreeMap::<Var, SimpleExpr>::new();
         build_substitutions(&func.instructions, &refs, &mut subst);
         if !subst.is_empty() {
@@ -17,19 +17,19 @@ pub fn propagate_copies(program: &mut SimpleProgram) {
 
         // Pass 2: fold `v_inner = K + base; v_ptr = arr + v_inner; res = m[v_ptr + 0]`
         // into `v_ptr = arr + base; res = m[v_ptr + K]`.
-        let refs = get_var_refs(&func.instructions);
+        let refs = get_var_refs(func);
         fold_const_offset_into_deref(&mut func.instructions, &refs);
 
         // Pass 3: Dedup Add/Mul/Sub/Div with same operands
-        let refs = get_var_refs(&func.instructions);
+        let refs = get_var_refs(func);
         dedup_arithmetic_operations(&mut func.instructions, &refs);
 
         // Pass 4: Fuse `v = m[ptr+s]; assert v == x` ⇒ `x = m[ptr+s]`.
-        let refs = get_var_refs(&func.instructions);
+        let refs = get_var_refs(func);
         fuse_raw_asserts(&mut func.instructions, &refs);
 
         // Pass 5: fuse `Assignment + AssertEq`('c = 0`and 'c = a * b` => `0 = a * b`).
-        let refs = get_var_refs(&func.instructions);
+        let refs = get_var_refs(func);
         fuse_assign_asserts(&mut func.instructions, &refs);
     }
 }
@@ -40,7 +40,7 @@ struct VarRefs {
     uses: u32,
 }
 
-fn get_var_refs(lines: &[SimpleLine]) -> BTreeMap<Var, VarRefs> {
+fn get_var_refs(func: &SimpleFunction) -> BTreeMap<Var, VarRefs> {
     fn walk(lines: &[SimpleLine], counts: &mut BTreeMap<Var, VarRefs>) {
         for line in lines {
             match line {
@@ -76,8 +76,13 @@ fn get_var_refs(lines: &[SimpleLine]) -> BTreeMap<Var, VarRefs> {
             }
         }
     }
-    let mut counts = BTreeMap::new();
-    walk(lines, &mut counts);
+    let mut counts = BTreeMap::<Var, VarRefs>::new();
+    // An argument is defined by the caller: an access with it as `res` is a store of it, and
+    // an assert on it is a constraint that no rewrite may drop.
+    for argument in &func.arguments {
+        counts.entry(argument.clone()).or_default().definitions += 1;
+    }
+    walk(&func.instructions, &mut counts);
     counts
 }
 

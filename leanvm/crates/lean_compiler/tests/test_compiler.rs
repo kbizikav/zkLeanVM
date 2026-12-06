@@ -300,3 +300,201 @@ fn test_soundness_suite() {
         }
     }
 }
+
+/// Programs the compiler once weakened: each must accept its good inputs and refuse its bad ones.
+#[test]
+fn test_no_lost_constraints() {
+    #[allow(clippy::type_complexity)]
+    let cases: &[(&str, &str, &[&[u32]], &[&[u32]])] = &[
+        (
+            "a mutable set to a constant, then again in a branch",
+            r#"
+def main():
+    p = 0
+    x: Mut = 5
+    x = 0
+    if p[0] != 0:
+        x = p[1]
+    assert x == 0
+    return
+"#,
+            &[&[0, 7], &[1, 0]],
+            &[&[1, 7]],
+        ),
+        (
+            "a mutable declared, set to a constant, then again in a branch",
+            r#"
+def main():
+    p = 0
+    x: Mut
+    x = 0
+    if p[0] != 0:
+        x = p[1]
+    assert x == 0
+    return
+"#,
+            &[&[0, 7], &[1, 0]],
+            &[&[1, 7]],
+        ),
+        (
+            "a mutable set to a constant, then to a value",
+            r#"
+def main():
+    p = 0
+    x: Mut = 5
+    x = 0
+    x = p[0]
+    assert x == 0
+    return
+"#,
+            &[&[0]],
+            &[&[1]],
+        ),
+        (
+            "a parameter stored, then asserted",
+            r#"
+def main():
+    p = 0
+    arr = Array(1)
+    check(p[0], p[1], arr)
+    assert arr[0] == p[2]
+    return
+
+def check(x, expected, arr):
+    arr[0] = x
+    assert x == expected
+    return
+"#,
+            &[&[3, 3, 3]],
+            &[&[3, 4, 3], &[3, 4, 4]],
+        ),
+        (
+            "an unrolled loop writes an outer mutable",
+            r#"
+def main():
+    p = 0
+    valid: Mut = 1
+    for i in unroll(0, 4):
+        if p[i] == 0:
+            valid = 0
+    assert valid == 1
+    return
+"#,
+            &[&[1, 1, 1, 1]],
+            &[&[1, 0, 1, 1], &[1, 1, 1, 0]],
+        ),
+        (
+            "an unrolled loop defines an outer immutable",
+            r#"
+def main():
+    p = 0
+    res: Imm
+    for i in unroll(0, 1):
+        res = p[i] + 1
+    assert res == p[1]
+    return
+"#,
+            &[&[4, 5]],
+            &[&[4, 6]],
+        ),
+        (
+            "a branch chooses the pointer a precompile reads",
+            r#"
+def main():
+    p = 0
+    a = Array(8)
+    b = Array(8)
+    for i in unroll(0, 8):
+        a[i] = 1
+        b[i] = 2
+    q: Imm
+    if p[0] != 0:
+        q = b
+    else:
+        q = a
+    out = Array(16)
+    poseidon16_permute(q, q, out)
+    of_a = Array(16)
+    poseidon16_permute(a, a, of_a)
+    of_b = Array(16)
+    poseidon16_permute(b, b, of_b)
+    if p[1] != 0:
+        assert out[0] == of_b[0]
+    else:
+        assert out[0] == of_a[0]
+    return
+"#,
+            &[&[0, 0], &[1, 1]],
+            &[&[0, 1], &[1, 0]],
+        ),
+        (
+            "a branch chooses where in an array a precompile reads",
+            r#"
+def main():
+    p = 0
+    a = Array(16)
+    for i in unroll(0, 8):
+        a[i] = 1
+        a[8 + i] = 2
+    q: Imm
+    if p[0] == 1:
+        q = a
+    else:
+        q = a + 8
+    out = Array(16)
+    poseidon16_permute(q, q, out)
+    of_low = Array(16)
+    poseidon16_permute(a, a, of_low)
+    of_high = Array(16)
+    poseidon16_permute(a + 8, a + 8, of_high)
+    if p[1] != 0:
+        assert out[0] == of_low[0]
+    else:
+        assert out[0] == of_high[0]
+    return
+"#,
+            &[&[0, 0], &[1, 1]],
+            &[&[0, 1], &[1, 0]],
+        ),
+        (
+            "a quotient nobody reads",
+            r#"
+def main():
+    p = 0
+    q = 1 / p[0]
+    return
+"#,
+            &[&[3]],
+            &[&[0]],
+        ),
+        (
+            "a pointer loaded through itself",
+            r#"
+def main():
+    p = 0
+    ptr: Mut = p[0]
+    ptr = ptr[1]
+    assert ptr == p[4]
+    return
+"#,
+            &[&[2, 0, 0, 7, 7]],
+            &[&[2, 0, 0, 7, 8]],
+        ),
+    ];
+    for &(name, program, good, bad) in cases {
+        let bytecode = compile_program(&ProgramSource::Raw(program.to_string()));
+        let accepts = |input: &[u32]| {
+            let mut public = [F::ZERO; PUBLIC_INPUT_LEN];
+            for (slot, &x) in public.iter_mut().zip(input) {
+                *slot = F::new(x);
+            }
+            try_execute_bytecode(&bytecode, &public, &ExecutionWitness::default(), false).is_ok()
+        };
+        for input in good {
+            assert!(accepts(input), "{name}: {input:?} must be accepted");
+        }
+        for input in bad {
+            assert!(!accepts(input), "{name}: {input:?} must be refused");
+        }
+    }
+}

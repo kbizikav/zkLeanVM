@@ -19,6 +19,7 @@ struct Compiler {
     const_malloc_vars: BTreeMap<Var, isize>, // var -> start offset from fp (can be negative for intermediate derived vars)
     dead_fp_relative_vars: BTreeSet<Var>,    // vars whose pointer-storing ADD is dead
     dead_store_vars: BTreeSet<Var>,          // vars that are never used as runtime operands
+    path_dependent_vars: BTreeSet<Var>,      // vars whose pointer depends on the branch taken: never fp-relative
     coalesced_ret_vars: BTreeSet<Var>, // variable that are returned, and directly live at the return-slot (at fp + 2 + n_args + i, where i is the return slot index)
 }
 
@@ -178,7 +179,9 @@ fn compile_function(
     compiler.const_mallocs.clear();
     compiler.const_malloc_vars.clear();
     compiler.coalesced_ret_vars = coalesced_ret_vars;
-    (compiler.dead_fp_relative_vars, compiler.dead_store_vars) = compute_dead_vars(&function.instructions);
+    compiler.path_dependent_vars = path_dependent_vars(&function.instructions);
+    (compiler.dead_fp_relative_vars, compiler.dead_store_vars) =
+        compute_dead_vars(&function.instructions, &compiler.path_dependent_vars);
 
     let mut instructions = Vec::new();
 
@@ -229,6 +232,7 @@ fn compile_lines(
                 // then the result is also fp-relative (e.g. `ptr = arr + 8` or `ptr = arr - 1`)
                 let mut is_dead_derived = false;
                 if let Some(v) = var.as_var()
+                    && !compiler.path_dependent_vars.contains(v)
                     && let Some((x, delta)) = as_var_plus_const(*op, arg0, arg1)
                     && let Some(&base) = compiler.const_malloc_vars.get(x)
                 {
@@ -772,7 +776,9 @@ fn handle_const_malloc(
     }
     let data_fp_offset = compiler.stack_pos;
     compiler.const_mallocs.insert(*label, data_fp_offset);
-    compiler.const_malloc_vars.insert(var.clone(), data_fp_offset as isize);
+    if !compiler.path_dependent_vars.contains(var) {
+        compiler.const_malloc_vars.insert(var.clone(), data_fp_offset as isize);
+    }
     if is_live {
         instructions.push(IntermediateInstruction::Computation {
             operation: Operation::Add,
@@ -964,12 +970,13 @@ fn walk_returns(lines: &[SimpleLine], found: &mut [Option<Var>], conflict: &mut 
 /// `derived_base` maps each derived var to its immediate base var.
 fn collect_fp_rel_capable(
     lines: &[SimpleLine],
+    path_dependent: &BTreeSet<Var>,
     fp_rel_capable: &mut BTreeSet<Var>,
     derived_base: &mut BTreeMap<Var, Var>,
 ) {
     for line in lines {
         match line {
-            SimpleLine::ConstMalloc { var, .. } => {
+            SimpleLine::ConstMalloc { var, .. } if !path_dependent.contains(var) => {
                 fp_rel_capable.insert(var.clone());
             }
             SimpleLine::Assignment {
@@ -977,7 +984,7 @@ fn collect_fp_rel_capable(
                 op,
                 arg0,
                 arg1,
-            } => {
+            } if !path_dependent.contains(v) => {
                 if let Some((base, _)) = as_var_plus_const(*op, arg0, arg1)
                     && fp_rel_capable.contains(base)
                 {
@@ -989,9 +996,41 @@ fn collect_fp_rel_capable(
             _ => {}
         }
         for block in line.nested_blocks() {
-            collect_fp_rel_capable(block, fp_rel_capable, derived_base);
+            collect_fp_rel_capable(block, path_dependent, fp_rel_capable, derived_base);
         }
     }
+}
+
+/// Variables given a pointer in a block nested in the one that declares them: a later use is
+/// reached by one assignment or another, which is known only when the program runs. Such a
+/// variable is read from its slot, never taken as a fixed offset from fp.
+fn path_dependent_vars(lines: &[SimpleLine]) -> BTreeSet<Var> {
+    fn walk(lines: &[SimpleLine], outer: &BTreeSet<Var>, found: &mut BTreeSet<Var>) {
+        let mut visible = outer.clone();
+        for line in lines {
+            match line {
+                SimpleLine::ForwardDeclaration { var } => {
+                    visible.insert(var.clone());
+                }
+                SimpleLine::Assignment {
+                    var: SimpleExpr::Memory(VarOrConstMallocAccess::Var(var)),
+                    ..
+                }
+                | SimpleLine::ConstMalloc { var, .. }
+                    if outer.contains(var) =>
+                {
+                    found.insert(var.clone());
+                }
+                _ => {}
+            }
+            for block in line.nested_blocks() {
+                walk(block, &visible, found);
+            }
+        }
+    }
+    let mut found = BTreeSet::new();
+    walk(lines, &BTreeSet::new(), &mut found);
+    found
 }
 
 fn collect_use_info(
@@ -1009,9 +1048,14 @@ fn collect_use_info(
             }
             SimpleLine::Assignment {
                 var: SimpleExpr::Memory(VarOrConstMallocAccess::Var(v)),
+                op,
                 ..
             } => {
                 declared.insert(v.clone());
+                // `q = a / b` also says that `b` divides `a`: it stays when nobody reads `q`
+                if matches!(op, MathOperation::Div) {
+                    *total_uses.entry(v.clone()).or_default() += 1;
+                }
             }
             _ => {}
         }
@@ -1095,11 +1139,11 @@ fn mark_dead_fp_rel(
 /// Compute both dead-variable sets in a single analysis pass.
 ///
 /// Returns `(dead_fp_relative_vars, dead_store_vars)`.
-fn compute_dead_vars(lines: &[SimpleLine]) -> (BTreeSet<Var>, BTreeSet<Var>) {
+fn compute_dead_vars(lines: &[SimpleLine], path_dependent: &BTreeSet<Var>) -> (BTreeSet<Var>, BTreeSet<Var>) {
     // Identify fp-rel-capable vars and derivation tree
     let mut fp_rel_capable = BTreeSet::new();
     let mut derived_base: BTreeMap<Var, Var> = BTreeMap::new();
-    collect_fp_rel_capable(lines, &mut fp_rel_capable, &mut derived_base);
+    collect_fp_rel_capable(lines, path_dependent, &mut fp_rel_capable, &mut derived_base);
 
     // Single walk: declarations + total uses + fp-rel uses
     let mut declared = BTreeSet::new();
