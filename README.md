@@ -256,11 +256,14 @@ that proof. Still:
   in the code only.
 - Public by design: the table heights (pad them with `min_table_logs`), the public input, and
   the program.
-- Whoever runs the application prover sees the witness. This page's backend proves all three
-  layers, so here that is the server. The application layer alone fits a browser: the wasm
-  build proves it in 2.1 s on 8 threads in Node (0.65 GiB at peak). The lift of a hiding
-  proof does not fit wasm32, so a private deployment proves the application layer on the
-  client and hands that proof to a server; this repository has no such split yet.
+- Whoever runs the application prover sees the witness, so the page's first button runs it
+  in the tab: the wasm build proves the application layer alone (`prove_application`, 2.3 s
+  on 8 threads in Node, 0.67 GiB at peak) and posts the 315 KB proof to `POST /wrap`, where
+  `xmss-terminal wrap <proof> <profiles.json>` checks it and proves the lift and the terminal
+  node (their memory does not fit wasm32). The server then sees the proof and the public
+  input, not the signatures. `node run-node.mjs application 4 profiles/upstream_100_zk.json 8
+  <file>` does the tab's half from a shell. "Prove on the server" still sends nothing private
+  only because the demo signs with keys anyone can derive.
 
 4 signatures, natively:
 

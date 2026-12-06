@@ -103,16 +103,41 @@ pub fn prove(
     profiles: &Profiles,
     log: &dyn Fn(&str),
 ) -> Vec<u8> {
-    let Profiles { direct, lift, node, verifier_options: options, min_table_logs } = profiles;
-    let padding = lean_vm::ALL_TABLES.into_iter().zip(*min_table_logs).collect();
-    let child = get_aggregation_bytecode();
+    wrap(&aggregate(signatures, message, slot, profiles, log), profiles, log).unwrap()
+}
 
+/// The application layer alone: the one that sees the signatures. Its proof serializes with
+/// postcard, for whoever runs [`wrap`].
+pub fn aggregate(
+    signatures: Vec<(XmssPublicKey, XmssSignature)>,
+    message: [u8; MESSAGE_LEN_BYTES],
+    slot: u32,
+    profiles: &Profiles,
+    log: &dyn Fn(&str),
+) -> SingleMessageAggregateSignature {
+    let padding = lean_vm::ALL_TABLES.into_iter().zip(profiles.min_table_logs).collect();
+    let child = get_aggregation_bytecode();
+    let direct = &profiles.direct;
     let t = now();
     let aggregate = aggregate_raw_xmss_with_profile(signatures, message, slot, direct, padding).unwrap();
     let seconds = now() - t;
     let input = aggregate.info.public_input();
     let (_, raw) = verify_execution_with_profile(child, &input, aggregate.proof.proof.clone(), direct).unwrap();
     report("aggregate", child, &aggregate.proof, &raw, seconds, direct, log);
+    aggregate
+}
+
+/// Lifts an application proof, which may come from someone else, and wraps it for the EVM.
+pub fn wrap(
+    aggregate: &SingleMessageAggregateSignature,
+    profiles: &Profiles,
+    log: &dyn Fn(&str),
+) -> Result<Vec<u8>, &'static str> {
+    let Profiles { direct, lift, node, verifier_options: options, .. } = profiles;
+    let child = get_aggregation_bytecode();
+    let input = aggregate.info.public_input();
+    let (_, raw) = verify_execution_with_profile(child, &input, aggregate.proof.proof.clone(), direct)
+        .map_err(|_| "the application proof does not verify under this profile")?;
     let shape = RecursiveChildShape::from_verified_raw_proof(&raw).unwrap();
 
     let lift_code = compile_lifted_execution_bytecode_for_fixed_shape_with_options(child, direct, options, &shape);
@@ -146,7 +171,7 @@ pub fn prove(
     log("native verification passed at every layer");
 
     let config = WhirConfig::<EF>::new(&node.whir_config(), variables);
-    export::calldata([child, &lift_code, &node_code], node, &preprocessing, &root, &verified, &config)
+    Ok(export::calldata([child, &lift_code, &node_code], node, &preprocessing, &root, &verified, &config))
 }
 
 /// Body of pool worker `id` in `1..threads`: each one runs in its own Web Worker, on the same
@@ -204,12 +229,31 @@ pub fn prove_demo(
     log: &js_sys::Function,
     grind: Option<js_sys::Function>,
 ) -> Vec<u8> {
-    console_error_panic_hook::set_once();
-    system_info::set_num_threads(threads);
     if grind.is_some() {
         GRINDER.set(grind);
         let _ = backend::KECCAK_GRINDER.set(grind_in_host);
     }
+    let (profiles, aggregate, log) = aggregate_demo(count, profiles_json, threads, log);
+    wrap(&aggregate, &profiles, &log).unwrap()
+}
+
+/// [`prove_demo`] up to the application layer: returns that layer's proof, for
+/// `xmss-terminal wrap` on a machine with the memory the other layers take.
+#[cfg(target_arch = "wasm32")]
+#[wasm_bindgen::prelude::wasm_bindgen]
+pub fn prove_application(count: usize, profiles_json: &str, threads: usize, log: &js_sys::Function) -> Vec<u8> {
+    postcard::to_allocvec(&aggregate_demo(count, profiles_json, threads, log).1).unwrap()
+}
+
+#[cfg(target_arch = "wasm32")]
+fn aggregate_demo<'a>(
+    count: usize,
+    profiles_json: &str,
+    threads: usize,
+    log: &'a js_sys::Function,
+) -> (Profiles, SingleMessageAggregateSignature, impl Fn(&str) + 'a) {
+    console_error_panic_hook::set_once();
+    system_info::set_num_threads(threads);
     let log = |line: &str| {
         let _ = log.call1(&wasm_bindgen::JsValue::NULL, &line.into());
     };
@@ -221,5 +265,6 @@ pub fn prove_demo(
     let t = now();
     let signatures = demo_signatures(count, &message, 111);
     log(&format!("{count} signatures: {:.3} s", now() - t));
-    prove(signatures, message, 111, &profiles, &log)
+    let aggregate = aggregate(signatures, message, 111, &profiles, &log);
+    (profiles, aggregate, log)
 }

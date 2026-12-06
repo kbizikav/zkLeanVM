@@ -23,7 +23,9 @@
     <p>
       Signs one message with several XMSS keys, proves that every signature is valid, and sends the proof to a
       verifier contract on Sepolia. The server proves at 100 bits of security with its native prover; this tab
-      can prove at 90 bits (leanVM compiled to WebAssembly, within 4 GiB). The transaction is signed here,
+      can prove at 90 bits (leanVM compiled to WebAssembly, within 4 GiB). With the first button the signatures
+      stay in this tab: it proves the layer that reads them, in zero knowledge (a construction that has had no
+      outside review), and the server wraps that proof. The transaction is signed here,
       with a key this page made and keeps in the browser: wallets refuse a request of this size. Use it for
       testnet funds only.
     </p>
@@ -33,6 +35,7 @@
     <label>Sepolia RPC endpoint <input id="rpc" placeholder="https://…" spellcheck="false" /></label>
     <label>Sender key <input id="key" type="password" spellcheck="false" autocomplete="off" /></label>
     <p>Sender to fund with Sepolia ETH: <code id="sender"></code> <span id="balance"></span></p>
+    <button id="private">Prove here in zero knowledge, wrap on the server (100 bit)</button>
     <button id="remote">Prove on the server (100 bit)</button>
     <button id="prove">Prove in this tab (90 bit)</button>
     <button id="send" disabled>Send to Sepolia</button>
