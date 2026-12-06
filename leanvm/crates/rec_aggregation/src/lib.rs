@@ -6,6 +6,7 @@ mod compilation;
 mod error;
 mod multi_message_aggregation;
 mod pcd;
+pub mod zerc20;
 mod single_message_aggregation;
 
 use backend::{Evaluation, Proof, ProofError, RawProof, poseidon_hash_slice};
@@ -39,7 +40,7 @@ pub use compilation::{
 };
 pub use error::AggregationError;
 pub use lean_prover::ProverError;
-pub use pcd::{PreparedStep, StepProgram, StepProof};
+pub use pcd::{PreparedStep, StepHint, StepProgram, StepProof};
 use lean_prover::verify_execution::verify_execution;
 use lean_vm::{DIGEST_LEN, EF, F};
 pub use multi_message_aggregation::{

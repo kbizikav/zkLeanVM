@@ -3,10 +3,10 @@
 // The environment sets RATE (log inverse rate, default 1), MAX_CHILDREN (default 2) and SHAPE
 // (log memory, then the table log heights, default "20,19,18,15").
 //   cargo test --release -p rec_aggregation --test pcd_step -- --nocapture
-use backend::{ArenaVec, PrimeCharacteristicRing, arena_vec};
+use backend::{ArenaVec, PrimeCharacteristicRing, arena_vec, poseidon_hash_slice};
 use lean_prover::WhirExecutionProfile;
 use lean_vm::{F, try_execute_bytecode};
-use rec_aggregation::{RecursiveChildShape, RecursiveVerifierOptions, StepProgram};
+use rec_aggregation::{RecursiveChildShape, RecursiveVerifierOptions, StepProgram, StepProof};
 
 fn env(name: &str, default: &str) -> Vec<usize> {
     let value = std::env::var(name).unwrap_or_else(|_| default.into());
@@ -42,21 +42,33 @@ fn a_step_reads_masked_proofs_of_its_own_program() {
             };
             let max_children = env("MAX_CHILDREN", "2")[0];
             let start = std::time::Instant::now();
-            let program = StepProgram::compile(profile, options, shape, max_children);
+            let program = StepProgram::compile(profile, options, shape, max_children, "pcd_hash", &[]);
             println!(
                 "compiled in {:.1} s: bytecode {} (2^{})",
                 start.elapsed().as_secs_f64(),
                 program.bytecode.unpadded_size(),
                 program.bytecode.log_size(),
             );
-            let local = |value| std::array::from_fn(|i| F::from_usize(value + i));
+            // pcd_hash.py: the hash of the number of children, their statements and 8 local values
+            let step = |children: &[StepProof], seed: usize| {
+                let local: [F; 8] = std::array::from_fn(|i| F::from_usize(seed + i));
+                let mut preimage = vec![F::from_usize(children.len())];
+                preimage.resize(8, F::ZERO);
+                preimage.extend(children.iter().flat_map(|child| child.statement));
+                preimage.resize((1 + max_children) * 8, F::ZERO);
+                preimage.extend(local);
+                (poseidon_hash_slice(&preimage), [("local", vec![local.to_vec()])])
+            };
 
             let mut proofs = vec![];
             // enough base steps for the last one to have MAX_CHILDREN proofs to read
             for children in std::iter::repeat_n(0, max_children.saturating_sub(1)).chain([1, max_children]) {
                 let children: Vec<_> = proofs.iter().rev().take(children).cloned().collect();
                 let start = std::time::Instant::now();
-                let proof = program.prove(&children, local(proofs.len())).unwrap_or_else(|error| panic!("{error:?}"));
+                let (statement, hints) = step(&children, proofs.len());
+                let proof = program
+                    .prove(&children, statement, &hints)
+                    .unwrap_or_else(|error| panic!("{error:?}"));
                 println!(
                     "step over {} proofs: cycles {}, proved (children and result checked) in {:.1} s, proof {} B",
                     children.len(),
@@ -64,7 +76,6 @@ fn a_step_reads_masked_proofs_of_its_own_program() {
                     start.elapsed().as_secs_f64(),
                     proof.proof.proof.proof_size_fe() * 31 / 8,
                 );
-                assert_eq!(proof.statement, program.statement(&children, &local(proofs.len())));
                 proofs.push(proof);
             }
 
@@ -78,21 +89,36 @@ fn a_step_reads_masked_proofs_of_its_own_program() {
             // The guest itself, on what the host would never hand it: a child's statement or
             // capacity that its proof is not of, and a statement the step does not compute.
             let code = &program.bytecode;
-            let mut step = program.prepare(&proofs[..1], local(7)).unwrap();
+            let (statement, hints) = step(&proofs[..1], 7);
+            let mut step = program.prepare(&proofs[..1], statement, &hints).unwrap();
             try_execute_bytecode(code, &step.public_input, &step.witness, false).unwrap();
             for (hint, back) in [("child_info", 1), ("child_info", 9), ("step_info", 1)] {
                 let right = step.witness.hints.entries(code.hint_slot(hint))[0].to_vec();
                 let mut wrong = right.clone();
                 let at = wrong.len() - back;
                 wrong[at] += F::ONE;
-                step.witness.hints.insert(code, hint, arena_vec![ArenaVec::from_slice(&wrong)]);
-                assert!(try_execute_bytecode(code, &step.public_input, &step.witness, false).is_err(), "{hint} {back}");
-                step.witness.hints.insert(code, hint, arena_vec![ArenaVec::from_slice(&right)]);
+                step.witness
+                    .hints
+                    .insert(code, hint, arena_vec![ArenaVec::from_slice(&wrong)]);
+                assert!(
+                    try_execute_bytecode(code, &step.public_input, &step.witness, false).is_err(),
+                    "{hint} {back}"
+                );
+                step.witness
+                    .hints
+                    .insert(code, hint, arena_vec![ArenaVec::from_slice(&right)]);
             }
 
             // A proof of another program of the chain's shape is not a child.
-            let other = StepProgram::compile(profile, options, program.shape.clone(), max_children + 1);
-            assert!(other.prove(&proofs[..1], local(9)).is_err());
+            let other = StepProgram::compile(
+                profile,
+                options,
+                program.shape.clone(),
+                max_children + 1,
+                "pcd_hash",
+                &[],
+            );
+            assert!(other.prove(&proofs[..1], statement, &hints).is_err());
         })
         .unwrap()
         .join()

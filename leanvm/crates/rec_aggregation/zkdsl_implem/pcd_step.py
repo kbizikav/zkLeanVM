@@ -7,8 +7,11 @@ from zk_piop import *
 # The capacity names the program and its profile. A step cannot know its own, so it takes it
 # from its input and reads its children under the same one; whoever checks the last proof of a
 # chain compares it, and the bytecode claim, with the program.
-# ponytail: the statement is the hash of the children's statements and of 8 local values, a
-# stand-in for an application's rule; an application replaces `step_statement`.
+# What a step states, given what its children state, is the application's rule: a module with
+#     step_statement(n_children, child_statements, max_children: Const, statement)
+# which reads the children's statements (max_children digests, zero past n_children) and writes
+# the step's. pcd_hash.py is a stand-in, zerc20.py an application.
+STEP_APPLICATION_PLACEHOLDER
 
 STEP_INFO_DOMAIN = 1346585649  # "PCD1"
 MAX_CHILDREN = MAX_CHILDREN_PLACEHOLDER
@@ -57,7 +60,7 @@ def main():
     for c in range(n_children, MAX_CHILDREN):
         set_to_8_zeros(child_statements + c * DIGEST_LEN)
 
-    step_statement(n_children, child_statements, info + STATEMENT_OFFSET)
+    step_statement(n_children, child_statements, MAX_CHILDREN, info + STATEMENT_OFFSET)
 
     bytecode_claim_output = info + BYTECODE_CLAIM_OFFSET
     if n_children == 0:
@@ -70,18 +73,6 @@ def main():
         reduce_bytecode_claims(bytecode_claims, 2 * n_children, bytecode_claim_output, cap)
 
     slice_hash(info, STEP_INFO_NUM_CHUNKS, pub_mem)
-    return
-
-
-def step_statement(n_children, child_statements, statement):
-    preimage = Array((MAX_CHILDREN + 2) * DIGEST_LEN)
-    preimage[0] = n_children
-    for k in unroll(1, DIGEST_LEN):
-        preimage[k] = 0
-    for c in unroll(0, MAX_CHILDREN):
-        copy_8(child_statements + c * DIGEST_LEN, preimage + (1 + c) * DIGEST_LEN)
-    hint_witness("local", preimage + (MAX_CHILDREN + 1) * DIGEST_LEN)
-    slice_hash(preimage, MAX_CHILDREN + 2, statement)
     return
 
 

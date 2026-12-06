@@ -278,7 +278,7 @@ that proof. Still:
 The lift's bytecode shrinks because a program that reads masked proofs leaves the plain
 verifier out (`PLAIN_PIOP_ONLY_PLACEHOLDER` in `recursion.py`).
 
-### A chain of zero-knowledge proofs (measurements, no application yet)
+### A chain of zero-knowledge proofs
 
 `rec_aggregation::StepProgram` (`zkdsl_implem/pcd_step.py`, `src/pcd.rs`) is a program that
 reads up to `max_children` masked proofs of itself and is proved masked: one step of
@@ -294,9 +294,11 @@ proof-carrying data. Three things make it read itself:
 - The verifier is compiled for the size of the program it reads, its own: `compile` repeats
   until that size settles.
 
-The statement of a step is a stand-in: the hash of its children's statements and of 8 local
-values. `tests/pcd_step.rs` proves a base step, a step over one proof and a step over
-`max_children`, and checks what the receiver and the guest refuse.
+What a step states, given what its children state, is the rule of an application: a guest
+module named at `compile`, which reads hints the host passes to `prove`. `pcd_hash.py` is a
+stand-in (the hash of the children's statements and of 8 local values); `tests/pcd_step.rs`
+proves with it a base step, a step over one proof and a step over `max_children`, and checks
+what the receiver and the guest refuse. `zerc20.py` is the application below.
 
 Steps at 100 bits, natively on 14 cores; the time includes checking the children and the
 result, the proof is counted at 31 bits per field element, the peak is that of the whole test:
@@ -319,6 +321,48 @@ serialized. **Two of five such runs on 8 threads died in the first step** ("memo
 of bounds" in a pool worker padding a table); four of four on 2 threads and six of six runs of
 the application layer did not. The cause is not found.
 
+### zERC20 transfers with any number of inputs and outputs
+
+`zkdsl_implem/zerc20.py` (host side `rec_aggregation::zerc20`) is the validity proof of a
+zERC20 v3 transfer as the rule of a step, with these changes to the minimal spec:
+
+- **Inputs.** A transfer is a chain of steps. Each spends some notes and states what the chain
+  has spent so far (the chained nullifiers and the sum, under one tree root); the last one also
+  makes the outputs and states the transfer: `(root, nullifiers, out_root, withdrawn)`. A note
+  that a deposit made costs hashes; one that a transfer made costs reading that transfer's
+  proof, a child of the step. With two children a step, the first step spends two such notes
+  and each later one one more. Every step has one shape, so the published proof does not say
+  how many steps there were (the nullifiers on chain say how many notes).
+- **Outputs.** `out_root` is the tagged root of a Merkle tree of the notes, of whatever depth
+  holds them (up to 2^13). A receiver keeps the path of their note.
+- **The tree's root is a public value** and no proof of it is read (the root-transition proof
+  is for whoever receives a proof, or for the terminal node at a withdrawal). For that the leaf
+  of an event is `H(TAG_LEAF, tx_leaf, the root before the event)` in place of the hashchain:
+  the tree holds its own past roots, and a step checks that the root a transfer was proved
+  under is one of them. Nothing on chain checks a transfer's proof, so this is what refuses
+  notes made under a made-up root (`tests/zerc20.rs` tries it).
+- Hashes are Poseidon over KoalaBear (8 elements, 248 bits) with a tag chunk; amounts are 4
+  limbs of 16 bits.
+
+Not done: the root-transition program, the contract (Poseidon on chain, the nullifier chain it
+recomputes), signatures, encryption, the withdrawal through the lift and the terminal node, and
+an argument for the soundness of a chain of unbounded depth. A transfer that both withdraws
+and makes notes is provable, but its notes cannot be spent (a note's transfer must withdraw
+nothing, as in the spec).
+
+`tests/zerc20.rs` at 100 bits, rate 1/2, tree depth 32, shape 2^20 `[19, 18, 15]`, natively on
+14 cores:
+
+| step | cycles | time |
+|---|---|---|
+| 2 notes of deposits | 2,652 | 1.8 s |
+| previous step + 1 note of a deposit, 3 outputs | 204,680 | 1.9 s |
+| 2 notes of a transfer | 408,578 | 1.9 s |
+| previous step + 1 note of a transfer, 1 output, a withdrawal | 406,659 | 1.9 s |
+
+The proof of a transfer is 305 KB. The rule is under 5,000 cycles in each of these steps;
+reading a child is 200,000.
+
 ### Changes to leanVM
 
 `leanvm/` is [Client-Side-Proving/leanVM](https://github.com/Client-Side-Proving/leanVM) at
@@ -337,7 +381,7 @@ the application layer did not. The cause is not found.
 - `whir`: hiding WHIR (`zk.rs`); `sub_protocols`: masking of the proof before the opening
   (`zk_pads.rs`); `lean_prover`: the profile flags `zk_whir` and `zk_piop`;
   `rec_aggregation`: the guest verifiers of both, chosen when the lift is compiled.
-- `rec_aggregation`: the step of a chain of masked proofs (`pcd_step.py`, `pcd.rs`).
+- `rec_aggregation`: the step of a chain of masked proofs (`pcd_step.py`, `pcd.rs`) and two rules for it (`pcd_hash.py`; `zerc20.py`, `zerc20.rs`).
 
 ## Origin and license
 

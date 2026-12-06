@@ -1,6 +1,8 @@
 //! Proof-carrying data: a program whose masked proofs it reads itself
 //! (`zkdsl_implem/pcd_step.py`). Every proof of a chain has one shape, so that a step compiled
 //! for that shape reads any of them, and so that the shape tells nothing of what a step did.
+use std::collections::BTreeMap;
+
 use backend::{
     ArenaVec, Evaluation, MultilinearPoint, PrimeCharacteristicRing, ProofError, arena_vec, poseidon_hash_slice,
 };
@@ -36,6 +38,9 @@ pub struct StepProof {
     pub proof: ExecutionProof,
 }
 
+/// The buffers an application's rule reads under one label, in order.
+pub type StepHint = (&'static str, Vec<Vec<F>>);
+
 /// What the guest of one step runs on.
 #[derive(Debug)]
 pub struct PreparedStep {
@@ -47,26 +52,39 @@ pub struct PreparedStep {
 
 impl StepProgram {
     /// `profile` must mask (`zk_piop`). Every step is padded to `shape`; one that does not fit
-    /// fails to prove.
+    /// fails to prove. `application` is the module of `zkdsl_implem` with the rule of a step
+    /// (see pcd_step.py), and `constants` are the placeholders it has.
     pub fn compile(
         profile: WhirExecutionProfile,
         options: RecursiveVerifierOptions,
         shape: RecursiveChildShape,
         max_children: usize,
+        application: &str,
+        constants: &[(&str, usize)],
     ) -> Self {
-        let replacements = [("MAX_CHILDREN_PLACEHOLDER".to_string(), max_children.to_string())];
+        let mut replacements: BTreeMap<String, String> = constants
+            .iter()
+            .map(|(name, value)| (name.to_string(), value.to_string()))
+            .collect();
+        replacements.insert("MAX_CHILDREN_PLACEHOLDER".to_string(), max_children.to_string());
+        replacements.insert(
+            "STEP_APPLICATION_PLACEHOLDER".to_string(),
+            format!("from {application} import *"),
+        );
         let compile = |child: &Bytecode| {
             compile_recursive_entry_for_fixed_shape(
                 "pcd_step.py",
                 child,
-                replacements.clone().into(),
+                replacements.clone(),
                 &profile,
                 options,
                 &shape,
             )
         };
         // The verifier is compiled for the size of the program whose proofs it reads: its own.
-        let mut bytecode = compile(&compile_program(&ProgramSource::Raw("def main():\n    return\n".into())));
+        let mut bytecode = compile(&compile_program(&ProgramSource::Raw(
+            "def main():\n    return\n".into(),
+        )));
         for _ in 0..10 {
             let next = compile(&bytecode);
             let fixed = next.log_size() == bytecode.log_size()
@@ -74,7 +92,12 @@ impl StepProgram {
                 && next.instructions_multilinear()[0] == bytecode.instructions_multilinear()[0];
             bytecode = next;
             if fixed {
-                return Self { bytecode, profile, shape, max_children };
+                return Self {
+                    bytecode,
+                    profile,
+                    shape,
+                    max_children,
+                };
             }
         }
         panic!("the step program's size did not settle");
@@ -90,20 +113,26 @@ impl StepProgram {
         info
     }
 
-    /// The statement of a step over `children` with the local values `local`.
-    pub fn statement(&self, children: &[StepProof], local: &[F; DIGEST_LEN]) -> [F; DIGEST_LEN] {
-        let mut preimage = vec![F::from_usize(children.len())];
-        preimage.resize(DIGEST_LEN, F::ZERO);
-        preimage.extend(children.iter().flat_map(|child| child.statement));
-        preimage.resize((1 + self.max_children) * DIGEST_LEN, F::ZERO);
-        preimage.extend(local);
-        poseidon_hash_slice(&preimage)
-    }
-
-    pub fn prove(&self, children: &[StepProof], local: [F; DIGEST_LEN]) -> Result<StepProof, AggregationError> {
-        let PreparedStep { statement, bytecode_claim, public_input, witness } = self.prepare(children, local)?;
+    /// `statement` is what the application's rule computes for this step, and `hints` what it
+    /// reads, by label, in the order it reads them.
+    pub fn prove(
+        &self,
+        children: &[StepProof],
+        statement: [F; DIGEST_LEN],
+        hints: &[StepHint],
+    ) -> Result<StepProof, AggregationError> {
+        let PreparedStep {
+            statement,
+            bytecode_claim,
+            public_input,
+            witness,
+        } = self.prepare(children, statement, hints)?;
         let proof = prove_execution_with_profile(&self.bytecode, &public_input, &witness, &self.profile, false)?;
-        let proof = StepProof { statement, bytecode_claim, proof };
+        let proof = StepProof {
+            statement,
+            bytecode_claim,
+            proof,
+        };
         // A step that outgrew the shape has a proof, but no step could read it.
         let (_, shape) = self.check(&proof)?;
         let sizes = |shape: &RecursiveChildShape| [vec![shape.log_memory], shape.table_log_heights.to_vec()].concat();
@@ -117,7 +146,12 @@ impl StepProgram {
     }
 
     /// The guest's public input and witness for a step over children that verify natively.
-    pub fn prepare(&self, children: &[StepProof], local: [F; DIGEST_LEN]) -> Result<PreparedStep, AggregationError> {
+    pub fn prepare(
+        &self,
+        children: &[StepProof],
+        statement: [F; DIGEST_LEN],
+        application_hints: &[StepHint],
+    ) -> Result<PreparedStep, AggregationError> {
         if children.len() > self.max_children {
             return Err(AggregationError::LimitExceeded {
                 what: "children of a step",
@@ -125,7 +159,10 @@ impl StepProgram {
                 max: self.max_children,
             });
         }
-        let verified = children.iter().map(|child| self.verify(child)).collect::<Result<Vec<_>, _>>()?;
+        let verified = children
+            .iter()
+            .map(|child| self.verify(child))
+            .collect::<Result<Vec<_>, _>>()?;
         // as the guest: per child, the claim it carries, then the claim its proof leaves
         let claims: Vec<_> = children
             .iter()
@@ -143,7 +180,6 @@ impl StepProgram {
             },
             |reduction| reduction.final_claim.clone(),
         );
-        let statement = self.statement(children, &local);
         let info = self.info(&statement, &bytecode_claim);
         let public_input = poseidon_hash_slice(&info);
 
@@ -153,11 +189,28 @@ impl StepProgram {
                 .as_ref()
                 .map_or_else(Hints::default, |reduction| recursion_hints(code, &verified, reduction));
             hints.insert(code, "step_info", arena_vec![ArenaVec::from_slice(&info)]);
-            hints.insert(code, "memory_padding", arena_vec![arena_vec![F::from_usize(memory_padding)]]);
-            hints.insert(code, "n_children", arena_vec![arena_vec![F::from_usize(children.len())]]);
-            let child_infos = verified.iter().map(|child| ArenaVec::from_slice(&child.input_data)).collect();
+            hints.insert(
+                code,
+                "memory_padding",
+                arena_vec![arena_vec![F::from_usize(memory_padding)]],
+            );
+            hints.insert(
+                code,
+                "n_children",
+                arena_vec![arena_vec![F::from_usize(children.len())]],
+            );
+            let child_infos = verified
+                .iter()
+                .map(|child| ArenaVec::from_slice(&child.input_data))
+                .collect();
             hints.insert(code, "child_info", child_infos);
-            hints.insert(code, "local", arena_vec![ArenaVec::from_slice(&local)]);
+            for (label, buffers) in application_hints {
+                hints.insert(
+                    code,
+                    label,
+                    buffers.iter().map(|buffer| ArenaVec::from_slice(buffer)).collect(),
+                );
+            }
             ExecutionWitness {
                 preamble_memory_len: RECURSIVE_VERIFIER_PREAMBLE_MEMORY_LEN,
                 hints,
@@ -172,7 +225,12 @@ impl StepProgram {
             .len();
         let half = 1 << (self.shape.log_memory - 1);
         let memory_padding = if used > half { 0 } else { half - 1 };
-        Ok(PreparedStep { statement, bytecode_claim, public_input, witness: witness(memory_padding) })
+        Ok(PreparedStep {
+            statement,
+            bytecode_claim,
+            public_input,
+            witness: witness(memory_padding),
+        })
     }
 
     /// What whoever receives a proof checks: the proof, that it is of this program under this
@@ -189,8 +247,12 @@ impl StepProgram {
         require_valid_claim(&self.bytecode, &proof.bytecode_claim)?;
         let input_data = self.info(&proof.statement, &proof.bytecode_claim);
         let input_data_hash = poseidon_hash_slice(&input_data);
-        let (verification, raw_proof) =
-            verify_execution_with_profile(&self.bytecode, &input_data_hash, proof.proof.proof.clone(), &self.profile)?;
+        let (verification, raw_proof) = verify_execution_with_profile(
+            &self.bytecode,
+            &input_data_hash,
+            proof.proof.proof.clone(),
+            &self.profile,
+        )?;
         let shape = RecursiveChildShape::from_verified_raw_proof(&raw_proof)?;
         let verified = InnerVerified {
             input_data,

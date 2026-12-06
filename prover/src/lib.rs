@@ -8,7 +8,7 @@ mod thread_cache;
 #[global_allocator]
 static ALLOCATOR: thread_cache::ThreadCache = thread_cache::ThreadCache;
 
-use backend::{Air, PrimeField32, RawProof, WhirConfig};
+use backend::{Air, PrimeCharacteristicRing, PrimeField32, RawProof, WhirConfig};
 use lean_prover::{WhirExecutionProfile, prove_execution::ExecutionProof, verify_execution::verify_execution_with_profile};
 use lean_vm::{Bytecode, EF, F};
 use rec_aggregation::*;
@@ -180,13 +180,26 @@ pub fn wrap(
 pub fn pcd_steps(profiles: &Profiles, shape: &[usize], max_children: usize, log: &dyn Fn(&str)) {
     let shape = RecursiveChildShape { log_memory: shape[0], table_log_heights: shape[1..].try_into().unwrap() };
     let t = now();
-    let program = rec_aggregation::StepProgram::compile(profiles.direct, profiles.verifier_options, shape, max_children);
+    let program = rec_aggregation::StepProgram::compile(
+        profiles.direct,
+        profiles.verifier_options,
+        shape,
+        max_children,
+        "pcd_hash",
+        &[],
+    );
     log(&format!("step program: {:.3} s, bytecode {}", now() - t, program.bytecode.unpadded_size()));
-    let mut proofs = vec![];
+    let mut proofs: Vec<StepProof> = vec![];
     for children in std::iter::repeat_n(0, max_children).chain([max_children]) {
         let children: Vec<_> = proofs.iter().rev().take(children).cloned().collect();
         let t = now();
-        let proof = program.prove(&children, [F::default(); 8]).unwrap();
+        // pcd_hash.py, with zeros as the local values
+        let mut preimage = vec![F::from_usize(children.len())];
+        preimage.resize(8, F::ZERO);
+        preimage.extend(children.iter().flat_map(|child| child.statement));
+        preimage.resize((2 + max_children) * 8, F::ZERO);
+        let statement = backend::poseidon_hash_slice(&preimage);
+        let proof = program.prove(&children, statement, &[("local", vec![vec![F::ZERO; 8]])]).unwrap();
         log(&format!(
             "step over {} proofs: {:.3} s, proof {} B, cycles {}, peak memory {:.2} GiB",
             children.len(),
