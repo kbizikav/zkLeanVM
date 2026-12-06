@@ -19,7 +19,7 @@ interface IERC20 {
 /// It hashes with SHA-256 what proofs hash again (the chain, and what a payout pays) and with
 /// Keccak what only it hashes (signatures); never in the field of the proofs. A link of the chain is
 ///   chain' = sha256(chain | uint32 kind | data)
-///   1: data = uint64 value | note               a deposit
+///   1: data = uint64 value | commitment         a deposit
 ///   2: data = nullifier                         a transfer's nullifiers but for the last
 ///   3: data = the last nullifier | outRoot      a transfer
 contract Zerc20 {
@@ -50,7 +50,7 @@ contract Zerc20 {
         uint64 value;
     }
 
-    event Deposited(uint256 indexed index, uint64 value, bytes32 note, bytes32 chain);
+    event Deposited(uint256 indexed index, uint64 value, bytes32 commitment, bytes32 chain);
     event Spent(
         uint256 indexed index,
         bytes32[] nullifiers,
@@ -74,12 +74,14 @@ contract Zerc20 {
         recent[(index + 1) % RECENT] = next;
     }
 
-    /// `note` is the hash of a note of `value`, 4 bytes an element.
-    function deposit(uint64 value, bytes32 note) external {
+    /// `commitment` says who may spend the note (4 bytes an element), not its value: the note is
+    /// of whatever is deposited here. Copies of a commitment are not refused: its owner spends
+    /// one of them, and picks which.
+    function deposit(uint64 value, bytes32 commitment) external {
         require(value != 0, "VALUE");
         require(TOKEN.transferFrom(msg.sender, address(this), value), "TOKEN");
-        bytes32 next = sha256(abi.encodePacked(chain, uint32(1), value, note));
-        emit Deposited(record(next), value, note, next);
+        bytes32 next = sha256(abi.encodePacked(chain, uint32(1), value, commitment));
+        emit Deposited(record(next), value, commitment, next);
     }
 
     /// A transfer: spends the notes of `nullifiers`, each the hash of a one-time key that signs

@@ -41,7 +41,7 @@ contract Zerc20Test is Test {
     /// What the prover proved about: the deposits, the transfer, and the chain after them.
     struct Scenario {
         uint64[2] values;
-        bytes32[2] notes;
+        bytes32[2] commitments;
         bytes32[2] nullifiers;
         bytes32 outRoot;
         uint64 withdrawn;
@@ -106,10 +106,10 @@ contract Zerc20Test is Test {
         console2.logBytes32(zerc20.PROGRAM_ID());
 
         uint256 gas = gasleft();
-        zerc20.deposit(scenario.values[0], scenario.notes[0]);
+        zerc20.deposit(scenario.values[0], scenario.commitments[0]);
         console2.log("gas of the first deposit", gas - gasleft());
         gas = gasleft();
-        zerc20.deposit(scenario.values[1], scenario.notes[1]);
+        zerc20.deposit(scenario.values[1], scenario.commitments[1]);
         console2.log("gas of a deposit", gas - gasleft());
         assertEq(token.balanceOf(address(zerc20)), 112);
 

@@ -197,7 +197,7 @@ fn terminal(
 /// a transfer that spends both, withdraws and keeps change, the history of the chain, an exit
 /// that hands the withdrawal to the contract, its lift and the terminal node. `shape` is the log
 /// size of a step's memory, then of its tables. Returns the calldata, and what happened on
-/// chain for the contract's test to replay, as ABI words: the deposits' values and notes, the
+/// chain for the contract's test to replay, as ABI words: the deposits' values and commitments, the
 /// transfer's nullifiers and `out_root`, what it withdraws, and the chain after the three.
 pub fn zerc20_exit(profiles: &Profiles, shape: &[usize], log: &dyn Fn(&str)) -> (Vec<u8>, Vec<u8>) {
     use rec_aggregation::zerc20::*;
@@ -282,8 +282,8 @@ pub fn zerc20_exit(profiles: &Profiles, shape: &[usize], log: &dyn Fn(&str)) -> 
     let scenario = [
         word(values[0]),
         word(values[1]),
-        bytes(&notes[0].hash()).to_vec(),
-        bytes(&notes[1].hash()).to_vec(),
+        bytes(&notes[0].commitment()).to_vec(),
+        bytes(&notes[1].commitment()).to_vec(),
         keys[0].to_vec(),
         keys[1].to_vec(),
         bytes(&out_root(&change)).to_vec(),

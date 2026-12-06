@@ -22,6 +22,7 @@ const TAG_ACC: usize = 7;
 const TAG_TX: usize = 8;
 const TAG_HIST: usize = 9;
 const TAG_EXIT: usize = 10;
+const TAG_COMMIT: usize = 11;
 const LINK_DEPOSIT: usize = 1;
 const LINK_NULLIFIER: usize = 2;
 const LINK_SPEND: usize = 3;
@@ -113,7 +114,7 @@ fn halves(bytes: &[u8]) -> Vec<F> {
         .collect()
 }
 
-/// A note or an `out_root` as the chain holds it: 4 bytes an element.
+/// A commitment or an `out_root` as the chain holds it: 4 bytes an element.
 pub fn bytes(digest: &Digest) -> Bytes32 {
     let bytes: Vec<u8> = digest
         .iter()
@@ -137,21 +138,16 @@ pub fn link(chain: &Bytes32, kind: usize, data: &[u8]) -> Bytes32 {
 /// What happens on chain.
 #[derive(Debug, Clone)]
 pub enum Event {
-    Deposit {
-        value: u64,
-        note: Digest,
-    },
+    /// `commitment` is of who may spend it ([`Note::commitment`]); the value is the chain's
+    Deposit { value: u64, commitment: Digest },
     /// a transfer: the nullifiers of the notes it spends, as the chain holds them
-    Spend {
-        nullifiers: Vec<Bytes32>,
-        out_root: Digest,
-    },
+    Spend { nullifiers: Vec<Bytes32>, out_root: Digest },
 }
 
 impl Event {
     pub fn tx_leaf(&self) -> Digest {
         match self {
-            Self::Deposit { value, note } => tagged(TAG_DEPOSIT, 0, &[&amount(*value), note]),
+            Self::Deposit { value, commitment } => tagged(TAG_DEPOSIT, 0, &[&amount(*value), commitment]),
             Self::Spend { nullifiers, out_root } => {
                 let nullifiers: Vec<_> = nullifiers.iter().map(nullifier).collect();
                 spend(&chain_nullifiers([F::ZERO; DIGEST_LEN], &nullifiers), out_root)
@@ -162,7 +158,9 @@ impl Event {
     /// The links it adds to the chain: the kind and the data of each.
     fn links(&self) -> Vec<(usize, Vec<u8>)> {
         match self {
-            Self::Deposit { value, note } => vec![(LINK_DEPOSIT, [&value.to_be_bytes()[..], &bytes(note)].concat())],
+            Self::Deposit { value, commitment } => {
+                vec![(LINK_DEPOSIT, [&value.to_be_bytes()[..], &bytes(commitment)].concat())]
+            }
             Self::Spend { nullifiers, out_root } => {
                 let (last, others) = nullifiers.split_last().expect("a transfer spends a note");
                 let mut links: Vec<_> = others.iter().map(|other| (LINK_NULLIFIER, other.to_vec())).collect();
@@ -190,11 +188,17 @@ impl Note {
         tagged(TAG_NOTE, 0, &[&self.to, &amount(self.value), &self.salt])
     }
 
+    /// What a deposit of this note puts on chain: who may spend it, not its value, which is
+    /// whatever the contract took.
+    pub fn commitment(&self) -> Digest {
+        tagged(TAG_COMMIT, 0, &[&self.to, &self.salt])
+    }
+
     /// The deposit that makes this note.
     pub fn deposit(&self) -> Event {
         Event::Deposit {
             value: self.value,
-            note: self.hash(),
+            commitment: self.commitment(),
         }
     }
 }

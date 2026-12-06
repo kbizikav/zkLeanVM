@@ -18,8 +18,9 @@ from sha256 import *
 #
 # A note is H(TAG_NOTE, to, value, salt) with to = H(TAG_TO, secret, nullifier): knowing the
 # secret spends it, under that nullifier. It is in the tree as a deposit,
-#     tx_leaf = H(TAG_DEPOSIT, value, note)
-# or as one of the outputs of a transfer,
+#     tx_leaf = H(TAG_DEPOSIT, value, commitment),  commitment = H(TAG_COMMIT, to, salt)
+# where the value is the chain's alone (what the contract took), so that no deposit is lost to
+# a commitment that says another value; or as one of the outputs of a transfer,
 #     tx_leaf = H(TAG_SPEND, nullifiers', out_root')
 # where out_root' = H([TAG_OUT, depth], root of the notes' tree of that depth). The transfer
 # then needs its proof, a child of this step that states TX for those values, under a root of
@@ -29,10 +30,10 @@ from sha256 import *
 # The contract keeps no tree, and hashes with SHA-256 only (sha256.py is that hash here). It
 # keeps the chain of what happened: from 32 zero bytes, each link is
 #     chain' = SHA-256(chain | kind as 4 bytes | data)
-#     LINK_DEPOSIT:   data = value as 8 bytes | note             (an event)
+#     LINK_DEPOSIT:   data = value as 8 bytes | commitment       (an event)
 #     LINK_NULLIFIER: data = nullifier                           (a transfer's, but for its last)
 #     LINK_SPEND:     data = the transfer's last nullifier | out_root  (an event)
-# A note and an out_root are their 8 elements as 4 bytes each. A nullifier is any 32 bytes on
+# A commitment and an out_root are their 8 elements as 4 bytes each. A nullifier is any 32 bytes on
 # chain (the contract makes it the hash of the key that signs the transfer); in a proof it is
 # compress(its first 16 bytes, its last 16 bytes), 2 bytes an element.
 # A step of the history follows links and states
@@ -63,6 +64,7 @@ TAG_ACC = 7
 TAG_TX = 8
 TAG_HIST = 9
 TAG_EXIT = 10
+TAG_COMMIT = 11
 LINK_DEPOSIT = 1
 LINK_NULLIFIER = 2
 LINK_SPEND = 3
@@ -156,7 +158,11 @@ def transfer_step(n_children, child_statements, statement):
         if kind == KIND_DEPOSIT:
             tag_chunk(tx, TAG_DEPOSIT)
             copy_8(value, tx + DIGEST_LEN)
-            copy_8(note_hash, tx + 2 * DIGEST_LEN)
+            commitment = Array(3 * DIGEST_LEN)
+            tag_chunk(commitment, TAG_COMMIT)
+            copy_8(note + DIGEST_LEN, commitment + DIGEST_LEN)
+            copy_8(note + 3 * DIGEST_LEN, commitment + 2 * DIGEST_LEN)
+            slice_hash(commitment, 3, tx + 2 * DIGEST_LEN)
             children_read[i + 1] = read
         else:
             assert kind == KIND_SPEND
@@ -330,7 +336,7 @@ def history_link(tables, chain, root, count, pending):
     hint_witness("zerc20_link", kind_buf)
     kind = kind_buf[0]
     if kind == LINK_DEPOSIT:
-        deposit = Array(10 * WORD)  # value (2 words), note (8)
+        deposit = Array(10 * WORD)  # value (2 words), commitment (8)
         hinted_words(deposit, 10)
         sha256_link(tables, chain, LINK_DEPOSIT, deposit, 10, chain + 8 * WORD)
         # between events

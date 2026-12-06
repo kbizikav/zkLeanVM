@@ -30,7 +30,7 @@ fn held(seed: usize) -> Digest {
 fn deposit(seed: usize) -> Event {
     Event::Deposit {
         value: 1,
-        note: digest(seed),
+        commitment: digest(seed),
     }
 }
 
@@ -297,6 +297,18 @@ fn transfers_spend_and_make_any_number_of_notes() {
                 &Step {
                     inputs: &[theirs],
                     ..last
+                },
+            );
+            // A deposit is worth what the chain took, whatever its owner says.
+            let mut deposited = alice[0].clone();
+            deposited.value += 1;
+            refused(
+                "a deposit worth more than was deposited",
+                &Step {
+                    root,
+                    previous: None,
+                    inputs: &[deposited],
+                    last: None,
                 },
             );
             let mut richer = bob[2].clone();

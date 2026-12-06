@@ -338,7 +338,7 @@ program has four kinds of step, so that each kind reads proofs of the others:
   chain say how many notes).
 - **The history** (the root-transition proof) follows the chain the contract keeps, link by
   link, and appends each event to the tree. A link is
-  `chain' = SHA-256(chain | kind | data)`: a deposit (`value | note`), a nullifier of a
+  `chain' = SHA-256(chain | kind | data)`: a deposit (`value | commitment`), a nullifier of a
   transfer, or a transfer's last nullifier with its `out_root`. `zkdsl_implem/sha256.py` is
   SHA-256 in the guest: a block is 126,467 cycles (and as many memory cells), a link two
   blocks, so a step follows one link after reading the previous step. It states
@@ -364,7 +364,9 @@ with the digest it computes itself.
 
 The contract (`Zerc20.sol`):
 
-- `deposit(value, note)` takes the token and adds a link.
+- `deposit(value, commitment)` takes the token and adds a link. The commitment,
+  `H(TAG_COMMIT, to, salt)`, says who may spend the note and not its value: the note is of
+  whatever was deposited, so no deposit is lost to a commitment of another amount.
 - `spend(nullifiers, outRoot, recipient, data, signatures)` checks no proof. A nullifier is
   the hash of a one-time key, and each key signs the transfer; the contract marks the
   nullifiers used and adds the links. If the transfer withdraws, `recipient` is who is paid.
@@ -392,6 +394,13 @@ byte; where it costs more, 4 bits is the cheaper one.
 
 What differs from the minimal spec:
 
+- **A deposit commits to no value** (above). Anyone may then deposit to a commitment they
+  have seen, in front of its owner's transaction or after it, and every copy is a note the
+  owner can open, under one nullifier: the owner spends one of them and the others are lost,
+  to whoever paid for them when the owner picks well. So a wallet spends, of the deposits
+  with its commitment, the one of the highest value. The contract does not refuse copies:
+  that would let a front-runner stop a deposit.
+
 - **Outputs.** `out_root` is the tagged root of a Merkle tree of the notes, of whatever depth
   holds them (up to 2^13). A receiver keeps the path of their note.
 - **A transfer states the tree's root, not the chain**, and reads no proof of the history:
@@ -408,7 +417,7 @@ What differs from the minimal spec:
   any senders. A withdrawal may make notes (change, a fee) like any transfer. A `spend` whose
   proof states a withdrawal but which names no recipient pays nothing out.
 - **Hashes.** In proofs, Poseidon over KoalaBear (8 elements, 248 bits) with a tag chunk; on
-  chain, a note and an `out_root` are those 8 elements as 4 bytes each, and a nullifier, any
+  chain, a commitment and an `out_root` are those 8 elements as 4 bytes each, and a nullifier, any
   32 bytes there, is in proofs the Poseidon compression of its two halves. Amounts are 4 limbs
   of 16 bits. The chain starts from zero in every deployment.
 
@@ -457,12 +466,12 @@ payout. Gas as transactions (the 21,000 and the calldata included):
 
 | call | gas |
 |---|---|
-| `deposit` | 73,256 (124,519 for the first) |
+| `deposit` | 73,223 (124,483 for the first) |
 | `spend` of 1 note, naming a recipient | 135,914, and 57,113 more per note (`testSpendPerNote`) |
-| `claim` of 1 payment | 8,078,341, of which the verifier executes 6,446,388 |
+| `claim` of 1 payment | 8,109,881, of which the verifier executes 6,454,513 |
 
-The proof is 100,932 bytes of calldata, under the program id `0x2f07…0744` in both of two
-runs.
+The proof is 102,340 bytes of calldata (it varies by a kilobyte or two between runs), under
+the program id `0x6b81…1a6b`.
 
 ### Changes to leanVM
 
