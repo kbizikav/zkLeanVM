@@ -60,7 +60,7 @@ type Root = [KoalaBear; DIGEST_ELEMS];
 
 #[derive(Clone, Debug)]
 pub struct ZkWhirConfig<EF: Field> {
-    /// Round structure of the plain protocol. `num_queries` and `final_queries` are recomputed.
+    /// Round structure of the plain protocol. The query counts and their grinding are recomputed.
     pub whir: WhirConfig<EF>,
     /// Coefficients of a sumcheck mask polynomial; at least 3, the size of a plain round.
     pub ell_zk: usize,
@@ -118,7 +118,7 @@ impl<EF: KoalaBearExtension + TwoAdicField> ZkWhirConfig<EF> {
             } else {
                 whir.final_queries
             };
-            loop {
+            let bits_per_query = loop {
                 let rate_bits = log_inv_rate as f64 - (1.0 + t as f64 / rows as f64).log2();
                 let bits_per_query = rate_bits / 2.0 - (1.0 + 2f64.powf(-log_c)).log2();
                 if rows + t > rows << log_inv_rate || bits_per_query <= 0.0 {
@@ -126,15 +126,20 @@ impl<EF: KoalaBearExtension + TwoAdicField> ZkWhirConfig<EF> {
                 }
                 let needed = (query_security / bits_per_query).ceil() as usize;
                 if needed <= t {
-                    break;
+                    break bits_per_query;
                 }
                 t = needed;
-            }
-            if i < n_rounds {
-                whir.round_parameters[i].num_queries = t;
+            };
+            // The plain grinding tops up the plain queries at the plain rate: these are worth less.
+            let grinding = (builder.security_level as f64 - t as f64 * bits_per_query).ceil().max(0.0) as usize;
+            let (queries, pow_bits) = if i < n_rounds {
+                let round = &mut whir.round_parameters[i];
+                (&mut round.num_queries, &mut round.query_pow_bits)
             } else {
-                whir.final_queries = t;
-            }
+                (&mut whir.final_queries, &mut whir.final_query_pow_bits)
+            };
+            *queries = t;
+            *pow_bits = grinding.max(*pow_bits);
             vars -= fold;
         }
 
@@ -1148,6 +1153,37 @@ mod tests {
 
     type F = KoalaBear;
     type EF = QuinticExtensionFieldKB;
+
+    /// Queries and their grinding reach the security level at the rate the blinding leaves
+    /// (prover/profiles/upstream_100_zk.json, "direct").
+    #[test]
+    fn query_grinding_covers_the_blinded_rate() {
+        let builder = WhirConfigBuilder {
+            folding_factor: FoldingFactor::new(6, 4),
+            soundness_type: SecurityAssumption::JohnsonBound,
+            pow_bits: 22,
+            max_num_variables_to_send_coeffs: 5,
+            rs_domain_initial_reduction_factor: 2,
+            security_level: 100,
+            starting_log_inv_rate: 1,
+        };
+        for n_vars in 20..=25 {
+            let config = ZkWhirConfig::<EF>::new(&builder, n_vars, 3, 6).unwrap();
+            for i in 0..=config.n_rounds() {
+                let Oracle { vars, fold, log_inv_rate, randomness } = config.oracle(i);
+                let t = randomness as f64;
+                let rate_bits = log_inv_rate as f64 - (1.0 + t / (1usize << (vars - fold)) as f64).log2();
+                let log_c = WhirConfig::<EF>::compute_optimal_log_c_for_rate(&builder, EF::bits(), vars, log_inv_rate);
+                let grinding = match config.whir.round_parameters.get(i) {
+                    Some(round) => round.query_pow_bits,
+                    None => config.whir.final_query_pow_bits,
+                };
+                let bits = t * (rate_bits / 2.0 - (1.0 + 2f64.powf(-log_c)).log2()) + grinding as f64;
+                assert!(bits >= 100.0, "{n_vars} variables, oracle {i}: {bits}");
+                assert!(grinding <= builder.pow_bits);
+            }
+        }
+    }
 
     /// Pins the convention every other formula here rests on: what row `z` of an encoded column is.
     #[test]
