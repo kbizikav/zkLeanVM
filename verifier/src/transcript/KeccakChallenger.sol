@@ -45,7 +45,8 @@ library KeccakChallenger {
     function observeValidatedPackedExt4(State memory self, uint256 packed) internal pure {
         uint256 oldLen = self.inputLen;
         uint256 newLen = oldLen + 16;
-        _ensureCapacity(self, newLen);
+        // the word stored below is 32 bytes: 16 past the new length
+        _ensureCapacity(self, newLen + 16);
         bytes memory buffer = self.inputBuffer;
         assembly ("memory-safe") {
             function bswap32(x) -> y {
@@ -693,7 +694,8 @@ library KeccakChallenger {
     ) internal pure returns (uint256 packed) {
         uint256 oldLen = self.inputLen;
         uint256 newLen = oldLen + 16;
-        _ensureCapacity(self, newLen);
+        // the word stored below is 32 bytes: 16 past the new length
+        _ensureCapacity(self, newLen + 16);
         bytes memory buffer = self.inputBuffer;
         assembly ("memory-safe") {
             function bswap32(x) -> y {
@@ -1127,7 +1129,8 @@ library KeccakChallenger {
     function _appendBaseLE(State memory self, uint32 value) private pure {
         uint256 oldLen = self.inputLen;
         uint256 newLen = oldLen + 4;
-        _ensureCapacity(self, newLen);
+        // the word stored below is 32 bytes: 28 past the new length
+        _ensureCapacity(self, newLen + 28);
 
         bytes memory buffer = self.inputBuffer;
         uint256 bigEndian = _bswap32(value);
