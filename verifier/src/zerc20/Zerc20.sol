@@ -95,11 +95,62 @@ contract Zerc20 {
         bytes32 data,
         bytes[] calldata signatures
     ) external {
-        uint256 last = nullifiers.length - 1;
-        require(signatures.length == last + 1, "SIGNATURES");
         bytes32 message = keccak256(
             abi.encode(block.chainid, address(this), nullifiers, outRoot, recipient, data)
         );
+        uint256 index = consume(nullifiers, outRoot, message, signatures);
+        if (recipient != address(0)) recipientOf[index] = recipient;
+        emit Spent(index, nullifiers, outRoot, recipient, data, chain);
+    }
+
+    /// A transfer that whoever sends it pays for: it lands, with the notes of `outRoot`, as the
+    /// sender pays `payValue` of the token to `payTo`, or not at all. This is how a note is
+    /// sold for the token at once: `outRoot` holds a note for an agent, who checks the
+    /// transfer's proof off chain, sends this, and later withdraws many such notes in one go.
+    /// After `deadline` it lands unpaid, for anyone, with the notes of `refundRoot` instead
+    /// (the seller's own): the keys sign once, so a signature nobody acts on must not leave
+    /// the notes spent for nothing or unspendable.
+    function spendPaid(
+        bytes32[] calldata nullifiers,
+        bytes32 outRoot,
+        bytes32 refundRoot,
+        address payTo,
+        uint64 payValue,
+        uint64 deadline,
+        bytes32 data,
+        bytes[] calldata signatures
+    ) external {
+        // nine words before the nullifiers, where `spend` signs six: no message is of both
+        bytes32 message = keccak256(
+            abi.encode(
+                block.chainid,
+                address(this),
+                nullifiers,
+                outRoot,
+                refundRoot,
+                payTo,
+                payValue,
+                deadline,
+                data
+            )
+        );
+        bool paid = block.timestamp <= deadline;
+        bytes32 root = paid ? outRoot : refundRoot;
+        uint256 index = consume(nullifiers, root, message, signatures);
+        emit Spent(index, nullifiers, root, address(0), data, chain);
+        if (paid) require(TOKEN.transferFrom(msg.sender, payTo, payValue), "TOKEN");
+    }
+
+    /// Spends the notes of `nullifiers`, whose keys sign `message`, and adds the transfer to
+    /// the chain.
+    function consume(
+        bytes32[] calldata nullifiers,
+        bytes32 outRoot,
+        bytes32 message,
+        bytes[] calldata signatures
+    ) private returns (uint256 index) {
+        uint256 last = nullifiers.length - 1;
+        require(signatures.length == last + 1, "SIGNATURES");
         bytes32 next = chain;
         for (uint256 i; i <= last; ++i) {
             bytes32 nullifier = nullifiers[i];
@@ -114,14 +165,13 @@ contract Zerc20 {
                 ? sha256(abi.encodePacked(next, uint32(2), nullifier))
                 : sha256(abi.encodePacked(next, uint32(3), nullifier, outRoot));
         }
-        uint256 index = record(next);
-        if (recipient != address(0)) recipientOf[index] = recipient;
-        emit Spent(index, nullifiers, outRoot, recipient, data, next);
+        index = record(next);
     }
 
     /// Pays what transfers withdraw. `proof` is of an exit: that under the chain as it was
     /// after `anchor` events (one of the last 64), each event `index` is a valid transfer that
-    /// withdraws `value`. Anyone may call: the transfer named who is paid.
+    /// withdraws `value`. Anyone may call: the transfer named who is paid. A payment already
+    /// made is passed over, so that paying one of a batch first does not stop the batch.
     function claim(
         uint256 anchor,
         Payment[] calldata payments,
@@ -145,7 +195,7 @@ contract Zerc20 {
         for (uint256 i; i < payments.length; ++i) {
             (uint256 index, uint64 value) = (payments[i].index, payments[i].value);
             address recipient = recipientOf[index];
-            require(recipient != address(0), "PAID");
+            if (recipient == address(0)) continue; // paid, or the transfer named no one
             delete recipientOf[index];
             require(TOKEN.transfer(recipient, value), "TOKEN");
             emit Paid(index, recipient, value);

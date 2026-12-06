@@ -39,7 +39,7 @@ program:
 Needs [Foundry](https://getfoundry.sh) (`forge`, `anvil`) and Python 3 (standard library only).
 
 ```sh
-cd verifier && forge test          # 52 tests
+cd verifier && forge test          # 53 tests
 tools/verifier-gas/measure.sh      # tests, deployable build, gas of one real transaction
 ```
 
@@ -371,10 +371,31 @@ The contract (`Zerc20.sol`):
 - `spend(nullifiers, outRoot, recipient, data, signatures)` checks no proof. A nullifier is
   the hash of a one-time key, and each key signs the transfer; the contract marks the
   nullifiers used and adds the links. If the transfer withdraws, `recipient` is who is paid.
+- `spendPaid(nullifiers, outRoot, refundRoot, payTo, payValue, deadline, data, signatures)`
+  is a transfer that whoever sends it pays for: it lands as the sender pays `payValue` of the
+  token to `payTo`, or not at all (below).
 - `claim(anchor, payments, program, proof)` pays out: it computes the digest from a recent
   chain (one of the last 64) and the `(event index, value)` pairs, checks the proof of an
   exit for it under the pinned program id, and pays each event's recipient once. Anyone may
-  call it, for any number of transfers.
+  call it, for any number of transfers; a payment already made is passed over, so that
+  paying one of a batch first does not stop the batch.
+
+**Selling a note to an agent** is a withdrawal that pays at once. The seller proves a
+transfer that makes a note for the agent (and change, if any), hands the agent the proof, the
+note and the signatures, and the agent, having checked them as any receiver does, sends
+`spendPaid`: the transfer lands and the seller is paid in one transaction, from the agent's
+balance. The seller sends no transaction and needs no gas. The agent then holds notes, which
+it spends together, naming itself as the recipient, and claims with one proof:
+`tests/zerc20.rs` spends notes of two transfers in one step. Next to a withdrawal by `spend`
+and `claim`, this costs the agent's spending of the note (57,000 gas and a step of proving)
+and its fee; what it buys is that the seller does not wait for a proof, and it is the agent
+who waits for the batch to fill.
+A key signs once, and two signatures of it would let others forge a third. So a sale that the
+agent never sends must not leave the notes unspendable: after `deadline` the same signatures
+land the transfer unpaid, for anyone, with the notes of `refundRoot`, which the seller makes
+for themselves (their proof is only needed when those notes are spent). Before the deadline
+the seller waits. Whoever sends it pays: if someone else does in the agent's place, the agent
+has the note for nothing.
 
 **One-time signatures** (`Wots.sol`) are Winternitz chains with tweaked hashes (as WOTS-TW of
 SPHINCS+), 16-byte values so that a step hashes one word with Keccak, and, in place of checksum
@@ -442,6 +463,7 @@ lift's: the step program has 88,000, so it is padded with instructions that neve
 | transfer: 2 notes of a transfer | 408,765 | 1.9 s |
 | transfer: previous step + 1 note of a transfer, 1 output, a withdrawal | 406,816 | 1.9 s |
 | transfer: the change of that withdrawal, withdrawn | 205,422 | 2.2 s |
+| transfer: 2 notes of two transfers, withdrawn | 408,827 | 2.2 s |
 | history: 2 links | 504,963 | 1.9 s |
 | history: previous step + 1 link | 455,303 to 458,342 | 1.6 to 2.3 s |
 | exit: the history + a transfer | 406,268 | 2.3 s |
@@ -467,9 +489,10 @@ payout. Gas as transactions (the 21,000 and the calldata included):
 
 | call | gas |
 |---|---|
-| `deposit` | 73,223 (124,483 for the first) |
-| `spend` of 1 note, naming a recipient | 135,914, and 57,113 more per note (`testSpendPerNote`) |
-| `claim` of 1 payment | 8,109,881, of which the verifier executes 6,454,513 |
+| `deposit` | 73,241 (124,504 for the first) |
+| `spend` of 1 note, naming a recipient | 136,161, and 57,144 more per note (`testSpendPerNote`) |
+| `spendPaid` of 1 note, with the test's token | 147,571 |
+| `claim` of 1 payment | 8,109,917, of which the verifier executes 6,454,495 |
 
 The proof is 102,340 bytes of calldata (it varies by a kilobyte or two between runs), under
 the program id `0x6b81…1a6b`.

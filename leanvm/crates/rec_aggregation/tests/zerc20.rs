@@ -209,6 +209,7 @@ fn transfers_spend_and_make_any_number_of_notes() {
 
             // What the rule refuses fails before any proving.
             let refused = |what: &str, step: &Step<'_>| assert!(prove_step(&program, step).is_err(), "{what}");
+            let first_transfer = transfer;
             // The change of the withdrawal is a note like any other.
             let transfer = history.push(Event::Spend {
                 nullifiers: (50..53).map(key).collect(),
@@ -229,6 +230,21 @@ fn transfers_spend_and_make_any_number_of_notes() {
                     past: history.past(&root).unwrap(),
                 }),
             };
+            // Notes of two transfers in one step: what an agent paid in notes does to withdraw
+            // them in one go.
+            let mut other = bob[0].clone();
+            other.event = history.event(first_transfer);
+            let made_by = other.made_by.as_mut().unwrap();
+            made_by.past = history.past(&made_by.root).unwrap();
+            timed(
+                "2 notes of two transfers, withdrawn",
+                &Step {
+                    root: history.root(),
+                    previous: None,
+                    inputs: &[other, kept.clone()],
+                    last: Some((&[], 22)),
+                },
+            );
             let mut lied = kept.clone();
             lied.made_by.as_mut().unwrap().withdrawn = 0;
             let step = Step {

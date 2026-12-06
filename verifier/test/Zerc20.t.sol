@@ -170,7 +170,83 @@ contract Zerc20Test is Test {
         assertTrue(ok);
         console2.log("calldata bytes of the proof", data.length);
         assertEq(token.balanceOf(RECIPIENT), scenario.withdrawn);
-        vm.expectRevert(bytes("PAID"));
+        // paid already: passed over, so that a batch holding it still pays the others
         zerc20.claim(3, payments, program, proof);
+        assertEq(token.balanceOf(RECIPIENT), scenario.withdrawn);
+        assertEq(token.balanceOf(address(zerc20)), 112 - scenario.withdrawn);
+    }
+
+    /// A note sold to an agent: the transfer lands as the agent pays, or not at all; after the
+    /// deadline it lands unpaid with the seller's own notes.
+    function testSpendPaid() external {
+        Token token = new Token();
+        Zerc20 zerc20 = new Zerc20(token, Verifier(address(0)), 0);
+        zerc20.deposit(100, bytes32(uint256(1)));
+        (bytes32 outRoot, bytes32 refundRoot) = (bytes32(uint256(2)), bytes32(uint256(3)));
+        uint64 deadline = uint64(block.timestamp + 600);
+        address agent = address(0xa6e47);
+        bytes[] memory signatures = new bytes[](1);
+        bytes32[] memory nullifiers = new bytes32[](1);
+
+        // sold for 97, to an agent who has them
+        nullifiers[0] = WotsSigner.key(secret(0), 3, 43);
+        signatures[0] = WotsSigner.sign(
+            secret(0), sale(zerc20, nullifiers, outRoot, refundRoot, 97, deadline), 3, 43, 207
+        );
+        vm.prank(agent); // who holds nothing
+        vm.expectRevert();
+        zerc20.spendPaid(nullifiers, outRoot, refundRoot, RECIPIENT, 97, deadline, 0, signatures);
+        assertFalse(zerc20.nullifierUsed(nullifiers[0]), "unpaid, the notes stay");
+        vm.expectRevert(); // a lower price is another message
+        zerc20.spendPaid(nullifiers, outRoot, refundRoot, RECIPIENT, 96, deadline, 0, signatures);
+        token.transfer(agent, 500);
+        bytes32 before = zerc20.chain();
+        vm.prank(agent);
+        uint256 gas = gasleft();
+        zerc20.spendPaid(nullifiers, outRoot, refundRoot, RECIPIENT, 97, deadline, 0, signatures);
+        console2.log("gas of a paid transfer of 1 note", gas - gasleft());
+        assertEq(token.balanceOf(RECIPIENT), 97);
+        assertEq(token.balanceOf(agent), 403);
+        bytes32 link = sha256(abi.encodePacked(before, uint32(3), nullifiers[0], outRoot));
+        assertEq(zerc20.chain(), link, "the notes of the sale");
+        vm.prank(agent);
+        vm.expectRevert(bytes("SPENT"));
+        zerc20.spendPaid(nullifiers, outRoot, refundRoot, RECIPIENT, 97, deadline, 0, signatures);
+
+        // an offer nobody took: after the deadline it lands unpaid, with the seller's notes
+        nullifiers[0] = WotsSigner.key(secret(1), 3, 43);
+        signatures[0] = WotsSigner.sign(
+            secret(1), sale(zerc20, nullifiers, outRoot, refundRoot, 97, deadline), 3, 43, 207
+        );
+        vm.warp(deadline + 1);
+        before = zerc20.chain();
+        vm.prank(agent);
+        zerc20.spendPaid(nullifiers, outRoot, refundRoot, RECIPIENT, 97, deadline, 0, signatures);
+        assertEq(token.balanceOf(RECIPIENT), 97, "nothing more is paid");
+        link = sha256(abi.encodePacked(before, uint32(3), nullifiers[0], refundRoot));
+        assertEq(zerc20.chain(), link, "the seller's own notes");
+    }
+
+    function sale(
+        Zerc20 zerc20,
+        bytes32[] memory nullifiers,
+        bytes32 outRoot,
+        bytes32 refundRoot,
+        uint64 payValue,
+        uint64 deadline
+    ) private view returns (bytes32) {
+        return keccak256(
+            abi.encode(
+                block.chainid,
+                address(zerc20),
+                nullifiers,
+                outRoot,
+                refundRoot,
+                RECIPIENT,
+                payValue,
+                deadline,
+                bytes32(0)
+            )
+        );
     }
 }
