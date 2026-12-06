@@ -177,7 +177,7 @@ The last proof of a chain goes to the Solidity verifier as XMSS aggregation does
 `StepProgram::lift` lifts it, the terminal node reads the lift, and
 `LeanVmGroupedTerminalVerifier.verify(program, proof)` checks the node. Here `applicationRoot`
 is the step's statement as it is, so a contract compares it with a value it hashes itself.
-`step_calldata` of `prover/src/lib.rs` does all of it: about 20 to 30 s and 16 to 17 GiB on 14
+`step_calldata` of `prover/src/lib.rs` does all of it: 17 to 28 s and 16 to 17 GiB on 14
 cores, 102 KB of calldata, 6.46 million gas of execution.
 
 Known gaps:
