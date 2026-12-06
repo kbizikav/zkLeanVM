@@ -1,4 +1,4 @@
-#![cfg_attr(not(test), warn(unused_crate_dependencies))]
+#![cfg_attr(not(any(test, target_arch = "wasm32")), warn(unused_crate_dependencies))]
 use backend::{DIGEST_LEN_FE, KoalaBear, POSEIDON1_WIDTH, PrimeCharacteristicRing, PrimeField32, poseidon16_compress};
 
 #[cfg(any(test, feature = "test-utils"))]

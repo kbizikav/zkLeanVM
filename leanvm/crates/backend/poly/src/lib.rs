@@ -1,4 +1,4 @@
-#![cfg_attr(not(test), warn(unused_crate_dependencies))]
+#![cfg_attr(not(any(test, target_arch = "wasm32")), warn(unused_crate_dependencies))]
 
 mod mle;
 pub use mle::*;
