@@ -153,7 +153,18 @@ def recursion(inner_public_memory, initial_fiat_shamir_cap):
         log_bytecode_padded = maximum(LOG_GUEST_BYTECODE_LEN, log_max_table_height)
 
         stacked_n_vars = compute_stacked_n_vars(log_memory, log_bytecode_padded, table_heights)
-        assert stacked_n_vars <= TWO_ADICITY + WHIR_INITIAL_FOLDING_FACTOR - whir_log_inv_rate
+        # What follows dispatches on this dimension (the WHIR parameters, the bits of a location),
+        # and a dispatch jumps by its value unchecked: it must be one of those compiled for.
+        assert MIN_STACKED_N_VARS <= stacked_n_vars
+        max_stacked_n_vars = match_range(
+            whir_log_inv_rate,
+            range(MIN_WHIR_LOG_INV_RATE, MAX_WHIR_LOG_INV_RATE + 1),
+            lambda r: MAX_STACKED_N_VARS_BY_RATE[r - MIN_WHIR_LOG_INV_RATE],
+        )
+        assert stacked_n_vars <= max_stacked_n_vars
+        assert stacked_n_vars < 31  # checked_decompose_bits_small_value has no arm past 30 bits
+        if ZK_WHIR == 1:
+            assert stacked_n_vars == ZK_VARS[0]  # the hiding opening is compiled for one dimension
 
         n_vars_logup_gkr = compute_total_gkr_n_vars(log_memory, log_bytecode_padded, table_heights)
 
