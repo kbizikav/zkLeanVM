@@ -72,6 +72,23 @@ impl StepProgram {
         source: Option<&str>,
         constants: &[(&str, usize)],
     ) -> Self {
+        let modules: Vec<_> = source.map(|source| (application, source)).into_iter().collect();
+        Self::compile_modules(profile, options, shape, max_children, application, &modules, constants)
+    }
+
+    /// `compile` for a rule of several modules of the caller's, each a name and its source:
+    /// `application` is the one with `step_statement`, and it and the others import one another
+    /// by name, as they do those of `zkdsl_implem`. A module of a name that `zkdsl_implem` has
+    /// takes its place.
+    pub fn compile_modules(
+        profile: WhirExecutionProfile,
+        options: RecursiveVerifierOptions,
+        shape: RecursiveChildShape,
+        max_children: usize,
+        application: &str,
+        modules: &[(&str, &str)],
+        constants: &[(&str, usize)],
+    ) -> Self {
         let mut replacements: BTreeMap<String, String> = constants
             .iter()
             .map(|(name, value)| (name.to_string(), value.to_string()))
@@ -84,9 +101,9 @@ impl StepProgram {
             "STEP_APPLICATION_PLACEHOLDER".to_string(),
             format!("from {application} import *"),
         );
-        let modules: BTreeMap<String, String> = source
-            .map(|source| (format!("{application}.py"), source.to_string()))
-            .into_iter()
+        let modules: BTreeMap<String, String> = modules
+            .iter()
+            .map(|(name, source)| (format!("{name}.py"), source.to_string()))
             .collect();
         let compile = |child: &Bytecode| {
             compile_recursive_entry_for_fixed_shape_with_modules(
