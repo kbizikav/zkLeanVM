@@ -9,13 +9,13 @@ use super::encoder::field_representation;
 use std::collections::BTreeMap;
 use std::fmt::{Display, Formatter};
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct CodeEntry {
     pub hints: Box<[Hint]>, // executed before the instruction
     pub instruction: Instruction,
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct BytecodeDebugInfo {
     pub function_locations: BTreeMap<SourceLocation, FunctionName>,
     pub filepaths: BTreeMap<FileId, String>,
@@ -35,6 +35,45 @@ pub struct Bytecode {
     ending_pc: usize, // always `code.len() - 1`
     hash: [F; DIGEST_ELEMS],
     debug_info: BytecodeDebugInfo,
+}
+
+/// As what it is built from: a bytecode that is read computes `instructions_multilinear` and
+/// `hash` again, so they match its `code`.
+impl serde::Serialize for Bytecode {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let parts = (
+            &self.code,
+            self.unpadded_size,
+            self.starting_frame_memory,
+            &self.hint_name_to_index,
+            &self.debug_info,
+        );
+        serde::Serialize::serialize(&parts, serializer)
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for Bytecode {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let (code, unpadded_size, starting_frame_memory, hint_name_to_index, debug_info): (
+            Vec<CodeEntry>,
+            usize,
+            usize,
+            BTreeMap<String, usize>,
+            BytecodeDebugInfo,
+        ) = serde::Deserialize::deserialize(deserializer)?;
+        // what `new` asserts
+        if !code.len().is_power_of_two() || unpadded_size > code.len() || debug_info.pc_to_location.len() != code.len()
+        {
+            return Err(serde::de::Error::custom("not a bytecode"));
+        }
+        Ok(Self::new(
+            code,
+            unpadded_size,
+            starting_frame_memory,
+            hint_name_to_index,
+            debug_info,
+        ))
+    }
 }
 
 impl Bytecode {

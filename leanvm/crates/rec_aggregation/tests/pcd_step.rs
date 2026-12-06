@@ -5,7 +5,7 @@
 //   cargo test --release -p rec_aggregation --test pcd_step -- --nocapture
 use backend::{ArenaVec, PrimeCharacteristicRing, arena_vec, poseidon_hash_slice};
 use lean_prover::WhirExecutionProfile;
-use lean_vm::{F, try_execute_bytecode};
+use lean_vm::{Bytecode, F, try_execute_bytecode};
 use rec_aggregation::{RecursiveChildShape, RecursiveVerifierOptions, StepProgram, StepProof};
 
 fn env(name: &str, default: &str) -> Vec<usize> {
@@ -49,6 +49,9 @@ fn a_step_reads_masked_proofs_of_its_own_program() {
                 program.bytecode.unpadded_size(),
                 program.bytecode.log_size(),
             );
+            // whoever does not compile the program reads its bytecode: the one written
+            let written = postcard::to_allocvec(&program.bytecode).unwrap();
+            assert_eq!(postcard::from_bytes::<Bytecode>(&written).unwrap(), program.bytecode);
             // pcd_hash.py: the hash of the number of children, their statements and 8 local values
             let step = |children: &[StepProof], seed: usize| {
                 let local: [F; 8] = std::array::from_fn(|i| F::from_usize(seed + i));

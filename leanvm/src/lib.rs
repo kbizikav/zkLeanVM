@@ -30,8 +30,15 @@ pub fn setup_prover() {
 /// -> slower proving time, but less memory usage
 /// (uses the system allocator instead of the arena)
 pub fn setup_prover_without_arena() {
-    parallel::init();
+    setup_step_prover_without_arena();
     rec_aggregation::init_aggregation_bytecode();
+}
+
+/// [`setup_prover_without_arena`] for whoever proves and verifies only the steps of a
+/// `rec_aggregation::StepProgram`, which never read the aggregation bytecode: compiling it takes
+/// 3 s in a browser's tab.
+pub fn setup_step_prover_without_arena() {
+    parallel::init();
     precompute_dft_twiddles::<F>(1 << 24);
 }
 
