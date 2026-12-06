@@ -517,7 +517,7 @@ fn verify_child(
     })
 }
 
-fn lifted_info_data(
+pub(crate) fn lifted_info_data(
     child_bytecode: &Bytecode,
     info: &LiftedExecutionInfo,
     profile: Option<&WhirExecutionProfile>,
@@ -656,7 +656,7 @@ fn extract_merkle_hints<'a>(
         .unzip()
 }
 
-fn expected_child_cap_replacement(
+pub(crate) fn expected_child_cap_replacement(
     child_bytecode: &Bytecode,
     profile: Option<&WhirExecutionProfile>,
 ) -> BTreeMap<String, String> {

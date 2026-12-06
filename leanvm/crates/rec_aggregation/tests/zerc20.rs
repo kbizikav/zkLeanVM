@@ -1,15 +1,17 @@
-// zERC20 transfers with any number of inputs and outputs (zkdsl_implem/zerc20.py): three
-// deposits, a transfer that spends them in two steps and makes three notes, and a transfer
-// that spends those three in two steps, withdraws and keeps change. Then steps the rule must refuse.
+// zERC20 (zkdsl_implem/zerc20.py). Transfers with any number of inputs and outputs: three
+// deposits, a transfer that spends them in two steps and makes three notes, a transfer that
+// spends those three in two steps, withdraws and keeps change, and one that withdraws the
+// change. Then the history of the chain, an exit that hands the two withdrawals to the
+// contract, and its lift. Along the way, steps the rules must refuse.
 // The environment sets SHAPE (log memory, then the table log heights, default "20,19,18,15").
 //   cargo test --release -p rec_aggregation --test zerc20 -- --nocapture
 use backend::PrimeCharacteristicRing;
 use lean_prover::WhirExecutionProfile;
 use lean_vm::F;
 use rec_aggregation::zerc20::*;
-use rec_aggregation::{RecursiveChildShape, RecursiveVerifierOptions, StepProgram};
-
-const TREE_DEPTH: usize = 32;
+use rec_aggregation::{
+    RecursiveChildShape, RecursiveVerifierOptions, StepProgram, StepProof, verify_lifted_execution_proof_with_profiles,
+};
 
 fn digest(seed: usize) -> Digest {
     std::array::from_fn(|i| F::from_usize(1000 * seed + i))
@@ -43,9 +45,13 @@ fn transfers_spend_and_make_any_number_of_notes() {
                 log_memory: shape[0],
                 table_log_heights: shape[1..].try_into().unwrap(),
             };
-            let constants = [("TREE_DEPTH_PLACEHOLDER", TREE_DEPTH)];
-            let program = StepProgram::compile(profile, options, shape, 2, "zerc20", &constants);
-            let mut history = History::new(TREE_DEPTH);
+            let program = StepProgram::compile(profile, options, shape, 2, "zerc20", &CONSTANTS);
+            println!(
+                "step program: bytecode {} (2^{})",
+                program.bytecode.unpadded_size(),
+                program.bytecode.log_size()
+            );
+            let mut history = History::default();
             let timed = |what: &str, step: &Step<'_>| {
                 let start = std::time::Instant::now();
                 let spending = prove_step(&program, step).unwrap_or_else(|error| panic!("{what}: {error:?}"));
@@ -210,7 +216,26 @@ fn transfers_spend_and_make_any_number_of_notes() {
                 inputs: &[kept],
                 last: Some((&[], 12)),
             };
-            timed("the change of a withdrawal, withdrawn with no output", &step);
+            let second = timed("the change of a withdrawal, withdrawn with no output", &step);
+            // The two withdrawals as the contract is handed them, and the chain as of the second.
+            // (A contract would not pay both at once: the second spends what the first made.)
+            let withdrawals = [
+                Withdrawal {
+                    proof: withdrawn.proof.clone(),
+                    root,
+                    nullifiers,
+                    out_root: out_root(&change),
+                    withdrawn: 100,
+                },
+                Withdrawal {
+                    proof: second.proof.clone(),
+                    root: history.root(),
+                    nullifiers: second.nullifiers,
+                    out_root: out_root(&[]),
+                    withdrawn: 12,
+                },
+            ];
+            let count = history.count();
             refused(
                 "a transfer that withdrew, as if it had not",
                 &Step {
@@ -285,7 +310,7 @@ fn transfers_spend_and_make_any_number_of_notes() {
             );
             // A transfer the chain holds, proved under a root it never had: nothing on chain
             // checks a proof, so only this step can refuse the notes it makes.
-            let mut fake = History::new(TREE_DEPTH);
+            let mut fake = History::default();
             let minted = Note {
                 to: address(&digest(80), &digest(81)),
                 value: 1 << 40,
@@ -349,6 +374,96 @@ fn transfers_spend_and_make_any_number_of_notes() {
                     ..last
                 },
             );
+
+            // The history of the chain, proved in two steps (the root-transition proof).
+            let show = |what: &str, start: std::time::Instant, proof: &StepProof| {
+                let cycles = proof.proof.metadata.as_ref().map_or(0, |metadata| metadata.cycles);
+                println!("{what}: {cycles} cycles, {:.1} s", start.elapsed().as_secs_f64());
+            };
+            let start = std::time::Instant::now();
+            let early = prove_history(&program, &history, None, 3).unwrap();
+            show("history: 3 events", start, &early.proof);
+            let start = std::time::Instant::now();
+            let rtp = prove_history(&program, &history, Some(&early), count).unwrap();
+            show("history: previous step + 3 events", start, &rtp.proof);
+            let then = history.prefix(count);
+            assert_eq!(
+                rtp.proof.statement,
+                history_statement(&then.chain(), &then.root(), count)
+            );
+            program.verify(&rtp.proof).unwrap();
+
+            // An exit, in two steps: the first withdrawal is under a root of the past, the
+            // second under the history's.
+            let start = std::time::Instant::now();
+            let first_exit = prove_exit(&program, &history, &rtp, None, &withdrawals[..1]).unwrap();
+            show("exit: history + 1 withdrawal", start, &first_exit.proof);
+            let start = std::time::Instant::now();
+            let exit = prove_exit(&program, &history, &rtp, Some(&first_exit), &withdrawals[1..]).unwrap();
+            show("exit: previous step + 1 withdrawal", start, &exit.proof);
+            let paid = withdrawals.iter().fold(digest(0).map(|_| F::ZERO), |paid, withdrawal| {
+                let tx_leaf = spend(&withdrawal.nullifiers, &withdrawal.out_root);
+                pay(&paid, &tx_leaf, withdrawal.withdrawn)
+            });
+            assert_eq!(exit.proof.statement, exit_statement(&then.chain(), &then.root(), &paid));
+            program.verify(&exit.proof).unwrap();
+
+            let mut more = withdrawals[1].clone();
+            more.withdrawn = 13;
+            assert!(
+                prove_exit(&program, &history, &rtp, Some(&first_exit), &[more]).is_err(),
+                "a withdrawal of more than the transfer withdraws"
+            );
+            let made_up = Withdrawal {
+                proof: proved.proof.clone(),
+                root: fake_root,
+                nullifiers: proved.nullifiers,
+                out_root: out_root(&loot),
+                withdrawn: 0,
+            };
+            assert!(
+                prove_exit(&program, &history, &rtp, Some(&first_exit), &[made_up]).is_err(),
+                "a transfer under a root the chain never had"
+            );
+            fake.push(digest(97));
+            fake.push(digest(96));
+            assert!(
+                prove_history(&program, &fake, Some(&early), 4).is_err(),
+                "events after the history of another chain"
+            );
+
+            // The lift of the exit: what the terminal node reads, and the contract after it.
+            let lift_profile = WhirExecutionProfile {
+                security_bits: 100,
+                grinding_bits: 24,
+                first_folding_factor: 5,
+                subsequent_folding_factor: 4,
+                rs_domain_initial_reduction_factor: 1,
+                max_num_variables_to_send_coeffs: 3,
+                log_inv_rate: 4,
+                zk_whir: false,
+                zk_piop: false,
+            };
+            let lift_code = program.compile_lift(options);
+            let start = std::time::Instant::now();
+            let lifted = program.lift(&lift_code, &exit.proof, &lift_profile).unwrap();
+            show(
+                "lift of the exit",
+                start,
+                &StepProof {
+                    proof: lifted.proof.clone(),
+                    ..exit.proof.clone()
+                },
+            );
+            assert_eq!(lifted.info.application_digest, exit.proof.statement);
+            verify_lifted_execution_proof_with_profiles(
+                &program.bytecode,
+                &lift_code,
+                &lifted,
+                &program.profile,
+                &lift_profile,
+            )
+            .unwrap();
         })
         .unwrap()
         .join()

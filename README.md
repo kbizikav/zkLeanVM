@@ -39,7 +39,7 @@ program:
 Needs [Foundry](https://getfoundry.sh) (`forge`, `anvil`) and Python 3 (standard library only).
 
 ```sh
-cd verifier && forge test          # 46 tests
+cd verifier && forge test          # 47 tests
 tools/verifier-gas/measure.sh      # tests, deployable build, gas of one real transaction
 ```
 
@@ -321,51 +321,92 @@ serialized. **Two of five such runs on 8 threads died in the first step** ("memo
 of bounds" in a pool worker padding a table); four of four on 2 threads and six of six runs of
 the application layer did not. The cause is not found.
 
-### zERC20 transfers with any number of inputs and outputs
+### zERC20: transfers of any size, the history of the chain, and exits to the contract
 
-`zkdsl_implem/zerc20.py` (host side `rec_aggregation::zerc20`) is the validity proof of a
-zERC20 v3 transfer as the rule of a step, with these changes to the minimal spec:
+`zkdsl_implem/zerc20.py` (host side `rec_aggregation::zerc20`) is zERC20 v3 as the rule of a
+step. One program has three kinds of step, so that each kind reads proofs of the others:
 
-- **Inputs.** A transfer is a chain of steps. Each spends some notes and states what the chain
-  has spent so far (the chained nullifiers and the sum, under one tree root); the last one also
-  makes the outputs and states the transfer: `(root, nullifiers, out_root, withdrawn)`. A note
-  that a deposit made costs hashes; one that a transfer made costs reading that transfer's
-  proof, a child of the step. With two children a step, the first step spends two such notes
-  and each later one one more. Every step has one shape, so the published proof does not say
-  how many steps there were (the nullifiers on chain say how many notes).
+- **A transfer** (the validity proof) is a chain of steps. Each spends some notes and states
+  what the chain has spent so far (the chained nullifiers and the sum, under one tree root);
+  the last one also makes the outputs and states the transfer:
+  `(root, nullifiers, out_root, withdrawn)`. A note that a deposit made costs hashes; one that
+  a transfer made costs reading that transfer's proof, a child of the step. With two children
+  a step, the first step spends two such notes and each later one one more. Every step has
+  one shape, so the published proof does not say how many steps there were (the nullifiers on
+  chain say how many notes).
+- **The history** (the root-transition proof) is a chain of steps too: each appends events to
+  the chain of their hashes, which is all the contract keeps, and to the tree of them, and
+  states `(chain, root, number of events)`. Anyone extends it from its last proof.
+- **An exit** hands withdrawals to the contract: a chain of steps that reads the history, then
+  transfers, each under the history's root or one of its past, and states
+  `(chain, root, paid)`, where `paid` chains the transfers' `tx_leaf`s and what each withdraws.
+  A batch of withdrawals is a longer chain; the proof and what checks it stay the same.
+
+The exit's proof goes to the contract as XMSS aggregation does: `StepProgram::lift`
+(`zkdsl_implem/lift_step.py`) lifts it, the terminal node reads the lift, and
+`LeanVmGroupedTerminalVerifier.verify(program, proof)` checks the node. The lift passes on the
+step's statement, and reduces the claim the chain carries of the step program with the one the
+last proof leaves, so that the terminal node's check of the programs covers the whole chain.
+`applicationRoot` is then `H(node domain, statement, statement)`.
+
+What differs from the minimal spec:
+
 - **Outputs.** `out_root` is the tagged root of a Merkle tree of the notes, of whatever depth
   holds them (up to 2^13). A receiver keeps the path of their note.
-- **The tree's root is a public value** and no proof of it is read (the root-transition proof
-  is for whoever receives a proof, or for the terminal node at a withdrawal). For that the leaf
-  of an event is `H(TAG_LEAF, tx_leaf, the root before the event)` in place of the hashchain:
+- **A transfer states the tree's root, not the chain**, and reads no proof of the history:
+  whoever receives a transfer checks the history's proof for that root, and an exit does for the
+  contract. For that the leaf of an event is `H(TAG_LEAF, tx_leaf, the root before the event)`:
   the tree holds its own past roots, and a step checks that the root a transfer was proved
-  under is one of them. Nothing on chain checks a transfer's proof, so this is what refuses
-  notes made under a made-up root (`tests/zerc20.rs` tries it).
-- **A withdrawal may make notes** (change, a fee): it is a transfer whose proof the chain
-  checks and whose `withdrawn` it pays out. The step that spends a note takes whatever its
-  transfer withdrew. For this the contract's `withdraw` must take `outRoot` and record the
-  `tx_leaf` as `spend` does. A `spend` whose proof states a withdrawal pays nothing out: the
-  amount is lost to whoever made it.
-- Hashes are Poseidon over KoalaBear (8 elements, 248 bits) with a tag chunk; amounts are 4
-  limbs of 16 bits.
+  under is one of them. Nothing on chain checks a transfer's proof at a spend, so this is what
+  refuses notes made under a made-up root (`tests/zerc20.rs` tries it). The contract still
+  keeps only the chain.
+- **A withdrawal may make notes** (change, a fee): it is a transfer whose proof the contract
+  checks, through an exit, and whose `withdrawn` it pays out. The step that spends a note
+  takes whatever its transfer withdrew. For this the contract's `withdraw` must take `outRoot`
+  and record the `tx_leaf` as `spend` does. A `spend` whose proof states a withdrawal pays
+  nothing out: the amount is lost to whoever made it.
+- Hashes are Poseidon over KoalaBear (8 elements, 248 bits) with a tag chunk, the chain of
+  events included, since the history's proof recomputes it; amounts are 4 limbs of 16 bits.
+  The chain starts from zero in every deployment.
 
-Not done: the root-transition program, the contract (Poseidon on chain, the nullifier chain it
-recomputes), signatures, encryption, the withdrawal through the lift and the terminal node, and
-an argument for the soundness of a chain of unbounded depth.
+Not done: the contract itself (Poseidon on chain for `tx_leaf`, the chain, `paid` and
+`applicationRoot`; the program id it pins; nullifiers), signatures, encryption, and an argument
+for the soundness of a chain of unbounded depth. The lift is not padded to one shape: its
+program id was the same over the runs below, but nothing enforces it.
+
+The terminal node wants the program whose lift it reads to have 2^18 instructions, twice the
+lift's: the step program has 80,000, so it is padded with instructions that never run
+(`BYTECODE_PAD_PLACEHOLDER`, `zerc20::CONSTANTS`).
 
 `tests/zerc20.rs` at 100 bits, rate 1/2, tree depth 32, shape 2^20 `[19, 18, 15]`, natively on
 14 cores:
 
 | step | cycles | time |
 |---|---|---|
-| 2 notes of deposits | 2,652 | 1.8 s |
-| previous step + 1 note of a deposit, 3 outputs | 204,680 | 1.9 s |
-| 2 notes of a transfer | 408,566 | 1.9 s |
-| previous step + 1 note of a transfer, 1 output, a withdrawal | 406,653 | 1.9 s |
-| the change of that withdrawal, withdrawn | 205,276 | 1.8 s |
+| transfer: 2 notes of deposits | 2,685 | 1.7 s |
+| transfer: previous step + 1 note of a deposit, 3 outputs | 204,790 | 1.7 s |
+| transfer: 2 notes of a transfer | 408,705 | 2.0 s |
+| transfer: previous step + 1 note of a transfer, 1 output, a withdrawal | 406,786 | 2.2 s |
+| transfer: the change of that withdrawal, withdrawn | 205,392 | 2.0 s |
+| history: 3 events | 3,968 | 1.9 s |
+| history: previous step + 3 events | 206,604 | 1.9 s |
+| exit: the history + 1 withdrawal | 405,282 | 2.5 s |
+| exit: previous step + 1 withdrawal | 404,323 | 2.1 s |
 
-The proof of a transfer is 305 KB. The rule is under 5,000 cycles in each of these steps;
-reading a child is 200,000.
+The proof of a step is 305 KB. A rule is under 5,000 cycles in each of these steps (an event
+of the history is 1,200), reading a child is 200,000; the two-child steps use up to 1,035,279
+of the 2^20 memory cells, so a step with two notes of transfers has room for little else.
+
+```sh
+cd prover
+./target/release/xmss-terminal zerc20 20,19,18,15 profiles/upstream_100_zk.json ../verifier
+(cd ../verifier && forge test --match-contract Zerc20Exit -vv)
+```
+
+proves a withdrawal from two deposits to the calldata (a transfer, the history, an exit, then
+the lift in 7 to 9 s at rate 1/16, and the terminal node in 13 to 21 s at rate 1/64; the
+process peaks at 9 to 17 GiB) and has the Solidity verifier check it: 6.45M gas for `verify`
+and 101 KB of calldata, under the program id `0xa697…98fd` in both of two runs.
 
 ### Changes to leanVM
 
@@ -385,7 +426,7 @@ reading a child is 200,000.
 - `whir`: hiding WHIR (`zk.rs`); `sub_protocols`: masking of the proof before the opening
   (`zk_pads.rs`); `lean_prover`: the profile flags `zk_whir` and `zk_piop`;
   `rec_aggregation`: the guest verifiers of both, chosen when the lift is compiled.
-- `rec_aggregation`: the step of a chain of masked proofs (`pcd_step.py`, `pcd.rs`) and two rules for it (`pcd_hash.py`; `zerc20.py`, `zerc20.rs`).
+- `rec_aggregation`: the step of a chain of masked proofs (`pcd_step.py`, `pcd_info.py`, `pcd.rs`), its lift (`lift_step.py`) and two rules for it (`pcd_hash.py`; `zerc20.py`, `zerc20.rs`).
 
 ## Origin and license
 

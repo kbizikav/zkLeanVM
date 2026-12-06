@@ -1,6 +1,8 @@
 from hashing import *
 
-# The rule of a zERC20 transfer, as the application of pcd_step.py (host side: src/zerc20.rs).
+# The rules of zERC20, as the application of pcd_step.py (host side: src/zerc20.rs). A step is
+# of one of three kinds: of a transfer, of the history of the chain, or of an exit, which hands
+# withdrawals to the contract. One program for the three, so that each kind reads the others.
 #
 # A transfer spends any number of notes and makes any number of notes. Its proof is the last of
 # a chain of steps: each step spends some notes and states what the chain has spent so far,
@@ -22,6 +24,20 @@ from hashing import *
 # then needs its proof, a child of this step that states TX for those values, under a root of
 # this tree's past. A withdrawal is a transfer whose proof the chain checks, and which the chain
 # records like any other: it may make notes too.
+#
+# The contract keeps no tree, only the chain of the events' hashes: from zero,
+#     chain' = H(TAG_CHAIN, chain, tx_leaf)
+# A step of the history appends events to both and states
+#     HIST: H(TAG_HIST, chain, root, number of events)
+# so a root is the chain's if it is stated with a chain the contract had.
+#
+# An exit is a chain of steps that reads the history, then transfers, each under that root or
+# one of its past, and states
+#     EXIT: H(TAG_EXIT, chain, root, paid)
+# where `paid` chains what the contract is to do, from zero:
+#     paid' = H(TAG_PAID, paid, tx_leaf of the transfer, withdrawn)
+# The contract checks the proof of that statement (through lift_step.py and the terminal node),
+# for the transfers it is given and a chain it had: it has then checked every transfer.
 
 TAG_TO = 1
 TAG_NOTE = 2
@@ -31,7 +47,13 @@ TAG_LEAF = 5
 TAG_OUT = 6
 TAG_ACC = 7
 TAG_TX = 8
-TREE_DEPTH = TREE_DEPTH_PLACEHOLDER
+TAG_CHAIN = 9
+TAG_HIST = 10
+TAG_EXIT = 11
+TAG_PAID = 12
+TREE_DEPTH = 32
+# The number of events is one field element: bits of it past these are zero.
+COUNT_BITS = 30
 LIMB = 65536
 N_LIMBS = 4
 # Sums of limbs must not wrap around the field, nor their carries reach 2^14: at most this many
@@ -40,9 +62,26 @@ MAX_NOTES = 8192
 MAX_OUT_DEPTH = 13
 KIND_DEPOSIT = 0
 KIND_SPEND = 1
+STEP_TRANSFER = 0
+STEP_HISTORY = 1
+STEP_EXIT = 2
 
 
 def step_statement(n_children, child_statements, max_children: Const, statement):
+    step_buf = Array(1)
+    hint_witness("zerc20_kind", step_buf)
+    step = step_buf[0]
+    if step == STEP_TRANSFER:
+        transfer_step(n_children, child_statements, statement)
+    elif step == STEP_HISTORY:
+        history_step(n_children, child_statements, statement)
+    else:
+        assert step == STEP_EXIT
+        exit_step(n_children, child_statements, statement)
+    return
+
+
+def transfer_step(n_children, child_statements, statement):
     # [has a previous step, notes spent here, is the last step]
     shape = Array(3)
     hint_witness("zerc20_step", shape)
@@ -124,16 +163,8 @@ def step_statement(n_children, child_statements, max_children: Const, statement)
             assert read < n_children
             slice_hash(made_by, 5, child_statements + read * DIGEST_LEN)
             children_read[i + 1] = read + 1
-            # its root is one of this tree's past: the root before some event (it is older than
-            # this one, which holds the transfer)
-            past = Array(3 * DIGEST_LEN)
-            tag_chunk(past, TAG_LEAF)
-            hint_witness("zerc20_past_event", past + DIGEST_LEN)  # the tx_leaf that followed that root
-            copy_8(made_by + DIGEST_LEN, past + 2 * DIGEST_LEN)
-            past_leaf = Array(DIGEST_LEN)
-            slice_hash(past, 3, past_leaf)
-            past_root = merkle_climb(past_leaf, TREE_DEPTH)
-            copy_8(past_root, root)
+            # its root is of this tree's past (it is older than this one, which holds the transfer)
+            check_past_root(made_by + DIGEST_LEN, root)
             tag_chunk(tx, TAG_SPEND)
             copy_8(made_by + 2 * DIGEST_LEN, tx + DIGEST_LEN)
             copy_8(made_by + 3 * DIGEST_LEN, tx + 2 * DIGEST_LEN)
@@ -221,6 +252,157 @@ def step_statement(n_children, child_statements, max_children: Const, statement)
         copy_8(all_nullifiers, accumulated + 2 * DIGEST_LEN)
         copy_8(spent, accumulated + 3 * DIGEST_LEN)
         slice_hash(accumulated, 4, statement)
+    return
+
+
+def history_step(n_children, child_statements, statement):
+    n_events_buf = Array(1)
+    hint_witness("zerc20_n_events", n_events_buf)
+    n_events = n_events_buf[0]
+    # per event: the chain and the root before it
+    chains = Array((n_events + 1) * DIGEST_LEN)
+    roots = Array((n_events + 1) * DIGEST_LEN)
+    count: Imm
+    if n_children == 0:
+        # nothing happened yet: the chain is zero and the tree empty
+        set_to_8_zeros(chains)
+        empty = Array((TREE_DEPTH + 1) * DIGEST_LEN)
+        set_to_8_zeros(empty)
+        for level in unroll(0, TREE_DEPTH):
+            poseidon16_compress_half(
+                empty + level * DIGEST_LEN, empty + level * DIGEST_LEN, empty + (level + 1) * DIGEST_LEN
+            )
+        copy_8(empty + TREE_DEPTH * DIGEST_LEN, roots)
+        count = 0
+    else:
+        assert n_children == 1
+        previous = Array(4 * DIGEST_LEN)
+        tag_chunk(previous, TAG_HIST)
+        hint_witness("zerc20_history", previous + DIGEST_LEN)  # chain, root, [number of events, 0 x 7]
+        slice_hash(previous, 4, child_statements)
+        copy_8(previous + DIGEST_LEN, chains)
+        copy_8(previous + 2 * DIGEST_LEN, roots)
+        count = previous[3 * DIGEST_LEN]
+
+    for i in range(0, n_events):
+        root = roots + i * DIGEST_LEN
+        event = Array(3 * DIGEST_LEN)
+        tag_chunk(event, TAG_LEAF)
+        hint_witness("zerc20_event", event + DIGEST_LEN)  # its tx_leaf
+        copy_8(root, event + 2 * DIGEST_LEN)
+        leaf = Array(DIGEST_LEN)
+        slice_hash(event, 3, leaf)
+        appended = history_append(root, leaf, count + i)
+        copy_8(appended, root + DIGEST_LEN)
+        link = Array(3 * DIGEST_LEN)
+        tag_chunk(link, TAG_CHAIN)
+        copy_8(chains + i * DIGEST_LEN, link + DIGEST_LEN)
+        copy_8(event + DIGEST_LEN, link + 2 * DIGEST_LEN)
+        slice_hash(link, 3, chains + (i + 1) * DIGEST_LEN)
+
+    history = Array(4 * DIGEST_LEN)
+    tag_chunk(history, TAG_HIST)
+    copy_8(chains + n_events * DIGEST_LEN, history + DIGEST_LEN)
+    copy_8(roots + n_events * DIGEST_LEN, history + 2 * DIGEST_LEN)
+    history[3 * DIGEST_LEN] = count + n_events
+    for k in unroll(1, DIGEST_LEN):
+        history[3 * DIGEST_LEN + k] = 0
+    slice_hash(history, 4, statement)
+    return
+
+
+def history_append(root, leaf, index):
+    # the root once `leaf` takes the place `index`, empty in the tree with `root`
+    sides = Array(TREE_DEPTH)
+    hint_witness("zerc20_path_sides", sides)
+    siblings = Array(TREE_DEPTH * DIGEST_LEN)
+    hint_witness("zerc20_path_siblings", siblings)
+    place: Mut = 0
+    for k in unroll(0, COUNT_BITS):
+        place = place + sides[k] * 2**k
+    assert place == index
+    for k in unroll(COUNT_BITS, TREE_DEPTH):
+        assert sides[k] == 0
+    before = Array((TREE_DEPTH + 1) * DIGEST_LEN)
+    after = Array((TREE_DEPTH + 1) * DIGEST_LEN)
+    set_to_8_zeros(before)
+    copy_8(leaf, after)
+    for level in range(0, TREE_DEPTH):
+        sibling = siblings + level * DIGEST_LEN
+        node_before = before + level * DIGEST_LEN
+        node_after = after + level * DIGEST_LEN
+        if sides[level] == 0:
+            poseidon16_compress_half(node_before, sibling, node_before + DIGEST_LEN)
+            poseidon16_compress_half(node_after, sibling, node_after + DIGEST_LEN)
+        else:
+            assert sides[level] == 1
+            poseidon16_compress_half(sibling, node_before, node_before + DIGEST_LEN)
+            poseidon16_compress_half(sibling, node_after, node_after + DIGEST_LEN)
+    copy_8(before + TREE_DEPTH * DIGEST_LEN, root)
+    return after + TREE_DEPTH * DIGEST_LEN
+
+
+def exit_step(n_children, child_statements, statement):
+    # The first child is the history, or the previous step of the exit: either states the chain
+    # and the root, then the number of events or what is paid so far.
+    assert n_children != 0
+    first_buf = Array(1)
+    hint_witness("zerc20_exit_first", first_buf)
+    before = Array(4 * DIGEST_LEN)
+    hint_witness("zerc20_exit_before", before + DIGEST_LEN)
+    paid = Array(n_children * DIGEST_LEN)
+    if first_buf[0] == 1:
+        tag_chunk(before, TAG_HIST)
+        set_to_8_zeros(paid)
+    else:
+        assert first_buf[0] == 0
+        tag_chunk(before, TAG_EXIT)
+        copy_8(before + 3 * DIGEST_LEN, paid)
+    slice_hash(before, 4, child_statements)
+    root = before + 2 * DIGEST_LEN
+
+    # the other children are transfers
+    for c in range(1, n_children):
+        transfer = Array(5 * DIGEST_LEN)
+        tag_chunk(transfer, TAG_TX)
+        hint_witness("zerc20_exit_transfer", transfer + DIGEST_LEN)  # root, nullifiers, out_root, withdrawn
+        slice_hash(transfer, 5, child_statements + c * DIGEST_LEN)
+        same_root_buf = Array(1)
+        hint_witness("zerc20_exit_same_root", same_root_buf)
+        if same_root_buf[0] == 1:
+            copy_8(transfer + DIGEST_LEN, root)
+        else:
+            check_past_root(transfer + DIGEST_LEN, root)
+        tx = Array(3 * DIGEST_LEN)
+        tag_chunk(tx, TAG_SPEND)
+        copy_8(transfer + 2 * DIGEST_LEN, tx + DIGEST_LEN)
+        copy_8(transfer + 3 * DIGEST_LEN, tx + 2 * DIGEST_LEN)
+        item = Array(4 * DIGEST_LEN)
+        tag_chunk(item, TAG_PAID)
+        copy_8(paid + (c - 1) * DIGEST_LEN, item + DIGEST_LEN)
+        slice_hash(tx, 3, item + 2 * DIGEST_LEN)
+        copy_8(transfer + 4 * DIGEST_LEN, item + 3 * DIGEST_LEN)
+        slice_hash(item, 4, paid + c * DIGEST_LEN)
+
+    exit = Array(4 * DIGEST_LEN)
+    tag_chunk(exit, TAG_EXIT)
+    copy_8(before + DIGEST_LEN, exit + DIGEST_LEN)
+    copy_8(root, exit + 2 * DIGEST_LEN)
+    copy_8(paid + (n_children - 1) * DIGEST_LEN, exit + 3 * DIGEST_LEN)
+    slice_hash(exit, 4, statement)
+    return
+
+
+def check_past_root(past_root, root):
+    # `past_root` was the root before some event of the tree with `root`
+    past = Array(3 * DIGEST_LEN)
+    tag_chunk(past, TAG_LEAF)
+    hint_witness("zerc20_past_event", past + DIGEST_LEN)  # the tx_leaf of that event
+    copy_8(past_root, past + 2 * DIGEST_LEN)
+    past_leaf = Array(DIGEST_LEN)
+    slice_hash(past, 3, past_leaf)
+    climbed = merkle_climb(past_leaf, TREE_DEPTH)
+    copy_8(climbed, root)
     return
 
 

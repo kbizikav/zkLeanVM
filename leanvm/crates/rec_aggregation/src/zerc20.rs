@@ -1,5 +1,6 @@
-//! zERC20 transfers as the application of a chain of steps: what `zkdsl_implem/zerc20.py`
-//! checks, computed natively, and the witness of a step. That file says what a proof states.
+//! zERC20 as the application of a chain of steps: what `zkdsl_implem/zerc20.py` checks,
+//! computed natively, and the witness of a step of each kind (of a transfer, of the history, of
+//! an exit). That file says what a proof states.
 use std::collections::BTreeMap;
 
 use backend::{PrimeCharacteristicRing, poseidon_hash_slice, poseidon16_compress_pair};
@@ -17,6 +18,18 @@ const TAG_LEAF: usize = 5;
 const TAG_OUT: usize = 6;
 const TAG_ACC: usize = 7;
 const TAG_TX: usize = 8;
+const TAG_CHAIN: usize = 9;
+const TAG_HIST: usize = 10;
+const TAG_EXIT: usize = 11;
+const TAG_PAID: usize = 12;
+const STEP_TRANSFER: usize = 0;
+const STEP_HISTORY: usize = 1;
+const STEP_EXIT: usize = 2;
+/// What `StepProgram::compile` takes for `zerc20`: the program is padded past 2^17
+/// instructions, as the terminal node wants of the program whose lift it reads.
+pub const CONSTANTS: [(&str, usize); 1] = [("BYTECODE_PAD_PLACEHOLDER", 60_000)];
+/// The depth of the tree of what happened on chain.
+pub const TREE_DEPTH: usize = 32;
 const N_LIMBS: usize = 4;
 /// Notes spent in one step, and notes a transfer makes.
 pub const MAX_NOTES: usize = 8192;
@@ -126,11 +139,11 @@ fn accumulator_statement(root: &Digest, nullifiers: &Digest, sum: u64) -> Digest
     tagged(TAG_ACC, 0, &[root, nullifiers, &amount(sum)])
 }
 
-/// The tree of what happened on chain. Each leaf holds the root before it.
+/// What happened on chain: the events (`tx_leaf`s), and the tree of them, where each leaf holds
+/// the root before it.
 /// ponytail: recomputed from all leaves at every call; keep the frontier when chains get long.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct History {
-    pub depth: usize,
     leaves: Vec<Digest>,
     /// `roots_before[i]` is the root before event `i`
     roots_before: Vec<Digest>,
@@ -138,17 +151,18 @@ pub struct History {
 }
 
 impl History {
-    pub fn new(depth: usize) -> Self {
-        Self {
-            depth,
-            leaves: vec![],
-            roots_before: vec![],
-            events: vec![],
-        }
+    pub fn count(&self) -> usize {
+        self.events.len()
     }
 
     pub fn root(&self) -> Digest {
-        merkle(&self.leaves, self.depth, 0).0
+        merkle(&self.leaves, TREE_DEPTH, 0).0
+    }
+
+    /// The chain of the events' hashes, which is all the contract keeps.
+    pub fn chain(&self) -> Digest {
+        let chain = |chain: Digest, tx_leaf: &Digest| tagged(TAG_CHAIN, 0, &[&chain, tx_leaf]);
+        self.events.iter().fold([F::ZERO; DIGEST_LEN], chain)
     }
 
     /// Records an event (a `tx_leaf`); returns its index.
@@ -160,9 +174,18 @@ impl History {
         self.leaves.len() - 1
     }
 
+    /// The history as it was after `count` events.
+    pub fn prefix(&self, count: usize) -> Self {
+        Self {
+            leaves: self.leaves[..count].to_vec(),
+            roots_before: self.roots_before[..count].to_vec(),
+            events: self.events[..count].to_vec(),
+        }
+    }
+
     /// The root before event `index`, and where the event is now.
     pub fn event(&self, index: usize) -> (Digest, Path) {
-        (self.roots_before[index], merkle(&self.leaves, self.depth, index).1)
+        (self.roots_before[index], merkle(&self.leaves, TREE_DEPTH, index).1)
     }
 
     /// The event that followed `root`, to show that `root` is of this tree's past.
@@ -237,53 +260,44 @@ fn add_limbs(sums: &mut [u64; N_LIMBS], value: u64) {
 /// Proves a step. A step the rule refuses (notes that are not in the tree or not the
 /// spender's, amounts that do not balance) fails in the guest.
 pub fn prove_step(program: &StepProgram, step: &Step<'_>) -> Result<Spending, AggregationError> {
-    let mut hints: BTreeMap<&'static str, Vec<Vec<F>>> = BTreeMap::new();
-    let mut hint = |label, buffer: Vec<F>| hints.entry(label).or_default().push(buffer);
-    let path = |hint: &mut dyn FnMut(&'static str, Vec<F>), path: &Path| {
-        let sides = (0..path.siblings.len())
-            .map(|level| F::from_usize((path.index >> level) & 1))
-            .collect();
-        hint("zerc20_path_sides", sides);
-        hint("zerc20_path_siblings", path.siblings.concat());
-    };
-
+    let mut hints = Hinted::of(STEP_TRANSFER);
     let flags = [
         step.previous.is_some() as usize,
         step.inputs.len(),
         step.last.is_some() as usize,
     ];
-    hint("zerc20_step", flags.map(F::from_usize).to_vec());
-    hint("zerc20_root", step.root.to_vec());
+    hints.add("zerc20_step", flags.map(F::from_usize).to_vec());
+    hints.add("zerc20_root", step.root.to_vec());
     let mut children = vec![];
     let mut sums = [0; N_LIMBS];
     if let Some(previous) = step.previous {
-        hint("zerc20_previous", [previous.nullifiers, amount(previous.sum)].concat());
+        hints.add("zerc20_previous", [previous.nullifiers, amount(previous.sum)].concat());
         add_limbs(&mut sums, previous.sum);
         children.push(previous.proof.clone());
     }
     for input in step.inputs {
-        hint("zerc20_input_owner", [input.secret, input.nullifier].concat());
-        hint("zerc20_input_note", [amount(input.value), input.salt].concat());
-        hint(
+        hints.add("zerc20_input_owner", [input.secret, input.nullifier].concat());
+        hints.add("zerc20_input_note", [amount(input.value), input.salt].concat());
+        hints.add(
             "zerc20_input_kind",
             vec![F::from_usize(input.made_by.is_some() as usize)],
         );
         if let Some(made_by) = &input.made_by {
-            hint("zerc20_made_by", [made_by.root, made_by.nullifiers].concat());
-            hint("zerc20_made_by_withdrawn", amount(made_by.withdrawn).to_vec());
-            hint("zerc20_out_depth", vec![F::from_usize(made_by.output.siblings.len())]);
-            path(&mut hint, &made_by.output);
-            hint("zerc20_past_event", made_by.past.0.to_vec());
-            path(&mut hint, &made_by.past.1);
+            hints.add("zerc20_made_by", [made_by.root, made_by.nullifiers].concat());
+            hints.add("zerc20_made_by_withdrawn", amount(made_by.withdrawn).to_vec());
+            hints.add("zerc20_out_depth", vec![F::from_usize(made_by.output.siblings.len())]);
+            hints.path(&made_by.output);
+            hints.add("zerc20_past_event", made_by.past.0.to_vec());
+            hints.path(&made_by.past.1);
             children.push(made_by.proof.clone());
         }
-        hint("zerc20_root_before", input.event.0.to_vec());
-        path(&mut hint, &input.event.1);
+        hints.add("zerc20_root_before", input.event.0.to_vec());
+        hints.path(&input.event.1);
         add_limbs(&mut sums, input.value);
     }
     let (spent, carries) = normalize(sums);
-    hint("zerc20_amount", spent);
-    hint("zerc20_carries", carries);
+    hints.add("zerc20_amount", spent);
+    hints.add("zerc20_carries", carries);
 
     let previous = step.previous.map_or(([F::ZERO; DIGEST_LEN], 0), |previous| {
         (previous.nullifiers, previous.sum)
@@ -296,23 +310,182 @@ pub fn prove_step(program: &StepProgram, step: &Step<'_>) -> Result<Spending, Ag
     let statement = match step.last {
         None => accumulator_statement(&step.root, &nullifiers, sum),
         Some((outputs, withdrawn)) => {
-            hint("zerc20_withdrawn", amount(withdrawn).to_vec());
-            hint("zerc20_n_outputs", vec![F::from_usize(outputs.len())]);
+            hints.add("zerc20_withdrawn", amount(withdrawn).to_vec());
+            hints.add("zerc20_n_outputs", vec![F::from_usize(outputs.len())]);
             let mut made = limbs(withdrawn);
             if !outputs.is_empty() {
-                hint("zerc20_out_depth", vec![F::from_usize(out_depth(outputs.len()))]);
+                hints.add("zerc20_out_depth", vec![F::from_usize(out_depth(outputs.len()))]);
             }
             for output in outputs {
-                hint("zerc20_output", [output.to, amount(output.value), output.salt].concat());
+                hints.add("zerc20_output", [output.to, amount(output.value), output.salt].concat());
                 add_limbs(&mut made, output.value);
             }
             let (total, carries) = normalize(made);
-            hint("zerc20_amount", total);
-            hint("zerc20_carries", carries);
+            hints.add("zerc20_amount", total);
+            hints.add("zerc20_carries", carries);
             transfer_statement(&step.root, &nullifiers, &out_root(outputs), withdrawn)
         }
     };
-    let hints: Vec<StepHint> = hints.into_iter().collect();
-    let proof = program.prove(&children, statement, &hints)?;
+    let proof = hints.prove(program, &children, statement)?;
     Ok(Spending { proof, nullifiers, sum })
+}
+
+/// What the proof of the history states.
+pub fn history_statement(chain: &Digest, root: &Digest, count: usize) -> Digest {
+    tagged(TAG_HIST, 0, &[chain, root, &chunk(count)])
+}
+
+/// The history up to some event, with the proof of it (the root-transition proof).
+#[derive(Debug, Clone)]
+pub struct ProvedHistory {
+    pub proof: StepProof,
+    pub chain: Digest,
+    pub root: Digest,
+    pub count: usize,
+}
+
+/// Proves the first `count` events of `history`, after `previous`, a proof of fewer of them.
+pub fn prove_history(
+    program: &StepProgram,
+    history: &History,
+    previous: Option<&ProvedHistory>,
+    count: usize,
+) -> Result<ProvedHistory, AggregationError> {
+    let from = previous.map_or(0, |previous| previous.count);
+    let mut hints = Hinted::of(STEP_HISTORY);
+    hints.add("zerc20_n_events", vec![F::from_usize(count - from)]);
+    if let Some(previous) = previous {
+        hints.add(
+            "zerc20_history",
+            [previous.chain, previous.root, chunk(previous.count)].concat(),
+        );
+    }
+    for index in from..count {
+        hints.add("zerc20_event", history.events[index].to_vec());
+        // the place the event takes, in the tree before it
+        hints.path(&merkle(&history.leaves[..index], TREE_DEPTH, index).1);
+    }
+    let now = history.prefix(count);
+    let (chain, root) = (now.chain(), now.root());
+    let children: Vec<_> = previous.map(|previous| previous.proof.clone()).into_iter().collect();
+    let proof = hints.prove(program, &children, history_statement(&chain, &root, count))?;
+    Ok(ProvedHistory {
+        proof,
+        chain,
+        root,
+        count,
+    })
+}
+
+/// A transfer for the contract to pay, with what its proof states.
+#[derive(Debug, Clone)]
+pub struct Withdrawal {
+    pub proof: StepProof,
+    pub root: Digest,
+    pub nullifiers: Digest,
+    pub out_root: Digest,
+    pub withdrawn: u64,
+}
+
+/// What an exit hands to the contract so far, with the proof of its last step.
+#[derive(Debug, Clone)]
+pub struct Exit {
+    pub proof: StepProof,
+    pub paid: Digest,
+}
+
+/// `paid` (zero for nothing), then a transfer of this `tx_leaf` that withdraws this much.
+pub fn pay(paid: &Digest, tx_leaf: &Digest, withdrawn: u64) -> Digest {
+    tagged(TAG_PAID, 0, &[paid, tx_leaf, &amount(withdrawn)])
+}
+
+/// What the proof of an exit states: what the contract checks, for a chain it had.
+pub fn exit_statement(chain: &Digest, root: &Digest, paid: &Digest) -> Digest {
+    tagged(TAG_EXIT, 0, &[chain, root, paid])
+}
+
+/// One step of an exit under `proved`, a proof of some of `history`: first, or after
+/// `previous`, hands `withdrawals` to the contract (one fewer than a step has children).
+pub fn prove_exit(
+    program: &StepProgram,
+    history: &History,
+    proved: &ProvedHistory,
+    previous: Option<&Exit>,
+    withdrawals: &[Withdrawal],
+) -> Result<Exit, AggregationError> {
+    let tree = history.prefix(proved.count);
+    let mut hints = Hinted::of(STEP_EXIT);
+    hints.add("zerc20_exit_first", vec![F::from_usize(previous.is_none() as usize)]);
+    let (first, third) = match previous {
+        None => (&proved.proof, chunk(proved.count)),
+        Some(previous) => (&previous.proof, previous.paid),
+    };
+    hints.add("zerc20_exit_before", [proved.chain, proved.root, third].concat());
+    let mut paid = previous.map_or([F::ZERO; DIGEST_LEN], |previous| previous.paid);
+    let mut children = vec![first.clone()];
+    for withdrawal in withdrawals {
+        let Withdrawal {
+            proof,
+            root,
+            nullifiers,
+            out_root,
+            withdrawn,
+        } = withdrawal;
+        hints.add(
+            "zerc20_exit_transfer",
+            [*root, *nullifiers, *out_root, amount(*withdrawn)].concat(),
+        );
+        let same_root = *root == proved.root;
+        hints.add("zerc20_exit_same_root", vec![F::from_usize(same_root as usize)]);
+        if !same_root {
+            // a root the tree never had gets a path that leads nowhere, and the guest refuses
+            let nowhere = Path {
+                index: 0,
+                siblings: vec![[F::ZERO; DIGEST_LEN]; TREE_DEPTH],
+            };
+            let (event, path) = tree.past(root).unwrap_or(([F::ZERO; DIGEST_LEN], nowhere));
+            hints.add("zerc20_past_event", event.to_vec());
+            hints.path(&path);
+        }
+        paid = pay(&paid, &spend(nullifiers, out_root), *withdrawn);
+        children.push(proof.clone());
+    }
+    let statement = exit_statement(&proved.chain, &proved.root, &paid);
+    let proof = hints.prove(program, &children, statement)?;
+    Ok(Exit { proof, paid })
+}
+
+/// A chunk that is one number.
+fn chunk(number: usize) -> Digest {
+    std::array::from_fn(|k| if k == 0 { F::from_usize(number) } else { F::ZERO })
+}
+
+/// What the rule of a step reads, by label, in the order it reads.
+struct Hinted(BTreeMap<&'static str, Vec<Vec<F>>>);
+
+impl Hinted {
+    fn of(kind: usize) -> Self {
+        Self(BTreeMap::from([("zerc20_kind", vec![vec![F::from_usize(kind)]])]))
+    }
+
+    fn add(&mut self, label: &'static str, buffer: Vec<F>) {
+        self.0.entry(label).or_default().push(buffer);
+    }
+
+    fn path(&mut self, path: &Path) {
+        let sides = (0..path.siblings.len()).map(|level| F::from_usize((path.index >> level) & 1));
+        self.add("zerc20_path_sides", sides.collect());
+        self.add("zerc20_path_siblings", path.siblings.concat());
+    }
+
+    /// Proves the step. One the rule refuses fails in the guest, before any proving.
+    fn prove(
+        self,
+        program: &StepProgram,
+        children: &[StepProof],
+        statement: Digest,
+    ) -> Result<StepProof, AggregationError> {
+        let hints: Vec<StepHint> = self.0.into_iter().collect();
+        program.prove(children, statement, &hints)
+    }
 }

@@ -14,7 +14,10 @@ use lean_prover::{
 };
 use lean_vm::{ALL_TABLES, Bytecode, DIGEST_LEN, EF, ExecutionWitness, F, Hints, try_execute_bytecode};
 
-use crate::binary_recursion::{RECURSIVE_VERIFIER_PREAMBLE_MEMORY_LEN, recursion_hints, require_valid_claim};
+use crate::binary_recursion::{
+    LiftedExecutionInfo, LiftedExecutionProof, RECURSIVE_VERIFIER_PREAMBLE_MEMORY_LEN, expected_child_cap_replacement,
+    lifted_info_data, recursion_hints, require_valid_claim,
+};
 use crate::bytecode_claims::{flatten_bytecode_claim, reduce_evaluations_for_bytecode_with_cap};
 use crate::compilation::{RecursiveChildShape, RecursiveVerifierOptions, compile_recursive_entry_for_fixed_shape};
 use crate::{AggregationError, InnerVerified};
@@ -53,7 +56,9 @@ pub struct PreparedStep {
 impl StepProgram {
     /// `profile` must mask (`zk_piop`). Every step is padded to `shape`; one that does not fit
     /// fails to prove. `application` is the module of `zkdsl_implem` with the rule of a step
-    /// (see pcd_step.py), and `constants` are the placeholders it has.
+    /// (see pcd_step.py), and `constants` are the placeholders it has. One of the step's own,
+    /// `BYTECODE_PAD_PLACEHOLDER`, adds that many instructions that never run: the terminal node
+    /// wants the program whose lift it reads to be twice the size of the lift, 2^18 instructions.
     pub fn compile(
         profile: WhirExecutionProfile,
         options: RecursiveVerifierOptions,
@@ -66,6 +71,9 @@ impl StepProgram {
             .iter()
             .map(|(name, value)| (name.to_string(), value.to_string()))
             .collect();
+        replacements
+            .entry("BYTECODE_PAD_PLACEHOLDER".to_string())
+            .or_insert("0".to_string());
         replacements.insert("MAX_CHILDREN_PLACEHOLDER".to_string(), max_children.to_string());
         replacements.insert(
             "STEP_APPLICATION_PLACEHOLDER".to_string(),
@@ -231,6 +239,54 @@ impl StepProgram {
             public_input,
             witness: witness(memory_padding),
         })
+    }
+
+    /// The program that lifts the last proof of a chain for the terminal node
+    /// (`zkdsl_implem/lift_step.py`).
+    pub fn compile_lift(&self, options: RecursiveVerifierOptions) -> Bytecode {
+        compile_recursive_entry_for_fixed_shape(
+            "lift_step.py",
+            &self.bytecode,
+            expected_child_cap_replacement(&self.bytecode, Some(&self.profile)),
+            &self.profile,
+            options,
+            &self.shape,
+        )
+    }
+
+    /// Lifts the last proof of a chain: the result is what the terminal node reads, with the
+    /// proof's statement as its application digest. Whoever checks the terminal node's claims
+    /// of the programs has checked the chain's claim of this one.
+    /// ponytail: the lift is not padded to one shape, so its shape could differ between proofs,
+    /// and the terminal node's program with it; pad it as a step is when that shows.
+    pub fn lift(
+        &self,
+        lift_code: &Bytecode,
+        proof: &StepProof,
+        lift_profile: &WhirExecutionProfile,
+    ) -> Result<LiftedExecutionProof, AggregationError> {
+        let verified = self.verify(proof)?;
+        // as the guest: the claim the proof carries, then the claim it leaves
+        let claims = [proof.bytecode_claim.clone(), verified.bytecode_evaluation.clone()];
+        let cap = self.profile.fiat_shamir_domain_sep(&self.bytecode);
+        let reduction = reduce_evaluations_for_bytecode_with_cap(&self.bytecode, &claims, cap);
+        let info = LiftedExecutionInfo {
+            application_digest: proof.statement,
+            child_bytecode_claim: reduction.final_claim.clone(),
+        };
+        let info_data = lifted_info_data(&self.bytecode, &info, Some(&self.profile))?;
+        let public_input = poseidon_hash_slice(&info_data);
+        let step_info = ArenaVec::from_slice(&verified.input_data);
+        let mut hints = recursion_hints(lift_code, std::slice::from_ref(&verified), &reduction);
+        hints.insert(lift_code, "leaf_info", arena_vec![ArenaVec::from_slice(&info_data)]);
+        hints.insert(lift_code, "child_info", arena_vec![step_info]);
+        let witness = ExecutionWitness {
+            preamble_memory_len: RECURSIVE_VERIFIER_PREAMBLE_MEMORY_LEN,
+            hints,
+            min_table_log_n_rows: BTreeMap::new(),
+        };
+        let proof = prove_execution_with_profile(lift_code, &public_input, &witness, lift_profile, false)?;
+        Ok(LiftedExecutionProof { info, proof })
     }
 
     /// What whoever receives a proof checks: the proof, that it is of this program under this

@@ -935,8 +935,8 @@ pub(crate) fn compile_recursive_entry_for_dimension(
     child_num_variables: Option<usize>,
 ) -> Bytecode {
     assert!(
-        matches!(entry, "lift_execution.py" | "pcd_step.py") || profile.is_none_or(|profile| !profile.zk_piop),
-        "only the lift and the step of a chain read a masked proof"
+        matches!(entry, "lift_execution.py" | "pcd_step.py" | "lift_step.py") || profile.is_none_or(|profile| !profile.zk_piop),
+        "only the lifts and the step of a chain read a masked proof"
     );
     let bytecode_zero_eval = inner_bytecode.instructions_multilinear()[0];
     let mut replacements = build_replacements_for_dimension(
