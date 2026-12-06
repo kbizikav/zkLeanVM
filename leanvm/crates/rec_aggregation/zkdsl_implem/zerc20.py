@@ -19,8 +19,9 @@ from hashing import *
 # or as one of the outputs of a transfer,
 #     tx_leaf = H(TAG_SPEND, nullifiers', out_root')
 # where out_root' = H([TAG_OUT, depth], root of the notes' tree of that depth). The transfer
-# then needs its proof, a child of this step that states TX for those values with nothing
-# withdrawn, under a root of this tree's past.
+# then needs its proof, a child of this step that states TX for those values, under a root of
+# this tree's past. A withdrawal is a transfer whose proof the chain checks, and which the chain
+# records like any other: it may make notes too.
 
 TAG_TO = 1
 TAG_NOTE = 2
@@ -102,11 +103,12 @@ def step_statement(n_children, child_statements, max_children: Const, statement)
             children_read[i + 1] = read
         else:
             assert kind == KIND_SPEND
-            # the transfer that made it states: [TAG_TX][its root][its nullifiers][out_root][0]
+            # the transfer that made it states: [TAG_TX][its root][its nullifiers][out_root][withdrawn]
             made_by = Array(5 * DIGEST_LEN)
             tag_chunk(made_by, TAG_TX)
             hint_witness("zerc20_made_by", made_by + DIGEST_LEN)  # its root, its nullifiers
-            set_to_8_zeros(made_by + 4 * DIGEST_LEN)
+            # whatever it withdrew: it made that much less
+            hint_witness("zerc20_made_by_withdrawn", made_by + 4 * DIGEST_LEN)
             depth_buf = Array(1)
             hint_witness("zerc20_out_depth", depth_buf)
             depth = depth_buf[0]

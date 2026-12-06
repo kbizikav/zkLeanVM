@@ -192,6 +192,8 @@ pub struct MadeBy {
     /// the root and the nullifiers its proof states
     pub root: Digest,
     pub nullifiers: Digest,
+    /// what it withdrew, which its proof states too
+    pub withdrawn: u64,
     /// the note among its outputs: [`out_path`]
     pub output: Path,
     /// its root in the tree: [`History::past`]
@@ -268,6 +270,7 @@ pub fn prove_step(program: &StepProgram, step: &Step<'_>) -> Result<Spending, Ag
         );
         if let Some(made_by) = &input.made_by {
             hint("zerc20_made_by", [made_by.root, made_by.nullifiers].concat());
+            hint("zerc20_made_by_withdrawn", amount(made_by.withdrawn).to_vec());
             hint("zerc20_out_depth", vec![F::from_usize(made_by.output.siblings.len())]);
             path(&mut hint, &made_by.output);
             hint("zerc20_past_event", made_by.past.0.to_vec());

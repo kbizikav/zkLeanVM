@@ -1,6 +1,6 @@
 // zERC20 transfers with any number of inputs and outputs (zkdsl_implem/zerc20.py): three
 // deposits, a transfer that spends them in two steps and makes three notes, and a transfer
-// that spends those three in two steps. Then steps the rule must refuse.
+// that spends those three in two steps, withdraws and keeps change. Then steps the rule must refuse.
 // The environment sets SHAPE (log memory, then the table log heights, default "20,19,18,15").
 //   cargo test --release -p rec_aggregation --test zerc20 -- --nocapture
 use backend::PrimeCharacteristicRing;
@@ -144,6 +144,7 @@ fn transfers_spend_and_make_any_number_of_notes() {
                         proof: sent.proof.clone(),
                         root,
                         nullifiers,
+                        withdrawn: 0,
                         output: out_path(&outputs, i),
                         past: history.past(&root).unwrap(),
                     }),
@@ -151,7 +152,7 @@ fn transfers_spend_and_make_any_number_of_notes() {
                 .collect();
             let root = history.root();
             let change = [Note {
-                to: digest(70),
+                to: address(&digest(70), &digest(72)),
                 value: 12,
                 salt: digest(71),
             }];
@@ -184,6 +185,39 @@ fn transfers_spend_and_make_any_number_of_notes() {
 
             // What the rule refuses fails before any proving.
             let refused = |what: &str, step: &Step<'_>| assert!(prove_step(&program, step).is_err(), "{what}");
+            // The change of the withdrawal is a note like any other.
+            let transfer = history.push(spend(&nullifiers, &out_root(&change)));
+            let kept = Spent {
+                secret: digest(70),
+                nullifier: digest(72),
+                value: 12,
+                salt: digest(71),
+                event: history.event(transfer),
+                made_by: Some(MadeBy {
+                    proof: withdrawn.proof.clone(),
+                    root,
+                    nullifiers,
+                    withdrawn: 100,
+                    output: out_path(&change, 0),
+                    past: history.past(&root).unwrap(),
+                }),
+            };
+            let mut lied = kept.clone();
+            lied.made_by.as_mut().unwrap().withdrawn = 0;
+            let step = Step {
+                root: history.root(),
+                previous: None,
+                inputs: &[kept],
+                last: Some((&[], 12)),
+            };
+            timed("the change of a withdrawal, withdrawn with no output", &step);
+            refused(
+                "a transfer that withdrew, as if it had not",
+                &Step {
+                    inputs: &[lied],
+                    ..step
+                },
+            );
             refused(
                 "more out than in",
                 &Step {
@@ -292,6 +326,7 @@ fn transfers_spend_and_make_any_number_of_notes() {
                     proof: proved.proof.clone(),
                     root: fake_root,
                     nullifiers: proved.nullifiers,
+                    withdrawn: 0,
                     output: out_path(&loot, 0),
                     past: fake.past(&fake_root).unwrap(),
                 }),

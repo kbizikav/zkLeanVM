@@ -341,14 +341,17 @@ zERC20 v3 transfer as the rule of a step, with these changes to the minimal spec
   the tree holds its own past roots, and a step checks that the root a transfer was proved
   under is one of them. Nothing on chain checks a transfer's proof, so this is what refuses
   notes made under a made-up root (`tests/zerc20.rs` tries it).
+- **A withdrawal may make notes** (change, a fee): it is a transfer whose proof the chain
+  checks and whose `withdrawn` it pays out. The step that spends a note takes whatever its
+  transfer withdrew. For this the contract's `withdraw` must take `outRoot` and record the
+  `tx_leaf` as `spend` does. A `spend` whose proof states a withdrawal pays nothing out: the
+  amount is lost to whoever made it.
 - Hashes are Poseidon over KoalaBear (8 elements, 248 bits) with a tag chunk; amounts are 4
   limbs of 16 bits.
 
 Not done: the root-transition program, the contract (Poseidon on chain, the nullifier chain it
 recomputes), signatures, encryption, the withdrawal through the lift and the terminal node, and
-an argument for the soundness of a chain of unbounded depth. A transfer that both withdraws
-and makes notes is provable, but its notes cannot be spent (a note's transfer must withdraw
-nothing, as in the spec).
+an argument for the soundness of a chain of unbounded depth.
 
 `tests/zerc20.rs` at 100 bits, rate 1/2, tree depth 32, shape 2^20 `[19, 18, 15]`, natively on
 14 cores:
@@ -357,8 +360,9 @@ nothing, as in the spec).
 |---|---|---|
 | 2 notes of deposits | 2,652 | 1.8 s |
 | previous step + 1 note of a deposit, 3 outputs | 204,680 | 1.9 s |
-| 2 notes of a transfer | 408,578 | 1.9 s |
-| previous step + 1 note of a transfer, 1 output, a withdrawal | 406,659 | 1.9 s |
+| 2 notes of a transfer | 408,566 | 1.9 s |
+| previous step + 1 note of a transfer, 1 output, a withdrawal | 406,653 | 1.9 s |
+| the change of that withdrawal, withdrawn | 205,276 | 1.8 s |
 
 The proof of a transfer is 305 KB. The rule is under 5,000 cycles in each of these steps;
 reading a child is 200,000.
