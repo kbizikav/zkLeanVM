@@ -2,9 +2,10 @@
 
 leanVM (KoalaBear, WHIR) with zero-knowledge proofs, chains of proofs that read themselves,
 and a Solidity verifier for what comes out: a proof is verified recursively inside leanVM, and
-the resulting root proof is checked on chain by a terminal verifier. The masking that makes
-the proofs zero knowledge is this repository's own construction and has had no outside review.
-It was named whir-playground before.
+the resulting root proof is checked on chain by a terminal verifier.
+
+**The masking that makes the proofs zero knowledge is this repository's own construction and
+has had no outside review.**
 
 | Path | Contents |
 |---|---|
@@ -17,92 +18,47 @@ It was named whir-playground before.
 
 A terminal proof is checked against a *program*: the commitment to the three leanVM programs
 (application, lift, terminal node), their layout, and the WHIR parameters. It is the verifying
-key, about 90 words. Upstream compiles it into one generated contract per program; here it is
-an argument:
+key, about 90 words, and it is an argument rather than a generated contract:
 
 `LeanVmGroupedTerminalVerifier.verify(Program, Proof)` reverts unless the proof is valid for
 the program, and returns `programId = keccak256(abi.encode(program))`. One deployment verifies
-every program and profile; nothing is redeployed and no Solidity is generated when the proved
-program changes. A caller must compare `programId` with the one it expects, as it does
-`proof.applicationRoot`: a valid proof of a program nobody vetted proves nothing, since the
-program also carries the WHIR parameters.
+every program and profile. A caller must compare `programId` with the one it expects, as it
+does `proof.applicationRoot`: a valid proof of a program nobody vetted proves nothing, since
+the program also carries the WHIR parameters.
 
-The verification runs in four contracts, because one would exceed the 24,576 bytes of EIP-170.
-Each of the other three computes a function of its arguments and holds nothing specific to a
-program:
+The verification runs in four contracts, because one would exceed the 24,576 bytes of EIP-170:
 
-| contract | role | runtime |
-|---|---|---|
-| `LeanVmGroupedTerminalVerifier` | public inputs, the statements, the final check | 18,055 B |
-| `LeanVmExecutionClaims` | first half: reads the transcript down to the claimed evaluations | 13,284 B |
-| `LeanVmConstraints` | the AIR and LogUp constraint polynomial | 21,922 B |
-| `LeanVmWhirRounds` | WHIR sumcheck and query rounds: Merkle paths, folding | 19,428 B |
+| contract | role |
+|---|---|
+| `LeanVmGroupedTerminalVerifier` | public inputs, the statements, the final check |
+| `LeanVmExecutionClaims` | first half: reads the transcript down to the claimed evaluations |
+| `LeanVmConstraints` | the AIR and LogUp constraint polynomial |
+| `LeanVmWhirRounds` | WHIR sumcheck and query rounds: Merkle paths, folding |
 
 Needs [Foundry](https://getfoundry.sh) (`forge`, `anvil`) and Python 3 (standard library only).
 
 ```sh
-cd verifier && forge test          # 46 tests
+cd verifier && forge test
 tools/verifier-gas/measure.sh      # tests, deployable build, gas of one real transaction
 ```
 
-`measure.sh` runs forge with `--offline`, so solc 0.8.28 must already be installed (any
-earlier `forge build` does that). `FUZZ_RUNS=1000 tools/verifier-gas/measure.sh` fuzzes harder.
+`FOUNDRY_PROFILE=deploy` strips revert reasons; that build is the one measured and the one to
+deploy. Verifying the upstream fixture (99,044 bytes of proof, 2,912 of program) costs
+7,988,906 gas as one Cancun transaction, against 10,032,238 for upstream's single contract.
+`tools/verifier-gas/profile.py` gives gas per source function and `probe.py` gas per phase;
+usage is at the top of each.
 
-There are two build profiles in `verifier/foundry.toml`. The default one keeps revert
-reasons, because tests check them. `FOUNDRY_PROFILE=deploy` strips them; that build is the one
-measured and the one to deploy. `txgas.py` deploys on an anvil that enforces the code size limit.
-
-| upstream fixture | transaction gas | execution gas | runtime |
-|---|---|---|---|
-| upstream `b82359e`, one contract | 10,032,238 | 8,493,002 | 59,014 B |
-| this repository, one contract (before `xmss-browser-demo`) | 7,788,363 | 6,249,127 | 55,473 B |
-| this repository, four contracts, program compiled in | 7,975,363 | 6,436,127 | 21,922 B at most |
-| this repository, four contracts, program as an argument | 7,988,906 | 6,435,910 | 21,922 B at most |
-
-All rows are one Cancun transaction on a local anvil, measured by `txgas.py`. The proof is
-99,044 bytes of calldata (1,518,236 gas) and its format is unchanged from upstream; the last
-row sends 2,912 bytes of program with it.
-
-Splitting costs 2.4%: the proof is copied once more, on top of the memory the verifier already
-holds, and the claimed evaluations cross a contract boundary. Taking the program as an
-argument costs another 0.2%, all of it calldata.
-Two cheaper-looking splits did not work out: three contracts leave the verifier 2 KB over the
-limit, and moving only the statement weights out costs 5%, because their evaluation shares
-work between statements whose points are the same array in memory.
-
-### Where the gas goes
-
-```sh
-A=$PWD/verifier/out-deploy/LeanVmGroupedTerminalVerifier.sol/LeanVmGroupedTerminalVerifier.json
-C=$PWD/verifier/testdata/leanvm_terminal/GroupedLogupKeccakPow28T6/calldata.bin
-
-# Gas per source function and per contract, from an opcode trace of the deployed build.
-# Name functions at the end for opcode counts and per-line gas.
-python3 tools/verifier-gas/profile.py $A $C $PWD/verifier [function ...]
-
-# Gas per verifier phase (spec_all.py) or free memory pointer per phase (spec_mem.py), one
-# block per contract. Works on a copy of the project with gasleft() probes inserted.
-python3 tools/verifier-gas/probe.py $PWD/verifier <scratch dir> tools/verifier-gas/spec_all.py
-```
-
-`profile.py` leaves the code untouched, so prefer its numbers; the probes shift costs a little.
-
-### Tests
-
-`test/LeanVmGroupedTerminal_KeccakPow28T6.t.sol` is the upstream end-to-end suite: one
-accepted proof and a set of corrupted proofs that must be rejected. `TerminalDemo.t.sol`
-verifies that proof and the XMSS one with a single deployment, takes the prover's calldata as
-it is, and checks that a proof holds for its program only. The `*Diff.t.sol` suites
-fuzz each rewritten routine against the unmodified upstream sources kept in `test/ref/src/`.
-`txgas.py` also checks that the deployable build rejects a corrupted proof.
+The tests are upstream's end-to-end suite (one accepted proof, corrupted proofs that must be
+rejected), `TerminalDemo.t.sol` (two programs on one deployment, the prover's calldata as it
+is), and the `*Diff.t.sol` suites, which fuzz each rewritten routine against the unmodified
+upstream sources in `test/ref/src/`.
 
 ## XMSS aggregation in the browser
 
 `prover/` proves that a set of XMSS (hash-based) signatures on one message is valid, in a form
 the terminal verifier accepts. The chain is: leanVM's aggregation proof (Poseidon), a lift
 proof, then one terminal node (Keccak Merkle trees, grouped LogUp). The same Rust code runs
-natively and as WebAssembly; `src/export.rs` encodes the result as calldata of
-`verify(program, proof)`, the program being the three programs and the terminal WHIR parameters.
+natively and as WebAssembly, and encodes the result as calldata of `verify(program, proof)`.
 
 ```sh
 cd prover
@@ -111,40 +67,24 @@ cargo run --release -- 4 profiles/demo_90_n3.json ../verifier   # native: also w
 
 ./build-wasm.sh                                       # wasm threads into pkg/ (wasm-pack, rust-src)
 node run-node.mjs 4 profiles/demo_90_n3.json 8 [dir]  # the wasm prover on 8 threads, as in a browser
-node web/gpu-grind.test.mjs                           # grinding protocol, on a CPU copy of the shader
-node web/send.test.mjs                                # transaction signing, against a local anvil
 node web/serve.mjs                                    # the demo page and its prover, http://127.0.0.1:8080/web/
 ```
 
-The page (`web/`) gets a proof and sends the program and the proof to `TerminalDemo.submit` on
-Sepolia. The proof comes from the server by default: `POST /prove?count=N` on `web/serve.mjs`
-runs the native prover (`cargo build --release` first) under `upstream_100`, 100 bits at a
-terminal rate of 1/64, and streams its log and then the calldata. That takes 28 seconds and
-10.8 GiB for 8 signatures on a 14-core Apple Silicon machine, one proof at a time; the prover
-signs the demo message itself, so nothing secret crosses. The tab can prove instead, at 90 bits
-(`demo_90_n3`). None of the three layers is zero knowledge: a proof may leak parts of the
-signatures it was made from, which are public here. The page signs the transaction itself (`web/send.js`) with a key
-it makes and keeps in the browser, to be funded with a little Sepolia ETH, and hands it to an
-RPC endpoint that allows cross-origin requests. A browser wallet is not an option: MetaMask
-answers a request of this size, 250 KB of hex, with "Request too large". The contract is the
-verifier with an event: it logs `programId` and `applicationRoot`. Deploy it and its three
-parts first, four transactions, and paste the address of `TerminalDemo` into the page:
+The page (`web/`) gets a proof and sends it with the program to `TerminalDemo.submit` on
+Sepolia. By default the server proves (`POST /prove?count=N`, the native prover under
+`upstream_100`); the tab can prove instead at 90 bits (`demo_90_n3`). The page signs the
+transaction itself with a key it makes and keeps in the browser, to be funded with a little
+Sepolia ETH: a browser wallet refuses a request of this size.
+
+Deploying takes four transactions and forge 1.10 or later:
 
 ```sh
 cd verifier && FOUNDRY_PROFILE=deploy forge script script/TerminalDemo.s.sol:Deploy \
     --rpc-url <sepolia rpc> --private-key <key> --broadcast
 ```
 
-This needs forge 1.10 or later. Sepolia's current fork (Amsterdam) charges far more for
-creating a contract than before: the four deployments used 113,626,285 gas there, which forge
-1.10.1 predicts exactly, against 14.9M under the Cancun rules. forge 1.5.1 simulates the old
-rules and its transactions run out of gas; `--skip-simulation` makes it ask the node instead.
-Verifying is hardly affected: `tools/verifier-gas/txgas.py ... amsterdam` gives 8,931,928 gas
-for `submit` with `demo_90_n3`, 4,800 less than under Cancun.
-
-A deployment from this repository at `5d93025` (2026-12-05), with sources verified on
-Etherscan, which `http://127.0.0.1:8080/web/?verifier=0x5980531C582B0354Db3Bd56f1Fa0BC7C53591651`
-uses:
+A deployment on Sepolia with sources verified on Etherscan, which
+`http://127.0.0.1:8080/web/?verifier=0x5980531C582B0354Db3Bd56f1Fa0BC7C53591651` uses:
 
 | contract | Sepolia address |
 |---|---|
@@ -153,241 +93,125 @@ uses:
 | `LeanVmConstraints` | `0x203076D97B40d3aF59A8d0F6AFA490D96436A67f` |
 | `LeanVmWhirRounds` | `0x9ED2A4cf552ec23174DC8E9551259d8B88b1f5c0` |
 
-The deployment does not depend on the profile or on the program, so it is not repeated when
-they change. With `demo_90_n3` and the aggregation program of this repository, `programId` is
-`0x10b1d02c3d9c9e23d0545f44a9488cbc9dbd8c009312b169bc6c9902cd37906f`.
-
 ### Profiles
 
-A profile (`prover/profiles/*.json`) fixes the WHIR parameters of the three layers and the table
-heights the aggregation is padded to (`min_table_logs`). Together with the programs these
-decide the program a proof is checked against. `[13, 8, 11]` fits up to 8 signatures.
-
-The `demo_90_n2` row was measured with one contract that had the program compiled in, before
-the split; there the calldata is the proof alone. The others are `verify(program, proof)` on
-the four contracts.
+A profile (`prover/profiles/*.json`) fixes the WHIR parameters of the three layers and the
+table heights the aggregation is padded to (`min_table_logs`; `[13, 8, 11]` fits up to 8
+signatures). Together with the programs it decides the program a proof is checked against.
 
 | profile | security | terminal rate | calldata | transaction gas | fits a browser |
 |---|---|---|---|---|---|
-| `upstream_100` | 100 bit | 1/64 | 100,772 B | 7,930,807 | no: 10.8 GiB at peak; the page's server proves with it |
+| `upstream_100` | 100 bit | 1/64 | 100,772 B | 7,930,807 | no: 10.8 GiB at peak |
 | `demo_90_n2` | 90 bit | 1/4 | 148,612 B | 10,101,450 | yes, but over the 128 KB transaction size limit of geth |
 | `demo_90_n3` | 90 bit | 1/8 | 121,252 B | 8,931,704 | yes |
-| `demo_90_n3_g24` | 90 bit | 1/8 | 128,388 B | 9,234,390 | yes |
+| `demo_90_n3_g24` | 90 bit | 1/8 | 128,388 B | 9,234,390 | yes; 24 bits of proof-of-work instead of 28 |
+| `upstream_100_zk` | 100 bit | 1/64 | 101,892 B | | no; the application layer is masked (below) |
 
-`demo_90_n3_g24` lowers the terminal node's proof-of-work from 28 to 24 bits and pays with a
-few more queries: 16 times less searching, but calldata 2.7 KB below the transaction size limit.
+The security level is the parameter each layer's WHIR queries are derived from, under the
+Johnson bound and counting the proof-of-work; `leanvm/SECURITY_ACCOUNTING.md` has the composed
+error. The constraints behind the table: wasm32 addresses 4 GiB, and a transaction must stay
+under 128 KB and 2^24 gas.
 
-"100 bit" is the parameter each layer's WHIR queries are derived from, under the Johnson bound
-and counting the proof-of-work. For these parameters `leanvm/SECURITY_ACCOUNTING.md` computes a
-composed error of 2^-96.4 over a chain that also holds two client proofs, which this demo does
-not have. At 100 bits the terminal rate decides whether a proof can be sent at all: 1/8 gives
-138,468 B, over the size limit (9,672,826 gas); 1/16 gives 121,668 B and 8,874,950 gas with
-5.3 GiB at peak natively; 1/64 is the row above. With `upstream_100`, `programId` is
-`0xbf970bdfa9dcfb81a9be49b3cf0beb43e1b7e6623fc01a591c6aaef0f54b6ef9` and Sepolia estimates
-8,037,020 gas for `submit`.
+8 signatures on a 14-core Apple Silicon machine: 28 s natively with `upstream_100`, about 25 s
+natively and 60 s in wasm (12 threads, 3.2 GiB) with `demo_90_n3`, 24 s in wasm with
+`demo_90_n3_g24`.
 
-Constraints behind this: wasm32 addresses 4 GiB; a transaction must stay under 128 KB and
-2^24 gas; the terminal verifier needs the programs to have sizes 2^18, 2^17, 2^17.
-`TerminalDemo.submit` costs 5,000 gas more than `verify`: 8,936,728 with `demo_90_n3` and
-9,239,422 with `demo_90_n3_g24`.
+In wasm the host starts one worker per thread on a shared memory, so the page must be
+cross-origin isolated (`web/serve.mjs` sets the headers). The field has a simd128 backend, and
+the terminal node's Keccak proof-of-work can run in a WebGPU compute shader
+(`web/gpu-grind.js`), with the CPU as fallback.
 
-Proving time for 8 signatures with `demo_90_n3` on a 14-core Apple Silicon machine, in seconds.
-The wasm rows ran in Node on 12 threads, without a GPU, and peak at 3.2 GiB of memory:
+Except with `upstream_100_zk`, none of the three layers is zero knowledge: a proof may leak
+parts of the signatures it was made from, which are public here.
 
-| | setup | aggregate | lift | terminal node | total |
-|---|---|---|---|---|---|
-| native | 3 | 0.7 | 5 | 13 to 17 | about 25 |
-| wasm | 3 | 1.9 | 12 | about 40 | about 60 |
-| wasm, `demo_90_n3_g24` | 3 | 1.9 | 12 | 3 | 24 |
-
-The terminal node at 28 bits is almost all proof-of-work, so its time varies with the load on
-the machine. `cargo run --release --example conjectured -- <profile> 21 23 23` prints the
-security level of each layer under the Johnson and the capacity assumption.
-
-### What runs where
-
-- Threads: `leanvm/crates/backend/parallel` cannot spawn threads on wasm, so the host starts
-  one worker per thread on a shared memory (`pool_worker`). The page must be cross-origin
-  isolated (`web/serve.mjs` sets the headers).
-- SIMD: `leanvm/crates/backend/koala-bear` has a 4-lane simd128 backend next to NEON and AVX.
-- Allocator: std's wasm allocator is one spin lock, which cost the terminal node 45 of its
-  49 seconds; `src/thread_cache.rs` keeps small freed blocks per thread.
-- WebGPU: the terminal node spends much of its time on Keccak proof-of-work (four searches of
-  about 2^28 hashes). `web/gpu-grind.js` runs them in a compute shader; the prover checks each
-  answer and falls back to the CPU. The shader passes naga's validation and its CPU
-  transcription passes `gpu-grind.test.mjs`. The page has proved 4 signatures in a browser in
-  28 seconds; whether that run took the GPU path was not recorded.
-- Proofs are deterministic up to the proof-of-work witnesses: a native and a wasm run of
-  `demo_90_n2` gave byte-identical calldata.
-
-### Zero-knowledge application layer (an unreviewed construction)
+## Zero-knowledge application layer (an unreviewed construction)
 
 `upstream_100_zk` is `upstream_100` with `"zk_whir": true` and `"zk_piop": true` on the
 application layer. The terminal node and the contracts do not change; the lift is another
-program, so `programId` is
-`0x3efe85d4dd65abf05cf3ab95bf4817be5d82f519227b8f4cc6218e8b9e0fc624`.
+program, so `programId` differs.
 
 - `zk_whir`: the aggregation's polynomial commitment is opened with hiding WHIR (eprint
   2026/391; `leanvm/crates/whir/src/zk.rs`). Alone it is not zero knowledge: the rest of the
-  proof still sends values that depend on the witness (the round polynomials of the AIR
-  sumcheck, the layers of the LogUp GKR, the column evaluations).
-- `zk_piop` masks those (`leanvm/crates/sub_protocols/src/zk_pads.rs`): the prover puts random
-  *pads* in the last cells of the committed polynomial, runs every sumcheck on
-  `eps * summand + random polynomial` (Libra's masking), sends the values the verifier uses
-  linearly with a pad added, and opens the values of each non-linear check on a random line.
-  The verifier's checks become linear forms over the pads, combined into one claim that the
-  hiding opening proves with the evaluation claims.
+  proof still sends values that depend on the witness.
+- `zk_piop` masks those (`leanvm/crates/sub_protocols/src/zk_pads.rs`): random pads in the
+  last cells of the committed polynomial, Libra's masking on every sumcheck, and the
+  verifier's checks turned into linear forms over the pads that the hiding opening proves.
 
-The lift verifies both in the guest (`zkdsl_implem/zk_whir.py`, `zk_piop.py`). The guest
-cannot hold forms over a thousand pads, so it takes as a hint what each pad weighs in the
-opened covector at the opening's point, computes with those weights in place of the pads, and
-checks the hint once it has drawn the point.
+The lift verifies both in the guest (`zkdsl_implem/zk_whir.py`, `zk_piop.py`).
 
-**What this gives, and what it does not.** With both flags, two application proofs of one
-statement share only the five public sizes they start with
-(`lean_prover/tests/zk_whir_execution.rs`), and the lift and the terminal node see nothing but
-that proof. Still:
+With both flags, two application proofs of one statement share only the five public sizes they
+start with (`lean_prover/tests/zk_whir_execution.rs`), and the lift and the terminal node see
+nothing but that proof. Still:
 
 - The masking is this repository's own composition of known techniques. It has had no outside
   review, and its soundness and zero-knowledge arguments are the comments in `zk_pads.rs`,
   not a written proof. Do not put value behind it before someone else has checked it.
 - The soundness analysis of hiding WHIR is the reference implementation's and was not
-  re-derived here (query counts are recomputed for the rate the blinding leaves; see the
-  module's header). The layout of the mask codes (one domain, shared trees, one combined spot
-  check) and the last sumcheck on the revealed message differ from the paper and are argued
-  in the code only.
+  re-derived here. The layout of the mask codes and the last sumcheck on the revealed message
+  differ from the paper and are argued in the code only.
 - Public by design: the table heights (pad them with `min_table_logs`), the public input, and
   the program.
-- Whoever runs the application prover sees the witness, so the page's first button runs it
-  in the tab: the wasm build proves the application layer alone (`prove_application`, 2.3 s
-  on 8 threads in Node, 0.67 GiB at peak) and posts the 315 KB proof to `POST /wrap`, where
-  `xmss-terminal wrap <proof> <profiles.json>` checks it and proves the lift and the terminal
-  node (their memory does not fit wasm32). The server then sees the proof and the public
-  input, not the signatures. `node run-node.mjs application 4 profiles/upstream_100_zk.json 8
-  <file>` does the tab's half from a shell. "Prove on the server" still sends nothing private
-  only because the demo signs with keys anyone can derive.
+- Whoever runs the application prover sees the witness. The page therefore proves the
+  application layer in the tab (2.3 s, 0.67 GiB) and posts the proof to `POST /wrap`, where the
+  server proves the lift and the terminal node, whose memory does not fit wasm32.
 
-4 signatures, natively:
-
-| | `upstream_100` | `zk_whir` alone | `upstream_100_zk` |
-|---|---|---|---|
-| application proof | 141,418 B | 305,721 B | 315,244 B |
-| lift: bytecode | 116,574 | 125,046 | 74,857 |
-| lift: cycles, tables, stacked size | 83,134, `[17, 15, 13]`, 2^23 | 156,116, `[18, 17, 14]`, 2^24 | 176,489, `[18, 17, 14]`, 2^24 |
-| lift: time, peak memory | 6.4 s, 4.0 GiB | 7.5 s, 7.1 GiB | 7.5 s, 6.2 GiB |
-| calldata | 100,772 B | 101,092 B | 101,892 B |
-
-The lift's bytecode shrinks because a program that reads masked proofs leaves the plain
-verifier out (`PLAIN_PIOP_ONLY_PLACEHOLDER` in `recursion.py`).
-
-### A chain of zero-knowledge proofs
+## A chain of zero-knowledge proofs
 
 `rec_aggregation::StepProgram` (`zkdsl_implem/pcd_step.py`, `src/pcd.rs`) is a program that
 reads up to `max_children` masked proofs of itself and is proved masked: one step of
-proof-carrying data. Three things make it read itself:
-
-- It takes the capacity that names its program and profile from its own input and reads its
-  children under the same one, as the aggregation program does. Whoever receives the last proof
-  of a chain compares the capacity and the carried bytecode claim with the program
-  (`StepProgram::verify`).
-- The masked verifier is compiled for one child shape, so every step is padded to one shape:
-  the tables by `min_table_log_n_rows`, the memory by cells the guest allocates and leaves
-  unused, as many as a dry run says are missing. The shape then says nothing of what a step did.
-- The verifier is compiled for the size of the program it reads, its own: `compile` repeats
-  until that size settles.
+proof-carrying data. Every step is padded to one shape, so the shape says nothing of what a
+step did, and whoever receives the last proof compares the capacity and the carried bytecode
+claim with the program (`StepProgram::verify`).
 
 What a step states, given what its children state, is the rule of an application: a guest
-module named at `compile`, which reads hints the host passes to `prove`. `pcd_hash.py` is a
-stand-in (the hash of the children's statements and of 8 local values); `tests/pcd_step.rs`
-proves with it a base step, a step over one proof and a step over `max_children`, and checks
-what the receiver and the guest refuse. An application's rule may be given as source (below).
+module named at `StepProgram::compile`, in this repository or given as source from another.
+`pcd_hash.py` is a stand-in; `tests/pcd_step.rs` proves with it. SHA-256 is available in the
+guest (`zkdsl_implem/sha256.py`, 126,467 cycles a block) for statements that a contract
+computes again without Poseidon.
 
-Steps at 100 bits, natively on 14 cores; the time includes checking the children and the
-result, the proof is counted at 31 bits per field element, the peak is that of the whole test:
+A step over two proofs at 100 bits and rate 1/2 takes 2.0 s and 3.0 GiB natively on 14 cores,
+with a 314 KB proof; in wasm (`node run-node.mjs pcd 20,19,18,15 2
+profiles/upstream_100_zk.json 8`) it takes 5.0 to 6.7 s and 2.33 GiB.
 
-| children read | rate | memory, tables | cycles | time | proof | peak memory |
-|---|---|---|---|---|---|---|
-| 2 | 1/2 | 2^20, `[19, 18, 15]` | 403,997 | 2.0 s | 314 KB | 3.0 GiB |
-| 2 | 1/4 | 2^21, `[19, 18, 15]` | 314,437 | 2.8 s | 255 KB | 3.4 GiB |
-| 2 | 1/8 | 2^21, `[19, 18, 15]` | 287,531 | 4.9 s | 233 KB | 5.2 GiB |
-| 3 | 1/2 | 2^21, `[20, 19, 16]` | 621,149 | 3.4 s | 321 KB | 5.8 GiB |
-| 3 | 1/8 | 2^21, `[19, 18, 15]` | 430,451 | 4.6 s | 233 KB | 5.3 GiB |
+The last proof of a chain goes to the Solidity verifier as XMSS aggregation does:
+`StepProgram::lift` lifts it, the terminal node reads the lift, and
+`LeanVmGroupedTerminalVerifier.verify(program, proof)` checks the node. Here `applicationRoot`
+is the step's statement as it is, so a contract compares it with a value it hashes itself.
+`step_calldata` of `prover/src/lib.rs` does all of it: about 20 to 30 s and 16 to 17 GiB on 14
+cores, 102 KB of calldata, 6.46 million gas of execution.
 
-A child costs about 200,000 cycles to read at rate 1/2 and 144,000 at 1/8, so two fit a
-2^19 execution table at any rate, and three at 1/4 (471,137 cycles) or 1/8. `tests/zk_chain.rs` has the same for
-lifts of lifts, and for plain chains (87,269 cycles at rate 1/2, 57,722 at 1/16).
+Known gaps:
 
-In wasm (`node run-node.mjs pcd 20,19,18,15 2 profiles/upstream_100_zk.json 8`) the step over
-two proofs at rate 1/2 takes 5.0 to 6.7 s and 2.33 GiB at peak, and its proof is 395 KB as
-serialized. **Two of five such runs on 8 threads died in the first step** ("memory access out
-of bounds" in a pool worker padding a table); four of four on 2 threads and six of six runs of
-the application layer did not. The cause is not found.
+- Two of five wasm runs of the step on 8 threads died with "memory access out of bounds" in a
+  pool worker; none on 2 threads did. The cause is not found.
+- The lift of a step is not padded to one shape: its program id was the same over the runs
+  made, but nothing enforces it.
+- There is no argument yet for the soundness of a chain of unbounded depth.
 
-### A step's proof to a contract, and rules kept elsewhere
-
-What an application needs beyond the step itself:
-
-- **Its rule may live in another repository.** `StepProgram::compile(.., application,
-  Some(source), ..)` takes the rule's module as source (`CompilationFlags::modules` of the
-  guest compiler); it may import the modules of `zkdsl_implem`. The program is the same as
-  with the module in this repository.
-- **SHA-256 in the guest** (`zkdsl_implem/sha256.py`, natively `rec_aggregation::sha256`), for
-  statements that a contract computes again without Poseidon: a block is 126,467 cycles and
-  as many memory cells (`tests/sha256.rs`). It is written plainly (bits, and table lookups
-  for the three-input functions), not tuned.
-- **The last proof of a chain goes to the Solidity verifier** as XMSS aggregation does:
-  `StepProgram::lift` (`zkdsl_implem/lift_step.py`) lifts it, the terminal node reads the
-  lift, and `LeanVmGroupedTerminalVerifier.verify(program, proof)` checks the node. The lift
-  passes on the step's statement, and reduces the claim the chain carries of the step program
-  with the one the last proof leaves, so that the terminal node's check of the programs
-  covers the whole chain. For this the terminal node has a second mode
-  (`compile_terminal_statement_node_bytecode_for_fixed_shape_with_options`): its
-  `applicationRoot` is what its two lifted proofs state (one proof, twice), as it is, where
-  XMSS aggregation has the Poseidon hash of the two, so a contract compares it with a value it
-  hashes itself. `step_calldata` of `prover/src/lib.rs` does the three: the lift in 7 to 8 s
-  at rate 1/16 and the terminal node in 10 to 20 s at rate 1/64 on 14 cores, 16 to 17 GiB at
-  peak, 102 KB of calldata that the verifier checks in 6.46 million gas of execution.
-
-The terminal node wants the program whose lift it reads to have 2^18 instructions, twice the
-lift's: a smaller step program is padded with instructions that never run
-(`BYTECODE_PAD_PLACEHOLDER`). The lift is not padded to one shape: its program id was the same
-over the runs made, but nothing enforces it. There is no argument yet for the soundness of a
-chain of unbounded depth.
-
-The application these were made for is zERC20 v3 (transfers of notes proved in a browser tab,
-a contract that hashes with SHA-256 and Keccak only): its rule, contract and prover are in the
+The application these were made for is zERC20 v3; its rule, contract and prover are in the
 repository `zerc20v3`, which builds against this one.
 
-### Changes to leanVM
+## Changes to leanVM
 
 `leanvm/` is [Client-Side-Proving/leanVM](https://github.com/Client-Side-Proving/leanVM) at
 `fb0909d0dc3ab4cffd1910c065998effd44a5ee3` (branch `recursive-verifier`, Apache-2.0) without
 `crates/spartan_whir_guest`, plus:
 
-- `rec_aggregation`: `aggregate_raw_xmss_with_profile` (aggregation under an explicit WHIR
-  profile) and `SingleMessageInfo::public_input`.
-- `fiat-shamir`: `Proof::merkle_paths`; `KeccakGrindJob` and `KECCAK_GRINDER`, the hook for an
-  external proof-of-work solver.
-  The CPU search now starts from the absorbed sponge state instead of rehashing the input.
-- wasm32 support: `system-info` (thread count set by the host, memory size), `parallel`
-  (`run_worker`), `zk-alloc` (no mmap), `whir` (64-bit domain sizes), `xmss`, a timer that
-  does not use `Instant`, and the simd128 field backend with its differential tests.
-- `sub_protocols`: a shift that underflowed with the scalar field packing.
-- `whir`: hiding WHIR (`zk.rs`); `sub_protocols`: masking of the proof before the opening
-  (`zk_pads.rs`); `lean_prover`: the profile flags `zk_whir` and `zk_piop`;
-  `rec_aggregation`: the guest verifiers of both, chosen when the lift is compiled.
-- `rec_aggregation`: the step of a chain of masked proofs (`pcd_step.py`, `pcd_info.py`, `pcd.rs`), its lift (`lift_step.py`) and a stand-in rule for it (`pcd_hash.py`); SHA-256 in the guest (`sha256.py`, `sha256.rs`); a terminal node whose application root is its children's statement (`binary_node.py`, off by default: the XMSS program id is unchanged).
+- wasm32 support: threads started by the host, a simd128 field backend, 64-bit domain sizes,
+  no mmap, no `Instant`.
+- `fiat-shamir`: `KECCAK_GRINDER`, the hook for an external proof-of-work solver.
+- `whir`: hiding WHIR (`zk.rs`); `sub_protocols`: the masking (`zk_pads.rs`); `lean_prover`:
+  the profile flags `zk_whir` and `zk_piop`.
+- `rec_aggregation`: aggregation under an explicit WHIR profile; the guest verifiers of masked
+  proofs; the step of a chain, its lift and a stand-in rule; SHA-256 in the guest; a terminal
+  node whose application root is its children's statement (off by default).
 - `lean_compiler`: `CompilationFlags::modules`, guest modules given as source.
+- `sub_protocols`: a shift that underflowed with the scalar field packing.
 
 ## Origin and license
 
 `verifier/src`, `verifier/test/ref/src`, the end-to-end test and `verifier/testdata` come
 from [privacy-ethereum/sol-spartan-whir](https://github.com/privacy-ethereum/sol-spartan-whir)
-at commit `b82359ec98e1e3c9f6f39ebf984e7aefb0eeb9be` (MIT). `tools/verifier-gas/mkproj.py`
-extracted them: it copies the import closure of the terminal verifier test.
+at commit `b82359ec98e1e3c9f6f39ebf984e7aefb0eeb9be` (MIT);
 `diff -r verifier/test/ref/src verifier/src` shows every change made here.
-In `verifier/testdata/leanvm_terminal`, `proof.abi` is upstream's; `program.abi` holds the
-constants of upstream's generated contract `LeanVmGroupedTerminal_KeccakPow28T6`, which is
-gone, and `calldata.bin` is the two encoded for `verify`.
-
 `verifier/lib/forge-std` is the `src/` directory of forge-std 1.17.0 (MIT).
