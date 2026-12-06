@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>zERC20 wallet proofs in the browser</title>
+    <style>
+      body { font: 16px/1.5 system-ui, sans-serif; max-width: 46rem; margin: 2rem auto; padding: 0 1rem; }
+      label { display: block; margin: 0.5rem 0; }
+      input { font: inherit; padding: 0.2rem 0.4rem; width: 5rem; }
+      button { font: inherit; padding: 0.4rem 1rem; margin: 0.5rem 0; }
+      li { margin: 0.3rem 0; }
+      pre { background: #f4f4f4; color: #111; padding: 0.8rem; overflow-x: auto; white-space: pre-wrap; min-height: 12rem; }
+      @media (prefers-color-scheme: dark) {
+        body { background: #161616; color: #e6e6e6; }
+        pre { background: #262626; color: #e6e6e6; }
+        a { color: #8ab4f8; }
+      }
+    </style>
+  </head>
+  <body>
+    <h1>zERC20: what a wallet proves, in the browser</h1>
+    <p>
+      A zERC20 transfer goes on chain with one-time signatures and no proof. The proof that it is valid goes to
+      whoever receives its notes, and only the sender can make it, since it reads the notes' secrets. This tab
+      makes those proofs (leanVM compiled to WebAssembly, within 4 GiB, at 100 bits of security) in zero
+      knowledge, by a construction that has had no outside review, and checks them as a receiver does:
+    </p>
+    <ol>
+      <li>Alice spends three deposits (5, 7 and 100) in two steps and makes three notes for Bob.</li>
+      <li>Bob checks her proof, and the proof of the chain's history for the root it was made under.</li>
+      <li>
+        Bob spends the three notes in two steps, each reading Alice's proof inside the proof, withdraws 100 and
+        keeps 12.
+      </li>
+      <li>Anyone checks Bob's proof, as the next receiver or the exit to the contract would.</li>
+    </ol>
+    <p>
+      Every step is one program and one shape of proof, so a proof does not say which step it was. The proofs of
+      public data are a server's work: the history (made here too, to have one to check), and the exit, lift
+      and terminal node that take a withdrawal to the contract, the last two of which need more memory than a
+      tab has. The notes and keys are fixed test values. <a href="./">XMSS aggregation</a> is the other demo.
+    </p>
+    <label>Threads <input id="threads" type="number" min="1" /></label>
+    <button id="run">Prove and check in this tab</button>
+    <pre id="log" aria-live="polite"></pre>
+    <script type="module">
+      import init from "../pkg/xmss_terminal.js";
+
+      const SHAPE = [20, 19, 18, 15]; // log size of a step's memory, then of its tables
+      const $ = (id) => document.getElementById(id);
+      $("threads").value = navigator.hardwareConcurrency ?? 4;
+      const compiled = WebAssembly.compileStreaming(fetch("../pkg/xmss_terminal_bg.wasm"));
+      let workers = [];
+
+      $("run").onclick = async () => {
+        if (!crossOriginIsolated) {
+          return ($("log").textContent = "This page is not cross-origin isolated: serve it with web/serve.mjs.");
+        }
+        $("run").disabled = true;
+        $("log").textContent = "";
+        const begin = performance.now();
+        const stamp = (line) => ($("log").textContent += `[${((performance.now() - begin) / 1000).toFixed(1)}s] ${line}\n`);
+        const end = (line) => {
+          stamp(line);
+          workers.forEach((worker) => worker.terminate()); // the pool workers never return
+          $("run").disabled = false;
+        };
+        // A fresh memory, one worker per thread: the prover and the pool it shares the memory with.
+        const profiles = fetch("../profiles/upstream_100_zk.json").then((response) => response.text());
+        const module = await compiled;
+        const { memory } = await init({ module_or_path: module });
+        const threads = Number($("threads").value);
+        const start = (data) => {
+          const worker = new Worker("worker.js", { type: "module" });
+          worker.postMessage({ module, memory, threads, ...data });
+          return worker;
+        };
+        workers = Array.from({ length: threads - 1 }, (_, i) => start({ id: i + 1 }));
+        const prover = start({ profiles: await profiles, zerc20: SHAPE });
+        workers.push(prover);
+        prover.onerror = (event) => end(`failed: ${event.message}`);
+        prover.onmessage = ({ data }) => (data.log ? stamp(data.log) : end("done: every proof was made and checked"));
+      };
+    </script>
+  </body>
+</html>

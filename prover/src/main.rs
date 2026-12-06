@@ -1,17 +1,19 @@
 //! usage: xmss-terminal <signatures> <profiles.json> [verifier project dir]
 //!        xmss-terminal wrap <application proof> <profiles.json> [verifier project dir]
 //!        xmss-terminal zerc20 <step shape, as 20,19,18,15> <profiles.json> [verifier project dir]
+//!        xmss-terminal wallet <step shape> <profiles.json>
 //! With a verifier project directory, also writes the calldata there, for its tests.
 //! `zerc20` proves a zERC20 withdrawal from the deposits to the terminal node, and also writes
 //! what happened on chain, for the contract's test to replay.
+//! `wallet` proves and checks what a zERC20 wallet does, and only logs what it costs.
 //! `wrap` takes the application layer's proof from a file (`prove_application` of the wasm
 //! build writes one) and proves the other layers.
-use xmss_terminal::{Profiles, demo_signatures, prove, wrap, zerc20_exit};
+use xmss_terminal::{Profiles, demo_signatures, prove, wrap, zerc20_exit, zerc20_wallet};
 
 fn run() {
     let mut args: Vec<String> = std::env::args().collect();
-    let (wrapping, zerc20) = (args[1] == "wrap", args[1] == "zerc20");
-    if wrapping || zerc20 {
+    let (wrapping, zerc20, wallet) = (args[1] == "wrap", args[1] == "zerc20", args[1] == "wallet");
+    if wrapping || zerc20 || wallet {
         args.remove(1);
     }
     let profiles: Profiles = serde_json::from_slice(&std::fs::read(&args[2]).unwrap()).unwrap();
@@ -20,6 +22,10 @@ fn run() {
     }
     lean_multisig::setup_prover_without_arena();
     let log = |line: &str| println!("{line}");
+    if wallet {
+        let shape: Vec<usize> = args[1].split(',').map(|part| part.parse().unwrap()).collect();
+        return zerc20_wallet(&profiles, &shape, &log);
+    }
     let mut name = "xmss_terminal";
     let mut scenario = vec![];
     let calldata = if zerc20 {

@@ -1,5 +1,5 @@
 // usage: node serve.mjs [port]
-// Static server for prover/ (the page needs web/, pkg/ and profiles/). Wasm threads need a
+// Static server for prover/ (the pages, web/ and web/zerc20.html, need web/, pkg/ and profiles/). Wasm threads need a
 // cross-origin isolated page, hence the two headers; any host that sets them works as well.
 // POST /prove?count=N proves on this machine with the native prover (cargo build --release)
 // under PROFILE, which a browser cannot hold in memory. The response is the prover's log, line

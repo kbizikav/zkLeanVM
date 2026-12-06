@@ -293,6 +293,139 @@ pub fn zerc20_exit(profiles: &Profiles, shape: &[usize], log: &dyn Fn(&str)) -> 
     (calldata, scenario.concat())
 }
 
+/// What a zERC20 wallet proves and checks, the part that cannot leave the device since it reads
+/// the notes' secrets: Alice spends three deposits in two steps and makes three notes for Bob;
+/// Bob checks her proof, and the proof of the chain's history for the root she proved under;
+/// then he spends the three in two steps, each reading her proof, withdraws and keeps change.
+/// The history's proof is of public data: here the caller makes it too, to have one to check.
+/// Logs what each costs.
+pub fn zerc20_wallet(profiles: &Profiles, shape: &[usize], log: &dyn Fn(&str)) {
+    use rec_aggregation::zerc20::*;
+    let shape = RecursiveChildShape { log_memory: shape[0], table_log_heights: shape[1..].try_into().unwrap() };
+    let t = now();
+    let program = StepProgram::compile(profiles.direct, profiles.verifier_options, shape, 2, "zerc20", &CONSTANTS);
+    log(&format!("the step program, compiled once: {:.1} s", now() - t));
+    let digest = |seed: usize| -> Digest { std::array::from_fn(|i| F::from_usize(1000 * seed + i)) };
+    let key = |seed: usize| -> Bytes32 { [seed as u8; 32] }; // on chain, the hash of a one-time key
+    let cost = |what: &str, t: f64, proof: &StepProof| {
+        log(&format!(
+            "{what}: {:.1} s, proof {} KB, {} cycles, peak memory {:.2} GiB",
+            now() - t,
+            proof.proof.proof.proof_size_fe() * 31 / 8 / 1024,
+            proof.proof.metadata.as_ref().unwrap().cycles,
+            system_info::peak_rss_bytes() as f64 / (1u64 << 30) as f64,
+        ));
+    };
+    let spend = |what: &str, step: &Step<'_>| {
+        let t = now();
+        let spending = prove_step(&program, step).unwrap();
+        cost(what, t, &spending.proof);
+        spending
+    };
+    let check = |what: &str, proof: &StepProof, statement: Digest| {
+        let t = now();
+        assert!(proof.statement == statement && program.verify(proof).is_ok(), "{what}");
+        log(&format!("{what}: {:.2} s", now() - t));
+    };
+    let zero: Digest = [F::ZERO; 8];
+
+    let mut history = History::default();
+    let alice: Vec<_> = [5, 7, 100]
+        .into_iter()
+        .enumerate()
+        .map(|(i, value)| {
+            let (secret, held, salt) = (digest(10 + i), nullifier(&key(20 + i)), digest(30 + i));
+            let index = history.push(Note { to: address(&secret, &held), value, salt }.deposit());
+            (secret, held, value, salt, index)
+        })
+        .collect();
+    let alice: Vec<Spent> = alice
+        .into_iter()
+        .map(|(secret, nullifier, value, salt, index)| Spent {
+            secret,
+            nullifier,
+            value,
+            salt,
+            event: history.event(index),
+            made_by: None,
+        })
+        .collect();
+    let root = history.root();
+
+    let t = now();
+    let mut proved = prove_history(&program, &history, None, 2).unwrap();
+    cost("anyone (public data): the history, 2 deposits", t, &proved.proof);
+    let t = now();
+    proved = prove_history(&program, &history, Some(&proved), 3).unwrap();
+    cost("anyone (public data): the history, the previous step and 1 deposit", t, &proved.proof);
+
+    let bob: Vec<_> = (0..3).map(|i| (digest(40 + i), nullifier(&key(50 + i)), digest(60 + i))).collect();
+    let values = [10, 2, 100];
+    let outputs: Vec<Note> = (0..3).map(|i| Note { to: address(&bob[i].0, &bob[i].1), value: values[i], salt: bob[i].2 }).collect();
+    let first = spend("Alice: spends 2 deposits (5, 7)", &Step { root, previous: None, inputs: &alice[..2], last: None });
+    let sent = spend(
+        "Alice: the previous step and 1 deposit (100), makes 3 notes for Bob (10, 2, 100)",
+        &Step { root, previous: Some(&first), inputs: &alice[2..], last: Some((&outputs, 0)) },
+    );
+
+    let nullifiers = chain_nullifiers(zero, alice.iter().map(|note| &note.nullifier));
+    check("Bob: checks Alice's transfer", &sent.proof, transfer_statement(&root, &nullifiers, &out_root(&outputs), 0));
+    check(
+        "Bob: checks the history, for the root her transfer states",
+        &proved.proof,
+        history_statement(&history.chain(), &root, 3, &zero),
+    );
+
+    let transfer = history.push(Event::Spend { nullifiers: (20..23).map(key).collect(), out_root: out_root(&outputs) });
+    history.push(Note { to: digest(1), value: 1, salt: digest(2) }.deposit()); // the chain moves on
+    let bob: Vec<Spent> = (0..3)
+        .map(|i| Spent {
+            secret: bob[i].0,
+            nullifier: bob[i].1,
+            value: values[i],
+            salt: bob[i].2,
+            event: history.event(transfer),
+            made_by: Some(MadeBy {
+                proof: sent.proof.clone(),
+                root,
+                nullifiers,
+                withdrawn: 0,
+                output: out_path(&outputs, i),
+                past: history.past(&root).unwrap(),
+            }),
+        })
+        .collect();
+    let root = history.root();
+    let change = [Note { to: address(&digest(70), &nullifier(&key(72))), value: 12, salt: digest(71) }];
+    let first = spend(
+        "Bob: spends 2 notes of that transfer (10, 2), reading its proof twice",
+        &Step { root, previous: None, inputs: &bob[..2], last: None },
+    );
+    let withdrawn = spend(
+        "Bob: the previous step and the third note (100), withdraws 100, keeps 12",
+        &Step { root, previous: Some(&first), inputs: &bob[2..], last: Some((&change, 100)) },
+    );
+    let nullifiers = chain_nullifiers(zero, bob.iter().map(|note| &note.nullifier));
+    check(
+        "anyone: checks Bob's withdrawal",
+        &withdrawn.proof,
+        transfer_statement(&root, &nullifiers, &out_root(&change), 100),
+    );
+}
+
+/// [`zerc20_wallet`] for a browser or Node.
+#[cfg(target_arch = "wasm32")]
+#[wasm_bindgen::prelude::wasm_bindgen]
+pub fn prove_zerc20_demo(shape: Vec<usize>, profiles_json: &str, threads: usize, log: &js_sys::Function) {
+    console_error_panic_hook::set_once();
+    system_info::set_num_threads(threads);
+    lean_multisig::setup_prover_without_arena();
+    let log = |line: &str| {
+        let _ = log.call1(&wasm_bindgen::JsValue::NULL, &line.into());
+    };
+    zerc20_wallet(&serde_json::from_str(profiles_json).unwrap(), &shape, &log);
+}
+
 /// Proves steps of a chain of masked proofs of one program (`rec_aggregation::StepProgram`)
 /// under the application layer's profile: base steps, then a step over `max_children` of them.
 /// `shape` is the log size of the memory, then of the tables. Logs what each step costs.

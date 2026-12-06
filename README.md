@@ -112,6 +112,7 @@ node run-node.mjs 4 profiles/demo_90_n3.json 8 [dir]  # the wasm prover on 8 thr
 node web/gpu-grind.test.mjs                           # grinding protocol, on a CPU copy of the shader
 node web/send.test.mjs                                # transaction signing, against a local anvil
 node web/serve.mjs                                    # the demo page and its prover, http://127.0.0.1:8080/web/
+                                                      # and the zERC20 wallet's proofs, /web/zerc20.html
 ```
 
 The page (`web/`) gets a proof and sends the program and the proof to `TerminalDemo.submit` on
@@ -472,6 +473,39 @@ payout. Gas as transactions (the 21,000 and the calldata included):
 
 The proof is 102,340 bytes of calldata (it varies by a kilobyte or two between runs), under
 the program id `0x6b81…1a6b`.
+
+**In a browser.** What a wallet must run itself is the proof of a transfer, which reads the
+notes' secrets, and the checks of a receiver: the proof of the transfer that made a note, and
+the history's proof for the root that transfer states. `web/zerc20.html` runs those in a tab
+(`zerc20_wallet` in `prover/src/lib.rs`): Alice spends three deposits in two steps and makes
+three notes; Bob checks her proof and the history's; Bob spends the three in two steps, each
+reading her proof, and withdraws with change; that proof is checked. The history's proof is of
+public data and a server's work, like the exit, the lift and the terminal node (the last two
+do not fit wasm32); the tab makes the history's here only to have one to check. At 100 bits,
+rate 1/2:
+
+| | native, 14 cores | wasm in Node, 8 threads | wasm in Chrome 158, 14 threads |
+|---|---|---|---|
+| the step program, compiled once | 2.5 s | 3.9 s | 3.9 s |
+| a transfer's step, no proof read | 1.7 s | 6.0 s | 3.8 s |
+| a transfer's step, 1 proof read | 2.0 s | 5.3 s | 5.6 s |
+| a transfer's step, 2 proofs read | 2.1 to 2.6 s | 6.5 to 7.6 s | 3.9 to 4.8 s |
+| a history step | 2.0 s | 5.4 to 5.9 s | 4.0 to 5.3 s |
+| checking a proof | 0.05 s | 0.08 s | 0.08 s |
+| the whole run (6 proofs, 3 checks) | | 44 to 46 s | 35 s |
+| memory at peak | 3.6 GiB | 2.4 GiB | 2.4 GiB |
+
+```sh
+cd prover
+./target/release/xmss-terminal wallet 20,19,18,15 profiles/upstream_100_zk.json  # native
+node run-node.mjs zerc20 20,19,18,15 profiles/upstream_100_zk.json 8             # wasm
+node web/serve.mjs                                # then http://127.0.0.1:8080/web/zerc20.html
+```
+
+The notes and keys of the page are fixed test values: it has no wallet state, signs nothing
+and talks to no chain. Seven of seven runs in Node on 8 threads and one in headless Chrome
+went through: the crash of the stand-in rule's steps (above) did not show, and is still not
+explained.
 
 ### Changes to leanVM
 
