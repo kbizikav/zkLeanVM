@@ -796,7 +796,7 @@ The initial `fp` (start of the first stack frame) is not constrained by the proo
 
 ## Example
 
-Look at the recursive aggregation program (to aggregate XMSS) at its entrypoint [main.py](../rec_aggregation/zkdsl_implem/main.py).
+Look at the recursive aggregation program (to aggregate XMSS) at its entrypoint [main.py](../xmss_aggregation/zkdsl_implem/main.py).
 
 ## Compilation step-by-step: zkDSL -> ISA
 

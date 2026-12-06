@@ -1,4 +1,4 @@
-use crate::error::AggregationError;
+use crate::AggregationError;
 use backend::*;
 use lean_prover::default_whir_config;
 use lean_prover::fiat_shamir_domain_sep;

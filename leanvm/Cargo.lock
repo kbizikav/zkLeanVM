@@ -1496,6 +1496,7 @@ dependencies = [
  "sub_protocols",
  "system-info",
  "xmss",
+ "xmss_aggregation",
  "zk-alloc",
 ]
 
@@ -1510,7 +1511,6 @@ dependencies = [
  "pest_derive",
  "rand 0.10.1",
  "sub_protocols",
- "xmss",
 ]
 
 [[package]]
@@ -1521,12 +1521,11 @@ dependencies = [
  "lean_compiler",
  "lean_vm",
  "rand 0.10.1",
- "rec_aggregation",
  "serde",
  "serde_json",
  "sub_protocols",
  "tracing",
- "xmss",
+ "xmss_aggregation",
 ]
 
 [[package]]
@@ -1536,7 +1535,6 @@ dependencies = [
  "backend",
  "serde",
  "tracing",
- "xmss",
 ]
 
 [[package]]
@@ -1996,14 +1994,11 @@ dependencies = [
  "lean_compiler",
  "lean_prover",
  "lean_vm",
- "objc2",
- "objc2-foundation",
  "parallel",
  "postcard",
  "serde",
  "sub_protocols",
  "tracing",
- "xmss",
 ]
 
 [[package]]
@@ -3068,6 +3063,23 @@ dependencies = [
  "postcard",
  "rand 0.10.1",
  "serde",
+]
+
+[[package]]
+name = "xmss_aggregation"
+version = "0.1.0"
+dependencies = [
+ "backend",
+ "lean_prover",
+ "lean_vm",
+ "objc2",
+ "objc2-foundation",
+ "parallel",
+ "postcard",
+ "rec_aggregation",
+ "serde",
+ "tracing",
+ "xmss",
 ]
 
 [[package]]

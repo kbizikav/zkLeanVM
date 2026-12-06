@@ -103,11 +103,14 @@ impl ProgramSource {
             ProgramSource::Filepath(fp) => {
                 std::fs::read_to_string(fp).map_err(|e| format!("Failed to read file {fp}: {e}"))?
             }
-            ProgramSource::Embedded { entry, dir } => dir
-                .get_file(entry)
-                .and_then(|f| f.contents_utf8())
-                .ok_or_else(|| format!("Embedded entry '{entry}' not found or not valid UTF-8"))?
-                .to_string(),
+            ProgramSource::Embedded { entry, dir } => match flags.modules.get(entry) {
+                Some(given) => given.clone(),
+                None => dir
+                    .get_file(entry)
+                    .and_then(|f| f.contents_utf8())
+                    .ok_or_else(|| format!("Embedded entry '{entry}' not found or not valid UTF-8"))?
+                    .to_string(),
+            },
         };
         Ok(apply_replacements(&raw, &flags.replacements))
     }
@@ -143,8 +146,8 @@ pub(crate) fn apply_replacements(source: &str, replacements: &BTreeMap<String, S
 pub struct CompilationFlags {
     /// useful for placeholder replacements in source code
     pub replacements: BTreeMap<String, String>,
-    /// Modules given as source, by file name (`rule.py` for `from rule import *`): an import
-    /// from an embedded directory finds them before the directory's own.
+    /// Modules given as source, by file name (`rule.py` for `from rule import *`): an embedded
+    /// program finds them, its entry too, before its directory's own.
     pub modules: BTreeMap<String, String>,
 }
 

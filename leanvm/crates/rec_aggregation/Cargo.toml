@@ -10,7 +10,6 @@ workspace = true
 prox-gaps-conjecture = ["lean_prover/prox-gaps-conjecture"]
 
 [dependencies]
-xmss = { workspace = true, features = ["test-utils"] }
 tracing.workspace = true
 include_dir.workspace = true
 sub_protocols.workspace = true
@@ -21,7 +20,3 @@ backend.workspace = true
 parallel.workspace = true
 postcard.workspace = true
 serde.workspace = true
-
-[target.'cfg(target_os = "macos")'.dependencies]
-objc2.workspace = true
-objc2-foundation.workspace = true

@@ -1,0 +1,25 @@
+[package]
+name = "xmss_aggregation"
+version.workspace = true
+edition.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+prox-gaps-conjecture = ["rec_aggregation/prox-gaps-conjecture"]
+
+[dependencies]
+xmss = { workspace = true, features = ["test-utils"] }
+rec_aggregation.workspace = true
+tracing.workspace = true
+lean_vm.workspace = true
+lean_prover.workspace = true
+backend.workspace = true
+parallel.workspace = true
+postcard.workspace = true
+serde.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2.workspace = true
+objc2-foundation.workspace = true

@@ -10,7 +10,9 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 lean-multisig = { path = "../leanvm" }
+terminal = { path = "../terminal" }
 rec_aggregation = { path = "../leanvm/crates/rec_aggregation" }
+xmss_aggregation = { path = "../leanvm/crates/xmss_aggregation" }
 lean_prover = { path = "../leanvm/crates/lean_prover" }
 lean_vm = { path = "../leanvm/crates/lean_vm" }
 xmss = { path = "../leanvm/crates/xmss" }

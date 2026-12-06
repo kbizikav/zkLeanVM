@@ -1,5 +1,5 @@
 use clap::Parser;
-use rec_aggregation::benchmark::{AggregationTopology, biggest_leaf, run_aggregation_benchmark};
+use xmss_aggregation::benchmark::{AggregationTopology, biggest_leaf, run_aggregation_benchmark};
 
 #[derive(Parser)]
 enum Cli {

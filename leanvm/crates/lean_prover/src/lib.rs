@@ -276,7 +276,7 @@ impl Display for ProverError {
 mod tests {
     use backend::{PrimeCharacteristicRing, default_koalabear_poseidon1_16, hash_slice_rtl, poseidon16_compress_pair};
     use lean_vm::F;
-    use rec_aggregation::{get_aggregation_bytecode, init_aggregation_bytecode};
+    use xmss_aggregation::{get_aggregation_bytecode, init_aggregation_bytecode};
 
     #[test]
     fn compute_snark_domain_sep() {

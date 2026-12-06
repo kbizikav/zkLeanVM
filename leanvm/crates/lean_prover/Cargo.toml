@@ -10,7 +10,6 @@ workspace = true
 prox-gaps-conjecture = []
 
 [dependencies]
-xmss.workspace = true
 rand.workspace = true
 tracing.workspace = true
 sub_protocols.workspace = true
@@ -20,6 +19,5 @@ backend.workspace = true
 serde.workspace = true
 
 [dev-dependencies]
-xmss.workspace = true
-rec_aggregation.workspace = true
+xmss_aggregation.workspace = true
 serde_json.workspace = true

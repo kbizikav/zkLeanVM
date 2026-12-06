@@ -7,7 +7,6 @@ edition.workspace = true
 workspace = true
 
 [dependencies]
-xmss.workspace = true
 tracing.workspace = true
 backend.workspace = true
 serde.workspace = true

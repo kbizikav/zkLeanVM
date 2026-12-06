@@ -1,15 +1,12 @@
 #![cfg_attr(not(test), allow(unused_crate_dependencies))]
-pub mod benchmark;
 mod binary_recursion;
 mod bytecode_claims;
 mod compilation;
 mod error;
-mod multi_message_aggregation;
 mod pcd;
 pub mod sha256;
-mod single_message_aggregation;
 
-use backend::{Evaluation, Proof, ProofError, RawProof, poseidon_hash_slice};
+use backend::{Evaluation, RawProof, precompute_dft_twiddles};
 pub use binary_recursion::{
     BINARY_NODE_INFO_DOMAIN, BinaryNodeInfo, BinaryNodeProof, LIFTED_INFO_DOMAIN, LiftedExecutionInfo,
     LiftedExecutionProof, RECURSIVE_VERIFIER_PREAMBLE_MEMORY_LEN, TERMINAL_C1_EXECUTION_PROGRAM_PREFIX,
@@ -35,24 +32,25 @@ pub use binary_recursion::{
     verify_terminal_binary_node_c1_v1_with_preprocessing, verify_terminal_binary_node_c1_v1_with_profiles,
     verify_terminal_binary_node_with_profiles_and_hash,
 };
+pub use bytecode_claims::{
+    ReducedBytecodeClaims, compute_bytecode_value_at_for, extract_bytecode_claim_from_input_data,
+    flatten_bytecode_claim, reduce_evaluations_for_bytecode,
+};
 pub use compilation::{
-    MAX_RECURSIONS, MAX_XMSS_AGGREGATED, MAX_XMSS_DUPLICATES, NUM_REPEATED_ONES, PREAMBLE_MEMORY_LEN,
-    RecursiveChildShape, RecursiveVerifierOptions, ZERO_VEC_LEN, get_aggregation_bytecode, init_aggregation_bytecode,
+    NUM_REPEATED_ONES, RecursiveChildShape, RecursiveVerifierOptions, ZERO_VEC_LEN, build_replacements,
+    compile_with_modules,
 };
 pub use error::AggregationError;
 pub use lean_prover::ProverError;
 pub use pcd::{PreparedStep, StepHint, StepProgram, StepProof};
-use lean_prover::verify_execution::verify_execution;
 use lean_vm::{DIGEST_LEN, EF, F};
-pub use multi_message_aggregation::{
-    MultiMessageAggregateSignature, merge_single_message_aggregates, split_multi_message_aggregate,
-    split_multi_message_aggregate_by_message, verify_multi_message_aggregate,
-};
-pub use single_message_aggregation::{
-    SingleMessageAggregateSignature, SingleMessageCore, SingleMessageInfo, aggregate_raw_xmss_with_profile,
-    aggregate_single_message_signatures,
-    verify_single_message_aggregate,
-};
+
+/// Call once before proving or checking the proofs of a [`StepProgram`], or of the lift and the
+/// nodes over one.
+pub fn setup_step_prover_without_arena() {
+    parallel::init();
+    precompute_dft_twiddles::<F>(1 << 24);
+}
 
 #[allow(missing_debug_implementations)]
 pub struct InnerVerified {
@@ -62,20 +60,6 @@ pub struct InnerVerified {
     pub raw_proof: RawProof<F>,
     pub sorted_table_perm: Vec<usize>,
     pub zk_pad_weights: Vec<EF>,
-}
-
-pub(crate) fn verify_inner(input_data: Vec<F>, proof: Proof<F>) -> Result<InnerVerified, ProofError> {
-    let input_data_hash = poseidon_hash_slice(&input_data);
-    let bytecode = get_aggregation_bytecode();
-    let (verif, raw_proof) = verify_execution(bytecode, &input_data_hash, proof)?;
-    Ok(InnerVerified {
-        input_data,
-        input_data_hash,
-        bytecode_evaluation: verif.bytecode_evaluation,
-        raw_proof,
-        sorted_table_perm: verif.sorted_table_perm,
-        zk_pad_weights: verif.zk_pad_weights,
-    })
 }
 
 pub use binary_recursion::{

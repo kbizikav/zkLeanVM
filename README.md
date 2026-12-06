@@ -22,7 +22,8 @@ Application / Recursive Step        Lift                Terminal Node           
 
 | Path | Description |
 |---|---|
-| `leanvm/` | Forked leanVM with WASM/SIMD support, ZK masking (`zk_whir` / `zk_piop`), recursive PCD (`rec_aggregation`), and a SHA-256 guest |
+| `leanvm/` | Forked leanVM with WASM/SIMD support, ZK masking (`zk_whir` / `zk_piop`), recursive PCD (`rec_aggregation`), XMSS signature aggregation (`xmss_aggregation`), and a SHA-256 guest |
+| `terminal/` | Lift and terminal node over a proof, the calldata of the Solidity verifier, and the WebAssembly allocator and thread pool |
 | `prover/` | Native and WebAssembly prover, XMSS signature aggregation demo, browser UI (`web/`), and WHIR profiles |
 | `verifier/` | Foundry project for the split Solidity terminal verifier and differential/end-to-end tests |
 | `tools/verifier-gas/` | Scripts for measuring and profiling verifier transaction gas |
@@ -88,7 +89,7 @@ Only `upstream_100_zk` enables zero-knowledge masking. See [`leanvm/SECURITY_ACC
 ## Zero-Knowledge & Recursive Proofs
 
 - **Zero-knowledge application layer (`zk_whir` + `zk_piop`):** Combines hiding WHIR ([`leanvm/crates/whir/src/zk.rs`](leanvm/crates/whir/src/zk.rs)) with random polynomial padding and Libra sumcheck masking ([`leanvm/crates/sub_protocols/src/zk_pads.rs`](leanvm/crates/sub_protocols/src/zk_pads.rs)). Table heights (pad with `min_table_logs`), public inputs, and the program remain public by design.
-- **Recursive chains (`rec_aggregation::StepProgram`):** Proves fixed-shape steps that verify child proofs of themselves with custom guest rules (including a SHA-256 guest for EVM compatibility). The final proof wraps via lift + terminal node into Solidity calldata (`step_calldata` in `prover/src/lib.rs`, ~102 KB / ~6.5M gas). Built as the proving backend for `zerc20v3`.
+- **Recursive chains (`rec_aggregation::StepProgram`):** Proves fixed-shape steps that verify child proofs of themselves with custom guest rules (including a SHA-256 guest for EVM compatibility). The final proof wraps via lift + terminal node into Solidity calldata (`step_calldata` in `terminal/src/lib.rs`, ~102 KB / ~6.5M gas). Built as the proving backend for `zerc20v3`.
 
 **Known limitations:**
 - Multi-threaded WASM PCD runs at 8 threads intermittently hit an out-of-bounds memory error (2 threads is stable).

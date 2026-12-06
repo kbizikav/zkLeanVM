@@ -7,7 +7,7 @@ use lean_multisig::{
     verify_single_message_aggregate,
 };
 use rand::{RngExt, SeedableRng, rngs::StdRng};
-use rec_aggregation::{
+use xmss_aggregation::{
     benchmark::{AggregationTopology, run_aggregation_benchmark},
     split_multi_message_aggregate_by_message,
 };

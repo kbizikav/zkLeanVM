@@ -2,10 +2,8 @@ use backend::*;
 use lean_prover::fiat_shamir_domain_sep;
 use lean_vm::*;
 
-use crate::compilation::BYTECODE_CLAIM_OFFSET;
-use crate::{InnerVerified, get_aggregation_bytecode};
-
-pub(crate) struct ReducedBytecodeClaims {
+#[allow(missing_debug_implementations)]
+pub struct ReducedBytecodeClaims {
     pub final_claim: Evaluation<EF>,
     pub sumcheck_transcript: Vec<F>,
 }
@@ -16,17 +14,13 @@ impl ReducedBytecodeClaims {
     }
 }
 
-pub(crate) fn flatten_bytecode_claim(claim: &Evaluation<EF>) -> Vec<F> {
+pub fn flatten_bytecode_claim(claim: &Evaluation<EF>) -> Vec<F> {
     let mut ef_claim: Vec<EF> = claim.point.0.clone();
     ef_claim.push(claim.value);
     flatten_scalars_to_base::<F, EF>(&ef_claim)
 }
 
-pub(crate) fn compute_bytecode_value_at(point: &MultilinearPoint<EF>) -> EF {
-    compute_bytecode_value_at_for(get_aggregation_bytecode(), point)
-}
-
-pub(crate) fn compute_bytecode_value_at_for(bytecode: &Bytecode, point: &MultilinearPoint<EF>) -> EF {
+pub fn compute_bytecode_value_at_for(bytecode: &Bytecode, point: &MultilinearPoint<EF>) -> EF {
     if point.iter().all(|x| x.is_zero()) {
         // fast path for multi-signatures coming from 100% raw XMSS (no recursion):
         EF::from(bytecode.instructions_multilinear()[0])
@@ -35,30 +29,7 @@ pub(crate) fn compute_bytecode_value_at_for(bytecode: &Bytecode, point: &Multili
     }
 }
 
-pub(crate) fn reduce_bytecode_claims(verified: &[InnerVerified]) -> ReducedBytecodeClaims {
-    let bytecode = get_aggregation_bytecode();
-
-    if verified.is_empty() {
-        let zero_point = MultilinearPoint(vec![EF::ZERO; bytecode.cumulated_n_vars()]);
-        let zero_value = compute_bytecode_value_at(&zero_point);
-        return ReducedBytecodeClaims {
-            final_claim: Evaluation::new(zero_point, zero_value),
-            sumcheck_transcript: vec![],
-        };
-    }
-
-    let mut claims = Vec::with_capacity(2 * verified.len());
-    for v in verified {
-        claims.push(extract_bytecode_claim_from_input_data(
-            &v.input_data[BYTECODE_CLAIM_OFFSET..],
-            bytecode.cumulated_n_vars(),
-        ));
-        claims.push(v.bytecode_evaluation.clone());
-    }
-    reduce_evaluations_for_bytecode(bytecode, &claims)
-}
-
-pub(crate) fn reduce_evaluations_for_bytecode(bytecode: &Bytecode, claims: &[Evaluation<EF>]) -> ReducedBytecodeClaims {
+pub fn reduce_evaluations_for_bytecode(bytecode: &Bytecode, claims: &[Evaluation<EF>]) -> ReducedBytecodeClaims {
     reduce_evaluations_for_bytecode_with_cap(bytecode, claims, fiat_shamir_domain_sep(bytecode))
 }
 
@@ -124,7 +95,7 @@ pub(crate) fn reduce_evaluations_for_bytecode_with_cap(
     }
 }
 
-pub(crate) fn extract_bytecode_claim_from_input_data(
+pub fn extract_bytecode_claim_from_input_data(
     public_input: &[F],
     bytecode_point_n_vars: usize,
 ) -> Evaluation<EF> {

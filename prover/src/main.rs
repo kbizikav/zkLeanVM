@@ -3,7 +3,8 @@
 //! With a verifier project directory, also writes the calldata there, for its tests.
 //! `wrap` takes the application layer's proof from a file (`prove_application` of the wasm
 //! build writes one) and proves the other layers.
-use xmss_terminal::{Profiles, demo_signatures, prove, wrap};
+use terminal::Profiles;
+use xmss_terminal::{demo_signatures, prove, wrap};
 
 fn run() {
     let mut args: Vec<String> = std::env::args().collect();

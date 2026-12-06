@@ -1,7 +1,7 @@
 use backend::*;
 
 pub use backend::ProofError;
-pub use rec_aggregation::{
+pub use xmss_aggregation::{
     AggregationError, MAX_RECURSIONS, MAX_XMSS_AGGREGATED, MAX_XMSS_DUPLICATES, MultiMessageAggregateSignature,
     ProverError, SingleMessageAggregateSignature, SingleMessageCore, SingleMessageInfo,
     aggregate_single_message_signatures, merge_single_message_aggregates, split_multi_message_aggregate,
@@ -31,18 +31,15 @@ pub fn setup_prover() {
 /// (uses the system allocator instead of the arena)
 pub fn setup_prover_without_arena() {
     setup_step_prover_without_arena();
-    rec_aggregation::init_aggregation_bytecode();
+    xmss_aggregation::init_aggregation_bytecode();
 }
 
 /// [`setup_prover_without_arena`] for whoever proves and verifies only the steps of a
 /// `rec_aggregation::StepProgram`, which never read the aggregation bytecode: compiling it takes
 /// 3 s in a browser's tab.
-pub fn setup_step_prover_without_arena() {
-    parallel::init();
-    precompute_dft_twiddles::<F>(1 << 24);
-}
+pub use rec_aggregation::setup_step_prover_without_arena;
 
 /// Call once before verifying (not needed if `setup_prover` was already called).
 pub fn setup_verifier() {
-    rec_aggregation::init_aggregation_bytecode();
+    xmss_aggregation::init_aggregation_bytecode();
 }
