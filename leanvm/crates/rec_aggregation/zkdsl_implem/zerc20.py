@@ -1,8 +1,9 @@
 from hashing import *
+from sha256 import *
 
 # The rules of zERC20, as the application of pcd_step.py (host side: src/zerc20.rs). A step is
-# of one of three kinds: of a transfer, of the history of the chain, or of an exit, which hands
-# withdrawals to the contract. One program for the three, so that each kind reads the others.
+# of a transfer, of the history of the chain, or of an exit, which hands withdrawals to the
+# contract (two kinds of step). One program for all, so that each kind reads the others.
 #
 # A transfer spends any number of notes and makes any number of notes. Its proof is the last of
 # a chain of steps: each step spends some notes and states what the chain has spent so far,
@@ -25,19 +26,32 @@ from hashing import *
 # this tree's past. A withdrawal is a transfer whose proof the chain checks, and which the chain
 # records like any other: it may make notes too.
 #
-# The contract keeps no tree, only the chain of the events' hashes: from zero,
-#     chain' = H(TAG_CHAIN, chain, tx_leaf)
-# A step of the history appends events to both and states
-#     HIST: H(TAG_HIST, chain, root, number of events)
-# so a root is the chain's if it is stated with a chain the contract had.
+# The contract keeps no tree, and hashes with SHA-256 only (sha256.py is that hash here). It
+# keeps the chain of what happened: from 32 zero bytes, each link is
+#     chain' = SHA-256(chain | kind as 4 bytes | data)
+#     LINK_DEPOSIT:   data = value as 8 bytes | note             (an event)
+#     LINK_NULLIFIER: data = nullifier                           (a transfer's, but for its last)
+#     LINK_SPEND:     data = the transfer's last nullifier | out_root  (an event)
+# A note and an out_root are their 8 elements as 4 bytes each. A nullifier is any 32 bytes on
+# chain (the contract makes it the hash of the key that signs the transfer); in a proof it is
+# compress(its first 16 bytes, its last 16 bytes), 2 bytes an element.
+# A step of the history follows links and states
+#     HIST: H(TAG_HIST, chain, root, number of events, nullifiers)
+# with the chain as 16 numbers of 2 bytes, and the chained nullifiers of a transfer whose last
+# link is still to come (zero between events). So a root is the chain's if it is stated with a
+# chain the contract had.
 #
-# An exit is a chain of steps that reads the history, then transfers, each under that root or
-# one of its past, and states
-#     EXIT: H(TAG_EXIT, chain, root, paid)
-# where `paid` chains what the contract is to do, from zero:
-#     paid' = H(TAG_PAID, paid, tx_leaf of the transfer, withdrawn)
-# The contract checks the proof of that statement (through lift_step.py and the terminal node),
-# for the transfers it is given and a chain it had: it has then checked every transfer.
+# An exit hands withdrawals to the contract: transfers that are events of the history, with
+# what each withdraws. It states
+#     EXIT: H(TAG_EXIT, chain, root, digest, item)
+# A step of it reads the history or the exit so far, then a transfer under that root or one of
+# its past, finds the transfer's event in the tree and leaves it as the item:
+# [the event's index as 2 numbers of 2 bytes, withdrawn as 4, 1, 0]. A fold step then takes it in,
+#     digest' = SHA-256(digest | index as 8 bytes | withdrawn as 8 bytes)
+# from digest = chain, and leaves no item. The last fold states the digest itself, 30 bits of
+# each of its 8 words to an element: the contract computes the same from a chain it had and
+# what it pays, and checks the proof of that statement (through lift_step.py and the terminal
+# node), which needs no hash of this field.
 
 TAG_TO = 1
 TAG_NOTE = 2
@@ -47,10 +61,11 @@ TAG_LEAF = 5
 TAG_OUT = 6
 TAG_ACC = 7
 TAG_TX = 8
-TAG_CHAIN = 9
-TAG_HIST = 10
-TAG_EXIT = 11
-TAG_PAID = 12
+TAG_HIST = 9
+TAG_EXIT = 10
+LINK_DEPOSIT = 1
+LINK_NULLIFIER = 2
+LINK_SPEND = 3
 TREE_DEPTH = 32
 # The number of events is one field element: bits of it past these are zero.
 COUNT_BITS = 30
@@ -65,6 +80,7 @@ KIND_SPEND = 1
 STEP_TRANSFER = 0
 STEP_HISTORY = 1
 STEP_EXIT = 2
+STEP_FOLD = 3
 
 
 def step_statement(n_children, child_statements, max_children: Const, statement):
@@ -75,9 +91,11 @@ def step_statement(n_children, child_statements, max_children: Const, statement)
         transfer_step(n_children, child_statements, statement)
     elif step == STEP_HISTORY:
         history_step(n_children, child_statements, statement)
-    else:
-        assert step == STEP_EXIT
+    elif step == STEP_EXIT:
         exit_step(n_children, child_statements, statement)
+    else:
+        assert step == STEP_FOLD
+        fold_step(n_children, child_statements, statement)
     return
 
 
@@ -256,16 +274,19 @@ def transfer_step(n_children, child_statements, statement):
 
 
 def history_step(n_children, child_statements, statement):
-    n_events_buf = Array(1)
-    hint_witness("zerc20_n_events", n_events_buf)
-    n_events = n_events_buf[0]
-    # per event: the chain and the root before it
-    chains = Array((n_events + 1) * DIGEST_LEN)
-    roots = Array((n_events + 1) * DIGEST_LEN)
-    count: Imm
+    n_links_buf = Array(1)
+    hint_witness("zerc20_n_links", n_links_buf)
+    n_links = n_links_buf[0]
+    # per link, what is before it: the chain (8 words), the root, the number of events, and the
+    # chained nullifiers of a transfer whose last link is to come
+    chains = Array((n_links + 1) * 8 * WORD)
+    roots = Array((n_links + 1) * DIGEST_LEN)
+    counts = Array(n_links + 1)
+    pending = Array((n_links + 1) * DIGEST_LEN)
     if n_children == 0:
         # nothing happened yet: the chain is zero and the tree empty
-        set_to_8_zeros(chains)
+        for i in unroll(0, 8):
+            sha256_constant(0, 0, chains + i * WORD)
         empty = Array((TREE_DEPTH + 1) * DIGEST_LEN)
         set_to_8_zeros(empty)
         for level in unroll(0, TREE_DEPTH):
@@ -273,41 +294,153 @@ def history_step(n_children, child_statements, statement):
                 empty + level * DIGEST_LEN, empty + level * DIGEST_LEN, empty + (level + 1) * DIGEST_LEN
             )
         copy_8(empty + TREE_DEPTH * DIGEST_LEN, roots)
-        count = 0
+        counts[0] = 0
+        set_to_8_zeros(pending)
     else:
         assert n_children == 1
-        previous = Array(4 * DIGEST_LEN)
+        previous = Array(6 * DIGEST_LEN)
         tag_chunk(previous, TAG_HIST)
-        hint_witness("zerc20_history", previous + DIGEST_LEN)  # chain, root, [number of events, 0 x 7]
-        slice_hash(previous, 4, child_statements)
-        copy_8(previous + DIGEST_LEN, chains)
-        copy_8(previous + 2 * DIGEST_LEN, roots)
-        count = previous[3 * DIGEST_LEN]
+        # chain, root, [number of events, 0 x 7], nullifiers
+        hint_witness("zerc20_history", previous + DIGEST_LEN)
+        slice_hash(previous, 6, child_statements)
+        words_of(previous + DIGEST_LEN, 8, chains)
+        copy_8(previous + 3 * DIGEST_LEN, roots)
+        counts[0] = previous[4 * DIGEST_LEN]
+        copy_8(previous + 5 * DIGEST_LEN, pending)
 
-    for i in range(0, n_events):
-        root = roots + i * DIGEST_LEN
-        event = Array(3 * DIGEST_LEN)
-        tag_chunk(event, TAG_LEAF)
-        hint_witness("zerc20_event", event + DIGEST_LEN)  # its tx_leaf
-        copy_8(root, event + 2 * DIGEST_LEN)
-        leaf = Array(DIGEST_LEN)
-        slice_hash(event, 3, leaf)
-        appended = history_append(root, leaf, count + i)
-        copy_8(appended, root + DIGEST_LEN)
-        link = Array(3 * DIGEST_LEN)
-        tag_chunk(link, TAG_CHAIN)
-        copy_8(chains + i * DIGEST_LEN, link + DIGEST_LEN)
-        copy_8(event + DIGEST_LEN, link + 2 * DIGEST_LEN)
-        slice_hash(link, 3, chains + (i + 1) * DIGEST_LEN)
+    tables = sha256_tables()
+    for i in range(0, n_links):
+        history_link(tables, chains + i * 8 * WORD, roots + i * DIGEST_LEN, counts + i, pending + i * DIGEST_LEN)
 
-    history = Array(4 * DIGEST_LEN)
+    history = Array(6 * DIGEST_LEN)
     tag_chunk(history, TAG_HIST)
-    copy_8(chains + n_events * DIGEST_LEN, history + DIGEST_LEN)
-    copy_8(roots + n_events * DIGEST_LEN, history + 2 * DIGEST_LEN)
-    history[3 * DIGEST_LEN] = count + n_events
+    halves_of(chains + n_links * 8 * WORD, 8, history + DIGEST_LEN)
+    copy_8(roots + n_links * DIGEST_LEN, history + 3 * DIGEST_LEN)
+    history[4 * DIGEST_LEN] = counts[n_links]
     for k in unroll(1, DIGEST_LEN):
-        history[3 * DIGEST_LEN + k] = 0
-    slice_hash(history, 4, statement)
+        history[4 * DIGEST_LEN + k] = 0
+    copy_8(pending + n_links * DIGEST_LEN, history + 5 * DIGEST_LEN)
+    slice_hash(history, 6, statement)
+    return
+
+
+def history_link(tables, chain, root, count, pending):
+    # Follows one link. Each of the four is what is before it, and gets what is after it next.
+    kind_buf = Array(1)
+    hint_witness("zerc20_link", kind_buf)
+    kind = kind_buf[0]
+    if kind == LINK_DEPOSIT:
+        deposit = Array(10 * WORD)  # value (2 words), note (8)
+        hinted_words(deposit, 10)
+        sha256_link(tables, chain, LINK_DEPOSIT, deposit, 10, chain + 8 * WORD)
+        # between events
+        for k in unroll(0, DIGEST_LEN):
+            assert pending[k] == 0
+        set_to_8_zeros(pending + DIGEST_LEN)
+        deposit_tx = Array(3 * DIGEST_LEN)
+        tag_chunk(deposit_tx, TAG_DEPOSIT)
+        for k in unroll(0, N_LIMBS):
+            deposit_tx[DIGEST_LEN + k] = deposit[div_floor(N_LIMBS - 1 - k, 2) * WORD + 32 + (N_LIMBS - 1 - k) % 2]
+        for k in unroll(N_LIMBS, DIGEST_LEN):
+            deposit_tx[DIGEST_LEN + k] = 0
+        elements_of(deposit + 2 * WORD, deposit_tx + 2 * DIGEST_LEN)
+        history_event(deposit_tx, root, count)
+    elif kind == LINK_NULLIFIER:
+        nullifier = Array(8 * WORD)
+        hinted_words(nullifier, 8)
+        sha256_link(tables, chain, LINK_NULLIFIER, nullifier, 8, chain + 8 * WORD)
+        absorb_nullifier(nullifier, pending, pending + DIGEST_LEN)
+        copy_8(root, root + DIGEST_LEN)
+        count[1] = count[0]
+    else:
+        assert kind == LINK_SPEND
+        spend = Array(16 * WORD)  # the last nullifier, out_root
+        hinted_words(spend, 16)
+        sha256_link(tables, chain, LINK_SPEND, spend, 16, chain + 8 * WORD)
+        spend_tx = Array(3 * DIGEST_LEN)
+        tag_chunk(spend_tx, TAG_SPEND)
+        absorb_nullifier(spend, pending, spend_tx + DIGEST_LEN)
+        set_to_8_zeros(pending + DIGEST_LEN)
+        elements_of(spend + 8 * WORD, spend_tx + 2 * DIGEST_LEN)
+        history_event(spend_tx, root, count)
+    return
+
+
+def history_event(tx, root, count):
+    # the event with this tx_leaf (3 chunks to hash) takes its place in the tree
+    event = Array(3 * DIGEST_LEN)
+    tag_chunk(event, TAG_LEAF)
+    slice_hash(tx, 3, event + DIGEST_LEN)
+    copy_8(root, event + 2 * DIGEST_LEN)
+    leaf = Array(DIGEST_LEN)
+    slice_hash(event, 3, leaf)
+    appended = history_append(root, leaf, count[0])
+    copy_8(appended, root + DIGEST_LEN)
+    count[1] = count[0] + 1
+    return
+
+
+def absorb_nullifier(word_cells, so_far, chained):
+    # `so_far`, then the nullifier that these 8 words are
+    packed = Array(2 * DIGEST_LEN)
+    halves_of(word_cells, 8, packed)
+    nullifier = Array(DIGEST_LEN)
+    poseidon16_compress_half(packed, packed + DIGEST_LEN, nullifier)
+    poseidon16_compress_half(so_far, nullifier, chained)
+    return
+
+
+def hinted_words(word_cells, n: Const):
+    # n words of the prover's, 2 bytes at a time
+    halves = Array(2 * n)
+    hint_witness("zerc20_bytes", halves)
+    words_of(halves, n, word_cells)
+    return
+
+
+def words_of(halves, n: Const, word_cells):
+    # the words that 2 * n numbers of 2 bytes are (they are checked to be that)
+    for t in unroll(0, n):
+        sha256_word(halves[2 * t], halves[2 * t + 1], word_cells + t * WORD)
+        assert word_cells[t * WORD + 32] == halves[2 * t]
+    return
+
+
+def halves_of(word_cells, n: Const, halves):
+    for t in unroll(0, n):
+        halves[2 * t] = word_cells[t * WORD + 32]
+        halves[2 * t + 1] = word_cells[t * WORD + 33]
+    return
+
+
+def elements_of(word_cells, elements):
+    # 8 words as 8 elements, 4 bytes each
+    for k in unroll(0, DIGEST_LEN):
+        elements[k] = word_cells[k * WORD + 32] * LIMB + word_cells[k * WORD + 33]
+    return
+
+
+def sha256_link(tables, before, kind: Const, data, n_data: Const, after):
+    # after = SHA-256(before | kind as 4 bytes | the n_data words at data), each 8 words:
+    # 2 blocks, the second ending with the padding and the length in bits
+    first = Array(64 * WORD)
+    second = Array(64 * WORD)
+    for c in unroll(0, 8 * WORD):
+        first[c] = before[c]
+    sha256_constant(0, kind, first + 8 * WORD)
+    for c in unroll(0, 7 * WORD):
+        first[9 * WORD + c] = data[c]
+    for c in unroll(7 * WORD, n_data * WORD):
+        second[c - 7 * WORD] = data[c]
+    sha256_constant(32768, 0, second + (n_data - 7) * WORD)
+    for t in unroll(n_data - 6, 15):
+        sha256_constant(0, 0, second + t * WORD)
+    sha256_constant(0, 32 * (9 + n_data), second + 15 * WORD)
+    start = Array(8 * WORD)
+    sha256_iv(start)
+    middle = Array(8 * WORD)
+    sha256_compress(tables, start, first, middle)
+    sha256_compress(tables, middle, second, after)
     return
 
 
@@ -343,53 +476,126 @@ def history_append(root, leaf, index):
 
 
 def exit_step(n_children, child_statements, statement):
-    # The first child is the history, or the previous step of the exit: either states the chain
-    # and the root, then the number of events or what is paid so far.
-    assert n_children != 0
+    # The first child is the history, or the exit so far with no item left: either states the
+    # chain and the root. The digest starts as the chain.
+    assert n_children == 2
     first_buf = Array(1)
     hint_witness("zerc20_exit_first", first_buf)
-    before = Array(4 * DIGEST_LEN)
-    hint_witness("zerc20_exit_before", before + DIGEST_LEN)
-    paid = Array(n_children * DIGEST_LEN)
+    before = Array(7 * DIGEST_LEN)
+    hint_witness("zerc20_exit_before", before + DIGEST_LEN)  # chain, root
+    digest: Imm
     if first_buf[0] == 1:
         tag_chunk(before, TAG_HIST)
-        set_to_8_zeros(paid)
+        hint_witness("zerc20_exit_count", before + 4 * DIGEST_LEN)  # [number of events, 0 x 7]
+        set_to_8_zeros(before + 5 * DIGEST_LEN)
+        slice_hash(before, 6, child_statements)
+        digest = before + DIGEST_LEN
     else:
         assert first_buf[0] == 0
         tag_chunk(before, TAG_EXIT)
-        copy_8(before + 3 * DIGEST_LEN, paid)
-    slice_hash(before, 4, child_statements)
-    root = before + 2 * DIGEST_LEN
+        hint_witness("zerc20_exit_digest", before + 4 * DIGEST_LEN)
+        set_to_8_zeros(before + 6 * DIGEST_LEN)
+        slice_hash(before, 7, child_statements)
+        digest = before + 4 * DIGEST_LEN
+    root = before + 3 * DIGEST_LEN
 
-    # the other children are transfers
-    for c in range(1, n_children):
-        transfer = Array(5 * DIGEST_LEN)
-        tag_chunk(transfer, TAG_TX)
-        hint_witness("zerc20_exit_transfer", transfer + DIGEST_LEN)  # root, nullifiers, out_root, withdrawn
-        slice_hash(transfer, 5, child_statements + c * DIGEST_LEN)
-        same_root_buf = Array(1)
-        hint_witness("zerc20_exit_same_root", same_root_buf)
-        if same_root_buf[0] == 1:
-            copy_8(transfer + DIGEST_LEN, root)
-        else:
-            check_past_root(transfer + DIGEST_LEN, root)
-        tx = Array(3 * DIGEST_LEN)
-        tag_chunk(tx, TAG_SPEND)
-        copy_8(transfer + 2 * DIGEST_LEN, tx + DIGEST_LEN)
-        copy_8(transfer + 3 * DIGEST_LEN, tx + 2 * DIGEST_LEN)
-        item = Array(4 * DIGEST_LEN)
-        tag_chunk(item, TAG_PAID)
-        copy_8(paid + (c - 1) * DIGEST_LEN, item + DIGEST_LEN)
-        slice_hash(tx, 3, item + 2 * DIGEST_LEN)
-        copy_8(transfer + 4 * DIGEST_LEN, item + 3 * DIGEST_LEN)
-        slice_hash(item, 4, paid + c * DIGEST_LEN)
+    # the other child is a transfer
+    transfer = Array(5 * DIGEST_LEN)
+    tag_chunk(transfer, TAG_TX)
+    hint_witness("zerc20_exit_transfer", transfer + DIGEST_LEN)  # root, nullifiers, out_root, withdrawn
+    slice_hash(transfer, 5, child_statements + DIGEST_LEN)
+    same_root_buf = Array(1)
+    hint_witness("zerc20_exit_same_root", same_root_buf)
+    if same_root_buf[0] == 1:
+        copy_8(transfer + DIGEST_LEN, root)
+    else:
+        check_past_root(transfer + DIGEST_LEN, root)
 
-    exit = Array(4 * DIGEST_LEN)
+    # it is an event of the history: where
+    tx = Array(3 * DIGEST_LEN)
+    tag_chunk(tx, TAG_SPEND)
+    copy_8(transfer + 2 * DIGEST_LEN, tx + DIGEST_LEN)
+    copy_8(transfer + 3 * DIGEST_LEN, tx + 2 * DIGEST_LEN)
+    event = Array(3 * DIGEST_LEN)
+    tag_chunk(event, TAG_LEAF)
+    slice_hash(tx, 3, event + DIGEST_LEN)
+    hint_witness("zerc20_root_before", event + 2 * DIGEST_LEN)
+    leaf = Array(DIGEST_LEN)
+    slice_hash(event, 3, leaf)
+    sides = Array(TREE_DEPTH)
+    hint_witness("zerc20_path_sides", sides)
+    siblings = Array(TREE_DEPTH * DIGEST_LEN)
+    hint_witness("zerc20_path_siblings", siblings)
+    event_root = merkle_walk(leaf, TREE_DEPTH, sides, siblings)
+    copy_8(event_root, root)
+    for k in unroll(COUNT_BITS, TREE_DEPTH):
+        assert sides[k] == 0
+
+    exit = Array(7 * DIGEST_LEN)
     tag_chunk(exit, TAG_EXIT)
     copy_8(before + DIGEST_LEN, exit + DIGEST_LEN)
-    copy_8(root, exit + 2 * DIGEST_LEN)
-    copy_8(paid + (n_children - 1) * DIGEST_LEN, exit + 3 * DIGEST_LEN)
-    slice_hash(exit, 4, statement)
+    copy_8(before + 2 * DIGEST_LEN, exit + 2 * DIGEST_LEN)
+    copy_8(root, exit + 3 * DIGEST_LEN)
+    copy_8(digest, exit + 4 * DIGEST_LEN)
+    copy_8(digest + DIGEST_LEN, exit + 5 * DIGEST_LEN)
+    item = exit + 6 * DIGEST_LEN
+    index_high: Mut = 0
+    for k in unroll(16, COUNT_BITS):
+        index_high = index_high + sides[k] * 2 ** (k - 16)
+    index_low: Mut = 0
+    for k in unroll(0, 16):
+        index_low = index_low + sides[k] * 2**k
+    item[0] = index_high
+    item[1] = index_low
+    for k in unroll(0, N_LIMBS):
+        item[2 + k] = transfer[4 * DIGEST_LEN + N_LIMBS - 1 - k]
+    item[6] = 1
+    item[7] = 0
+    slice_hash(exit, 7, statement)
+    return
+
+
+def fold_step(n_children, child_statements, statement):
+    # takes the item of an exit into its digest
+    assert n_children == 1
+    exit = Array(7 * DIGEST_LEN)
+    tag_chunk(exit, TAG_EXIT)
+    hint_witness("zerc20_fold", exit + DIGEST_LEN)  # chain, root, digest, item
+    slice_hash(exit, 7, child_statements)
+    item = exit + 6 * DIGEST_LEN
+    assert item[6] == 1
+
+    # one block: the digest, the index and the amount as 8 bytes each, the padding, the length
+    w = Array(64 * WORD)
+    words_of(exit + 4 * DIGEST_LEN, 8, w)
+    sha256_constant(0, 0, w + 8 * WORD)
+    words_of(item, 3, w + 9 * WORD)
+    sha256_constant(32768, 0, w + 12 * WORD)
+    sha256_constant(0, 0, w + 13 * WORD)
+    sha256_constant(0, 0, w + 14 * WORD)
+    sha256_constant(0, 32 * 12, w + 15 * WORD)
+    tables = sha256_tables()
+    start = Array(8 * WORD)
+    sha256_iv(start)
+    digest = Array(8 * WORD)
+    sha256_compress(tables, start, w, digest)
+
+    last_buf = Array(1)
+    hint_witness("zerc20_fold_last", last_buf)
+    if last_buf[0] == 1:
+        # what the contract compares: 30 bits of each word
+        for k in unroll(0, DIGEST_LEN):
+            word = digest + k * WORD
+            statement[k] = (word[32] - word[0] * 32768 - word[1] * 16384) * LIMB + word[33]
+    else:
+        assert last_buf[0] == 0
+        folded = Array(7 * DIGEST_LEN)
+        tag_chunk(folded, TAG_EXIT)
+        for c in unroll(DIGEST_LEN, 4 * DIGEST_LEN):
+            folded[c] = exit[c]
+        halves_of(digest, 8, folded + 4 * DIGEST_LEN)
+        set_to_8_zeros(folded + 6 * DIGEST_LEN)
+        slice_hash(folded, 7, statement)
     return
 
 
@@ -446,6 +652,11 @@ def merkle_climb(leaf, depth):
     hint_witness("zerc20_path_sides", sides)
     siblings = Array(depth * DIGEST_LEN)
     hint_witness("zerc20_path_siblings", siblings)
+    return merkle_walk(leaf, depth, sides, siblings)
+
+
+def merkle_walk(leaf, depth, sides, siblings):
+    # the root of the tree that has `leaf` at the place whose bits are `sides`
     nodes = Array((depth + 1) * DIGEST_LEN)
     copy_8(leaf, nodes)
     for level in range(0, depth):

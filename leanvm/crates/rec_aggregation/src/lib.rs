@@ -22,6 +22,7 @@ pub use binary_recursion::{
     compile_lifted_execution_bytecode_for_fixed_shape_with_options, compile_lifted_execution_bytecode_with_options,
     compile_lifted_execution_bytecode_with_profile, compile_terminal_binary_node_bytecode_for_dimension_with_options,
     compile_terminal_binary_node_bytecode_for_fixed_shape_with_options,
+    compile_terminal_statement_node_bytecode_for_fixed_shape_with_options,
     compile_terminal_binary_node_bytecode_with_options, lift_execution_proof, lift_execution_proof_with_profiles, prepare_lifted_execution_with_profiles,
     prepare_binary_node_with_profiles, prepare_terminal_binary_node_with_profiles, prove_binary_node,
     prove_binary_node_with_profiles, prove_binary_node_with_profiles_and_hash,

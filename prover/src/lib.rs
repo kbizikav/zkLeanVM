@@ -146,24 +146,29 @@ pub fn wrap(
     let seconds = now() - t;
     let verified = verify_lifted_execution_proof_with_profiles(child, &lift_code, &lifted, direct, lift).unwrap();
     report("lift", &lift_code, &lifted.proof, &verified.raw_proof, seconds, lift, log);
-    Ok(terminal(child, &lift_code, &lifted, &verified.raw_proof, profiles, log))
+    Ok(terminal(child, &lift_code, &lifted, &verified.raw_proof, profiles, false, log))
 }
 
 /// Proves the terminal node over a lifted proof of `child` and returns the calldata of
 /// `verify(program, proof)` for the Solidity verifier. `lift_raw` is the lift's proof as verified.
+/// With `statement`, the proof's `applicationRoot` is what the lifted proof states, as it is.
 fn terminal(
     child: &Bytecode,
     lift_code: &Bytecode,
     lifted: &LiftedExecutionProof,
     lift_raw: &RawProof<F>,
     profiles: &Profiles,
+    statement: bool,
     log: &dyn Fn(&str),
 ) -> Vec<u8> {
     let Profiles { direct, lift, node, verifier_options: options, .. } = profiles;
     let lift_shape = RecursiveChildShape::from_verified_raw_proof(lift_raw).unwrap();
 
-    let node_code =
-        compile_terminal_binary_node_bytecode_for_fixed_shape_with_options(child, lift_code, lift, options, &lift_shape);
+    let node_code = if statement {
+        compile_terminal_statement_node_bytecode_for_fixed_shape_with_options(child, lift_code, lift, options, &lift_shape)
+    } else {
+        compile_terminal_binary_node_bytecode_for_fixed_shape_with_options(child, lift_code, lift, options, &lift_shape)
+    };
     // ponytail: assumes the minimal dimension; a node whose stack outgrows it needs
     // terminal_c1_fixed_programs_for_dimension with the node's own dimension.
     let fixed = terminal_c1_fixed_programs(child, lift_code, &node_code, node).unwrap();
@@ -188,13 +193,20 @@ fn terminal(
     export::calldata([child, lift_code, &node_code], node, &preprocessing, &root, &verified, &config)
 }
 
-/// A zERC20 withdrawal from a deposit to the calldata of the Solidity verifier: two deposits, a
-/// transfer that withdraws and keeps change, the history of the chain, an exit that hands the
-/// withdrawal to the contract, its lift and the terminal node. `shape` is the log size of a
-/// step's memory, then of its tables. Returns the calldata and what the proof's
-/// `applicationRoot` is the hash of: the exit's statement, twice.
-pub fn zerc20_exit(profiles: &Profiles, shape: &[usize], log: &dyn Fn(&str)) -> (Vec<u8>, [F; 8]) {
+/// A zERC20 withdrawal from the deposits to the calldata of the Solidity verifier: two deposits,
+/// a transfer that spends both, withdraws and keeps change, the history of the chain, an exit
+/// that hands the withdrawal to the contract, its lift and the terminal node. `shape` is the log
+/// size of a step's memory, then of its tables. Returns the calldata, and what happened on
+/// chain for the contract's test to replay, as ABI words: the deposits' values and notes, the
+/// transfer's nullifiers and `out_root`, what it withdraws, and the chain after the three.
+pub fn zerc20_exit(profiles: &Profiles, shape: &[usize], log: &dyn Fn(&str)) -> (Vec<u8>, Vec<u8>) {
     use rec_aggregation::zerc20::*;
+    // the hashes of the one-time keys of verifier/test/Zerc20.t.sol (its `testKeys` logs them)
+    const KEYS: [&str; 2] = [
+        "7045a6e1f64586d0206203b1d4fb0c3266af4e2e496233acf0cb653ee451b5bf",
+        "bf3dfa1f604f5e1f031e2412cadadc01333d0bb99f0d3146345b15103813b6ed",
+    ];
+    let keys = KEYS.map(|key| -> Bytes32 { std::array::from_fn(|i| u8::from_str_radix(&key[2 * i..2 * i + 2], 16).unwrap()) });
     let shape = RecursiveChildShape { log_memory: shape[0], table_log_heights: shape[1..].try_into().unwrap() };
     let t = now();
     let program = StepProgram::compile(profiles.direct, profiles.verifier_options, shape, 2, "zerc20", &CONSTANTS);
@@ -206,41 +218,51 @@ pub fn zerc20_exit(profiles: &Profiles, shape: &[usize], log: &dyn Fn(&str)) -> 
     let digest = |seed: usize| -> Digest { std::array::from_fn(|i| F::from_usize(1000 * seed + i)) };
 
     let mut history = History::default();
-    let inputs: Vec<Spent> = [(60, 1), (52, 2)]
-        .map(|(value, seed)| {
-            let (secret, nullifier, salt) = (digest(seed), digest(10 + seed), digest(20 + seed));
-            let index = history.push(Note { to: address(&secret, &nullifier), value, salt }.deposit());
-            (secret, nullifier, value, salt, index)
-        })
-        .map(|(secret, nullifier, value, salt, index)| Spent {
-            secret,
-            nullifier,
-            value,
-            salt,
-            event: history.event(index),
-            made_by: None,
-        })
-        .to_vec();
+    let values = [60, 52];
+    let notes = [0, 1].map(|i| Note { to: address(&digest(i), &nullifier(&keys[i])), value: values[i], salt: digest(20 + i) });
+    let inputs = [0, 1].map(|i| {
+        let index = history.push(notes[i].deposit());
+        (i, index)
+    });
+    let inputs = inputs.map(|(i, index)| Spent {
+        secret: digest(i),
+        nullifier: nullifier(&keys[i]),
+        value: values[i],
+        salt: digest(20 + i),
+        event: history.event(index),
+        made_by: None,
+    });
     let change = [Note { to: address(&digest(3), &digest(13)), value: 12, salt: digest(23) }];
     let root = history.root();
     let t = now();
     let transfer =
         prove_step(&program, &Step { root, previous: None, inputs: &inputs, last: Some((&change, 100)) }).unwrap();
     step("transfer (2 deposits in, 1 note out, 100 withdrawn)", t, &transfer.proof);
+    let index = history.push(Event::Spend { nullifiers: keys.to_vec(), out_root: out_root(&change) });
 
     let t = now();
-    let proved = prove_history(&program, &history, None, history.count()).unwrap();
-    step("history (2 events)", t, &proved.proof);
+    let mut proved = prove_history(&program, &history, None, 2).unwrap();
+    step("history (2 links)", t, &proved.proof);
+    for link in 3..=history.n_links() {
+        let t = now();
+        proved = prove_history(&program, &history, Some(&proved), link).unwrap();
+        step("history (the previous step and 1 link)", t, &proved.proof);
+    }
     let withdrawal = Withdrawal {
         proof: transfer.proof,
         root,
         nullifiers: transfer.nullifiers,
         out_root: out_root(&change),
         withdrawn: 100,
+        index,
     };
     let t = now();
-    let exit = prove_exit(&program, &history, &proved, None, &[withdrawal]).unwrap();
-    step("exit (the history and 1 withdrawal)", t, &exit.proof);
+    let exit = prove_exit(&program, &history, &proved, None, &withdrawal).unwrap();
+    step("exit (the history and the transfer)", t, &exit.proof);
+    let t = now();
+    let exit = prove_fold(&program, &proved, &exit, true).unwrap();
+    step("exit (the last fold)", t, &exit.proof);
+    assert_eq!(exit.proof.statement, packed(&pay(&history.chain(), index, 100)));
 
     let lift_code = program.compile_lift(profiles.verifier_options);
     let t = now();
@@ -255,8 +277,20 @@ pub fn zerc20_exit(profiles: &Profiles, shape: &[usize], log: &dyn Fn(&str)) -> 
     )
     .unwrap();
     report("lift", &lift_code, &lifted.proof, &verified.raw_proof, seconds, &profiles.lift, log);
-    let calldata = terminal(&program.bytecode, &lift_code, &lifted, &verified.raw_proof, profiles, log);
-    (calldata, exit.proof.statement)
+    let calldata = terminal(&program.bytecode, &lift_code, &lifted, &verified.raw_proof, profiles, true, log);
+    let word = |value: u64| [&[0; 24][..], &value.to_be_bytes()].concat();
+    let scenario = [
+        word(values[0]),
+        word(values[1]),
+        bytes(&notes[0].hash()).to_vec(),
+        bytes(&notes[1].hash()).to_vec(),
+        keys[0].to_vec(),
+        keys[1].to_vec(),
+        bytes(&out_root(&change)).to_vec(),
+        word(100),
+        history.chain().to_vec(),
+    ];
+    (calldata, scenario.concat())
 }
 
 /// Proves steps of a chain of masked proofs of one program (`rec_aggregation::StepProgram`)

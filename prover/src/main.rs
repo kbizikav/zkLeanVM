@@ -2,10 +2,10 @@
 //!        xmss-terminal wrap <application proof> <profiles.json> [verifier project dir]
 //!        xmss-terminal zerc20 <step shape, as 20,19,18,15> <profiles.json> [verifier project dir]
 //! With a verifier project directory, also writes the calldata there, for its tests.
-//! `zerc20` proves a zERC20 withdrawal from the deposits to the terminal node.
+//! `zerc20` proves a zERC20 withdrawal from the deposits to the terminal node, and also writes
+//! what happened on chain, for the contract's test to replay.
 //! `wrap` takes the application layer's proof from a file (`prove_application` of the wasm
 //! build writes one) and proves the other layers.
-use backend::PrimeField32;
 use xmss_terminal::{Profiles, demo_signatures, prove, wrap, zerc20_exit};
 
 fn run() {
@@ -21,14 +21,12 @@ fn run() {
     lean_multisig::setup_prover_without_arena();
     let log = |line: &str| println!("{line}");
     let mut name = "xmss_terminal";
-    let mut application_root = vec![];
+    let mut scenario = vec![];
     let calldata = if zerc20 {
         name = "zerc20_exit";
         let shape: Vec<usize> = args[1].split(',').map(|part| part.parse().unwrap()).collect();
-        let (calldata, statement) = zerc20_exit(&profiles, &shape, &log);
-        // what the proof's applicationRoot must be, for the verifier's test
-        let root = rec_aggregation::binary_application_root(&statement, &statement);
-        application_root = root.iter().flat_map(|value| [vec![0; 28], value.as_canonical_u32().to_be_bytes().to_vec()].concat()).collect();
+        let calldata;
+        (calldata, scenario) = zerc20_exit(&profiles, &shape, &log);
         calldata
     } else if wrapping {
         // The proof is someone else's: refuse it in words, not with a panic.
@@ -48,8 +46,9 @@ fn run() {
         let data = format!("{verifier}/testdata/{name}");
         std::fs::create_dir_all(&data).unwrap();
         std::fs::write(format!("{data}/calldata.bin"), &calldata).unwrap();
-        if !application_root.is_empty() {
-            std::fs::write(format!("{data}/application_root.abi"), &application_root).unwrap();
+        if !scenario.is_empty() {
+            // what happened on chain, for the contract's test to replay
+            std::fs::write(format!("{data}/scenario.abi"), &scenario).unwrap();
         }
         println!("wrote {} bytes of calldata", calldata.len());
     }

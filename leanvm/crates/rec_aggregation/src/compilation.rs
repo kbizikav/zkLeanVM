@@ -959,6 +959,11 @@ pub(crate) fn compile_recursive_entry_for_dimension(
         "NODE_INFO_PUBLIC_OUTPUT_PLACEHOLDER".to_string(),
         "slice_hash(node_info, NODE_INFO_NUM_CHUNKS, pub_mem)".to_string(),
     );
+    replacements.insert(
+        "APPLICATION_ROOT_PLACEHOLDER".to_string(),
+        "slice_hash_ret(application_preimage, 3)".to_string(),
+    );
+    replacements.insert("APPLICATION_STATEMENT_FUNCTION_PLACEHOLDER".to_string(), String::new());
     replacements.extend(extra_replacements);
     compile_program_with_flags(
         &ProgramSource::Embedded {

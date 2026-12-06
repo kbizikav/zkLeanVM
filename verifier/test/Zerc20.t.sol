@@ -1,0 +1,150 @@
+// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.28;
+
+import { Test, console2 } from "forge-std/Test.sol";
+import { Zerc20, IERC20 } from "../src/zerc20/Zerc20.sol";
+import {
+    LeanVmGroupedTerminalVerifier as Verifier
+} from "../src/leanvm/LeanVmGroupedTerminalVerifier.sol";
+import { LeanVmConstraints } from "../src/leanvm/LeanVmConstraints.sol";
+import { LeanVmExecutionClaims } from "../src/leanvm/LeanVmExecutionClaims.sol";
+import { LeanVmWhirRounds } from "../src/leanvm/LeanVmWhirRounds.sol";
+import { WotsSigner } from "./Wots.t.sol";
+
+contract Token is IERC20 {
+    mapping(address => uint256) public balanceOf;
+
+    constructor() {
+        balanceOf[msg.sender] = 1000;
+    }
+
+    function transfer(address to, uint256 value) external returns (bool) {
+        return transferFrom(msg.sender, to, value);
+    }
+
+    function transferFrom(address from, address to, uint256 value) public returns (bool) {
+        balanceOf[from] -= value;
+        balanceOf[to] += value;
+        return true;
+    }
+}
+
+/// zERC20 on chain against a proof made off chain (`xmss-terminal zerc20` of prover/ wrote
+/// testdata/zerc20_exit): two deposits, a transfer that spends both and withdraws, and the
+/// payout that the proof of an exit allows. The contract hashes with SHA-256 and Keccak only.
+/// The gas logged for a call of the contract is a transaction's: forge counts the 21,000 and
+/// the calldata of a call a test makes.
+contract Zerc20Test is Test {
+    string private constant DATA = "testdata/zerc20_exit/";
+    address private constant RECIPIENT = address(0xbeef);
+
+    /// What the prover proved about: the deposits, the transfer, and the chain after them.
+    struct Scenario {
+        uint64[2] values;
+        bytes32[2] notes;
+        bytes32[2] nullifiers;
+        bytes32 outRoot;
+        uint64 withdrawn;
+        bytes32 chain;
+    }
+
+    function decode(bytes calldata data)
+        external
+        pure
+        returns (Verifier.Program memory, Verifier.Proof memory)
+    {
+        return abi.decode(data[4:], (Verifier.Program, Verifier.Proof));
+    }
+
+    function secret(uint256 i) private pure returns (bytes32) {
+        return keccak256(abi.encode("zerc20 test key", i));
+    }
+
+    /// The nullifiers the prover is given (prover/src/lib.rs, `zerc20_exit`): the keys of this test.
+    function testKeys() external pure {
+        console2.logBytes32(WotsSigner.key(secret(0), 3, 43));
+        console2.logBytes32(WotsSigner.key(secret(1), 3, 43));
+    }
+
+    function testDepositSpendClaim() external {
+        Scenario memory scenario =
+            abi.decode(vm.readFileBinary(string.concat(DATA, "scenario.abi")), (Scenario));
+        bytes memory data = vm.readFileBinary(string.concat(DATA, "calldata.bin"));
+        (Verifier.Program memory program, Verifier.Proof memory proof) = this.decode(data);
+        Verifier verifier = new Verifier(
+            new LeanVmExecutionClaims(new LeanVmConstraints()), new LeanVmWhirRounds()
+        );
+        Token token = new Token();
+        Zerc20 zerc20 = new Zerc20(token, verifier, keccak256(abi.encode(program)));
+        console2.log("zERC20 exit programId");
+        console2.logBytes32(zerc20.PROGRAM_ID());
+
+        uint256 gas = gasleft();
+        zerc20.deposit(scenario.values[0], scenario.notes[0]);
+        console2.log("gas of the first deposit", gas - gasleft());
+        gas = gasleft();
+        zerc20.deposit(scenario.values[1], scenario.notes[1]);
+        console2.log("gas of a deposit", gas - gasleft());
+        assertEq(token.balanceOf(address(zerc20)), 112);
+
+        // the transfer: each note's key signs it
+        bytes32[] memory nullifiers = new bytes32[](2);
+        for (uint256 i; i < 2; ++i) {
+            nullifiers[i] = WotsSigner.key(secret(i), 3, 43);
+            assertEq(
+                nullifiers[i],
+                scenario.nullifiers[i],
+                "the prover's nullifiers are not this test's keys"
+            );
+        }
+        bytes32 message = keccak256(
+            abi.encode(
+                block.chainid, address(zerc20), nullifiers, scenario.outRoot, RECIPIENT, bytes32(0)
+            )
+        );
+        bytes[] memory signatures = new bytes[](2);
+        for (uint256 i; i < 2; ++i) {
+            signatures[i] = WotsSigner.sign(secret(i), message, 3, 43, 207);
+        }
+        bytes memory forged = signatures[1];
+        signatures[1] = signatures[0];
+        vm.expectRevert(bytes("SIGNATURE"));
+        zerc20.spend(nullifiers, scenario.outRoot, RECIPIENT, bytes32(0), signatures);
+        signatures[1] = forged;
+        // another recipient is another message
+        vm.expectRevert();
+        zerc20.spend(nullifiers, scenario.outRoot, address(this), bytes32(0), signatures);
+        gas = gasleft();
+        zerc20.spend(nullifiers, scenario.outRoot, RECIPIENT, bytes32(0), signatures);
+        console2.log("gas of a transfer of 2 notes", gas - gasleft());
+        assertEq(zerc20.chain(), scenario.chain, "the chain the proof is about");
+        vm.expectRevert(bytes("SPENT"));
+        zerc20.spend(nullifiers, scenario.outRoot, RECIPIENT, bytes32(0), signatures);
+
+        // the payout: the transfer is event 2, under the chain after 3 events
+        Zerc20.Payment[] memory payments = new Zerc20.Payment[](1);
+        payments[0] = Zerc20.Payment(2, scenario.withdrawn + 1);
+        vm.expectRevert(bytes("STATEMENT"));
+        zerc20.claim(3, payments, program, proof);
+        payments[0].value = scenario.withdrawn;
+        vm.expectRevert(bytes("STATEMENT"));
+        zerc20.claim(2, payments, program, proof);
+        proof.rootValue ^= 1;
+        vm.expectRevert();
+        zerc20.claim(3, payments, program, proof);
+        proof.rootValue ^= 1;
+        gas = gasleft();
+        (bool verified,) = address(verifier).staticcall(data);
+        console2.log("gas of the proof's check alone, execution only", gas - gasleft());
+        assertTrue(verified);
+        bytes memory call = abi.encodeCall(zerc20.claim, (3, payments, program, proof));
+        gas = gasleft();
+        (bool ok,) = address(zerc20).call(call);
+        console2.log("gas of a payout", gas - gasleft());
+        assertTrue(ok);
+        console2.log("calldata bytes of the proof", data.length);
+        assertEq(token.balanceOf(RECIPIENT), scenario.withdrawn);
+        vm.expectRevert(bytes("PAID"));
+        zerc20.claim(3, payments, program, proof);
+    }
+}

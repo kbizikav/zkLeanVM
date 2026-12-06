@@ -24,6 +24,8 @@ LIFTED_APPLICATION_DIGEST_OFFSET = LIFTED_APPLICATION_DIGEST_OFFSET_PLACEHOLDER
 
 NODE_INFO_ADDRESS_FUNCTION_PLACEHOLDER
 
+APPLICATION_STATEMENT_FUNCTION_PLACEHOLDER
+
 
 def main():
     pub_mem = 0
@@ -89,7 +91,7 @@ def main():
         lifted_infos[1] + LIFTED_APPLICATION_DIGEST_OFFSET,
         application_preimage + 2 * DIGEST_LEN,
     )
-    computed_root = slice_hash_ret(application_preimage, 3)
+    computed_root = APPLICATION_ROOT_PLACEHOLDER
     copy_8(computed_root, node_info + APPLICATION_ROOT_OFFSET)
 
     NODE_INFO_PUBLIC_OUTPUT_PLACEHOLDER

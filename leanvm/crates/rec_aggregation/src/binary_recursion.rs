@@ -856,6 +856,20 @@ pub fn compile_terminal_binary_node_bytecode_for_fixed_shape_with_options(
     )
 }
 
+/// A terminal node whose `application_root` is what its two lifted proofs state, which must be
+/// the same (one proof, twice), in place of the hash of the two: for a statement that whoever
+/// checks the node computes without a hash of this field.
+pub fn compile_terminal_statement_node_bytecode_for_fixed_shape_with_options(
+    child_bytecode: &Bytecode,
+    lifted_child_bytecode: &Bytecode,
+    lift_profile: &WhirExecutionProfile,
+    options: &RecursiveVerifierOptions,
+    child_shape: &RecursiveChildShape,
+) -> Bytecode {
+    let shape = Some(child_shape);
+    compile_binary_node(child_bytecode, lifted_child_bytecode, lift_profile, options, None, shape, true, true)
+}
+
 fn compile_binary_node_with_dimension(
     child_bytecode: &Bytecode,
     lifted_child_bytecode: &Bytecode,
@@ -864,6 +878,29 @@ fn compile_binary_node_with_dimension(
     child_num_variables: Option<usize>,
     child_shape: Option<&RecursiveChildShape>,
     terminal_public_memory: bool,
+) -> Bytecode {
+    compile_binary_node(
+        child_bytecode,
+        lifted_child_bytecode,
+        lift_profile,
+        options,
+        child_num_variables,
+        child_shape,
+        terminal_public_memory,
+        false,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn compile_binary_node(
+    child_bytecode: &Bytecode,
+    lifted_child_bytecode: &Bytecode,
+    lift_profile: &WhirExecutionProfile,
+    options: &RecursiveVerifierOptions,
+    child_num_variables: Option<usize>,
+    child_shape: Option<&RecursiveChildShape>,
+    terminal_public_memory: bool,
+    statement_root: bool,
 ) -> Bytecode {
     assert!(
         child_num_variables.is_none() || child_shape.is_none(),
@@ -884,6 +921,25 @@ fn compile_binary_node_with_dimension(
         "LIFTED_APPLICATION_DIGEST_OFFSET_PLACEHOLDER".to_string(),
         lifted_layout.application_digest_offset.to_string(),
     );
+    if statement_root {
+        let statement = |child: usize| format!("lifted_infos[{child}] + LIFTED_APPLICATION_DIGEST_OFFSET");
+        replacements.insert(
+            "APPLICATION_ROOT_PLACEHOLDER".to_string(),
+            format!("lifted_statement({}, {})", statement(0), statement(1)),
+        );
+        // The host hands the statement over, and tells by this hint that a node is compiled so:
+        // the function is in the program only then.
+        let function = [
+            "def lifted_statement(left, right):",
+            "    statement = Array(DIGEST_LEN)",
+            "    hint_witness(\"application_statement\", statement)",
+            "    copy_8(left, statement)",
+            "    copy_8(right, statement)",
+            "    return statement",
+            "",
+        ];
+        replacements.insert("APPLICATION_STATEMENT_FUNCTION_PLACEHOLDER".to_string(), function.join("\n"));
+    }
     if terminal_public_memory {
         assert_eq!(
             NodeInfoLayout::for_children(child_bytecode, lifted_child_bytecode).size,
@@ -1130,10 +1186,13 @@ fn prepare_binary_node_with_public_memory_mode(
         &original_claims,
         original_bytecode_reduction_cap(child_bytecode),
     );
-    let application_root = binary_application_root(
-        &children[0].info.application_digest,
-        &children[1].info.application_digest,
-    );
+    // a node compiled to pass on the statement of its children reads it (binary_node.py)
+    let statement_root = node_bytecode.has_hint("application_statement");
+    let application_root = if statement_root {
+        children[0].info.application_digest
+    } else {
+        binary_application_root(&children[0].info.application_digest, &children[1].info.application_digest)
+    };
     let info = BinaryNodeInfo {
         original_bytecode_claim: original_reduction.final_claim.clone(),
         application_root,
@@ -1154,6 +1213,13 @@ fn prepare_binary_node_with_public_memory_mode(
         "original_bytecode_sumcheck_proof",
         arena_vec![ArenaVec::from_slice(&original_reduction.sumcheck_transcript)],
     );
+    if statement_root {
+        hints.insert(
+            node_bytecode,
+            "application_statement",
+            arena_vec![ArenaVec::from_slice(&info.application_root)],
+        );
+    }
     hints.insert(node_bytecode, "node_info", arena_vec![ArenaVec::from_slice(&info_data)]);
     hints.insert(
         node_bytecode,

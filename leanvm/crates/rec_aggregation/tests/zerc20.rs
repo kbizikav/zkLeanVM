@@ -1,8 +1,9 @@
 // zERC20 (zkdsl_implem/zerc20.py). Transfers with any number of inputs and outputs: three
 // deposits, a transfer that spends them in two steps and makes three notes, a transfer that
 // spends those three in two steps, withdraws and keeps change, and one that withdraws the
-// change. Then the history of the chain, an exit that hands the two withdrawals to the
-// contract, and its lift. Along the way, steps the rules must refuse.
+// change. Then the history of the chain, link by link as the contract hashes it (SHA-256), an
+// exit that hands the two withdrawals to the contract, and its lift. Along the way, steps the
+// rules must refuse.
 // The environment sets SHAPE (log memory, then the table log heights, default "20,19,18,15").
 //   cargo test --release -p rec_aggregation --test zerc20 -- --nocapture
 use backend::PrimeCharacteristicRing;
@@ -15,6 +16,22 @@ use rec_aggregation::{
 
 fn digest(seed: usize) -> Digest {
     std::array::from_fn(|i| F::from_usize(1000 * seed + i))
+}
+
+/// A nullifier as the chain holds it (there, the hash of a key), and as proofs do.
+fn key(seed: usize) -> Bytes32 {
+    std::array::from_fn(|i| (seed + 7 * i) as u8)
+}
+
+fn held(seed: usize) -> Digest {
+    nullifier(&key(seed))
+}
+
+fn deposit(seed: usize) -> Event {
+    Event::Deposit {
+        value: 1,
+        note: digest(seed),
+    }
 }
 
 #[test]
@@ -70,7 +87,7 @@ fn transfers_spend_and_make_any_number_of_notes() {
                 .into_iter()
                 .enumerate()
                 .map(|(i, value)| {
-                    let (secret, nullifier, salt) = (digest(10 + i), digest(20 + i), digest(30 + i));
+                    let (secret, nullifier, salt) = (digest(10 + i), held(20 + i), digest(30 + i));
                     let note = Note {
                         to: address(&secret, &nullifier),
                         value,
@@ -92,9 +109,7 @@ fn transfers_spend_and_make_any_number_of_notes() {
                 .collect();
 
             // She sends them to Bob as three notes, in two steps.
-            let bob: Vec<_> = (0..3)
-                .map(|i| (digest(40 + i), digest(50 + i), digest(60 + i)))
-                .collect();
+            let bob: Vec<_> = (0..3).map(|i| (digest(40 + i), held(50 + i), digest(60 + i))).collect();
             let values = [10, 2, 100];
             let outputs: Vec<Note> = bob
                 .iter()
@@ -132,8 +147,11 @@ fn transfers_spend_and_make_any_number_of_notes() {
                 transfer_statement(&root, &nullifiers, &out_root(&outputs), 0)
             );
             program.verify(&sent.proof).unwrap();
-            let transfer = history.push(spend(&nullifiers, &out_root(&outputs)));
-            history.push(digest(99)); // the chain moves on
+            let transfer = history.push(Event::Spend {
+                nullifiers: (20..23).map(key).collect(),
+                out_root: out_root(&outputs),
+            });
+            history.push(deposit(99)); // the chain moves on
 
             // Bob spends the three notes: each needs the proof of Alice's transfer.
             let bob: Vec<Spent> = bob
@@ -158,7 +176,7 @@ fn transfers_spend_and_make_any_number_of_notes() {
                 .collect();
             let root = history.root();
             let change = [Note {
-                to: address(&digest(70), &digest(72)),
+                to: address(&digest(70), &held(72)),
                 value: 12,
                 salt: digest(71),
             }];
@@ -192,10 +210,13 @@ fn transfers_spend_and_make_any_number_of_notes() {
             // What the rule refuses fails before any proving.
             let refused = |what: &str, step: &Step<'_>| assert!(prove_step(&program, step).is_err(), "{what}");
             // The change of the withdrawal is a note like any other.
-            let transfer = history.push(spend(&nullifiers, &out_root(&change)));
+            let transfer = history.push(Event::Spend {
+                nullifiers: (50..53).map(key).collect(),
+                out_root: out_root(&change),
+            });
             let kept = Spent {
                 secret: digest(70),
-                nullifier: digest(72),
+                nullifier: held(72),
                 value: 12,
                 salt: digest(71),
                 event: history.event(transfer),
@@ -217,8 +238,11 @@ fn transfers_spend_and_make_any_number_of_notes() {
                 last: Some((&[], 12)),
             };
             let second = timed("the change of a withdrawal, withdrawn with no output", &step);
-            // The two withdrawals as the contract is handed them, and the chain as of the second.
-            // (A contract would not pay both at once: the second spends what the first made.)
+            // The two withdrawals as the contract is handed them: each is an event of the chain.
+            let second_event = history.push(Event::Spend {
+                nullifiers: vec![key(72)],
+                out_root: out_root(&[]),
+            });
             let withdrawals = [
                 Withdrawal {
                     proof: withdrawn.proof.clone(),
@@ -226,16 +250,18 @@ fn transfers_spend_and_make_any_number_of_notes() {
                     nullifiers,
                     out_root: out_root(&change),
                     withdrawn: 100,
+                    index: transfer,
                 },
                 Withdrawal {
                     proof: second.proof.clone(),
-                    root: history.root(),
+                    root: step.root,
                     nullifiers: second.nullifiers,
                     out_root: out_root(&[]),
                     withdrawn: 12,
+                    index: second_event,
                 },
             ];
-            let count = history.count();
+            let (count, links) = (history.count(), history.n_links());
             refused(
                 "a transfer that withdrew, as if it had not",
                 &Step {
@@ -312,21 +338,21 @@ fn transfers_spend_and_make_any_number_of_notes() {
             // checks a proof, so only this step can refuse the notes it makes.
             let mut fake = History::default();
             let minted = Note {
-                to: address(&digest(80), &digest(81)),
+                to: address(&digest(80), &held(81)),
                 value: 1 << 40,
                 salt: digest(82),
             };
             let index = fake.push(minted.deposit());
             let input = Spent {
                 secret: digest(80),
-                nullifier: digest(81),
+                nullifier: held(81),
                 value: minted.value,
                 salt: minted.salt,
                 event: fake.event(index),
                 made_by: None,
             };
             let loot = [Note {
-                to: address(&digest(83), &digest(84)),
+                to: address(&digest(83), &held(84)),
                 value: minted.value,
                 salt: digest(85),
             }];
@@ -339,11 +365,14 @@ fn transfers_spend_and_make_any_number_of_notes() {
             };
             let proved = timed("a transfer under a made-up root", &step);
             program.verify(&proved.proof).unwrap();
-            fake.push(digest(98));
-            let transfer = history.push(spend(&proved.nullifiers, &out_root(&loot)));
+            fake.push(deposit(98));
+            let transfer = history.push(Event::Spend {
+                nullifiers: vec![key(81)],
+                out_root: out_root(&loot),
+            });
             let stolen = Spent {
                 secret: digest(83),
-                nullifier: digest(84),
+                nullifier: held(84),
                 value: minted.value,
                 salt: digest(85),
                 event: history.event(transfer),
@@ -375,61 +404,74 @@ fn transfers_spend_and_make_any_number_of_notes() {
                 },
             );
 
-            // The history of the chain, proved in two steps (the root-transition proof).
+            // The history of the chain (the root-transition proof): the first step follows two
+            // links, each later one the previous step and one link.
             let show = |what: &str, start: std::time::Instant, proof: &StepProof| {
                 let cycles = proof.proof.metadata.as_ref().map_or(0, |metadata| metadata.cycles);
                 println!("{what}: {cycles} cycles, {:.1} s", start.elapsed().as_secs_f64());
             };
             let start = std::time::Instant::now();
-            let early = prove_history(&program, &history, None, 3).unwrap();
-            show("history: 3 events", start, &early.proof);
-            let start = std::time::Instant::now();
-            let rtp = prove_history(&program, &history, Some(&early), count).unwrap();
-            show("history: previous step + 3 events", start, &rtp.proof);
+            let early = prove_history(&program, &history, None, 2).unwrap();
+            show("history: 2 links", start, &early.proof);
+            let mut rtp = early.clone();
+            for link in 3..=links {
+                let start = std::time::Instant::now();
+                rtp = prove_history(&program, &history, Some(&rtp), link).unwrap();
+                show(&format!("history: previous step + link {link}"), start, &rtp.proof);
+            }
             let then = history.prefix(count);
             assert_eq!(
                 rtp.proof.statement,
-                history_statement(&then.chain(), &then.root(), count)
+                history_statement(&then.chain(), &then.root(), count, &[F::ZERO; 8])
             );
             program.verify(&rtp.proof).unwrap();
 
-            // An exit, in two steps: the first withdrawal is under a root of the past, the
-            // second under the history's.
+            // An exit: the first withdrawal is under a root of the past, the second under a
+            // later one. Each is read, then folded into the digest the contract computes.
             let start = std::time::Instant::now();
-            let first_exit = prove_exit(&program, &history, &rtp, None, &withdrawals[..1]).unwrap();
-            show("exit: history + 1 withdrawal", start, &first_exit.proof);
+            let first_exit = prove_exit(&program, &history, &rtp, None, &withdrawals[0]).unwrap();
+            show("exit: history + a transfer", start, &first_exit.proof);
             let start = std::time::Instant::now();
-            let exit = prove_exit(&program, &history, &rtp, Some(&first_exit), &withdrawals[1..]).unwrap();
-            show("exit: previous step + 1 withdrawal", start, &exit.proof);
-            let paid = withdrawals.iter().fold(digest(0).map(|_| F::ZERO), |paid, withdrawal| {
-                let tx_leaf = spend(&withdrawal.nullifiers, &withdrawal.out_root);
-                pay(&paid, &tx_leaf, withdrawal.withdrawn)
+            let folded = prove_fold(&program, &rtp, &first_exit, false).unwrap();
+            show("exit: fold", start, &folded.proof);
+            let start = std::time::Instant::now();
+            let second_exit = prove_exit(&program, &history, &rtp, Some(&folded), &withdrawals[1]).unwrap();
+            show("exit: previous step + a transfer", start, &second_exit.proof);
+            let start = std::time::Instant::now();
+            let exit = prove_fold(&program, &rtp, &second_exit, true).unwrap();
+            show("exit: last fold", start, &exit.proof);
+            let paid = withdrawals.iter().fold(then.chain(), |digest, withdrawal| {
+                pay(&digest, withdrawal.index, withdrawal.withdrawn)
             });
-            assert_eq!(exit.proof.statement, exit_statement(&then.chain(), &then.root(), &paid));
+            assert_eq!(exit.proof.statement, packed(&paid));
             program.verify(&exit.proof).unwrap();
 
+            let refused = |what: &str, previous: &Exit, withdrawal: &Withdrawal| {
+                assert!(
+                    prove_exit(&program, &history, &rtp, Some(previous), withdrawal).is_err(),
+                    "{what}"
+                );
+            };
             let mut more = withdrawals[1].clone();
             more.withdrawn = 13;
-            assert!(
-                prove_exit(&program, &history, &rtp, Some(&first_exit), &[more]).is_err(),
-                "a withdrawal of more than the transfer withdraws"
-            );
+            refused("a withdrawal of more than the transfer withdraws", &folded, &more);
+            let mut elsewhere = withdrawals[1].clone();
+            elsewhere.index = 0;
+            refused("a transfer that is not the event it is said to be", &folded, &elsewhere);
+            refused("a transfer before the last one is folded", &first_exit, &withdrawals[1]);
             let made_up = Withdrawal {
                 proof: proved.proof.clone(),
                 root: fake_root,
                 nullifiers: proved.nullifiers,
                 out_root: out_root(&loot),
                 withdrawn: 0,
+                index: transfer,
             };
+            refused("a transfer under a root the chain never had", &folded, &made_up);
+            fake.push(deposit(97));
             assert!(
-                prove_exit(&program, &history, &rtp, Some(&first_exit), &[made_up]).is_err(),
-                "a transfer under a root the chain never had"
-            );
-            fake.push(digest(97));
-            fake.push(digest(96));
-            assert!(
-                prove_history(&program, &fake, Some(&early), 4).is_err(),
-                "events after the history of another chain"
+                prove_history(&program, &fake, Some(&early), 3).is_err(),
+                "links after the history of another chain"
             );
 
             // The lift of the exit: what the terminal node reads, and the contract after it.
