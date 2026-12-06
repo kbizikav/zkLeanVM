@@ -66,6 +66,32 @@ contract Zerc20Test is Test {
         console2.logBytes32(WotsSigner.key(secret(1), 3, 43));
     }
 
+    /// What a transfer costs per note it spends: a signature to check and a nullifier to mark.
+    function testSpendPerNote() external {
+        Zerc20 zerc20 = new Zerc20(new Token(), Verifier(address(0)), 0);
+        zerc20.deposit(1, bytes32(uint256(1))); // so that no transfer is the chain's first event
+        uint256 key;
+        for (uint256 notes = 1; notes <= 3; notes += 2) {
+            bytes32[] memory nullifiers = new bytes32[](notes);
+            for (uint256 i; i < notes; ++i) {
+                nullifiers[i] = WotsSigner.key(secret(key + i), 3, 43);
+            }
+            bytes32 message = keccak256(
+                abi.encode(
+                    block.chainid, address(zerc20), nullifiers, bytes32(0), RECIPIENT, bytes32(0)
+                )
+            );
+            bytes[] memory signatures = new bytes[](notes);
+            for (uint256 i; i < notes; ++i) {
+                signatures[i] = WotsSigner.sign(secret(key + i), message, 3, 43, 207);
+            }
+            key += notes;
+            uint256 gas = gasleft();
+            zerc20.spend(nullifiers, bytes32(0), RECIPIENT, bytes32(0), signatures);
+            console2.log("notes", notes, "gas of the transfer", gas - gasleft());
+        }
+    }
+
     function testDepositSpendClaim() external {
         Scenario memory scenario =
             abi.decode(vm.readFileBinary(string.concat(DATA, "scenario.abi")), (Scenario));

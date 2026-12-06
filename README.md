@@ -39,7 +39,7 @@ program:
 Needs [Foundry](https://getfoundry.sh) (`forge`, `anvil`) and Python 3 (standard library only).
 
 ```sh
-cd verifier && forge test          # 51 tests
+cd verifier && forge test          # 52 tests
 tools/verifier-gas/measure.sh      # tests, deployable build, gas of one real transaction
 ```
 
@@ -458,7 +458,7 @@ payout. Gas as transactions (the 21,000 and the calldata included):
 | call | gas |
 |---|---|
 | `deposit` | 73,256 (124,519 for the first) |
-| `spend` of 2 notes, naming a recipient | 189,950 |
+| `spend` of 1 note, naming a recipient | 135,914, and 57,113 more per note (`testSpendPerNote`) |
 | `claim` of 1 payment | 8,078,341, of which the verifier executes 6,446,388 |
 
 The proof is 100,932 bytes of calldata, under the program id `0x2f07…0744` in both of two
