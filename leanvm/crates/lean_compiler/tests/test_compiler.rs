@@ -119,7 +119,10 @@ def main():
     replacements.insert("PLACEHOLDER".to_string(), "1".to_string());
     let bytecode = try_compile_program_with_flags(
         &ProgramSource::Raw(program.to_string()),
-        CompilationFlags { replacements },
+        CompilationFlags {
+        replacements,
+        ..Default::default()
+    },
     )
     .unwrap();
     try_execute_bytecode(&bytecode, &Default::default(), &ExecutionWitness::default(), false).unwrap();

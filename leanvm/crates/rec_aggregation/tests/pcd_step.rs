@@ -42,7 +42,7 @@ fn a_step_reads_masked_proofs_of_its_own_program() {
             };
             let max_children = env("MAX_CHILDREN", "2")[0];
             let start = std::time::Instant::now();
-            let program = StepProgram::compile(profile, options, shape, max_children, "pcd_hash", &[]);
+            let program = StepProgram::compile(profile, options, shape, max_children, "pcd_hash", None, &[]);
             println!(
                 "compiled in {:.1} s: bytecode {} (2^{})",
                 start.elapsed().as_secs_f64(),
@@ -116,6 +116,7 @@ fn a_step_reads_masked_proofs_of_its_own_program() {
                 program.shape.clone(),
                 max_children + 1,
                 "pcd_hash",
+                None,
                 &[],
             );
             assert!(other.prove(&proofs[..1], statement, &hints).is_err());

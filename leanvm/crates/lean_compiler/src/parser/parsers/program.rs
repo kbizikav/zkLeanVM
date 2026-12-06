@@ -58,7 +58,7 @@ impl Parse<Program> for ProgramParser {
                     let raw_path = Path::new(&base_dir).join(&relative_path);
                     let filepath = if let Some(dir) = ctx.embedded_dir {
                         let key = lexical_normalize(&raw_path);
-                        if dir.get_file(Path::new(&key)).is_none() {
+                        if !ctx.flags.modules.contains_key(&key) && dir.get_file(Path::new(&key)).is_none() {
                             return Err(SemanticError::new(format!(
                                 "Cannot resolve embedded import '{}' (resolved to '{}')",
                                 relative_path, key
@@ -120,7 +120,10 @@ impl Parse<Program> for ProgramParser {
                         } else {
                             ProgramSource::Filepath(filepath.clone())
                         };
-                        ctx.current_source_code = import_source.get_content(&ctx.flags)?;
+                        ctx.current_source_code = match ctx.flags.modules.get(&filepath) {
+                            Some(given) => crate::apply_replacements(given, &ctx.flags.replacements),
+                            None => import_source.get_content(&ctx.flags)?,
+                        };
                         let subprogram = parse_program_helper(ctx)?;
                         ctx.import_stack.pop();
                         for (name, function) in subprogram.functions {

@@ -39,7 +39,7 @@ program:
 Needs [Foundry](https://getfoundry.sh) (`forge`, `anvil`) and Python 3 (standard library only).
 
 ```sh
-cd verifier && forge test          # 54 tests
+cd verifier && forge test          # 46 tests
 tools/verifier-gas/measure.sh      # tests, deployable build, gas of one real transaction
 ```
 
@@ -112,7 +112,6 @@ node run-node.mjs 4 profiles/demo_90_n3.json 8 [dir]  # the wasm prover on 8 thr
 node web/gpu-grind.test.mjs                           # grinding protocol, on a CPU copy of the shader
 node web/send.test.mjs                                # transaction signing, against a local anvil
 node web/serve.mjs                                    # the demo page and its prover, http://127.0.0.1:8080/web/
-                                                      # and the zERC20 wallet's proofs, /web/zerc20.html
 ```
 
 The page (`web/`) gets a proof and sends the program and the proof to `TerminalDemo.submit` on
@@ -299,7 +298,7 @@ What a step states, given what its children state, is the rule of an application
 module named at `compile`, which reads hints the host passes to `prove`. `pcd_hash.py` is a
 stand-in (the hash of the children's statements and of 8 local values); `tests/pcd_step.rs`
 proves with it a base step, a step over one proof and a step over `max_children`, and checks
-what the receiver and the guest refuse. `zerc20.py` is the application below.
+what the receiver and the guest refuse. An application's rule may be given as source (below).
 
 Steps at 100 bits, natively on 14 cores; the time includes checking the children and the
 result, the proof is counted at 31 bits per field element, the peak is that of the whole test:
@@ -322,219 +321,40 @@ serialized. **Two of five such runs on 8 threads died in the first step** ("memo
 of bounds" in a pool worker padding a table); four of four on 2 threads and six of six runs of
 the application layer did not. The cause is not found.
 
-### zERC20: transfers of any size, the history of the chain, and a contract that pays out
+### A step's proof to a contract, and rules kept elsewhere
 
-`zkdsl_implem/zerc20.py` (host side `rec_aggregation::zerc20`) is zERC20 v3 as the rule of a
-step, and `verifier/src/zerc20/Zerc20.sol` is its contract. The contract computes no Poseidon:
-it hashes with SHA-256 what proofs hash again, and with Keccak what only it hashes. One
-program has four kinds of step, so that each kind reads proofs of the others:
+What an application needs beyond the step itself:
 
-- **A transfer** (the validity proof) is a chain of steps. Each spends some notes and states
-  what the chain has spent so far (the chained nullifiers and the sum, under one tree root);
-  the last one also makes the outputs and states the transfer:
-  `(root, nullifiers, out_root, withdrawn)`. A note that a deposit made costs hashes; one that
-  a transfer made costs reading that transfer's proof, a child of the step. With two children
-  a step, the first step spends two such notes and each later one one more. Every step has
-  one shape, so the published proof does not say how many steps there were (the nullifiers on
-  chain say how many notes).
-- **The history** (the root-transition proof) follows the chain the contract keeps, link by
-  link, and appends each event to the tree. A link is
-  `chain' = SHA-256(chain | kind | data)`: a deposit (`value | commitment`), a nullifier of a
-  transfer, or a transfer's last nullifier with its `out_root`. `zkdsl_implem/sha256.py` is
-  SHA-256 in the guest: a block is 126,467 cycles (and as many memory cells), a link two
-  blocks, so a step follows one link after reading the previous step. It states
-  `(chain, root, number of events, nullifiers of a transfer still to end)`. Anyone extends it
-  from its last proof.
-- **An exit** hands withdrawals to the contract. A step of it reads the history, or the exit
-  so far, then a transfer under that root or one of its past, finds the transfer's event in
-  the tree and leaves `(event index, withdrawn)` as an item; **a fold** step takes the item
-  into a digest, `digest' = SHA-256(digest | index | withdrawn)` from `digest = chain`. The last
-  fold states the digest itself (30 bits of each of its 8 words to a field element). A batch
-  of withdrawals is a longer chain; the proof and what checks it stay the same.
-
-The last fold's proof goes to the contract as XMSS aggregation does: `StepProgram::lift`
-(`zkdsl_implem/lift_step.py`) lifts it, the terminal node reads the lift, and
-`LeanVmGroupedTerminalVerifier.verify(program, proof)` checks the node. The lift passes on the
-step's statement, and reduces the claim the chain carries of the step program with the one the
-last proof leaves, so that the terminal node's check of the programs covers the whole chain.
-For this the terminal node has a second mode
-(`compile_terminal_statement_node_bytecode_for_fixed_shape_with_options`): its
-`applicationRoot` is what its two lifted proofs state (one proof, twice), as it is, where XMSS
-aggregation has the Poseidon hash of the two. The contract then compares `applicationRoot`
-with the digest it computes itself.
-
-The contract (`Zerc20.sol`):
-
-- `deposit(value, commitment)` takes the token and adds a link. The commitment,
-  `H(TAG_COMMIT, to, salt)`, says who may spend the note and not its value: the note is of
-  whatever was deposited, so no deposit is lost to a commitment of another amount.
-- `spend(nullifiers, outRoot, recipient, data, signatures)` checks no proof. A nullifier is
-  a key (below), and each key signs the transfer; the contract marks the
-  nullifiers used and adds the links. If the transfer withdraws, `recipient` is who is paid.
-- `spendPaid(nullifiers, outRoot, payTo, payValue, deadline, data, signatures)` is a transfer
-  that whoever sends it pays for: until `deadline` it lands as the sender pays `payValue` of
-  the token to `payTo`, or not at all (below).
-- `claim(anchor, payments, program, proof)` pays out: it computes the digest from a recent
-  chain (one of the last 64) and the `(event index, value)` pairs, checks the proof of an
-  exit for it under the pinned program id, and pays each event's recipient once. Anyone may
-  call it, for any number of transfers; a payment already made is passed over, so that
-  paying one of a batch first does not stop the batch.
-
-**Selling a note to an agent** is a withdrawal that pays at once. The seller proves a
-transfer that makes a note for the agent (and change, if any), hands the agent the proof, the
-note and the signatures, and the agent, having checked them as any receiver does, sends
-`spendPaid`: the transfer lands and the seller is paid in one transaction, from the agent's
-balance. The seller sends no transaction and needs no gas. The agent then holds notes, which
-it spends together, naming itself as the recipient, and claims with one proof:
-`tests/zerc20.rs` spends notes of two transfers in one step. Next to a withdrawal by `spend`
-and `claim`, this costs the agent's spending of the note (57,000 gas and a step of proving)
-and its fee; what it buys is that the seller does not wait for a proof, and it is the agent
-who waits for the batch to fill.
-If the agent does not send it, the offer ends at `deadline` and the seller signs another, to
-another agent or as a plain `spend`: a key signs 16 times. Until the deadline both
-signatures stand, and whichever lands first spends the notes. Whoever sends a sale pays: if
-someone else does in the agent's place, the agent has the note for nothing.
-
-**Signatures** (`Xmss.sol`) are of a Merkle tree of 16 one-time keys, as XMSS is, in
-parameters of this repository's own (not RFC 8391, and not reviewed); the nullifier is the
-hash of the tree's root. A wallet keeps count of the one-time keys a note has signed with,
-also for offers that never landed: one that signs twice lets others forge. A one-time key is
-Winternitz chains with tweaked hashes (as WOTS-TW of SPHINCS+), 16-byte values so that a step
-hashes one word with Keccak, and, in place of checksum chains, digits that must sum to a
-target (the target-sum encoding of eprint 2025/055): the signer tries nonces until they do,
-and a high target leaves the verifier few hashes. `test/Xmss.t.sol` measures the widths of a
-digit over a 128-bit digest, at the highest target a signer reaches in 2^16 tries on average,
-for a one-time key alone, and then what the tree adds:
-
-| digit | chains | keys | signature | execution | calldata | total |
-|---|---|---|---|---|---|---|
-| 2 bits | 64 | 1 | 1,056 B | 19,751 | 16,668 | 36,419 |
-| 3 bits | 43 | 1 | 720 B | 19,351 | 11,316 | 30,667 |
-| 4 bits | 32 | 1 | 544 B | 22,881 | 8,476 | 31,357 |
-| 5 bits (2^12 tries) | 26 | 1 | 448 B | 36,483 | 6,964 | 43,447 |
-| 3 bits | 43 | 4 | 752 B | 19,815 | 11,816 | 31,631 |
-| **3 bits** | 43 | **16** | 784 B | 20,279 | 12,316 | **32,595** |
-| 3 bits | 43 | 64 | 816 B | 20,743 | 12,840 | 33,583 |
-
-The contract uses 3 bits (43 chains, target 207) and 16 keys: a level of the tree is 480 gas.
-Calldata is counted at 16 gas a non-zero byte; where it costs more, 4 bits is the cheaper
-width.
-
-What differs from the minimal spec:
-
-- **A deposit commits to no value** (above). Anyone may then deposit to a commitment they
-  have seen, in front of its owner's transaction or after it, and every copy is a note the
-  owner can open, under one nullifier: the owner spends one of them and the others are lost,
-  to whoever paid for them when the owner picks well. So a wallet spends, of the deposits
-  with its commitment, the one of the highest value. The contract does not refuse copies:
-  that would let a front-runner stop a deposit.
-
-- **Outputs.** `out_root` is the tagged root of a Merkle tree of the notes, of whatever depth
-  holds them (up to 2^13). A receiver keeps the path of their note.
-- **A transfer states the tree's root, not the chain**, and reads no proof of the history:
-  whoever receives a transfer checks the history's proof for that root, and an exit does for the
-  contract. For that the leaf of an event is `H(TAG_LEAF, tx_leaf, the root before the event)`:
-  the tree holds its own past roots, and a step checks that the root a transfer was proved
-  under is one of them. Nothing on chain checks a transfer's proof at a spend, so this is what
-  refuses notes made under a made-up root (`tests/zerc20.rs` tries it). The contract still
-  keeps only the chain.
-- **A withdrawal is a `spend` that names a recipient**, paid later by `claim`: there is no
-  `withdraw` that checks a proof and pays at once. The exit's proof is about the chain that
-  already holds the transfer, so the contract needs only the event's index and the amount,
-  which is what keeps its hashing to SHA-256; and one proof pays any number of transfers of
-  any senders. A withdrawal may make notes (change, a fee) like any transfer. A `spend` whose
-  proof states a withdrawal but which names no recipient pays nothing out.
-- **Hashes.** In proofs, Poseidon over KoalaBear (8 elements, 248 bits) with a tag chunk; on
-  chain, a commitment and an `out_root` are those 8 elements as 4 bytes each, and a nullifier, any
-  32 bytes there, is in proofs the Poseidon compression of its two halves. Amounts are 4 limbs
-  of 16 bits. The chain starts from zero in every deployment.
-
-Not done: encryption and where a transfer's proof is published (`spend` only has the keys
-sign a `data` word for them; a step's proof is 305 KB, more than a transaction holds), and an
-argument for the soundness of a chain of unbounded depth. The lift is not padded to one shape:
-its program id was the same over two runs, but nothing enforces it. The SHA-256 of the guest
-is written plainly (bits, and table lookups for the three-input functions), not tuned.
+- **Its rule may live in another repository.** `StepProgram::compile(.., application,
+  Some(source), ..)` takes the rule's module as source (`CompilationFlags::modules` of the
+  guest compiler); it may import the modules of `zkdsl_implem`. The program is the same as
+  with the module in this repository.
+- **SHA-256 in the guest** (`zkdsl_implem/sha256.py`, natively `rec_aggregation::sha256`), for
+  statements that a contract computes again without Poseidon: a block is 126,467 cycles and
+  as many memory cells (`tests/sha256.rs`). It is written plainly (bits, and table lookups
+  for the three-input functions), not tuned.
+- **The last proof of a chain goes to the Solidity verifier** as XMSS aggregation does:
+  `StepProgram::lift` (`zkdsl_implem/lift_step.py`) lifts it, the terminal node reads the
+  lift, and `LeanVmGroupedTerminalVerifier.verify(program, proof)` checks the node. The lift
+  passes on the step's statement, and reduces the claim the chain carries of the step program
+  with the one the last proof leaves, so that the terminal node's check of the programs
+  covers the whole chain. For this the terminal node has a second mode
+  (`compile_terminal_statement_node_bytecode_for_fixed_shape_with_options`): its
+  `applicationRoot` is what its two lifted proofs state (one proof, twice), as it is, where
+  XMSS aggregation has the Poseidon hash of the two, so a contract compares it with a value it
+  hashes itself. `step_calldata` of `prover/src/lib.rs` does the three: the lift in 7 to 8 s
+  at rate 1/16 and the terminal node in 10 to 20 s at rate 1/64 on 14 cores, 16 to 17 GiB at
+  peak, 102 KB of calldata that the verifier checks in 6.46 million gas of execution.
 
 The terminal node wants the program whose lift it reads to have 2^18 instructions, twice the
-lift's: the step program has 88,000, so it is padded with instructions that never run
-(`BYTECODE_PAD_PLACEHOLDER`, `zerc20::CONSTANTS`).
+lift's: a smaller step program is padded with instructions that never run
+(`BYTECODE_PAD_PLACEHOLDER`). The lift is not padded to one shape: its program id was the same
+over the runs made, but nothing enforces it. There is no argument yet for the soundness of a
+chain of unbounded depth.
 
-`tests/zerc20.rs` at 100 bits, rate 1/2, tree depth 32, shape 2^20 `[19, 18, 15]`, natively on
-14 cores:
-
-| step | cycles | time |
-|---|---|---|
-| transfer: 2 notes of deposits | 2,705 | 2.3 s |
-| transfer: previous step + 1 note of a deposit, 3 outputs | 204,800 | 1.9 s |
-| transfer: 2 notes of a transfer | 408,765 | 1.9 s |
-| transfer: previous step + 1 note of a transfer, 1 output, a withdrawal | 406,816 | 1.9 s |
-| transfer: the change of that withdrawal, withdrawn | 205,422 | 2.2 s |
-| transfer: 2 notes of two transfers, withdrawn | 408,827 | 2.2 s |
-| history: 2 links | 504,963 | 1.9 s |
-| history: previous step + 1 link | 455,303 to 458,342 | 1.6 to 2.3 s |
-| exit: the history + a transfer | 406,268 | 2.3 s |
-| exit: a fold | 329,351 | 1.8 s |
-
-The proof of a step is 305 KB. Reading a child is 200,000 cycles and a table holds 2^19, so
-the history costs a step, about 2 s, per link: per deposit, and per note a transfer spends.
-With Poseidon for the chain a step followed hundreds of events (1,200 cycles each); that is
-what a contract without Poseidon costs. The two-child steps use nearly all of the 2^20 memory
-cells.
-
-```sh
-cd prover
-./target/release/xmss-terminal zerc20 20,19,18,15 profiles/upstream_100_zk.json ../verifier
-(cd ../verifier && forge test --match-contract Zerc20Test -vv)
-```
-
-proves a withdrawal from two deposits to the calldata (a transfer, the history in three steps,
-an exit and its fold, then the lift in 7 to 8 s at rate 1/16, and the terminal node in 10 to
-19 s at rate 1/64; the process peaks at 16 to 17 GiB), writes what happened on chain next to
-it, and has the contract replay it: two deposits, the transfer signed by its two keys, and the
-payout. Gas as transactions (the 21,000 and the calldata included):
-
-| call | gas |
-|---|---|
-| `deposit` | 73,241 (124,504 for the first) |
-| `spend` of 1 note, naming a recipient | 136,872, and 57,039 more per note (`testSpendPerNote`) |
-| `spendPaid` of 1 note, with the test's token | 148,378 |
-| `claim` of 1 payment | 8,114,432, of which the verifier executes 6,460,216 |
-
-The proof is 102,276 bytes of calldata (it varies by a kilobyte or two between runs), under
-the program id `0x6b81…1a6b`.
-
-**In a browser.** What a wallet must run itself is the proof of a transfer, which reads the
-notes' secrets, and the checks of a receiver: the proof of the transfer that made a note, and
-the history's proof for the root that transfer states. `web/zerc20.html` runs those in a tab
-(`zerc20_wallet` in `prover/src/lib.rs`): Alice spends three deposits in two steps and makes
-three notes; Bob checks her proof and the history's; Bob spends the three in two steps, each
-reading her proof, and withdraws with change; that proof is checked. The history's proof is of
-public data and a server's work, like the exit, the lift and the terminal node (the last two
-do not fit wasm32); the tab makes the history's here only to have one to check. At 100 bits,
-rate 1/2:
-
-| | native, 14 cores | wasm in Node, 8 threads | wasm in Chrome 158, 14 threads |
-|---|---|---|---|
-| the step program, compiled once | 2.5 s | 3.9 s | 3.9 s |
-| a transfer's step, no proof read | 1.7 s | 6.0 s | 3.8 s |
-| a transfer's step, 1 proof read | 2.0 s | 5.3 s | 5.6 s |
-| a transfer's step, 2 proofs read | 2.1 to 2.6 s | 6.5 to 7.6 s | 3.9 to 4.8 s |
-| a history step | 2.0 s | 5.4 to 5.9 s | 4.0 to 5.3 s |
-| checking a proof | 0.05 s | 0.08 s | 0.08 s |
-| the whole run (6 proofs, 3 checks) | | 44 to 46 s | 35 s |
-| memory at peak | 3.6 GiB | 2.4 GiB | 2.4 GiB |
-
-```sh
-cd prover
-./target/release/xmss-terminal wallet 20,19,18,15 profiles/upstream_100_zk.json  # native
-node run-node.mjs zerc20 20,19,18,15 profiles/upstream_100_zk.json 8             # wasm
-node web/serve.mjs                                # then http://127.0.0.1:8080/web/zerc20.html
-```
-
-The notes and keys of the page are fixed test values: it has no wallet state, signs nothing
-and talks to no chain. Seven of seven runs in Node on 8 threads and one in headless Chrome
-went through: the crash of the stand-in rule's steps (above) did not show, and is still not
-explained.
+The application these were made for is zERC20 v3 (transfers of notes proved in a browser tab,
+a contract that hashes with SHA-256 and Keccak only): its rule, contract and prover are in the
+repository `zerc20v3`, which builds against this one.
 
 ### Changes to leanVM
 
@@ -554,7 +374,8 @@ explained.
 - `whir`: hiding WHIR (`zk.rs`); `sub_protocols`: masking of the proof before the opening
   (`zk_pads.rs`); `lean_prover`: the profile flags `zk_whir` and `zk_piop`;
   `rec_aggregation`: the guest verifiers of both, chosen when the lift is compiled.
-- `rec_aggregation`: the step of a chain of masked proofs (`pcd_step.py`, `pcd_info.py`, `pcd.rs`), its lift (`lift_step.py`) and two rules for it (`pcd_hash.py`; `zerc20.py`, `zerc20.rs`, with SHA-256 in the guest, `sha256.py`); a terminal node whose application root is its children's statement (`binary_node.py`, off by default: the XMSS program id is unchanged).
+- `rec_aggregation`: the step of a chain of masked proofs (`pcd_step.py`, `pcd_info.py`, `pcd.rs`), its lift (`lift_step.py`) and a stand-in rule for it (`pcd_hash.py`); SHA-256 in the guest (`sha256.py`, `sha256.rs`); a terminal node whose application root is its children's statement (`binary_node.py`, off by default: the XMSS program id is unchanged).
+- `lean_compiler`: `CompilationFlags::modules`, guest modules given as source.
 
 ## Origin and license
 

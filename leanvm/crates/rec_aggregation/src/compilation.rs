@@ -100,7 +100,10 @@ fn compile_main_program(program_log_size: usize, bytecode_zero_eval: F) -> Bytec
         entry: "main.py".to_string(),
         dir: &EMBEDDED_ZK_DSL,
     };
-    compile_program_with_flags(&source, CompilationFlags { replacements })
+    compile_program_with_flags(&source, CompilationFlags {
+        replacements,
+        ..Default::default()
+    })
 }
 
 #[instrument(skip_all)]
@@ -934,6 +937,20 @@ pub(crate) fn compile_recursive_entry_for_dimension(
     options: RecursiveVerifierOptions,
     child_num_variables: Option<usize>,
 ) -> Bytecode {
+    let modules = BTreeMap::new();
+    compile_recursive_entry_with_modules(entry, inner_bytecode, extra_replacements, profile, options, child_num_variables, modules)
+}
+
+/// `modules` are guest modules that are not of `zkdsl_implem`, by file name.
+pub(crate) fn compile_recursive_entry_with_modules(
+    entry: &str,
+    inner_bytecode: &Bytecode,
+    extra_replacements: BTreeMap<String, String>,
+    profile: Option<&WhirExecutionProfile>,
+    options: RecursiveVerifierOptions,
+    child_num_variables: Option<usize>,
+    modules: BTreeMap<String, String>,
+) -> Bytecode {
     assert!(
         matches!(entry, "lift_execution.py" | "pcd_step.py" | "lift_step.py") || profile.is_none_or(|profile| !profile.zk_piop),
         "only the lifts and the step of a chain read a masked proof"
@@ -970,27 +987,41 @@ pub(crate) fn compile_recursive_entry_for_dimension(
             entry: entry.to_string(),
             dir: &EMBEDDED_ZK_DSL,
         },
-        CompilationFlags { replacements },
+        CompilationFlags { replacements, modules },
     )
 }
 
 pub(crate) fn compile_recursive_entry_for_fixed_shape(
     entry: &str,
     inner_bytecode: &Bytecode,
-    mut extra_replacements: BTreeMap<String, String>,
+    extra_replacements: BTreeMap<String, String>,
     profile: &WhirExecutionProfile,
     options: RecursiveVerifierOptions,
     child_shape: &RecursiveChildShape,
 ) -> Bytecode {
+    let modules = BTreeMap::new();
+    compile_recursive_entry_for_fixed_shape_with_modules(entry, inner_bytecode, extra_replacements, profile, options, child_shape, modules)
+}
+
+pub(crate) fn compile_recursive_entry_for_fixed_shape_with_modules(
+    entry: &str,
+    inner_bytecode: &Bytecode,
+    mut extra_replacements: BTreeMap<String, String>,
+    profile: &WhirExecutionProfile,
+    options: RecursiveVerifierOptions,
+    child_shape: &RecursiveChildShape,
+    modules: BTreeMap<String, String>,
+) -> Bytecode {
     let (child_num_variables, fixed_replacements) = child_shape.fixed_replacements(inner_bytecode, profile);
     extra_replacements.extend(fixed_replacements);
-    compile_recursive_entry_for_dimension(
+    compile_recursive_entry_with_modules(
         entry,
         inner_bytecode,
         extra_replacements,
         Some(profile),
         options,
         Some(child_num_variables),
+        modules,
     )
 }
 
@@ -1459,7 +1490,10 @@ def check_dimension(n: Const, observed_n_vars):
 "#
         .to_string(),
     );
-    let bytecode = compile_program_with_flags(&source, CompilationFlags { replacements });
+    let bytecode = compile_program_with_flags(&source, CompilationFlags {
+        replacements,
+        ..Default::default()
+    });
     let mut input = [F::ZERO; PUBLIC_INPUT_LEN];
     input[0] = F::from_usize(18);
     assert!(try_execute_bytecode(&bytecode, &input, &ExecutionWitness::default(), false).is_ok());
@@ -1536,6 +1570,7 @@ def main():
                     "UNIVARIATE_EVAL_HORNER_PLACEHOLDER".to_string(),
                     usize::from(horner).to_string(),
                 )]),
+                ..Default::default()
             };
             let bytecode = compile_program_with_flags(&ProgramSource::Raw(source), flags);
             let mut hints = Hints::default();

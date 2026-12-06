@@ -113,7 +113,7 @@ impl ProgramSource {
     }
 }
 
-fn apply_replacements(source: &str, replacements: &BTreeMap<String, String>) -> String {
+pub(crate) fn apply_replacements(source: &str, replacements: &BTreeMap<String, String>) -> String {
     if replacements.is_empty() {
         return source.to_string();
     }
@@ -143,6 +143,9 @@ fn apply_replacements(source: &str, replacements: &BTreeMap<String, String>) -> 
 pub struct CompilationFlags {
     /// useful for placeholder replacements in source code
     pub replacements: BTreeMap<String, String>,
+    /// Modules given as source, by file name (`rule.py` for `from rule import *`): an import
+    /// from an embedded directory finds them before the directory's own.
+    pub modules: BTreeMap<String, String>,
 }
 
 pub fn try_compile_program_with_flags(

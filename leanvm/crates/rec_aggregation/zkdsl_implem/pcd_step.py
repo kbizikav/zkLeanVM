@@ -11,7 +11,7 @@ from pcd_info import *
 # What a step states, given what its children state, is the application's rule: a module with
 #     step_statement(n_children, child_statements, max_children: Const, statement)
 # which reads the children's statements (max_children digests, zero past n_children) and writes
-# the step's. pcd_hash.py is a stand-in, zerc20.py an application.
+# the step's. pcd_hash.py is a stand-in; an application gives its own (src/pcd.rs).
 STEP_APPLICATION_PLACEHOLDER
 
 MAX_CHILDREN = MAX_CHILDREN_PLACEHOLDER

@@ -55,11 +55,11 @@ fn the_guest_hashes_as_sha256() {
                 two_memory - one_memory
             );
             assert!(hash(b"abd", abc).is_none());
-            // the host's, which says what the guest must get in zerc20
+            // the host's, which says what a guest must get
             let hex = |bytes: [u8; 32]| bytes.iter().map(|byte| format!("{byte:02x}")).collect::<String>();
-            assert_eq!(hex(rec_aggregation::zerc20::sha256(b"abc")), abc);
+            assert_eq!(hex(rec_aggregation::sha256::sha256(b"abc")), abc);
             assert_eq!(
-                hex(rec_aggregation::zerc20::sha256(long)),
+                hex(rec_aggregation::sha256::sha256(long)),
                 "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1"
             );
         })

@@ -139,6 +139,7 @@ fn sweep_flags(loop_iters: usize, n_poseidon: usize, ext_len: usize, bytecode_pa
     ];
     CompilationFlags {
         replacements: BTreeMap::from(knobs.map(|(k, v)| (format!("{k}_PLACEHOLDER"), v.to_string()))),
+        ..Default::default()
     }
 }
 
@@ -410,6 +411,7 @@ def fibonacci_const(a, b, n: Const):
 "#;
     let flags = CompilationFlags {
         replacements: [("FIB_N_PLACEHOLDER".to_string(), n.to_string())].into_iter().collect(),
+        ..Default::default()
     };
     test_zk_vm_helper_with_witness(program_str, &Default::default(), ExecutionWitness::default(), flags);
 }

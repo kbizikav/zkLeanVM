@@ -19,7 +19,10 @@ use crate::binary_recursion::{
     lifted_info_data, recursion_hints, require_valid_claim,
 };
 use crate::bytecode_claims::{flatten_bytecode_claim, reduce_evaluations_for_bytecode_with_cap};
-use crate::compilation::{RecursiveChildShape, RecursiveVerifierOptions, compile_recursive_entry_for_fixed_shape};
+use crate::compilation::{
+    RecursiveChildShape, RecursiveVerifierOptions, compile_recursive_entry_for_fixed_shape,
+    compile_recursive_entry_for_fixed_shape_with_modules,
+};
 use crate::{AggregationError, InnerVerified};
 
 const STEP_INFO_DOMAIN: u32 = 1_346_585_649; // ASCII "PCD1".
@@ -55,8 +58,9 @@ pub struct PreparedStep {
 
 impl StepProgram {
     /// `profile` must mask (`zk_piop`). Every step is padded to `shape`; one that does not fit
-    /// fails to prove. `application` is the module of `zkdsl_implem` with the rule of a step
-    /// (see pcd_step.py), and `constants` are the placeholders it has. One of the step's own,
+    /// fails to prove. `application` is the module with the rule of a step (see pcd_step.py):
+    /// one of `zkdsl_implem`, or, with `source`, a module of the caller's, which may import
+    /// those. `constants` are the placeholders it has. One of the step's own,
     /// `BYTECODE_PAD_PLACEHOLDER`, adds that many instructions that never run: the terminal node
     /// wants the program whose lift it reads to be twice the size of the lift, 2^18 instructions.
     pub fn compile(
@@ -65,6 +69,7 @@ impl StepProgram {
         shape: RecursiveChildShape,
         max_children: usize,
         application: &str,
+        source: Option<&str>,
         constants: &[(&str, usize)],
     ) -> Self {
         let mut replacements: BTreeMap<String, String> = constants
@@ -79,14 +84,19 @@ impl StepProgram {
             "STEP_APPLICATION_PLACEHOLDER".to_string(),
             format!("from {application} import *"),
         );
+        let modules: BTreeMap<String, String> = source
+            .map(|source| (format!("{application}.py"), source.to_string()))
+            .into_iter()
+            .collect();
         let compile = |child: &Bytecode| {
-            compile_recursive_entry_for_fixed_shape(
+            compile_recursive_entry_for_fixed_shape_with_modules(
                 "pcd_step.py",
                 child,
                 replacements.clone(),
                 &profile,
                 options,
                 &shape,
+                modules.clone(),
             )
         };
         // The verifier is compiled for the size of the program whose proofs it reads: its own.

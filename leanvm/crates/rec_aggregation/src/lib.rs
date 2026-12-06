@@ -6,7 +6,7 @@ mod compilation;
 mod error;
 mod multi_message_aggregation;
 mod pcd;
-pub mod zerc20;
+pub mod sha256;
 mod single_message_aggregation;
 
 use backend::{Evaluation, Proof, ProofError, RawProof, poseidon_hash_slice};
