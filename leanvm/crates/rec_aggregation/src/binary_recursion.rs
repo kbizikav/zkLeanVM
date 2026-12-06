@@ -575,7 +575,7 @@ fn binary_node_info_data(
     Ok(data)
 }
 
-fn require_valid_claim(bytecode: &Bytecode, claim: &Evaluation<EF>) -> Result<(), ProofError> {
+pub(crate) fn require_valid_claim(bytecode: &Bytecode, claim: &Evaluation<EF>) -> Result<(), ProofError> {
     if claim.point.len() != bytecode.cumulated_n_vars()
         || claim.value != compute_bytecode_value_at_for(bytecode, &claim.point)
     {
@@ -584,7 +584,7 @@ fn require_valid_claim(bytecode: &Bytecode, claim: &Evaluation<EF>) -> Result<()
     Ok(())
 }
 
-fn recursion_hints(bytecode: &Bytecode, verified: &[InnerVerified], reduction: &ReducedBytecodeClaims) -> Hints {
+pub(crate) fn recursion_hints(bytecode: &Bytecode, verified: &[InnerVerified], reduction: &ReducedBytecodeClaims) -> Hints {
     let mut hints = Hints::default();
     hints.insert(
         bytecode,

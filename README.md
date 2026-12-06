@@ -278,6 +278,47 @@ that proof. Still:
 The lift's bytecode shrinks because a program that reads masked proofs leaves the plain
 verifier out (`PLAIN_PIOP_ONLY_PLACEHOLDER` in `recursion.py`).
 
+### A chain of zero-knowledge proofs (measurements, no application yet)
+
+`rec_aggregation::StepProgram` (`zkdsl_implem/pcd_step.py`, `src/pcd.rs`) is a program that
+reads up to `max_children` masked proofs of itself and is proved masked: one step of
+proof-carrying data. Three things make it read itself:
+
+- It takes the capacity that names its program and profile from its own input and reads its
+  children under the same one, as the aggregation program does. Whoever receives the last proof
+  of a chain compares the capacity and the carried bytecode claim with the program
+  (`StepProgram::verify`).
+- The masked verifier is compiled for one child shape, so every step is padded to one shape:
+  the tables by `min_table_log_n_rows`, the memory by cells the guest allocates and leaves
+  unused, as many as a dry run says are missing. The shape then says nothing of what a step did.
+- The verifier is compiled for the size of the program it reads, its own: `compile` repeats
+  until that size settles.
+
+The statement of a step is a stand-in: the hash of its children's statements and of 8 local
+values. `tests/pcd_step.rs` proves a base step, a step over one proof and a step over
+`max_children`, and checks what the receiver and the guest refuse.
+
+Steps at 100 bits, natively on 14 cores; the time includes checking the children and the
+result, the proof is counted at 31 bits per field element, the peak is that of the whole test:
+
+| children read | rate | memory, tables | cycles | time | proof | peak memory |
+|---|---|---|---|---|---|---|
+| 2 | 1/2 | 2^20, `[19, 18, 15]` | 403,997 | 2.0 s | 314 KB | 3.0 GiB |
+| 2 | 1/4 | 2^21, `[19, 18, 15]` | 314,437 | 2.8 s | 255 KB | 3.4 GiB |
+| 2 | 1/8 | 2^21, `[19, 18, 15]` | 287,531 | 4.9 s | 233 KB | 5.2 GiB |
+| 3 | 1/2 | 2^21, `[20, 19, 16]` | 621,149 | 3.4 s | 321 KB | 5.8 GiB |
+| 3 | 1/8 | 2^21, `[19, 18, 15]` | 430,451 | 4.6 s | 233 KB | 5.3 GiB |
+
+A child costs about 200,000 cycles to read at rate 1/2 and 144,000 at 1/8, so two fit a
+2^19 execution table at any rate, and three at 1/4 (471,137 cycles) or 1/8. `tests/zk_chain.rs` has the same for
+lifts of lifts, and for plain chains (87,269 cycles at rate 1/2, 57,722 at 1/16).
+
+In wasm (`node run-node.mjs pcd 20,19,18,15 2 profiles/upstream_100_zk.json 8`) the step over
+two proofs at rate 1/2 takes 5.0 to 6.7 s and 2.33 GiB at peak, and its proof is 395 KB as
+serialized. **Two of five such runs on 8 threads died in the first step** ("memory access out
+of bounds" in a pool worker padding a table); four of four on 2 threads and six of six runs of
+the application layer did not. The cause is not found.
+
 ### Changes to leanVM
 
 `leanvm/` is [Client-Side-Proving/leanVM](https://github.com/Client-Side-Proving/leanVM) at
@@ -296,6 +337,7 @@ verifier out (`PLAIN_PIOP_ONLY_PLACEHOLDER` in `recursion.py`).
 - `whir`: hiding WHIR (`zk.rs`); `sub_protocols`: masking of the proof before the opening
   (`zk_pads.rs`); `lean_prover`: the profile flags `zk_whir` and `zk_piop`;
   `rec_aggregation`: the guest verifiers of both, chosen when the lift is compiled.
+- `rec_aggregation`: the step of a chain of masked proofs (`pcd_step.py`, `pcd.rs`).
 
 ## Origin and license
 

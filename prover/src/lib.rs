@@ -174,6 +174,44 @@ pub fn wrap(
     Ok(export::calldata([child, &lift_code, &node_code], node, &preprocessing, &root, &verified, &config))
 }
 
+/// Proves steps of a chain of masked proofs of one program (`rec_aggregation::StepProgram`)
+/// under the application layer's profile: base steps, then a step over `max_children` of them.
+/// `shape` is the log size of the memory, then of the tables. Logs what each step costs.
+pub fn pcd_steps(profiles: &Profiles, shape: &[usize], max_children: usize, log: &dyn Fn(&str)) {
+    let shape = RecursiveChildShape { log_memory: shape[0], table_log_heights: shape[1..].try_into().unwrap() };
+    let t = now();
+    let program = rec_aggregation::StepProgram::compile(profiles.direct, profiles.verifier_options, shape, max_children);
+    log(&format!("step program: {:.3} s, bytecode {}", now() - t, program.bytecode.unpadded_size()));
+    let mut proofs = vec![];
+    for children in std::iter::repeat_n(0, max_children).chain([max_children]) {
+        let children: Vec<_> = proofs.iter().rev().take(children).cloned().collect();
+        let t = now();
+        let proof = program.prove(&children, [F::default(); 8]).unwrap();
+        log(&format!(
+            "step over {} proofs: {:.3} s, proof {} B, cycles {}, peak memory {:.2} GiB",
+            children.len(),
+            now() - t,
+            postcard::to_allocvec(&proof.proof.proof).unwrap().len(),
+            proof.proof.metadata.as_ref().unwrap().cycles,
+            system_info::peak_rss_bytes() as f64 / (1u64 << 30) as f64,
+        ));
+        proofs.push(proof);
+    }
+}
+
+/// [`pcd_steps`] for a browser or Node.
+#[cfg(target_arch = "wasm32")]
+#[wasm_bindgen::prelude::wasm_bindgen]
+pub fn prove_pcd_demo(shape: Vec<usize>, max_children: usize, profiles_json: &str, threads: usize, log: &js_sys::Function) {
+    console_error_panic_hook::set_once();
+    system_info::set_num_threads(threads);
+    lean_multisig::setup_prover_without_arena();
+    let log = |line: &str| {
+        let _ = log.call1(&wasm_bindgen::JsValue::NULL, &line.into());
+    };
+    pcd_steps(&serde_json::from_str(profiles_json).unwrap(), &shape, max_children, &log);
+}
+
 /// Body of pool worker `id` in `1..threads`: each one runs in its own Web Worker, on the same
 /// module and shared memory as the caller of [`prove_demo`]. Never returns.
 #[cfg(target_arch = "wasm32")]

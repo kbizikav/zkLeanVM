@@ -1,0 +1,100 @@
+// A program that reads masked proofs of itself: base steps, a step over one proof, and a step
+// over MAX_CHILDREN of them, each proved masked. Prints what the widest step costs.
+// The environment sets RATE (log inverse rate, default 1), MAX_CHILDREN (default 2) and SHAPE
+// (log memory, then the table log heights, default "20,19,18,15").
+//   cargo test --release -p rec_aggregation --test pcd_step -- --nocapture
+use backend::{ArenaVec, PrimeCharacteristicRing, arena_vec};
+use lean_prover::WhirExecutionProfile;
+use lean_vm::{F, try_execute_bytecode};
+use rec_aggregation::{RecursiveChildShape, RecursiveVerifierOptions, StepProgram};
+
+fn env(name: &str, default: &str) -> Vec<usize> {
+    let value = std::env::var(name).unwrap_or_else(|_| default.into());
+    value.split(',').map(|part| part.parse().unwrap()).collect()
+}
+
+#[test]
+fn a_step_reads_masked_proofs_of_its_own_program() {
+    std::thread::Builder::new()
+        .stack_size(512 << 20)
+        .spawn(|| {
+            // prover/profiles/upstream_100_zk.json, "direct", at the rate asked for
+            let profile = WhirExecutionProfile {
+                security_bits: 100,
+                grinding_bits: 22,
+                first_folding_factor: 6,
+                subsequent_folding_factor: 4,
+                rs_domain_initial_reduction_factor: 2,
+                max_num_variables_to_send_coeffs: 5,
+                log_inv_rate: env("RATE", "1")[0],
+                zk_whir: true,
+                zk_piop: true,
+            };
+            let options = RecursiveVerifierOptions {
+                horner_evaluation: true,
+                fft_poseidon_mds: true,
+                extension_subtractions: true,
+            };
+            let shape = env("SHAPE", "20,19,18,15");
+            let shape = RecursiveChildShape {
+                log_memory: shape[0],
+                table_log_heights: shape[1..].try_into().unwrap(),
+            };
+            let max_children = env("MAX_CHILDREN", "2")[0];
+            let start = std::time::Instant::now();
+            let program = StepProgram::compile(profile, options, shape, max_children);
+            println!(
+                "compiled in {:.1} s: bytecode {} (2^{})",
+                start.elapsed().as_secs_f64(),
+                program.bytecode.unpadded_size(),
+                program.bytecode.log_size(),
+            );
+            let local = |value| std::array::from_fn(|i| F::from_usize(value + i));
+
+            let mut proofs = vec![];
+            // enough base steps for the last one to have MAX_CHILDREN proofs to read
+            for children in std::iter::repeat_n(0, max_children.saturating_sub(1)).chain([1, max_children]) {
+                let children: Vec<_> = proofs.iter().rev().take(children).cloned().collect();
+                let start = std::time::Instant::now();
+                let proof = program.prove(&children, local(proofs.len())).unwrap_or_else(|error| panic!("{error:?}"));
+                println!(
+                    "step over {} proofs: cycles {}, proved (children and result checked) in {:.1} s, proof {} B",
+                    children.len(),
+                    proof.proof.metadata.as_ref().unwrap().cycles,
+                    start.elapsed().as_secs_f64(),
+                    proof.proof.proof.proof_size_fe() * 31 / 8,
+                );
+                assert_eq!(proof.statement, program.statement(&children, &local(proofs.len())));
+                proofs.push(proof);
+            }
+
+            // What a receiver refuses: another statement, and a claim that is not the program's.
+            let mut wrong = proofs.last().unwrap().clone();
+            wrong.statement[0] += F::ONE;
+            assert!(program.verify(&wrong).is_err());
+            let mut wrong = proofs.last().unwrap().clone();
+            wrong.bytecode_claim.value += F::ONE;
+            assert!(program.verify(&wrong).is_err());
+            // The guest itself, on what the host would never hand it: a child's statement or
+            // capacity that its proof is not of, and a statement the step does not compute.
+            let code = &program.bytecode;
+            let mut step = program.prepare(&proofs[..1], local(7)).unwrap();
+            try_execute_bytecode(code, &step.public_input, &step.witness, false).unwrap();
+            for (hint, back) in [("child_info", 1), ("child_info", 9), ("step_info", 1)] {
+                let right = step.witness.hints.entries(code.hint_slot(hint))[0].to_vec();
+                let mut wrong = right.clone();
+                let at = wrong.len() - back;
+                wrong[at] += F::ONE;
+                step.witness.hints.insert(code, hint, arena_vec![ArenaVec::from_slice(&wrong)]);
+                assert!(try_execute_bytecode(code, &step.public_input, &step.witness, false).is_err(), "{hint} {back}");
+                step.witness.hints.insert(code, hint, arena_vec![ArenaVec::from_slice(&right)]);
+            }
+
+            // A proof of another program of the chain's shape is not a child.
+            let other = StepProgram::compile(profile, options, program.shape.clone(), max_children + 1);
+            assert!(other.prove(&proofs[..1], local(9)).is_err());
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}
