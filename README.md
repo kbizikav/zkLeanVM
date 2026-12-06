@@ -1,14 +1,16 @@
-# whir-playground
+# zkLeanVM
 
-Experiments with Spartan + WHIR proofs verified on the EVM, along the PSE recursion path:
-a Spartan-WHIR proof is verified recursively inside leanVM (KoalaBear), and the resulting
-root proof is checked on chain by a Solidity terminal verifier.
+leanVM (KoalaBear, WHIR) with zero-knowledge proofs, chains of proofs that read themselves,
+and a Solidity verifier for what comes out: a proof is verified recursively inside leanVM, and
+the resulting root proof is checked on chain by a terminal verifier. The masking that makes
+the proofs zero knowledge is this repository's own construction and has had no outside review.
+It was named whir-playground before.
 
 | Path | Contents |
 |---|---|
 | `verifier/` | Foundry project: the leanVM grouped terminal verifier and its tests |
 | `tools/verifier-gas/` | Gas measurement and profiling scripts for the verifier |
-| `leanvm/` | The leanVM fork the proofs come from, patched to build for WebAssembly |
+| `leanvm/` | The leanVM fork the proofs come from: builds for WebAssembly, masks its proofs, and proves steps of a chain |
 | `prover/` | XMSS signature aggregation proved natively or in a browser, for that verifier |
 
 ## Verifier
