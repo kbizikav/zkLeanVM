@@ -254,6 +254,13 @@ fn fuse_assign_asserts(lines: &mut Vec<SimpleLine>, refs: &BTreeMap<Var, VarRefs
             continue;
         }
         if let Some((j, other)) = find_fusable_assert(lines, i, v, &fusions, &asserts) {
+            // Never into a variable: the assignment would pass for its definition. One that
+            // nothing else reads is then dropped as a dead store, and the assert with it (so
+            // were `assert a + b == param` and `assert a * b == c + d`); one that is a constant
+            // away from an fp-relative pointer becomes an alias of it.
+            if other.as_var().is_some() {
+                continue;
+            }
             fusions.lines_to_drop.insert(i);
             fusions.declarations_to_drop.insert(v.clone());
             fusions.replacements.insert(
