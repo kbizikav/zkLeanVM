@@ -14,7 +14,10 @@ ZK_VARS = ZK_VARS_PLACEHOLDER  # [_; N_ROUNDS + 1] variables of each oracle's me
 ZK_FINAL_VARS = ZK_FINAL_VARS_PLACEHOLDER  # variables of the revealed message
 ZK_FINAL_LEN = ZK_FINAL_LEN_PLACEHOLDER  # its coefficients, then the last oracle's blinding
 ZK_HEIGHTS = ZK_HEIGHTS_PLACEHOLDER  # [_; N_ROUNDS + 1] log height of each oracle
-ZK_LEAF_CHUNKS = ZK_LEAF_CHUNKS_PLACEHOLDER  # [_; N_ROUNDS + 1] digests per row of each oracle
+# A leaf of any tree here is a row, then a salt of ZK_SALT elements or more, to a whole chunk:
+# hashed, never read.
+ZK_SALT = ZK_SALT_PLACEHOLDER
+ZK_LEAF_CHUNKS = ZK_LEAF_CHUNKS_PLACEHOLDER  # [_; N_ROUNDS + 1] digests per leaf of each oracle
 ZK_QUERIES = ZK_QUERIES_PLACEHOLDER  # [_; N_ROUNDS + 1] rows opened in each oracle = its blinding length
 ZK_OODS = ZK_OODS_PLACEHOLDER  # [_; N_ROUNDS] out-of-domain answers of each code switch
 ZK_QUERY_GRINDING = ZK_QUERY_GRINDING_PLACEHOLDER  # [_; N_ROUNDS + 1]
@@ -134,7 +137,8 @@ def zk_whir_open(prev_fs, root, claimed_sum, n_rounds: Const):
         ZK_LEAF_CHUNKS[ZK_N_ROUNDS], points, rows
     )
     decompose_and_verify_merkle_batch_const(
-        ZK_QUERIES[ZK_N_ROUNDS], sampled, base_roots, ZK_HEIGHTS[ZK_N_ROUNDS], 1, points_again, fresh_rows
+        ZK_QUERIES[ZK_N_ROUNDS], sampled, base_roots, ZK_HEIGHTS[ZK_N_ROUNDS], div_ceil(DIM + ZK_SALT, DIGEST_LEN),
+        points_again, fresh_rows
     )
     folds = zk_fold_rows(rows, all_gammas[ZK_N_ROUNDS], ZK_N_ROUNDS)
     for i in range(0, ZK_QUERIES[ZK_N_ROUNDS]):
@@ -282,13 +286,13 @@ def zk_mask_spot_checks(prev_fs, mask_roots, blind_root, batch_members, switch_m
         points = Array(ZK_MASK_QUERIES)
         decompose_and_verify_merkle_batch_const(
             ZK_MASK_QUERIES, sampled, mask_roots[g], ZK_MASK_HEIGHT,
-            div_ceil(ZK_MASK_TREE_WIDTHS[g] * DIM, DIGEST_LEN), points, rows
+            div_ceil(ZK_MASK_TREE_WIDTHS[g] * DIM + ZK_SALT, DIGEST_LEN), points, rows
         )
         carried[g] = rows
     blind_rows = Array(ZK_MASK_QUERIES)
     positions = Array(ZK_MASK_QUERIES)
     decompose_and_verify_merkle_batch_const(
-        ZK_MASK_QUERIES, sampled, blind_root, ZK_MASK_HEIGHT, div_ceil(ZK_N_MASKS * DIM, DIGEST_LEN),
+        ZK_MASK_QUERIES, sampled, blind_root, ZK_MASK_HEIGHT, div_ceil(ZK_N_MASKS * DIM + ZK_SALT, DIGEST_LEN),
         positions, blind_rows
     )
 

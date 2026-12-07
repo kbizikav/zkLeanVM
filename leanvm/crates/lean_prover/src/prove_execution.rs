@@ -258,9 +258,9 @@ fn prove_execution_inner(
     grouped_logup: bool,
     vm_profiler: bool,
 ) -> Result<ExecutionProof, ProverError> {
-    // The hiding opening (`whir::ZkWhirConfig`) replaces the plain one.
-    // ponytail: only the opening hides the witness. The LogUp and AIR sumchecks and the column
-    // evaluations still leak it; the proof is zero knowledge once those are masked too.
+    // The hiding opening (`whir::ZkWhirConfig`) replaces the plain one. Alone it hides the
+    // opening only: LogUp, the AIR sumcheck and the column evaluations still send values of the
+    // witness. The proof is zero knowledge with `zk_piop` as well, which masks those.
     let zk_whir = profile.is_some_and(|profile| profile.zk_whir);
     let zk_piop = profile.is_some_and(|profile| profile.zk_piop);
     if zk_whir && (two_commitment_input.is_some() || grouped_logup || hash_profile != ProofHashProfile::Poseidon1) {

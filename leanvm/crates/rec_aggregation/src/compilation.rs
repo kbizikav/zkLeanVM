@@ -581,7 +581,7 @@ fn zk_whir_replacements(zk: Option<&ZkWhirConfig<EF>>) -> BTreeMap<String, Strin
         (
             "ZK_LEAF_CHUNKS",
             (0..=n_rounds)
-                .map(|i| (if i == 0 { 1 } else { DIMENSION }) << folds[i] >> 3)
+                .map(|i| (((if i == 0 { 1 } else { DIMENSION }) << folds[i]) + ZK_LEAF_SALT).div_ceil(8))
                 .collect(),
         ),
         ("ZK_QUERIES", queries.clone()),
@@ -607,6 +607,7 @@ fn zk_whir_replacements(zk: Option<&ZkWhirConfig<EF>>) -> BTreeMap<String, Strin
     ];
     let scalars = [
         ("ZK_WHIR", usize::from(zk.is_some())),
+        ("ZK_SALT", ZK_LEAF_SALT),
         ("ZK_N_ROUNDS", n_rounds),
         ("ZK_FINAL_VARS", final_vars),
         ("ZK_FINAL_LEN", (1 << final_vars) + queries[n_rounds]),

@@ -35,6 +35,11 @@
 //! parts: out-of-domain points are sampled together, the revealed message is sent as
 //! univariate coefficients, and the proof ends with the sumcheck on the final message.
 //!
+//! The paper's verifier reads oracles; this one reads Merkle trees, whose paths carry digests of
+//! rows it never opens. Every row is therefore hashed with a salt ([`commit_rows`]): the
+//! blinding of a column is spent on the rows opened and leaves the others no entropy, so
+//! without one whoever guesses the polynomial could recompute those rows and test the guess.
+//!
 //! What the proof still reveals is the statement itself: the evaluations the caller claims.
 //!
 //! Not re-derived here, taken from the reference: the soundness analysis. Query counts are
@@ -495,20 +500,38 @@ impl<EF: Field> PadClaim<EF> {
     }
 }
 
-/// Leaves are hashed in blocks of 8 base field elements: a row is padded with zeros to that.
+/// Leaves are hashed in blocks of 8 base field elements.
 const LEAF_BLOCK: usize = 8;
 
-/// Merkle tree over the rows of `matrix`.
-fn commit_rows<A: ExtensionField<KoalaBear>>(
-    matrix: Matrix<A, ArenaVec<A>>,
-    hash_profile: symetric::ProofHashProfile,
-) -> (Root, RoundMerkleTree<KoalaBear>) {
-    let width = matrix.width * <A as BasedVectorSpace<KoalaBear>>::DIMENSION;
-    let rows = Matrix::new(flatten_to_base_arena::<KoalaBear, A>(matrix.values), width);
-    merkle_commit::<KoalaBear>(rows, width.next_multiple_of(LEAF_BLOCK), width, hash_profile)
+/// Fewest elements of a leaf's salt: 124 bits to guess, what a digest resists collisions with.
+pub const ZK_LEAF_SALT: usize = 4;
+
+/// Elements of a leaf: a row of `width`, then its salt, which fills the last block.
+fn leaf_width(width: usize) -> usize {
+    (width + ZK_LEAF_SALT).next_multiple_of(LEAF_BLOCK)
 }
 
-/// Opens `tree` at `indices` and returns the rows as base field elements, padding included.
+/// Merkle tree over the rows of `matrix`, each followed by a salt of its own: the digest of
+/// a row tells nothing of it, and so neither does a path through the tree.
+/// ponytail: the rows are copied, one after another, into a wider matrix; salts kept beside
+/// the matrix, hashed in first, when the copy of the first oracle shows in the profile.
+fn commit_rows<A: ExtensionField<KoalaBear>, R: Rng>(
+    matrix: Matrix<A, ArenaVec<A>>,
+    hash_profile: symetric::ProofHashProfile,
+    rng: &mut R,
+) -> (Root, RoundMerkleTree<KoalaBear>) {
+    let width = matrix.width * <A as BasedVectorSpace<KoalaBear>>::DIMENSION;
+    let full = leaf_width(width);
+    let rows = flatten_to_base_arena::<KoalaBear, A>(matrix.values);
+    let mut salted = ArenaVec::filled(KoalaBear::ZERO, rows.len() / width * full);
+    for (leaf, row) in salted.chunks_mut(full).zip(rows.chunks(width)) {
+        leaf[..width].copy_from_slice(row);
+        leaf[width..].iter_mut().for_each(|salt| *salt = rng.random());
+    }
+    merkle_commit::<KoalaBear>(Matrix::new(salted, full), full, full, hash_profile)
+}
+
+/// Opens `tree` at `indices` and returns the rows as base field elements, each with its salt.
 fn open<EF: KoalaBearExtension>(
     fs: &mut impl FSProver<EF>,
     tree: &RoundMerkleTree<KoalaBear>,
@@ -540,7 +563,7 @@ fn read_openings<EF: KoalaBearExtension, A: ExtensionField<KoalaBear>>(
 ) -> ProofResult<Vec<Vec<A>>> {
     let base_width = width * <A as BasedVectorSpace<KoalaBear>>::DIMENSION;
     let dimension = Dimensions {
-        width: base_width.next_multiple_of(LEAF_BLOCK),
+        width: leaf_width(base_width),
         height: 1 << log_height,
     };
     fs.begin_merkle_opening_batch(indices, log_height, dimension.width)?;
@@ -590,7 +613,7 @@ where
         assert_eq!(message.len(), 1 << oracle.vars);
         let randomness = random_vec::<KoalaBear, _>(rng, oracle.randomness << oracle.fold);
         let matrix = encode(message, &randomness, oracle.randomness, oracle.fold, oracle.log_inv_rate);
-        let (root, tree) = commit_rows(matrix, fs.hash_profile());
+        let (root, tree) = commit_rows(matrix, fs.hash_profile(), rng);
         fs.add_base_scalars(&root);
         ZkWitness { tree, randomness }
     }
@@ -605,7 +628,7 @@ where
         for message in &mut messages {
             message.extend(random_vec::<EF, _>(rng, self.mask_queries));
         }
-        let (root, tree) = commit_rows(encode_masks(&messages, self.mask_log_domain()), fs.hash_profile());
+        let (root, tree) = commit_rows(encode_masks(&messages, self.mask_log_domain()), fs.hash_profile(), rng);
         fs.add_base_scalars(&root);
         (tree, messages)
     }
@@ -747,7 +770,7 @@ where
             // The folded message becomes the next oracle.
             let fresh: Vec<EF> = random_vec(rng, new.randomness << new.fold);
             let matrix = encode(&message, &fresh, new.randomness, new.fold, new.log_inv_rate);
-            let (root, new_tree) = commit_rows(matrix, fs.hash_profile());
+            let (root, new_tree) = commit_rows(matrix, fs.hash_profile(), rng);
             fs.add_base_scalars(&root);
 
             // The folded old oracle is the code of (message, oracle_randomness). Its randomness
@@ -841,10 +864,11 @@ where
             0,
             last.log_height() - log2_strict_usize(message.len()),
         );
-        let (root, fresh_tree) = commit_rows(matrix, fs.hash_profile());
+        let (root, fresh_tree) = commit_rows(matrix, fs.hash_profile(), rng);
         fs.add_base_scalars(&root);
         let blinds: Vec<Vec<EF>> = masks.iter().map(|mask| random_vec(rng, mask.coefficients.len())).collect();
-        let (root, blind_tree) = commit_rows(encode_masks(&blinds, self.mask_log_domain()), fs.hash_profile());
+        let blind_codes = encode_masks(&blinds, self.mask_log_domain());
+        let (root, blind_tree) = commit_rows(blind_codes, fs.hash_profile(), rng);
         fs.add_base_scalars(&root);
 
         // The relation on the blinds, fixed before the challenge that mixes in the secrets.
@@ -1183,6 +1207,22 @@ mod tests {
                 assert!(grinding <= builder.pow_bits);
             }
         }
+    }
+
+    /// A tree is not a function of its rows: whoever knows them all still cannot recompute a
+    /// digest on a path. Fails if the rows are hashed without their salts.
+    #[test]
+    fn rows_are_committed_with_salts() {
+        let poseidon = symetric::ProofHashProfile::Poseidon1;
+        let rows = || Matrix::new(ArenaVec::from_slice(&[1u32, 2, 3, 4, 5, 6].map(F::from_u32)), 3);
+        let commit = |seed| commit_rows(rows(), poseidon, &mut StdRng::seed_from_u64(seed));
+        let ((root, tree), (other_root, _)) = (commit(1), commit(2));
+        assert_ne!(root, other_root);
+        let (leaf, path) = tree.open(1);
+        assert_eq!((&leaf[..3], leaf.len()), (&[4u32, 5, 6].map(F::from_u32)[..], leaf_width(3)));
+        assert!(leaf.len() >= 3 + ZK_LEAF_SALT && leaf[3..].iter().all(|&salt| salt != F::ZERO));
+        let dimension = Dimensions { width: leaf_width(3), height: 2 };
+        assert!(merkle_verify::<F>(root, 1, dimension, leaf, &path, poseidon));
     }
 
     /// Pins the convention every other formula here rests on: what row `z` of an encoded column is.

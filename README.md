@@ -88,7 +88,7 @@ Only `upstream_100_zk` enables zero-knowledge masking. See [`leanvm/SECURITY_ACC
 
 ## Zero-Knowledge & Recursive Proofs
 
-- **Zero-knowledge application layer (`zk_whir` + `zk_piop`):** Combines hiding WHIR ([`leanvm/crates/whir/src/zk.rs`](leanvm/crates/whir/src/zk.rs)) with random polynomial padding and Libra sumcheck masking ([`leanvm/crates/sub_protocols/src/zk_pads.rs`](leanvm/crates/sub_protocols/src/zk_pads.rs)). Table heights (pad with `min_table_logs`), public inputs, and the program remain public by design.
+- **Zero-knowledge application layer (`zk_whir` + `zk_piop`):** Combines hiding WHIR ([`leanvm/crates/whir/src/zk.rs`](leanvm/crates/whir/src/zk.rs)) with random polynomial padding and Libra sumcheck masking ([`leanvm/crates/sub_protocols/src/zk_pads.rs`](leanvm/crates/sub_protocols/src/zk_pads.rs)). The Merkle leaves of the hiding opening are salted. Table heights and the memory size (pad the former with `min_table_logs`; a `StepProgram` pads both to its shape), public inputs, and the program remain public by design.
 - **Recursive chains (`rec_aggregation::StepProgram`):** Proves fixed-shape steps that verify child proofs of themselves with custom guest rules (including a SHA-256 guest for EVM compatibility). The final proof wraps via lift + terminal node into Solidity calldata (`step_calldata` in `terminal/src/lib.rs`, ~102 KB / ~6.5M gas). Built as the proving backend for `zerc20v3`.
 
 **Known limitations:**
