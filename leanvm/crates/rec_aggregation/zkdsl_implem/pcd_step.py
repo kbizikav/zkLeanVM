@@ -59,15 +59,11 @@ def main():
 
     step_statement(n_children, child_statements, MAX_CHILDREN, info + STATEMENT_OFFSET)
 
-    bytecode_claim_output = info + BYTECODE_CLAIM_OFFSET
-    if n_children == 0:
-        for k in unroll(0, BYTECODE_POINT_N_VARS):
-            set_to_5_zeros(bytecode_claim_output + k * DIM)
-        bytecode_claim_output[BYTECODE_POINT_N_VARS * DIM] = BYTECODE_ZERO_EVAL
-        for k in unroll(1, DIM):
-            bytecode_claim_output[BYTECODE_POINT_N_VARS * DIM + k] = 0
-    else:
-        reduce_bytecode_claims(bytecode_claims, 2 * n_children, bytecode_claim_output, cap)
+    # A step with no child carries a claim of its prover's choosing, at a random point so that
+    # it looks as any other (src/pcd.rs). It is checked as the others are: by whoever checks
+    # the last proof of the chain, through the reductions above this step.
+    if n_children != 0:
+        reduce_bytecode_claims(bytecode_claims, 2 * n_children, info + BYTECODE_CLAIM_OFFSET, cap)
 
     slice_hash(info, STEP_INFO_NUM_CHUNKS, pub_mem)
     return

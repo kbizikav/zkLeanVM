@@ -2116,6 +2116,7 @@ dependencies = [
  "lean_vm",
  "parallel",
  "postcard",
+ "rand 0.10.4",
  "serde",
  "sub_protocols",
  "tracing",

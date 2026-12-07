@@ -13,12 +13,15 @@ use lean_prover::{
     verify_execution::verify_execution_with_profile,
 };
 use lean_vm::{ALL_TABLES, Bytecode, DIGEST_LEN, EF, ExecutionWitness, F, Hints, try_execute_bytecode};
+use rand::RngExt;
 
 use crate::binary_recursion::{
     LiftedExecutionInfo, LiftedExecutionProof, RECURSIVE_VERIFIER_PREAMBLE_MEMORY_LEN, expected_child_cap_replacement,
     lifted_info_data, recursion_hints, require_valid_claim,
 };
-use crate::bytecode_claims::{flatten_bytecode_claim, reduce_evaluations_for_bytecode_with_cap};
+use crate::bytecode_claims::{
+    compute_bytecode_value_at_for, flatten_bytecode_claim, reduce_evaluations_for_bytecode_with_cap,
+};
 use crate::compilation::{
     RecursiveChildShape, RecursiveVerifierOptions, compile_recursive_entry_for_fixed_shape,
     compile_recursive_entry_for_fixed_shape_with_modules,
@@ -40,6 +43,7 @@ pub struct StepProgram {
 pub struct StepProof {
     pub statement: [F; DIGEST_LEN],
     /// What the proofs below this one claim of the program's bytecode, reduced to one claim.
+    /// With no proof below, a claim at a random point: it tells nothing of how many there were.
     pub bytecode_claim: Evaluation<EF>,
     pub proof: ExecutionProof,
 }
@@ -210,8 +214,13 @@ impl StepProgram {
         });
         let bytecode_claim = reduction.as_ref().map_or_else(
             || {
-                let zero = MultilinearPoint(vec![EF::ZERO; self.bytecode.cumulated_n_vars()]);
-                Evaluation::new(zero, EF::from(self.bytecode.instructions_multilinear()[0]))
+                // No proof below, so no claim to pass on. A fixed one would tell a first step
+                // from the others: the step carries a true claim at a point of its own, as
+                // uniform as the point a reduction ends at.
+                let mut rng = rand::rng();
+                let point = MultilinearPoint((0..self.bytecode.cumulated_n_vars()).map(|_| rng.random()).collect());
+                let value = compute_bytecode_value_at_for(&self.bytecode, &point);
+                Evaluation::new(point, value)
             },
             |reduction| reduction.final_claim.clone(),
         );
@@ -252,14 +261,15 @@ impl StepProgram {
                 min_table_log_n_rows: ALL_TABLES.into_iter().zip(self.shape.table_log_heights).collect(),
             }
         };
-        // Run once to see how much memory the step uses, then pad it to the shape's.
+        // Run once to see how much memory the step uses, then pad it to the shape's: past half
+        // of it, and no further, since the prover adds cells of its own before it rounds up.
         let used = try_execute_bytecode(code, &public_input, &witness(0), false)
             .map_err(ProverError::Runner)?
             .memory
             .0
             .len();
-        let half = 1 << (self.shape.log_memory - 1);
-        let memory_padding = if used > half { 0 } else { half - 1 };
+        let half = 1usize << (self.shape.log_memory - 1);
+        let memory_padding = (half + 1).saturating_sub(used);
         Ok(PreparedStep {
             statement,
             bytecode_claim,

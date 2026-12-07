@@ -5,7 +5,7 @@
 //   cargo test --release -p rec_aggregation --test pcd_step -- --nocapture
 use backend::{ArenaVec, PrimeCharacteristicRing, arena_vec, poseidon_hash_slice};
 use lean_prover::WhirExecutionProfile;
-use lean_vm::{Bytecode, F, try_execute_bytecode};
+use lean_vm::{Bytecode, EF, F, try_execute_bytecode};
 use rec_aggregation::{RecursiveChildShape, RecursiveVerifierOptions, StepProgram, StepProof};
 
 fn env(name: &str, default: &str) -> Vec<usize> {
@@ -81,6 +81,10 @@ fn a_step_reads_masked_proofs_of_its_own_program() {
                 );
                 proofs.push(proof);
             }
+
+            // The claim a step carries does not tell one without children from the others.
+            let zero = |proof: &StepProof| proof.bytecode_claim.point.iter().all(|x| *x == EF::ZERO);
+            assert!(!proofs.iter().any(zero));
 
             // What a receiver refuses: another statement, and a claim that is not the program's.
             let mut wrong = proofs.last().unwrap().clone();
