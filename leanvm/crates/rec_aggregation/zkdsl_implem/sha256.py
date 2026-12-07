@@ -187,13 +187,13 @@ def sha256_small_sigma(odd, x, r1: Const, r2: Const, s: Const, out):
 
 
 def sha256_choose(e, f, g, out):
-    # the halves of: f where e is 1, g where it is 0
-    hi: Mut = 0
+    # the halves of: f where e is 1, g where it is 0, which is g, plus f - g where e is 1
+    hi: Mut = g[32]
     for i in unroll(0, 16):
-        hi += (g[i] + e[i] * (f[i] - g[i])) * 2 ** (15 - i)
-    lo: Mut = 0
+        hi += e[i] * (f[i] - g[i]) * 2 ** (15 - i)
+    lo: Mut = g[33]
     for i in unroll(16, 32):
-        lo += (g[i] + e[i] * (f[i] - g[i])) * 2 ** (31 - i)
+        lo += e[i] * (f[i] - g[i]) * 2 ** (31 - i)
     out[0] = hi
     out[1] = lo
     return
@@ -202,10 +202,12 @@ def sha256_choose(e, f, g, out):
 def sha256_majority(majority, a, b, c, out):
     hi: Mut = 0
     for i in unroll(0, 16):
-        hi += majority[4 * i + a[i] + b[i] + c[i]]
+        ones = a[i] + b[i] + c[i]
+        hi += majority[4 * i + ones]
     lo: Mut = 0
     for i in unroll(16, 32):
-        lo += majority[4 * (i - 16) + a[i] + b[i] + c[i]]
+        ones = a[i] + b[i] + c[i]
+        lo += majority[4 * (i - 16) + ones]
     out[0] = hi
     out[1] = lo
     return
