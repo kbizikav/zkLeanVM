@@ -85,6 +85,20 @@ structure Program where
 /-- The program counter an execution ends at: the last instruction's (`Bytecode::ending_pc`). -/
 def Program.endingPc (program : Program) : Nat := program.code.size - 1
 
+/-- An instruction whose compile-time numbers the bytecode holds without wrapping: a Poseidon
+call's hard-coded offset is an address (below `2^26`, `MAX_LOG_MEMORY_SIZE`), and an extension
+operation's size is below `2^24`. The encoder refuses any other
+(`lean_vm/src/isa/encoder.rs`): the bytecode holds a call's domain separator modulo `p`, and one
+that wraps could be another bus's. -/
+def Instruction.WellFormed : Instruction → Prop
+  | .poseidon16 _ _ _ offset _ => (offset.getD 0).val < 2 ^ 26
+  | .extensionOp _ _ size _ _ => size < 2 ^ 24
+  | _ => True
+
+/-- Every instruction of the program is well formed. -/
+def Program.WellFormed (program : Program) : Prop :=
+  ∀ (j : Nat) (hj : j < program.code.size), program.code[j].WellFormed
+
 /-- The memory: `size` cells, never written. `cell` matters below `size` only. -/
 structure Memory where
   size : Nat

@@ -49,6 +49,11 @@ binary field, and its generic parts are what can be reused):
 | `PadsRun.lean` | the masked verifier's monad: what `readSealed`, `line`, `zkSumcheck` and `finish` read, draw, return and add to the ledger when they return (`retZ_readSealed`, `retZ_line`, `retZ_zkSumcheck`, `retZ_finish`) |
 | `GkrZk.lean` | the masked GKR is sound: the top layer's 32 fractions are opened on a line and the numerator of their sum is checked to be zero, each layer is a masked sumcheck and a line; if these checks hold on the pads, no challenge is bad and the two claims handed on are true, the numerator of the sum of all the fractions over the product of the denominators is zero (`zk_gkr_sound`), and that numerator is the bus's sum (`numer_eq_busSum`); `verifyGkrQuotientZk`'s code makes these checks (`retZ_verifyGkrQuotientZk`) |
 | `PiopZk.lean` | **the masked argument is sound**, on committed polynomials (`piop_sound_zk`) and on the stacked polynomial (`piop_sound_stacked_zk`): what `verifyLogupZk`'s code does (`retZ_verifyLogupZk`), the AIR's masked sumcheck and line (`air_sound_zk`), a balanced bus from the numerator alone (`fractions_balanced_of_numer`), how many challenges of each line are bad (`card_layerLineBad_le`, `card_topLineBad_le`, `card_airLineBad_le`), and the statements read through what their forms stand for (`globalStatements_sem`, `stacked_witnessOk_sem`) |
+| `Vm/Balance.lean`, `Vm/Rows.lean`, `Vm/Bus.lean` | a balanced bus counted row by row: for a set of tuples no cell of the memory or of the bytecode has, each table's row pulls as many of them as it pushes (`bus_count`), stated of the three tables' rows (`vm_count`), whose tuples and lookups are named (`exec_looks`, `ext_looks`, `pos_looks`) |
+| `Vm/Trace.lean`, `Vm/Columns.lean`, `Vm/Legit.lean` | a trace over the base field (`Trace`, `Trace.Ok`); an instruction's columns (`columns_add`, ..., `bytecodeTuple_program`); the counts give that every execution row holds an instruction of the program and that every lookup of the execution and extension tables, and of a Poseidon row that answers a call, is a cell of the memory (`Trace.Ok.legit`) |
+| `Vm/Step.lean`, `Vm/Match.lean` | an execution row is a step of the VM for an addition, a multiplication, a dereference and a jump (`RowOk.step_add`, ...); a precompile's call is answered by a row of its table, whose flags are the instruction's (`Trace.Ok.match_poseidon`, `Trace.Ok.match_ext`), the program being well formed (`Program.WellFormed`) |
+| `Vm/PoseidonStep.lean`, `Vm/ExtStep.lean` | a Poseidon call's row is a step, given that the Poseidon table's constraints compute the permutation (`PoseidonAirComputes`, a hypothesis; `poseidon_step`); an extension operation's row is a step: the table's constraints on coordinates are the extension's operations (`quinticMul_coords`), and a group's first accumulator is the operation's value (`ext_group`, `ext_step`) |
+| `Vm/Valid.lean`, `Vm/Link.lean` | the rows are a run of the program (`Trace.Ok.run`), so a trace is a valid execution (`Trace.Ok.valid`); **what the argument gives of a stacked polynomial over the base field is a valid execution** (`stacked_valid`): the witness's trace (`traceOf_ok`), a table's columns starting at a multiple of its height (`tableOffset_dvd`) |
 
 The soundness theorems are about the verifier's checks as functions of what is read and drawn
 (`sumcheckClaim`, `gkrVerify`); `Run.lean` ties the verifier's code to them. A challenge is bad
@@ -77,6 +82,25 @@ value on `pad`. `finish_sound` gives all the ledger's checks from the one claim 
 `eta` not being bad. That the opening gives that claim and the statements (each corrected by its
 one pad, as `statementCorrections` says) is what is to be assumed of the hiding WHIR; it is not
 stated yet.
+
+`stacked_valid` takes what `piop_sound_stacked` and `piop_sound_stacked_zk` conclude, every
+constraint vanishing on every row and the bus balanced, and what `statements_sound` gives of the
+execution table's program counter, and gives `ValidExecution`. Its other hypotheses:
+
+- the polynomial is over the base field (`IsBase`). The opening is to give it: the codeword's
+  leaves are of the base field. It is not stated of the opening yet.
+- the memory's first cells are the public input. The verifier checks their extension at a drawn
+  point; that this gives the cells but for a bad point is not proved yet.
+- `PoseidonAirComputes`: the Poseidon table's constraints, on a row over the base field, give the
+  permutation's output. It has no challenge in it and is to be proved.
+- the program is well formed (`Program.WellFormed`): a Poseidon call's hard-coded offset is below
+  `2^26` and an extension operation's size below `2^24`. The Rust reduces a call's domain
+  separator modulo `p`, and all buses share one fingerprint, so a call whose separator is 1 or 2,
+  or another precompile's, would be answered by the memory, the bytecode or that precompile's
+  table; the VM does not run such an instruction. `ZkStatement/Soundness.lean` states soundness
+  of well-formed programs, and the Rust's encoder refuses any other.
+- sizes the verifier checks: the memory's logarithm between 16 and 26, the tables' heights at
+  most 24, 22 and 22 and at most the memory's, the bytecode a power of two.
 
 The bad challenges of the masked proof, each in a set fixed by what precedes it:
 

@@ -55,6 +55,11 @@ pub fn field_representation(instr: &Instruction) -> [F; N_INSTRUCTION_COLUMNS] {
                 } => {
                     let flag_left = hardcoded_offset_left.is_some() as usize;
                     let offset_left_val = hardcoded_offset_left.unwrap_or(0);
+                    // The domain separator is taken modulo p: one that wraps could be another bus's.
+                    assert!(
+                        offset_left_val < 1 << MAX_LOG_MEMORY_SIZE,
+                        "invalid poseidon16 hardcoded_offset_left={offset_left_val}"
+                    );
                     let out8 = (!*half_output && !*permute) || (*half_output && *permute);
                     POSEIDON_DOMAINSEP_BASE
                         + POSEIDON_FLAG_PERMUTE_SHIFT * (*permute as usize)
@@ -63,7 +68,8 @@ pub fn field_representation(instr: &Instruction) -> [F; N_INSTRUCTION_COLUMNS] {
                         + POSEIDON_OFFSET_LEFT_SHIFT * offset_left_val
                 }
                 PrecompileCompTimeArgs::ExtensionOp { size, mode } => {
-                    assert!(*size >= 1, "invalid extension_op size={size}");
+                    // Below 2^24 the domain separator does not wrap modulo p (see above).
+                    assert!(*size >= 1 && *size < 1 << 24, "invalid extension_op size={size}");
                     mode.flag_encoding() + EXT_OP_LEN_MULTIPLIER * size
                 }
             };

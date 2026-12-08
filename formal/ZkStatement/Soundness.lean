@@ -67,12 +67,13 @@ an execution, or none. It reads nothing else: it neither queries `π` nor runs t
 again. -/
 abbrev StraightLineExtractor : Type := Program → List F → Log → Proof → Option Execution
 
-/-- **The adversary breaks soundness** for `extractor`: the verifier accepts, and what `extractor`
+/-- **The adversary breaks soundness** for `extractor`: its program is well formed
+(`Program.WellFormed`: one the encoder accepts), the verifier accepts, and what `extractor`
 extracts is not a valid execution of the program on the public input (nothing extracted is a
 break). -/
 def BreaksKnowledgeSoundness (extractor : StraightLineExtractor) (outcome : ExperimentOutcome) :
     Prop :=
-  outcome.accepted ∧ ¬ ∃ execution : Execution,
+  outcome.program.WellFormed ∧ outcome.accepted ∧ ¬ ∃ execution : Execution,
     extractor outcome.program outcome.publicInput outcome.transcript outcome.proof = some execution ∧
       execution.Valid Poseidon.permute outcome.program outcome.publicInput
 

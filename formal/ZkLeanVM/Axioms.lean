@@ -7,6 +7,7 @@ import ZkLeanVM.Piop
 import ZkLeanVM.PiopZk
 import ZkLeanVM.Stacked
 import ZkLeanVM.Tables
+import ZkLeanVM.Vm.Link
 
 /-!
 # The axioms the theorems depend on
@@ -231,3 +232,58 @@ info: 'ZkLeanVM.stacked_witnessOk_sem' depends on axioms: [propext, Classical.ch
 info: 'ZkLeanVM.piop_sound_stacked_zk' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs in #print axioms ZkLeanVM.piop_sound_stacked_zk
+
+/-- info: 'ZkLeanVM.Vm.bus_count' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkLeanVM.Vm.bus_count
+
+/-- info: 'ZkLeanVM.Vm.vm_count' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkLeanVM.Vm.vm_count
+
+/-- info: 'ZkLeanVM.Vm.Trace.Ok.legit' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkLeanVM.Vm.Trace.Ok.legit
+
+/-- info: 'ZkLeanVM.Vm.RowOk.step_add' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkLeanVM.Vm.RowOk.step_add
+
+/-- info: 'ZkLeanVM.Vm.RowOk.step_mul' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkLeanVM.Vm.RowOk.step_mul
+
+/--
+info: 'ZkLeanVM.Vm.RowOk.step_deref' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkLeanVM.Vm.RowOk.step_deref
+
+/--
+info: 'ZkLeanVM.Vm.RowOk.step_jump' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkLeanVM.Vm.RowOk.step_jump
+
+/--
+info: 'ZkLeanVM.Vm.Trace.Ok.match_poseidon' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkLeanVM.Vm.Trace.Ok.match_poseidon
+
+/--
+info: 'ZkLeanVM.Vm.Trace.Ok.match_ext' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkLeanVM.Vm.Trace.Ok.match_ext
+
+/-- info: 'ZkLeanVM.Vm.poseidon_step' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkLeanVM.Vm.poseidon_step
+
+/-- info: 'ZkLeanVM.Vm.ext_step' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkLeanVM.Vm.ext_step
+
+/-- info: 'ZkLeanVM.Vm.Trace.Ok.valid' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkLeanVM.Vm.Trace.Ok.valid
+
+/-- info: 'ZkLeanVM.Vm.traceOf_ok' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkLeanVM.Vm.traceOf_ok
+
+/--
+info: 'ZkLeanVM.Vm.tableOffset_dvd' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkLeanVM.Vm.tableOffset_dvd
+
+/-- info: 'ZkLeanVM.Vm.stacked_valid' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkLeanVM.Vm.stacked_valid
