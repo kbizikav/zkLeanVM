@@ -1,0 +1,51 @@
+name = "zkleanvm-formal"
+version = "0.1.0"
+defaultTargets = ["ZkLeanVM"]
+
+[leanOptions]
+warningAsError = true
+autoImplicit = false
+relaxedAutoImplicit = false
+pp.unicode.fun = true
+
+# The statement: definitions and end statements only (`ZkStatement/`).
+[[require]]
+name = "zk-statement"
+path = "ZkStatement"
+
+# The libraries, at the revisions leanEthereum/leanVM's formal/lean_vm pins (commit ca09ce81), so
+# that its generic modules build against them unchanged.
+[[require]]
+name = "mathlib"
+scope = "leanprover-community"
+git = "https://github.com/leanprover-community/mathlib4"
+rev = "v4.36.0"
+
+[[require]]
+name = "CompPoly"
+git = "https://github.com/Verified-zkEVM/CompPoly"
+rev = "afb9b1363984a70f10e24bd597f6ff40ebc8afbb"
+
+[[require]]
+name = "Clean"
+git = "https://github.com/Verified-zkEVM/clean"
+rev = "b41c196b10cf0f389d2badf5e19e1435e78e6d98"
+
+[[require]]
+name = "Arklib"
+git = "https://github.com/Verified-zkEVM/ArkLib"
+rev = "608f550b89b881cc1c9c6c32825fcc61b53c96ab"
+
+[[require]]
+name = "VCVio"
+git = "https://github.com/Verified-zkEVM/VCVio"
+rev = "de1c84d6a948a3f7f6b379d94dd4358904188b34"
+
+[[require]]
+name = "PolyFun"
+git = "https://github.com/Verified-zkEVM/PolyFun"
+rev = "7f64d8b21a0e52d5f84b1a9477e9e65e44edf429"
+
+[[lean_lib]]
+name = "ZkLeanVM"
+globs = ["ZkLeanVM.+"]

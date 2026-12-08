@@ -1,0 +1,32 @@
+name = "zk-statement"
+version = "0.1.0"
+defaultTargets = ["ZkStatement"]
+
+[leanOptions]
+warningAsError = true
+autoImplicit = false
+relaxedAutoImplicit = false
+pp.unicode.fun = true
+
+# No requirement: the statement imports only Lean's core, so that a reader of the end statements
+# reads no library. The package directory is `ZkStatement/`, so the sources are found from its
+# parent (modules `ZkStatement.<Name>`).
+[[lean_lib]]
+name = "ZkStatement"
+srcDir = ".."
+globs = ["ZkStatement.+"]
+
+# The VM semantics run on executions the Rust wrote; not a default target, and no part of the
+# statement.
+[[lean_exe]]
+name = "vm-check"
+root = "VmCheck"
+srcDir = "../cli"
+supportInterpreter = true
+
+# The verifier run on proofs the Rust wrote; not a default target, and no part of the statement.
+[[lean_exe]]
+name = "verify-check"
+root = "VerifyCheck"
+srcDir = "../cli"
+supportInterpreter = true

@@ -1,0 +1,225 @@
+#!/usr/bin/env python3
+"""Forbid proof escapes in the `.lean` files under the given directories.
+
+From leanEthereum/leanVM (formal/tools/escape-scan.py at commit ca09ce81, Apache-2.0 or MIT),
+with its list of allowed uses emptied: no file here needs one.
+
+  python3 -I tools/escape-scan.py DIR...
+
+Fails, listing each hit as `file:line: text`, on any of these, searched in the raw text, comments
+and strings included, so that no lexer's reading of a file can hide one (a user token such as
+`macro "go--"`, an interpolated string or `!'"'` fools any lexer written here):
+
+* `native_decide`, `+native`, `native := true`, `bv_decide`, `bv_check`, `unsafe`, `implemented_by`,
+  `extern` (in an attribute or `attribute [...]` however it spans lines) and `#exit`;
+* the ways to skip the kernel that `#print axioms` cannot see: `skipKernelTC` and any `skipKernel`
+  option, a quoted `debug` option name, `addDeclCore`, `addDeclWithoutChecking`, `doCheck`,
+  `ofReduceBool`, `trustCompiler`, adding to the environment past `addDecl` (`addConstAsync`,
+  `commitConst`, `Kernel.Environment.add`), an axiom added by a metaprogram (`axiomDecl`), and `open
+  private`, which reaches private definitions such as the kernel's environment's own;
+* the metaprograms that add a declaration, change the options it is added under, or elaborate text or
+  syntax built at run time (`RESTRICTED`: `addDecl`, `addAndCompile`, `withOptions`, `modifyEnv`,
+  `setEnv`, `elabCommand`, `runParserCategory`, `evalTactic`): `addDecl` skips the kernel when
+  `debug.skipKernelTC` is set, and an option name spelled from pieces (`"skip" ++ "KernelTC"`) is no
+  word a search finds. Each is allowed only in the files `ALLOWED` lists, with the reason it cannot
+  skip the kernel there.
+
+A word glued after a digit (`1unsafe`) still counts: Lean reads the digit as a literal of its own.
+
+Outside comments, where `#print axioms` and the axiom footprint also catch them, fails on `sorry`,
+`sorryAx`, `admit`, `admitGoal` and the keyword `axiom` anywhere, so an `axiom` declaration whatever
+comes before it (`private axiom`, `meta axiom`, `@[simp] axiom`, ...). Comments (`--` to the end of
+the line, `/- ... -/` nested, docstrings included) are blanked for these words, keeping the lines.
+They are lexed as Lean's `whitespace` does: a `/-` that is not `/--` or `/-!` skips the character
+after it before it counts nesting (`/-/- x -/` is one comment). String, raw string and character
+literals and `«»` names are kept as code. A lexer that Lean's tokens desynchronize can only hide
+these words, which the footprint still reports.
+
+Directories named `.lake` (Lake's fetched packages and build outputs) are not searched, and symbolic
+links to directories are not followed, but Lake builds a module through either like any other
+(`import Pkg.«.lake».Hidden`): any file git tracks under a `.lake` directory, and any symbolic link
+git tracks, fails the scan. It therefore needs a git work tree and fails without one. `.lean` files
+only, so `lake-build.py`'s `--dev`, which names `skipKernelTC`, is exempt. The CI
+(`.github/workflows/lean.yml`) and `check-all.sh` both run it.
+"""
+import os
+import re
+import subprocess
+import sys
+
+# Allowed only in the files `ALLOWED` lists.
+RESTRICTED = "addDecl|addAndCompile|withOptions|modifyEnv|setEnv|elabCommand|runParserCategory|evalTactic"
+# Searched in the raw text, after no letter or `_` (a digit before one is a literal of its own).
+WORDS = ("native_decide|unsafe|implemented_by|extern|bv_decide|bv_check|addDeclCore|"
+         "addDeclWithoutChecking|doCheck|ofReduceBool|trustCompiler|addConstAsync|commitConst|"
+         "Environment\\.add|axiomDecl|" + RESTRICTED)
+START = r"(?<![^\W\d])"
+RAW_PATTERN = re.compile(
+    START + r"(?:" + WORDS + r")\b"
+    r"|skipKernel"
+    r"|[\"`(]debug\b"
+    r"|#exit\b"
+    r"|\bopen\s+private\b"
+    r"|\+native\b"
+    r"|\bnative\s*:=\s*true\b")
+
+# Searched outside comments: the axiom footprint reports them wherever they hide.
+CODE_PATTERN = re.compile(START + r"(?:sorry|sorryAx|admit|admitGoal)\b|(?<![.«`'])" + START + r"axiom\b(?!['?!])")
+
+# The benign uses of the restricted words, by file (its path in the repository) and word, with the reason. None of
+# these files sets an option but `Elab.async`, so every `addDecl` here runs under the options of the
+# command that called it, which the searches above see; and none elaborates text or syntax it did not
+# build from its own quotations, but `DataLit.lean`'s literals.
+ALLOWED = {}
+
+RAW = re.compile(r'r(#*)"')
+
+CHAR = re.compile(r"'(?:\\[^']{1,8}|[^'\\\n])'")
+
+
+def blank(segment: str) -> str:
+    return "".join("\n" if c == "\n" else " " for c in segment)
+
+
+def ident_tail(text: str, i: int) -> bool:
+    """Whether the character at `i` continues an identifier: the run of identifier characters
+    before it starts with a letter or `_` (`x'`, `f!'`), not with `!`, `?` or `'` alone (`!'"'`)."""
+    j = i
+    while j > 0 and (text[j - 1].isalnum() or text[j - 1] in "_'!?"):
+        j -= 1
+    return j < i and (text[j].isalnum() or text[j] == "_")
+
+
+def strip_comments(text: str) -> str:
+    """The text with every comment's characters replaced by spaces (newlines kept)."""
+    out = []
+    i, n, depth = 0, len(text), 0
+    while i < n:
+        c = text[i]
+        if depth > 0:
+            if text.startswith("/-", i):
+                depth += 1
+                out.append("  ")
+                i += 2
+            elif text.startswith("-/", i):
+                depth -= 1
+                out.append("  ")
+                i += 2
+            else:
+                out.append("\n" if c == "\n" else " ")
+                i += 1
+        elif text.startswith("/-", i):
+            # The third character is not read: `/--` and `/-!` count nesting after it, a plain `/-` skips it.
+            out.append(blank(text[i:i + 3]))
+            depth = 1
+            i += 3
+        elif text.startswith("--", i):
+            j = text.find("\n", i)
+            j = n if j < 0 else j
+            out.append(" " * (j - i))
+            i = j
+        elif c == "r" and not ident_tail(text, i) and (i == 0 or text[i - 1] != ".") \
+                and RAW.match(text, i):
+            m = RAW.match(text, i)
+            j = text.find('"' + m.group(1), m.end())
+            j = n if j < 0 else j + 1 + len(m.group(1))
+            out.append(text[i:j])
+            i = j
+        elif c == "«" and text.find("»", i) >= 0:
+            j = text.find("»", i)
+            out.append(text[i:j + 1])
+            i = j + 1
+        elif c == '"':
+            j = i + 1
+            while j < n and text[j] != '"':
+                j += 2 if text[j] == "\\" else 1
+            out.append(text[i:j + 1])
+            i = j + 1
+        elif c == "'" and not ident_tail(text, i) and CHAR.match(text, i):
+            m = CHAR.match(text, i)
+            out.append(m.group(0))
+            i = m.end()
+        else:
+            out.append(c)
+            i += 1
+    return "".join(out)
+
+
+def scan(path: str, top: str = "") -> list[str]:
+    """The escapes in `path`; `top` is the repository's root, which `ALLOWED`'s paths start from."""
+    with open(path, encoding="utf-8") as f:
+        text = f.read()
+    hits = []
+    original = text.split("\n")
+    rel = os.path.relpath(os.path.realpath(path), top).replace(os.sep, "/") if top else ""
+    allowed = {w for f, w in ALLOWED if rel == f}
+    seen = set()
+    for pattern, source in ((RAW_PATTERN, text), (CODE_PATTERN, strip_comments(text))):
+        for m in pattern.finditer(source):
+            k = text.count("\n", 0, m.start())
+            if m.group(0) not in allowed and k not in seen:
+                seen.add(k)
+                hits.append(f"{path}:{k + 1}: {original[k].strip()}")
+    return hits
+
+
+def git(path: str, *args: str) -> str:
+    """`git args` run in `path`'s directory, its output; fails the scan outside a git work tree."""
+    base = path if os.path.isdir(path) else os.path.dirname(path) or "."
+    try:
+        r = subprocess.run(["git", "-C", base, *args], capture_output=True, encoding="utf-8",
+                           errors="surrogateescape")
+    except OSError as e:
+        raise SystemExit(f"error: {path}: cannot run git to list its tracked files: {e}")
+    if r.returncode != 0:
+        raise SystemExit(f"error: {path}: not in a git work tree: {r.stderr.strip()}")
+    return r.stdout
+
+
+def tracked_hits(path: str) -> list[str]:
+    """The files git tracks at or under `path` that Lake may build but the walk does not search: under
+    a `.lake` directory (in their path in the repo), or symbolic links."""
+    if os.path.isdir(path):
+        base, spec = path, "."
+    else:
+        base, spec = os.path.dirname(path) or ".", os.path.basename(path)
+    outputs = [git(path, "rev-parse", "--show-prefix"), git(path, "ls-files", "-s", "-z", "--", spec)]
+    prefix = outputs[0].rstrip("\n")
+    hits = []
+    for entry in filter(None, outputs[1].split("\0")):
+        mode, f = entry.split(" ", 1)[0], entry.split("\t", 1)[1]
+        shown = os.path.join(base, f) if spec == "." else path
+        if ".lake" in (prefix + f).split("/"):
+            hits.append(f"{shown}: tracked by git under a `.lake` directory")
+        if mode == "120000":
+            hits.append(f"{shown}: tracked symbolic link")
+    return hits
+
+
+def main(dirs: list[str]) -> int:
+    if not dirs:
+        print(__doc__, file=sys.stderr)
+        return 2
+    hits = []
+    for d in dirs:
+        hits += tracked_hits(d)
+        top = git(d, "rev-parse", "--show-toplevel").strip()
+        top = os.path.realpath(top)
+        if os.path.isfile(d):
+            hits += scan(d, top)
+            continue
+        for root, subdirs, files in os.walk(d):
+            subdirs[:] = sorted(s for s in subdirs if s != ".lake")
+            for name in sorted(files):
+                if name.endswith(".lean"):
+                    hits += scan(os.path.join(root, name), top)
+    for h in hits:
+        print(h)
+    if hits:
+        print(f"error: {len(hits)} proof escape(s)", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

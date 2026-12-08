@@ -1,0 +1,51 @@
+#!/usr/bin/env bash
+# Builds and checks the Lean, then compares it with this repository's Rust.
+#
+#   ./check-all.sh [lean] [vectors]      (default: both)
+#
+# lean:    no proof escape (tools/escape-scan.py), the statement imports nothing but itself, and
+#          every package builds with warnings as errors.
+# vectors: the Rust writes executions and proofs (needs cargo), and the compiled Lean checks them:
+#          the VM semantics accepts each execution and rejects it with a cell changed, the
+#          verifier accepts each proof and rejects it with an element changed.
+set -euo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")"
+[ $# -gt 0 ] || set -- lean vectors
+step() { printf '\n==> %s\n' "$*"; }
+
+for target in "$@"; do
+  case $target in
+  lean)
+    step "no proof escape"
+    python3 -I tools/escape-scan.py ZkStatement ZkLeanVM cli
+    step "the statement imports only itself"
+    if grep -rnE --include='*.lean' '^(public )?import ' ZkStatement | grep -v 'import ZkStatement\.'; then
+      echo "error: the statement imports a library" >&2
+      exit 1
+    fi
+    step "build the statement"
+    (cd ZkStatement && lake build)
+    if find ZkLeanVM -name '*.lean' | grep -q .; then
+      step "build the proofs"
+      lake build
+    fi
+    ;;
+  vectors)
+    step "the Rust writes executions and proofs"
+    (cd ../leanvm && cargo test --release -p lean_prover --lib -- --ignored \
+      dump_execution_vectors_for_lean dump_test_vectors_for_python_verifier \
+      dump_profile_vectors_for_lean)
+    target_dir=../leanvm/target
+    python3 tools/dump_python_whir_configs.py "$target_dir/zkvm_test_vectors/whir_configs.json"
+    step "the VM semantics on the Rust's executions"
+    (cd ZkStatement && lake exe vm-check ../"$target_dir"/lean_execution_vectors/*/)
+    step "the verifier on the Rust's proofs"
+    (cd ZkStatement && lake exe verify-check ../"$target_dir"/zkvm_test_vectors/whir_configs.json \
+      ../"$target_dir"/zkvm_test_vectors/[0-9]*/ ../"$target_dir"/lean_profile_vectors/[0-9]*/)
+    ;;
+  *)
+    echo "usage: ./check-all.sh [lean] [vectors]" >&2
+    exit 2
+    ;;
+  esac
+done

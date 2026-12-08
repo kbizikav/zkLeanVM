@@ -362,6 +362,232 @@ fn dump_test_vectors_for_python_verifier() {
     .unwrap();
 }
 
+// Lean profile vectors (`formal/`): proofs under an application-selected profile, plain, opened
+// with the hiding WHIR, and masked as well, each with the WHIR parameters the profile derives.
+
+/// A WHIR configuration as `formal`'s verifier reads it (`ZkStatement.Verifier.WhirConfig`): one
+/// entry per sumcheck batch, the final one last, each with the grinding of its own folding.
+fn lean_whir_config(config: &WhirConfig<EF>, max_send: usize, mask_queries: usize) -> serde_json::Value {
+    let n_rounds = config.n_rounds();
+    let rounds: Vec<_> = (0..=n_rounds)
+        .map(|i| {
+            let folding_pow_bits = match i {
+                0 => config.starting_folding_pow_bits,
+                _ => config.round_parameters[i - 1].folding_pow_bits,
+            };
+            let (num_queries, ood_samples, query_pow_bits) = match config.round_parameters.get(i) {
+                Some(round) => (round.num_queries, round.ood_samples, round.query_pow_bits),
+                None => (config.final_queries, 0, config.final_query_pow_bits),
+            };
+            serde_json::json!({
+                "num_queries": num_queries, "ood_samples": ood_samples,
+                "query_pow_bits": query_pow_bits, "folding_pow_bits": folding_pow_bits,
+            })
+        })
+        .collect();
+    serde_json::json!({
+        "log_inv_rate": config.starting_log_inv_rate,
+        "num_variables": config.num_variables,
+        "commitment_ood_samples": config.commitment_ood_samples,
+        "first_folding_factor": config.folding_factor.at_round(0),
+        "subsequent_folding_factor": config.folding_factor.at_round(1),
+        "max_num_variables_to_send_coeffs": max_send,
+        "rs_domain_initial_reduction_factor": config.rs_domain_initial_reduction_factor,
+        "mask_queries": mask_queries,
+        "rounds": rounds,
+    })
+}
+
+#[test]
+#[ignore]
+fn dump_profile_vectors_for_lean() {
+    use crate::{WhirExecutionProfile, prove_execution::prove_execution_with_profile};
+    use crate::verify_execution::verify_execution_with_profile;
+
+    let out_dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .join(std::env::var("CARGO_TARGET_DIR").unwrap_or_else(|_| "target".into()))
+        .join("lean_profile_vectors");
+    let _ = std::fs::remove_dir_all(&out_dir);
+    // The application layer's profile (prover/profiles/upstream_100_zk.json, "direct"), with
+    // less grinding.
+    let plain = WhirExecutionProfile {
+        security_bits: 100,
+        grinding_bits: 16,
+        first_folding_factor: 6,
+        subsequent_folding_factor: 4,
+        rs_domain_initial_reduction_factor: 2,
+        max_num_variables_to_send_coeffs: 5,
+        log_inv_rate: 1,
+        zk_whir: false,
+        zk_piop: false,
+    };
+    let hiding = WhirExecutionProfile { zk_whir: true, ..plain };
+    let masked = WhirExecutionProfile { zk_piop: true, ..hiding };
+    let f = |x: F| x.as_canonical_u32();
+    let fe = |xs: &[F]| xs.iter().map(|&x| f(x)).collect::<Vec<_>>();
+    for (index, profile) in [plain, hiding, masked].iter().enumerate() {
+        let (ext_len, bytecode_pad) = (2, [0, 300, 0][index]);
+        let bytecode = compile_program_with_flags(
+            &ProgramSource::Raw(ALL_PRECOMPILES_PROGRAM.to_string()),
+            sweep_flags(200, 4, ext_len, bytecode_pad),
+        );
+        let (public_input, witness) = all_precompiles_witness(ext_len, &bytecode);
+        let proof = prove_execution_with_profile(&bytecode, &public_input, &witness, profile, false).unwrap().proof;
+        let (_details, raw) = verify_execution_with_profile(&bytecode, &public_input, proof, profile).unwrap();
+
+        let max_send = profile.max_num_variables_to_send_coeffs;
+        let configs: Vec<_> = (10..=30)
+            .filter(|&n_vars| profile.validate_for_n_vars(n_vars).is_ok())
+            .map(|n_vars| match profile.zk_whir {
+                true => {
+                    let zk = crate::zk_whir_config(&profile.whir_config(), n_vars).unwrap();
+                    lean_whir_config(&zk.whir, max_send, zk.mask_queries)
+                }
+                false => lean_whir_config(&WhirConfig::new(&profile.whir_config(), n_vars), max_send, 0),
+            })
+            .collect();
+        let dir = out_dir.join(index.to_string());
+        std::fs::create_dir_all(&dir).unwrap();
+        let mle: Vec<u8> = bytecode.instructions_multilinear().iter().flat_map(|&v| f(v).to_le_bytes()).collect();
+        std::fs::write(dir.join("proof.bytecode_mle.bin"), mle).unwrap();
+        let opening = |o: &MerkleOpening<F>| serde_json::json!({ "leaf_data": fe(&o.leaf_data), "path": o.path.iter().map(|d| d.map(f)).collect::<Vec<_>>() });
+        let json = serde_json::json!({
+            "bytecode_multilinear_path": "proof.bytecode_mle.bin",
+            "public_input": fe(&public_input),
+            "profile": profile,
+            "whir_configs": configs,
+            "proof": { "transcript": fe(&raw.transcript), "merkle_openings": raw.merkle_openings.iter().map(opening).collect::<Vec<_>>() },
+        });
+        std::fs::write(dir.join("proof.json"), serde_json::to_string(&json).unwrap()).unwrap();
+    }
+}
+
+// Lean execution vectors (`formal/`): a bytecode's instructions, and the memory an execution of it
+// ends with, for `formal`'s VM semantics (`ZkStatement.run`) to check against this interpreter.
+
+fn lean_operand(operand: &MemOrFpOrConstant) -> serde_json::Value {
+    match operand {
+        MemOrFpOrConstant::MemoryAfterFp { offset } => serde_json::json!({ "m": offset }),
+        MemOrFpOrConstant::FpRelative { offset } => serde_json::json!({ "fp": offset }),
+        MemOrFpOrConstant::Constant(c) => serde_json::json!({ "c": c.as_canonical_u32() }),
+    }
+}
+
+fn lean_mem_or_constant(operand: &MemOrConstant) -> serde_json::Value {
+    match operand {
+        MemOrConstant::MemoryAfterFp { offset } => serde_json::json!({ "m": offset }),
+        MemOrConstant::Constant(c) => serde_json::json!({ "c": c.as_canonical_u32() }),
+    }
+}
+
+fn lean_instruction(instruction: &Instruction) -> serde_json::Value {
+    match instruction {
+        Instruction::Computation {
+            operation,
+            arg_a,
+            arg_c,
+            res,
+        } => serde_json::json!({
+            "op": match operation { Operation::Add => "add", Operation::Mul => "mul" },
+            "a": lean_mem_or_constant(arg_a), "c": lean_operand(arg_c), "res": lean_mem_or_constant(res),
+        }),
+        Instruction::Deref { shift_0, shift_1, res } => {
+            serde_json::json!({ "op": "deref", "s0": shift_0, "s1": shift_1, "res": lean_operand(res) })
+        }
+        Instruction::Jump {
+            condition,
+            label: _,
+            dest,
+            updated_fp,
+        } => serde_json::json!({
+            "op": "jump", "cond": lean_mem_or_constant(condition), "dest": lean_mem_or_constant(dest),
+            "fp": lean_operand(updated_fp),
+        }),
+        Instruction::Precompile(precompile) => {
+            let mut json = match precompile.data {
+                PrecompileCompTimeArgs::Poseidon16 {
+                    half_output,
+                    hardcoded_offset_left,
+                    permute,
+                } => serde_json::json!({
+                    "op": "poseidon", "half": half_output, "left": hardcoded_offset_left, "permute": permute,
+                }),
+                PrecompileCompTimeArgs::ExtensionOp { size, mode } => serde_json::json!({
+                    "op": "ext", "size": size, "be": mode.flag_be,
+                    "kind": match mode.op {
+                        ExtensionOp::Add => "add",
+                        ExtensionOp::DotProduct => "dot",
+                        ExtensionOp::Eq => "eq",
+                    },
+                }),
+            };
+            json["a"] = lean_operand(&precompile.arg_0);
+            json["b"] = lean_operand(&precompile.arg_1);
+            json["res"] = lean_operand(&precompile.res);
+            json
+        }
+    }
+}
+
+/// Writes `dir/exec.json` (instructions, public input, first frame pointer, number of cycles),
+/// `dir/memory.bin` (the proved memory: little-endian `u32` cells, a power of two of them) and
+/// `dir/bytecode_mle.bin` (the instructions as the verifier reads them, 16 cells each).
+fn dump_execution_for_lean(
+    dir: &std::path::Path,
+    bytecode: &Bytecode,
+    public_input: &[F; PUBLIC_INPUT_LEN],
+    witness: &ExecutionWitness,
+) {
+    let execution = execute_bytecode(bytecode, public_input, witness, false);
+    let (first_fp, cycles) = (execution.fps[0], execution.n_cycles());
+    let trace = crate::get_execution_trace(bytecode, execution, &BTreeMap::new());
+    std::fs::create_dir_all(dir).unwrap();
+    let memory: Vec<u8> = trace
+        .memory
+        .iter()
+        .flat_map(|x| x.as_canonical_u32().to_le_bytes())
+        .collect();
+    std::fs::write(dir.join("memory.bin"), memory).unwrap();
+    let bytecode_mle: Vec<u8> = bytecode
+        .instructions_multilinear()
+        .iter()
+        .flat_map(|x| x.as_canonical_u32().to_le_bytes())
+        .collect();
+    std::fs::write(dir.join("bytecode_mle.bin"), bytecode_mle).unwrap();
+    let json = serde_json::json!({
+        "public_input": public_input.iter().map(|x| x.as_canonical_u32()).collect::<Vec<_>>(),
+        "fp": first_fp,
+        "cycles": cycles,
+        "code": bytecode.code().iter().map(|entry| lean_instruction(&entry.instruction)).collect::<Vec<_>>(),
+    });
+    std::fs::write(dir.join("exec.json"), serde_json::to_string(&json).unwrap()).unwrap();
+}
+
+#[test]
+#[ignore]
+fn dump_execution_vectors_for_lean() {
+    let out_dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .join(std::env::var("CARGO_TARGET_DIR").unwrap_or_else(|_| "target".into()))
+        .join("lean_execution_vectors");
+    let _ = std::fs::remove_dir_all(&out_dir);
+    #[rustfmt::skip]
+    let configs: [(usize, usize, usize, usize); 3] = [
+        (200, 4,  2,  0),   // every precompile variant, small
+        (0,   50, 2,  0),   // poseidon-table heavy
+        (0,   0,  40, 100), // extension-table heavy, padded bytecode
+    ];
+    for (index, &(loop_iters, n_poseidon, ext_len, bytecode_pad)) in configs.iter().enumerate() {
+        let bytecode = compile_program_with_flags(
+            &ProgramSource::Raw(ALL_PRECOMPILES_PROGRAM.to_string()),
+            sweep_flags(loop_iters, n_poseidon, ext_len, bytecode_pad),
+        );
+        let (public_input, witness) = all_precompiles_witness(ext_len, &bytecode);
+        dump_execution_for_lean(&out_dir.join(index.to_string()), &bytecode, &public_input, &witness);
+    }
+}
+
 #[test]
 fn test_small_memory() {
     let program_str = r#"
