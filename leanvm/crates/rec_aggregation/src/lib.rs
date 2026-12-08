@@ -3,6 +3,7 @@ mod binary_recursion;
 mod bytecode_claims;
 mod compilation;
 mod error;
+pub mod keccak;
 mod pcd;
 pub mod sha256;
 
