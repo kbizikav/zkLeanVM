@@ -21,6 +21,8 @@ EXPECTED_CHILD_CAP = EXPECTED_CHILD_CAP_PLACEHOLDER
 LIFTED_INFO_SIZE = LIFTED_INFO_SIZE_PLACEHOLDER
 LIFTED_INFO_NUM_CHUNKS = LIFTED_INFO_NUM_CHUNKS_PLACEHOLDER
 LIFTED_APPLICATION_DIGEST_OFFSET = LIFTED_APPLICATION_DIGEST_OFFSET_PLACEHOLDER
+# under a statement node, the capacities of the two programs its children's chains are of
+HALF_CAPACITIES = HALF_CAPACITIES_PLACEHOLDER
 
 NODE_INFO_ADDRESS_FUNCTION_PLACEHOLDER
 
@@ -56,7 +58,7 @@ def main():
         child_public_input = Array(DIGEST_LEN)
         slice_hash(lifted_info, LIFTED_INFO_NUM_CHUNKS, child_public_input)
         lifted_infos[i] = lifted_info
-        original_bytecode_claims[i] = lifted_info + DIGEST_LEN
+        original_bytecode_claims[i] = ORIGINAL_CLAIM_PLACEHOLDER
         child_public_inputs[i] = child_public_input
         child_bytecode_claims[i] = recursion(child_public_input, child_cap)
 

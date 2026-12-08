@@ -64,6 +64,8 @@ pub struct InnerVerified {
 }
 
 pub use binary_recursion::{
+    pair_bytecode, prepare_terminal_statement_node_with_profiles,
     prove_terminal_binary_node_grouped_logup_with_preprocessing,
+    prove_terminal_statement_node_grouped_logup_with_preprocessing,
     verify_terminal_binary_node_grouped_logup_with_preprocessing,
 };

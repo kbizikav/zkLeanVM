@@ -877,6 +877,11 @@ pub(crate) fn compile_recursive_entry_with_modules(
         "slice_hash_ret(application_preimage, 3)".to_string(),
     );
     replacements.insert("APPLICATION_STATEMENT_FUNCTION_PLACEHOLDER".to_string(), String::new());
+    replacements.insert(
+        "ORIGINAL_CLAIM_PLACEHOLDER".to_string(),
+        "lifted_info + DIGEST_LEN".to_string(),
+    );
+    replacements.insert("HALF_CAPACITIES_PLACEHOLDER".to_string(), "0".to_string());
     replacements.extend(extra_replacements);
     compile_program_with_flags(
         &ProgramSource::Embedded {
