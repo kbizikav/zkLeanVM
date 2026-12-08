@@ -36,7 +36,7 @@
 //! univariate coefficients, and the proof ends with the sumcheck on the final message.
 //!
 //! The paper's verifier reads oracles; this one reads Merkle trees, whose paths carry digests of
-//! rows it never opens. Every row is therefore hashed with a salt ([`commit_rows`]): the
+//! rows it never opens. Every row is therefore hashed with a salt ([`salted`]): the
 //! blinding of a column is spent on the rows opened and leaves the others no entropy, so
 //! without one whoever guesses the polynomial could recompute those rows and test the guess.
 //!
@@ -54,7 +54,8 @@ use field::{BasedVectorSpace, ExtensionField, Field, PrimeCharacteristicRing, Tw
 use koala_bear::KoalaBear;
 use poly::*;
 use rand::distr::{Distribution, StandardUniform};
-use rand::{Rng, RngExt};
+use rand::rngs::StdRng;
+use rand::{Rng, RngExt, SeedableRng};
 use sumcheck::compute_product_sumcheck_polynomial;
 use ::utils::{log2_ceil_usize, log2_strict_usize};
 use zk_alloc::ArenaVec;
@@ -278,7 +279,10 @@ where
     let tables: Vec<Vec<A>> = randomness.chunks(t).map(table_of).collect();
     let shift = log_height - table_vars;
 
-    let mut values = ArenaVec::filled(A::ZERO, cols << log_height);
+    // with the room that [`salted`] widens the rows in
+    let room = (leaf_width(cols * A::DIMENSION) << log_height).div_ceil(A::DIMENSION);
+    let mut values = ArenaVec::with_capacity(room);
+    values.resize(cols << log_height, A::ZERO);
     let band_rows = (1usize << 12 >> log_cols).max(1);
     parallel::par_chunks_mut(&mut values, cols * band_rows, |band, out| {
         for (i, out_row) in out.chunks_mut(cols).enumerate() {
@@ -333,18 +337,32 @@ where
     (0..len).map(|_| rng.random()).collect()
 }
 
-/// `values[i] + gamma * (values[half + i] - values[i])`: binds the first variable.
-fn fold_first<A, EF>(values: &[A], gamma: EF) -> Vec<EF>
-where
-    A: Field,
-    EF: ExtensionField<A>,
-{
+/// The length from which a loop over a vector is worth the thread pool.
+const PARALLEL: usize = 1 << 10;
+
+/// Binds the first variable: `values[i] + gamma * (values[half + i] - values[i])`, in the half
+/// that stays, so that a fold never holds a vector beside its half.
+fn fold_first<EF: Field>(values: &mut Vec<EF>, gamma: EF) {
     let half = values.len() / 2;
-    let fold = |i: usize| gamma * (values[half + i] - values[i]) + values[i];
-    if half < 1 << 10 {
-        (0..half).map(fold).collect()
+    let (low, high) = values.split_at_mut(half);
+    let fold = |_: usize, low: &mut EF, high: &mut EF| *low += gamma * (*high - *low);
+    if half < PARALLEL {
+        low.iter_mut().zip(high).for_each(|(low, high)| fold(0, low, high));
     } else {
-        parallel::par_map_collect(half, fold)
+        parallel::par_for_each_mut2(low, high, fold);
+    }
+    values.truncate(half);
+    values.shrink_to_fit();
+}
+
+/// `<table, low>` and `<table, high - low>`, over the length of `table`.
+fn against<EF: ExtensionField<KoalaBear>>(table: &[EF], low: &[KoalaBear], high: &[KoalaBear]) -> (EF, EF) {
+    let term = |i: usize| (table[i] * low[i], table[i] * (high[i] - low[i]));
+    let add = |(a, b): (EF, EF), (c, d): (EF, EF)| (a + c, b + d);
+    if table.len() < PARALLEL {
+        (0..table.len()).map(term).fold((EF::ZERO, EF::ZERO), add)
+    } else {
+        parallel::map_reduce(table.len(), || (EF::ZERO, EF::ZERO), term, add)
     }
 }
 
@@ -412,34 +430,6 @@ impl<EF: KoalaBearExtension> Term<EF> {
     }
 }
 
-/// The dense covector `sum_i alpha^i w_i` of a statement, and `sum_i alpha^i value_i`.
-fn statement_weights<EF: KoalaBearExtension>(
-    statement: &[SparseStatement<EF>],
-    alpha: EF,
-    num_variables: usize,
-) -> (Vec<EF>, EF) {
-    let mut weights = EF::zero_vec(1 << num_variables);
-    let mut claim = EF::ZERO;
-    let mut coeff = EF::ONE;
-    for smt in statement {
-        assert_eq!(smt.total_num_variables, num_variables);
-        let inner = if smt.is_next {
-            matrix_next_mle_folded(&smt.point.0)
-        } else {
-            eval_eq(&smt.point.0)
-        };
-        for value in &smt.values {
-            let start = value.selector << smt.inner_num_variables();
-            for (dst, &w) in weights[start..start + inner.len()].iter_mut().zip(inner.iter()) {
-                *dst += coeff * w;
-            }
-            claim += coeff * value.value;
-            coeff *= alpha;
-        }
-    }
-    (weights, claim)
-}
-
 /// A linear claim on *pads*, random cells of the committed polynomial that mask the protocol
 /// run before the opening. Pad `j` is the multilinear extension, at `zeta`, of the
 /// `2^zeta.len()` cells from `first_cell + (j << zeta.len())`.
@@ -500,6 +490,144 @@ impl<EF: Field> PadClaim<EF> {
     }
 }
 
+/// The covector `W = sum_i alpha^i w_i` of a statement and its pad claim, kept as the terms it
+/// is the sum of. Written out it has an extension element for every cell of the polynomial,
+/// five times the polynomial: the most a proof would hold.
+struct Covector<'a, EF> {
+    statement: &'a [SparseStatement<EF>],
+    pads: Option<&'a PadClaim<EF>>,
+    alpha: EF,
+}
+
+impl<EF: KoalaBearExtension> Covector<'_, EF> {
+    /// `<polynomial, W>`: `sum_i alpha^i value_i`, then the target of the pad claim.
+    fn claim(&self) -> EF {
+        let values = self.statement.iter().flat_map(|smt| &smt.values);
+        let claim: EF = values.zip(self.alpha.powers()).map(|(value, coeff)| coeff * value.value).sum();
+        claim + self.pads.map_or(EF::ZERO, |pads| pads.batched(self.alpha).1)
+    }
+
+    /// Calls `f(start, coeff, table)` for every term: `W` is the sum of `coeff * table` on the
+    /// cells from `start`, a multiple of the table's length.
+    fn terms(&self, mut f: impl FnMut(usize, EF, &[EF])) {
+        let mut coeff = EF::ONE;
+        for smt in self.statement {
+            let table = if smt.is_next {
+                matrix_next_mle_folded(&smt.point.0)
+            } else {
+                eval_eq(&smt.point.0)
+            };
+            for value in &smt.values {
+                f(value.selector << smt.inner_num_variables(), coeff, &table);
+                coeff *= self.alpha;
+            }
+        }
+        if let Some(pads) = self.pads {
+            let table = eval_eq(&pads.zeta);
+            for (pad, &scale) in pads.batched(self.alpha).0.iter().enumerate() {
+                f(pads.first_cell + pad * table.len(), scale, &table);
+            }
+        }
+    }
+}
+
+/// Variables bound before the covector and the folded message are written out. Each halves
+/// what is written, and is a round that reads every term of the covector again.
+const UNWRITTEN_ROUNDS: usize = 3;
+
+/// Both sides of `<message, W>` while a batch binds their first variables.
+enum Relation<'a, EF> {
+    /// The committed polynomial and the covector of the statement, and the challenges that
+    /// bind their first variables: neither is written out before there are `rounds` of them.
+    Unwritten {
+        cells: &'a [KoalaBear],
+        covector: Covector<'a, EF>,
+        gammas: Vec<EF>,
+        rounds: usize,
+    },
+    Written { message: Vec<EF>, weights: Vec<EF> },
+}
+
+impl<EF: KoalaBearExtension> Relation<'_, EF> {
+    /// The round polynomial of the plain sumcheck on `<message, W> = sum`.
+    fn round(&self, sum: EF) -> DensePolynomial<EF> {
+        let (cells, covector, gammas) = match self {
+            Self::Written { message, weights } => {
+                return compute_product_sumcheck_polynomial(message, weights, sum, |x: EF| vec![x]);
+            }
+            Self::Unwritten {
+                cells, covector, gammas, ..
+            } => (cells, covector, gammas),
+        };
+        // The round is linear in `W`, so it is summed term by term. The bound variables number
+        // blocks of cells: the folded message is the sum of `eq[block]` times each block, and a
+        // term weighs, in the block it lies in, the lower or the upper half.
+        let half = cells.len() >> (gammas.len() + 1);
+        let eq = eval_eq(gammas);
+        let (mut c0, mut c2) = (EF::ZERO, EF::ZERO);
+        covector.terms(|start, coeff, table| {
+            for (i, piece) in table.chunks(half).enumerate() {
+                let cell = start + i * half;
+                let (mut low, mut step) = (EF::ZERO, EF::ZERO);
+                for (block, &weight) in eq.iter().enumerate() {
+                    let from = 2 * block * half + cell % half;
+                    let (in_low, in_step) = against(piece, &cells[from..], &cells[from + half..]);
+                    low += weight * in_low;
+                    step += weight * in_step;
+                }
+                let scale = coeff * eq[cell / (2 * half)];
+                if cell / half % 2 == 0 {
+                    c0 += scale * low;
+                    c2 -= scale * step;
+                } else {
+                    c2 += scale * step;
+                }
+            }
+        });
+        DensePolynomial::new(vec![c0, sum - c0.double() - c2, c2])
+    }
+
+    /// Binds the first variable to `gamma`.
+    fn bind(&mut self, gamma: EF) {
+        let (cells, covector, gammas) = match self {
+            Self::Written { message, weights } => {
+                fold_first(message, gamma);
+                return fold_first(weights, gamma);
+            }
+            Self::Unwritten {
+                cells,
+                covector,
+                gammas,
+                rounds,
+            } => {
+                gammas.push(gamma);
+                if gammas.len() < *rounds {
+                    return;
+                }
+                (cells, covector, gammas)
+            }
+        };
+        let size = cells.len() >> gammas.len();
+        let eq = eval_eq(gammas);
+        let folded = |i: usize| eq.iter().enumerate().map(|(block, &weight)| weight * cells[block * size + i]).sum();
+        let message = parallel::par_map_collect(size, folded);
+        let mut weights = EF::zero_vec(size);
+        covector.terms(|start, coeff, table| {
+            for (i, piece) in table.chunks(size).enumerate() {
+                let cell = start + i * size;
+                let scale = coeff * eq[cell / size];
+                let into = &mut weights[cell % size..][..piece.len()];
+                if piece.len() < PARALLEL {
+                    into.iter_mut().zip(piece).for_each(|(slot, &weight)| *slot += scale * weight);
+                } else {
+                    parallel::par_for_each_mut(into, |i, slot| *slot += scale * piece[i]);
+                }
+            }
+        });
+        *self = Self::Written { message, weights };
+    }
+}
+
 /// Leaves are hashed in blocks of 8 base field elements.
 const LEAF_BLOCK: usize = 8;
 
@@ -511,24 +639,73 @@ fn leaf_width(width: usize) -> usize {
     (width + ZK_LEAF_SALT).next_multiple_of(LEAF_BLOCK)
 }
 
-/// Merkle tree over the rows of `matrix`, each followed by a salt of its own: the digest of
-/// a row tells nothing of it, and so neither does a path through the tree.
-/// ponytail: the rows are copied, one after another, into a wider matrix; salts kept beside
-/// the matrix, hashed in first, when the copy of the first oracle shows in the profile.
+type Leaves = Matrix<KoalaBear, ArenaVec<KoalaBear>>;
+
+/// What the salts of a tree are drawn from: whoever keeps it draws them again.
+type SaltSeed = <StdRng as SeedableRng>::Seed;
+
+fn salt_seed<R: Rng>(rng: &mut R) -> SaltSeed {
+    rng.random()
+}
+
+/// The leaves of the rows of `matrix`: each row, in base field elements, followed by a salt
+/// of its own, so that the digest of a row tells nothing of it, and neither does a path
+/// through the tree. The rows widen where they are, in the room that [`encode`] leaves them:
+/// those of the first oracle are twice the polynomial, and a copy would hold them twice.
+fn salted<A: ExtensionField<KoalaBear>>(matrix: Matrix<A, ArenaVec<A>>, seed: SaltSeed) -> Leaves {
+    let width = matrix.width * <A as BasedVectorSpace<KoalaBear>>::DIMENSION;
+    let full = leaf_width(width);
+    let mut leaves = flatten_to_base_arena::<KoalaBear, A>(matrix.values);
+    let height = leaves.len() / width;
+    leaves.resize(height * full, KoalaBear::ZERO);
+    // from the last row: a row lands on none that is still to move
+    for row in (1..height).rev() {
+        leaves.copy_within(row * width..(row + 1) * width, row * full);
+    }
+    let mut salts = StdRng::from_seed(seed);
+    for leaf in leaves.chunks_mut(full) {
+        leaf[width..].iter_mut().for_each(|salt| *salt = salts.random());
+    }
+    Matrix::new(leaves, full)
+}
+
+fn commit_leaves(leaves: Leaves, hash_profile: symetric::ProofHashProfile) -> (Root, RoundMerkleTree<KoalaBear>) {
+    let width = leaves.width;
+    merkle_commit::<KoalaBear>(leaves, width, width, hash_profile)
+}
+
+/// Merkle tree over the rows of `matrix`, [`salted`].
 fn commit_rows<A: ExtensionField<KoalaBear>, R: Rng>(
     matrix: Matrix<A, ArenaVec<A>>,
     hash_profile: symetric::ProofHashProfile,
     rng: &mut R,
 ) -> (Root, RoundMerkleTree<KoalaBear>) {
-    let width = matrix.width * <A as BasedVectorSpace<KoalaBear>>::DIMENSION;
-    let full = leaf_width(width);
-    let rows = flatten_to_base_arena::<KoalaBear, A>(matrix.values);
-    let mut salted = ArenaVec::filled(KoalaBear::ZERO, rows.len() / width * full);
-    for (leaf, row) in salted.chunks_mut(full).zip(rows.chunks(width)) {
-        leaf[..width].copy_from_slice(row);
-        leaf[width..].iter_mut().for_each(|salt| *salt = rng.random());
+    commit_leaves(salted(matrix, salt_seed(rng)), hash_profile)
+}
+
+/// An oracle of the message on its prover's side: its tree, and what encodes its leaves. The
+/// leaves are held while they are hashed and while they are opened, and not between, a
+/// protocol or a round long: there the leaves of two oracles would be the most a prover holds.
+struct Committed<'a> {
+    tree: RoundMerkleTree<KoalaBear>,
+    leaves: Box<dyn Fn() -> Leaves + 'a>,
+}
+
+impl<'a> Committed<'a> {
+    fn new(leaves: impl Fn() -> Leaves + 'a, hash_profile: symetric::ProofHashProfile) -> (Root, Self) {
+        let (root, mut tree) = commit_leaves(leaves(), hash_profile);
+        tree.leaf.values = ArenaVec::new();
+        let leaves = Box::new(leaves);
+        (root, Self { tree, leaves })
     }
-    merkle_commit::<KoalaBear>(Matrix::new(salted, full), full, full, hash_profile)
+
+    /// [`open`], on leaves encoded for it.
+    fn open<EF: KoalaBearExtension>(&mut self, fs: &mut impl FSProver<EF>, indices: &[usize]) -> Vec<Vec<KoalaBear>> {
+        self.tree.leaf = (self.leaves)();
+        let rows = open(fs, &self.tree, indices);
+        self.tree.leaf.values = ArenaVec::new();
+        rows
+    }
 }
 
 /// Opens `tree` at `indices` and returns the rows as base field elements, each with its salt.
@@ -588,16 +765,12 @@ fn read_root<EF: KoalaBearExtension>(fs: &mut impl FSVerifier<EF>) -> ProofResul
         .map_err(|_| ProofError::InvalidProof)
 }
 
-/// Prover data of a commitment: the oracle and the blinding coefficients of its columns.
+/// Prover data of a commitment: the tree of the oracle, without its leaves, the blinding
+/// coefficients of its columns and what its salts are drawn from.
 pub struct ZkWitness {
     tree: RoundMerkleTree<KoalaBear>,
     randomness: Vec<KoalaBear>,
-}
-
-/// The message during a sumcheck batch: base field values until the first fold.
-enum Message<'a, EF> {
-    Base(&'a [KoalaBear]),
-    Extension(Vec<EF>),
+    salts: SaltSeed,
 }
 
 impl<EF> ZkWhirConfig<EF>
@@ -613,9 +786,12 @@ where
         assert_eq!(message.len(), 1 << oracle.vars);
         let randomness = random_vec::<KoalaBear, _>(rng, oracle.randomness << oracle.fold);
         let matrix = encode(message, &randomness, oracle.randomness, oracle.fold, oracle.log_inv_rate);
-        let (root, tree) = commit_rows(matrix, fs.hash_profile(), rng);
+        let salts = salt_seed(rng);
+        let (root, mut tree) = commit_leaves(salted(matrix, salts), fs.hash_profile());
         fs.add_base_scalars(&root);
-        ZkWitness { tree, randomness }
+        // `prove` encodes the leaves again where it opens them ([`Committed`]).
+        tree.leaf.values = ArenaVec::new();
+        ZkWitness { tree, randomness, salts }
     }
 
     /// Commits to the mask codes of `messages` in one tree; returns their coefficients.
@@ -639,19 +815,19 @@ where
 
     /// Binds the first variables of the message, one per committed mask of `batch`. On entry
     /// `sum = <message, weights>` and `aux` is the mask side of the relation; on return both
-    /// describe the folded relation.
+    /// describe the folded relation, whose message and weights are returned with the
+    /// challenges.
     #[allow(clippy::too_many_arguments)]
     fn sumcheck_batch(
         &self,
         fs: &mut impl FSProver<EF>,
-        mut message: Message<'_, EF>,
-        weights: &mut Vec<EF>,
+        mut relation: Relation<'_, EF>,
         sum: &mut EF,
         aux: &mut EF,
         masks: &mut Vec<Mask<EF>>,
         batch: Vec<Vec<EF>>,
         pow_bits: usize,
-    ) -> (Vec<EF>, Vec<EF>) {
+    ) -> (Vec<EF>, Vec<EF>, Vec<EF>) {
         // One mask polynomial `s_l` per round, in the variable that round binds. The sum proved
         // is `eps * (sum + aux) + sum over the hypercube of all s_l`.
         let k = batch.len();
@@ -668,10 +844,7 @@ where
         let mut constant = *aux;
         let mut gammas = Vec::with_capacity(k);
         for j in 1..=k {
-            let plain = match &message {
-                Message::Base(m) => compute_product_sumcheck_polynomial(m, weights, *sum, |x: EF| vec![x]),
-                Message::Extension(m) => compute_product_sumcheck_polynomial(m, weights, *sum, |x: EF| vec![x]),
-            };
+            let plain = relation.round(*sum);
             // The round polynomial sums, over the variables still free, the live mask, the masks
             // already bound, the later masks, and `eps` times the plain round with `aux` spread
             // evenly over the hypercube.
@@ -691,11 +864,7 @@ where
             target = horner(&round_poly, gamma);
             past += horner(mask_polys[j - 1], gamma);
             *sum = plain.evaluate(gamma);
-            message = Message::Extension(match &message {
-                Message::Base(m) => fold_first(m, gamma),
-                Message::Extension(m) => fold_first(m, gamma),
-            });
-            *weights = fold_first(weights, gamma);
+            relation.bind(gamma);
             gammas.push(gamma);
         }
 
@@ -707,16 +876,16 @@ where
         }
         *aux = *aux * scale + past;
         *sum *= eps;
+        let Relation::Written { message, mut weights } = relation else {
+            unreachable!("a batch binds the variables that are bound before anything is written out")
+        };
         weights.iter_mut().for_each(|w| *w *= eps);
         debug_assert_eq!(*sum + *aux, target);
         masks.extend(batch.into_iter().zip(&gammas).map(|(coefficients, gamma)| Mask {
             coefficients,
             covector: gamma.powers().collect_n(self.ell_zk),
         }));
-        let Message::Extension(folded) = message else {
-            unreachable!("a batch has at least one round")
-        };
-        (folded, gammas)
+        (message, weights, gammas)
     }
 
     /// Proves that the committed polynomial satisfies `statement`. The statement must already
@@ -733,16 +902,14 @@ where
         let n_rounds = self.n_rounds();
         fs.duplex();
         let alpha: EF = fs.sample();
-        let (mut weights, mut sum) = statement_weights(&statement, alpha, self.whir.num_variables);
-        if let Some(pads) = pads {
-            assert!(pads.fits(&statement, self.whir.num_variables));
-            let (covector, target) = pads.batched(alpha);
-            sum += target;
-            let inner = eval_eq(&pads.zeta);
-            for (cells, &scale) in weights[pads.first_cell..].chunks_mut(inner.len()).zip(&covector) {
-                cells.iter_mut().zip(inner.iter()).for_each(|(dst, &w)| *dst += scale * w);
-            }
-        }
+        assert!(statement.iter().all(|smt| smt.total_num_variables == self.whir.num_variables));
+        assert!(pads.is_none_or(|pads| pads.fits(&statement, self.whir.num_variables)));
+        let covector = Covector {
+            statement: &statement,
+            pads,
+            alpha,
+        };
+        let mut sum = covector.claim();
         let mut aux = EF::ZERO;
         let mut masks = Vec::new();
         let mut mask_trees = Vec::new();
@@ -750,17 +917,29 @@ where
         let first = self.oracle(0);
         let (mask_tree, batch) = self.commit_masks(fs, self.random_masks(rng, first.fold), rng);
         mask_trees.push(mask_tree);
-        let (mut message, mut gammas) = self.sumcheck_batch(
+        let relation = Relation::Unwritten {
+            cells: message,
+            covector,
+            gammas: Vec::new(),
+            rounds: UNWRITTEN_ROUNDS.min(first.fold),
+        };
+        let (folded, mut weights, mut gammas) = self.sumcheck_batch(
             fs,
-            Message::Base(message),
-            &mut weights,
+            relation,
             &mut sum,
             &mut aux,
             &mut masks,
             batch,
             self.whir.starting_folding_pow_bits,
         );
-        let mut tree = witness.tree;
+        let mut oracle = Committed {
+            tree: witness.tree,
+            leaves: Box::new(|| {
+                let rows = encode(message, &witness.randomness, first.randomness, first.fold, first.log_inv_rate);
+                salted(rows, witness.salts)
+            }),
+        };
+        let mut message = folded;
         let mut oracle_randomness: Vec<EF> = fold_columns(&witness.randomness, first.randomness, &eval_eq(&gammas));
 
         for round in 0..n_rounds {
@@ -769,8 +948,14 @@ where
 
             // The folded message becomes the next oracle.
             let fresh: Vec<EF> = random_vec(rng, new.randomness << new.fold);
-            let matrix = encode(&message, &fresh, new.randomness, new.fold, new.log_inv_rate);
-            let (root, new_tree) = commit_rows(matrix, fs.hash_profile(), rng);
+            let (root, new_oracle) = {
+                let (message, fresh, salts) = (message.clone(), fresh.clone(), salt_seed(rng));
+                let leaves = move || {
+                    let rows = encode(&message, &fresh, new.randomness, new.fold, new.log_inv_rate);
+                    salted(rows, salts)
+                };
+                Committed::new(leaves, fs.hash_profile())
+            };
             fs.add_base_scalars(&root);
 
             // The folded old oracle is the code of (message, oracle_randomness). Its randomness
@@ -791,7 +976,7 @@ where
             fs.pow_grinding(params.query_pow_bits);
             let indices = fs.sample_in_range(old.log_height(), old.randomness);
             let eq_gammas = eval_eq(&gammas);
-            let rows = open(fs, &tree, &indices);
+            let rows = oracle.open(fs, &indices);
             fs.duplex();
             let nu: EF = fs.sample();
 
@@ -839,10 +1024,9 @@ where
                 covector,
             });
 
-            let (folded, new_gammas) = self.sumcheck_batch(
+            let (folded, folded_weights, new_gammas) = self.sumcheck_batch(
                 fs,
-                Message::Extension(message),
-                &mut weights,
+                Relation::Written { message, weights },
                 &mut sum,
                 &mut aux,
                 &mut masks,
@@ -850,7 +1034,7 @@ where
                 params.folding_pow_bits,
             );
             oracle_randomness = fold_columns(&fresh, new.randomness, &eval_eq(&new_gammas));
-            (message, gammas, tree) = (folded, new_gammas, new_tree);
+            (message, weights, gammas, oracle) = (folded, folded_weights, new_gammas, new_oracle);
         }
 
         // Base case. The last oracle, folded, is the code of (message, oracle_randomness).
@@ -891,7 +1075,7 @@ where
 
         fs.pow_grinding(self.whir.final_query_pow_bits);
         let positions = fs.sample_in_range(last.log_height(), last.randomness);
-        open(fs, &tree, &positions);
+        oracle.open(fs, &positions);
         open(fs, &fresh_tree, &positions);
         // The verifier checks one random combination of the masks, at the same positions.
         fs.duplex();
@@ -910,8 +1094,8 @@ where
             fs.add_sumcheck_polynomial(&round_poly.coeffs, None);
             let r: EF = fs.sample();
             sum = round_poly.evaluate(r);
-            revealed = fold_first(&revealed, r);
-            weights = fold_first(&weights, r);
+            fold_first(&mut revealed, r);
+            fold_first(&mut weights, r);
         }
     }
 }
@@ -1207,6 +1391,90 @@ mod tests {
                 assert!(grinding <= builder.pow_bits);
             }
         }
+    }
+
+    /// The rounds read from the terms of the covector are those of the covector written out,
+    /// and what they write out at last is its fold: for terms on a part of a half, on a half,
+    /// on both halves and on one cell, for the next-row weight and for pads.
+    #[test]
+    fn the_rounds_before_the_covector_is_written_out_are_those_of_the_written_one() {
+        let n = 12;
+        let mut rng = StdRng::seed_from_u64(0);
+        let cells: Vec<F> = random_vec(&mut rng, 1 << n);
+        let mut statement = Vec::new();
+        for selector_vars in [0, 1, 3, n / 2, n] {
+            let point = MultilinearPoint(random_vec(&mut rng, n - selector_vars));
+            let mut selectors = vec![0, (1 << selector_vars) - 1];
+            selectors.dedup();
+            let values = selectors.iter().map(|&selector| SparseValue::new(selector, rng.random())).collect();
+            statement.push(SparseStatement::new(n, point, values));
+        }
+        let point = MultilinearPoint(random_vec(&mut rng, n - 1));
+        statement.push(SparseStatement::new_next(n, point, vec![SparseValue::new(1, rng.random())]));
+        let mut corrections = vec![None; statement.iter().map(|smt| smt.values.len()).sum()];
+        corrections[0] = Some((5, rng.random()));
+        let pads = PadClaim {
+            first_cell: (1 << n) - 64,
+            zeta: random_vec(&mut rng, 3),
+            covector: random_vec(&mut rng, 8),
+            target: rng.random(),
+            corrections,
+        };
+        let covector = Covector {
+            statement: &statement,
+            pads: Some(&pads),
+            alpha: rng.random(),
+        };
+
+        let mut weights = EF::zero_vec(1 << n);
+        covector.terms(|start, coeff, table| {
+            let cells = &mut weights[start..][..table.len()];
+            cells.iter_mut().zip(table).for_each(|(cell, &weight)| *cell += coeff * weight);
+        });
+        let mut message: Vec<EF> = cells.iter().map(|&cell| EF::ONE * cell).collect();
+        let mut sum = dot(&message, &weights);
+        let mut relation = Relation::Unwritten {
+            cells: &cells,
+            covector,
+            gammas: Vec::new(),
+            rounds: 3,
+        };
+        for _ in 0..4 {
+            let round = relation.round(sum);
+            let written = compute_product_sumcheck_polynomial(&message, &weights, sum, |x: EF| vec![x]);
+            assert_eq!(round.coeffs, written.coeffs);
+            let gamma: EF = rng.random();
+            sum = round.evaluate(gamma);
+            relation.bind(gamma);
+            fold_first(&mut message, gamma);
+            fold_first(&mut weights, gamma);
+        }
+        let Relation::Written {
+            message: folded,
+            weights: folded_weights,
+        } = relation
+        else {
+            panic!("written out once its rounds are bound")
+        };
+        assert_eq!((folded, folded_weights), (message, weights));
+    }
+
+    /// The rows of an oracle take their salts where they were encoded, as a copy of the first
+    /// oracle's would be twice the polynomial more; and the salts of a seed are the same at
+    /// every encoding, as a tree is opened on leaves encoded again.
+    #[test]
+    fn encoded_rows_are_salted_where_they_are_and_alike_from_one_seed() {
+        let mut rng = StdRng::seed_from_u64(2);
+        let message: Vec<EF> = random_vec(&mut rng, 1 << 6);
+        let randomness: Vec<EF> = random_vec(&mut rng, 5 << 2);
+        let leaves = || {
+            let rows = encode(&message, &randomness, 5, 2, 1);
+            let encoded_at = rows.values.as_ptr() as usize;
+            let leaves = salted(rows, [7; 32]);
+            assert_eq!(leaves.values.as_ptr() as usize, encoded_at);
+            leaves
+        };
+        assert_eq!(leaves().values.as_slice(), leaves().values.as_slice());
     }
 
     /// A tree is not a function of its rows: whoever knows them all still cannot recompute a
