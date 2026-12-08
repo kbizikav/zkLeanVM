@@ -82,25 +82,47 @@ pub fn report(
     variables
 }
 
-/// Proves the terminal node over a lifted proof of `child` and returns the calldata of
-/// `verify(program, proof)` for the Solidity verifier. `lift_raw` is the lift's proof as verified.
-/// With `statement`, the proof's `applicationRoot` is what the lifted proof states, as it is.
+/// Proves the terminal node over a lifted proof of `child`, read twice, and returns the
+/// calldata of `verify(program, proof)` for the Solidity verifier. `lift_raw` is the lift's proof
+/// as verified.
 pub fn terminal(
     child: &Bytecode,
     lift_code: &Bytecode,
     lifted: &LiftedExecutionProof,
     lift_raw: &RawProof<F>,
     profiles: &Profiles,
-    statement: bool,
+    log: &dyn Fn(&str),
+) -> Vec<u8> {
+    // ponytail: the same lifted proof fills both child slots; aggregate two halves when
+    // there are two proofs to read.
+    node(None, child, lift_code, [lifted, lifted], lift_raw, profiles, log)
+}
+
+/// The terminal node over `lifted`, and its calldata. `child` is the program below the lift.
+/// With `halves`, the node is a statement node: `lifted[i]` is of a chain of `halves[i]`, `child`
+/// is their pair, and the proof's `applicationRoot` is what both chains state, as it is.
+fn node(
+    halves: Option<[&Bytecode; 2]>,
+    child: &Bytecode,
+    lift_code: &Bytecode,
+    lifted: [&LiftedExecutionProof; 2],
+    lift_raw: &RawProof<F>,
+    profiles: &Profiles,
     log: &dyn Fn(&str),
 ) -> Vec<u8> {
     let Profiles { direct, lift, node, verifier_options: options, .. } = profiles;
     let lift_shape = RecursiveChildShape::from_verified_raw_proof(lift_raw).unwrap();
 
-    let node_code = if statement {
-        compile_terminal_statement_node_bytecode_for_fixed_shape_with_options(child, lift_code, lift, options, &lift_shape)
-    } else {
-        compile_terminal_binary_node_bytecode_for_fixed_shape_with_options(child, lift_code, lift, options, &lift_shape)
+    let node_code = match halves {
+        Some(halves) => compile_terminal_statement_node_bytecode_for_fixed_shape_with_options(
+            halves,
+            direct,
+            lift_code,
+            lift,
+            options,
+            &lift_shape,
+        ),
+        None => compile_terminal_binary_node_bytecode_for_fixed_shape_with_options(child, lift_code, lift, options, &lift_shape),
     };
     // ponytail: assumes the minimal dimension; a node whose stack outgrows it needs
     // terminal_c1_fixed_programs_for_dimension with the node's own dimension.
@@ -108,11 +130,14 @@ pub fn terminal(
     let secondary = fixed.preprocess_keccak240();
     let preprocessing = fixed.verifier_preprocessing_with_root(secondary.root);
     let t = now();
-    // ponytail: the same lifted proof fills both child slots; aggregate two halves when a
-    // real statement needs both.
-    let root = prove_terminal_binary_node_grouped_logup_with_preprocessing(
-        child, lift_code, &node_code, [lifted, lifted], direct, lift, node, fixed, secondary, false,
-    )
+    let root = match halves {
+        Some(halves) => prove_terminal_statement_node_grouped_logup_with_preprocessing(
+            halves, child, lift_code, &node_code, lifted, direct, lift, node, fixed, secondary, false,
+        ),
+        None => prove_terminal_binary_node_grouped_logup_with_preprocessing(
+            child, lift_code, &node_code, lifted, direct, lift, node, fixed, secondary, false,
+        ),
+    }
     .unwrap();
     let seconds = now() - t;
     let verified = verify_terminal_binary_node_grouped_logup_with_preprocessing(
@@ -126,24 +151,36 @@ pub fn terminal(
     export::calldata([child, lift_code, &node_code], node, &preprocessing, &root, &verified, &config)
 }
 
-/// The calldata of the Solidity verifier for the last proof of a chain of steps
-/// (`rec_aggregation::StepProgram`): its lift, then a terminal node whose `applicationRoot` is
-/// the step's statement as it is.
-pub fn step_calldata(program: &StepProgram, proof: &StepProof, profiles: &Profiles, log: &dyn Fn(&str)) -> Vec<u8> {
-    let lift_code = program.compile_lift(profiles.verifier_options);
-    let t = now();
-    let lifted = program.lift(&lift_code, proof, &profiles.lift).unwrap();
-    let seconds = now() - t;
-    let verified = verify_lifted_execution_proof_with_profiles(
-        &program.bytecode,
-        &lift_code,
-        &lifted,
-        &profiles.direct,
-        &profiles.lift,
-    )
-    .unwrap();
-    report("lift", &lift_code, &lifted.proof, &verified.raw_proof, seconds, &profiles.lift, log);
-    terminal(&program.bytecode, &lift_code, &lifted, &verified.raw_proof, profiles, true, log)
+/// The calldata of the Solidity verifier for the last proofs of two chains of steps
+/// (`rec_aggregation::StepProgram`), each of its own program, which state the same thing: their
+/// lifts, then a terminal node whose `applicationRoot` is that statement as it is. The programs
+/// are of one size, shape and profile, and the proof's program is of the two as a pair: with
+/// another program in place of one of them, the proofs of the other are read as they were.
+pub fn step_calldata(chains: [(&StepProgram, &StepProof); 2], profiles: &Profiles, log: &dyn Fn(&str)) -> Vec<u8> {
+    let programs = chains.map(|(program, _)| program);
+    assert!(programs[0].shares_lift_with(programs[1]), "one lift reads the chains of both programs");
+    let lift_code = programs[0].compile_lift(profiles.verifier_options);
+    let [first, second] = chains.map(|(program, proof)| {
+        let t = now();
+        let lifted = program.lift(&lift_code, proof, &profiles.lift).unwrap();
+        let seconds = now() - t;
+        let verified = verify_lifted_execution_proof_with_profiles(
+            &program.bytecode,
+            &lift_code,
+            &lifted,
+            &profiles.direct,
+            &profiles.lift,
+        )
+        .unwrap();
+        report("lift", &lift_code, &lifted.proof, &verified.raw_proof, seconds, &profiles.lift, log);
+        (lifted, verified.raw_proof)
+    });
+    // The node is compiled for one shape of the proofs it reads.
+    let shape = |raw: &RawProof<F>| RecursiveChildShape::from_verified_raw_proof(raw).unwrap();
+    assert_eq!(shape(&first.1), shape(&second.1), "the two lifts are of one shape");
+    let halves = programs.map(|program| &program.bytecode);
+    let pair = pair_bytecode(halves);
+    node(Some(halves), &pair, &lift_code, [&first.0, &second.0], &first.1, profiles, log)
 }
 
 /// Body of pool worker `id` in `1..threads`: each one runs in its own Web Worker, on the same

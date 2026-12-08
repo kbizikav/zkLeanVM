@@ -16,8 +16,8 @@ use lean_vm::{ALL_TABLES, Bytecode, DIGEST_LEN, EF, ExecutionWitness, F, Hints, 
 use rand::RngExt;
 
 use crate::binary_recursion::{
-    LiftedExecutionInfo, LiftedExecutionProof, RECURSIVE_VERIFIER_PREAMBLE_MEMORY_LEN, expected_child_cap_replacement,
-    lifted_info_data, recursion_hints, require_valid_claim,
+    LiftedExecutionInfo, LiftedExecutionProof, RECURSIVE_VERIFIER_PREAMBLE_MEMORY_LEN, lifted_info_data,
+    recursion_hints, require_valid_claim,
 };
 use crate::bytecode_claims::{
     compute_bytecode_value_at_for, flatten_bytecode_claim, reduce_evaluations_for_bytecode_with_cap,
@@ -65,8 +65,8 @@ impl StepProgram {
     /// fails to prove. `application` is the module with the rule of a step (see pcd_step.py):
     /// one of `zkdsl_implem`, or, with `source`, a module of the caller's, which may import
     /// those. `constants` are the placeholders it has. One of the step's own,
-    /// `BYTECODE_PAD_PLACEHOLDER`, adds that many instructions that never run: the terminal node
-    /// wants the program whose lift it reads to be twice the size of the lift, 2^18 instructions.
+    /// `BYTECODE_PAD_PLACEHOLDER`, adds that many instructions that never run: the statement node
+    /// takes two step programs of the size of the lift, 2^17 instructions each.
     pub fn compile(
         profile: WhirExecutionProfile,
         options: RecursiveVerifierOptions,
@@ -279,16 +279,28 @@ impl StepProgram {
     }
 
     /// The program that lifts the last proof of a chain for the terminal node
-    /// (`zkdsl_implem/lift_step.py`).
+    /// (`zkdsl_implem/lift_step.py`). It is the lift of every step program of this one's size,
+    /// shape and profile: it reads a step under the capacity its input has, and the terminal
+    /// node compares that capacity with the program's.
     pub fn compile_lift(&self, options: RecursiveVerifierOptions) -> Bytecode {
         compile_recursive_entry_for_fixed_shape(
             "lift_step.py",
             &self.bytecode,
-            expected_child_cap_replacement(&self.bytecode, Some(&self.profile)),
+            BTreeMap::new(),
             &self.profile,
             options,
             &self.shape,
         )
+    }
+
+    /// Whether `other`'s chains are lifted by this program's lift: the lift is compiled for
+    /// these and for nothing else of a step program.
+    pub fn shares_lift_with(&self, other: &Self) -> bool {
+        let (code, others) = (&self.bytecode, &other.bytecode);
+        code.log_size() == others.log_size()
+            && code.instructions_multilinear()[0] == others.instructions_multilinear()[0]
+            && self.shape == other.shape
+            && self.profile == other.profile
     }
 
     /// Lifts the last proof of a chain: the result is what the terminal node reads, with the

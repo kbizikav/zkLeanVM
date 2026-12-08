@@ -72,7 +72,7 @@ pub fn wrap(
     let seconds = now() - t;
     let verified = verify_lifted_execution_proof_with_profiles(child, &lift_code, &lifted, direct, lift).unwrap();
     report("lift", &lift_code, &lifted.proof, &verified.raw_proof, seconds, lift, log);
-    Ok(terminal::terminal(child, &lift_code, &lifted, &verified.raw_proof, profiles, false, log))
+    Ok(terminal::terminal(child, &lift_code, &lifted, &verified.raw_proof, profiles, log))
 }
 
 /// Proves steps of a chain of masked proofs of one program (`rec_aggregation::StepProgram`)

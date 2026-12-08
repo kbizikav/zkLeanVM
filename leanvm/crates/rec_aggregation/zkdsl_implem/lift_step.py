@@ -3,11 +3,13 @@ from zk_piop import *
 from pcd_info import *
 
 # The lift of the last proof of a chain of steps (pcd_step.py), for the terminal node. As
-# lift_execution.py, with two differences: what it passes on is the step's statement, and the
+# lift_execution.py, with three differences: what it passes on is the step's statement, the
 # claim the step carries of its program, from the proofs below it, is reduced with the one its
-# own proof leaves. Whoever checks the lift's claim has then checked the whole chain's.
+# own proof leaves, and the capacity it reads the step under is the one its input has, as a
+# step's is. Nothing of the lift is then of one step program more than of another of its size
+# and shape: one lift reads the chains of both programs of a terminal node, which compares the
+# capacity and the claim with the program each is to be of (binary_node.py).
 LEAF_INFO_DOMAIN = 1279677489  # "LFT1"
-EXPECTED_CHILD_CAP = EXPECTED_CHILD_CAP_PLACEHOLDER
 
 
 def main():
@@ -23,8 +25,6 @@ def main():
     for k in unroll(BYTECODE_CLAIM_OFFSET + BYTECODE_CLAIM_SIZE, INITIAL_FIAT_SHAMIR_CAP_OFFSET):
         leaf_info[k] = 0
     child_cap = leaf_info + INITIAL_FIAT_SHAMIR_CAP_OFFSET
-    for k in unroll(0, DIGEST_LEN):
-        child_cap[k] = EXPECTED_CHILD_CAP[k]
 
     step_info = Array(STEP_INFO_SIZE)
     hint_witness("child_info", step_info)

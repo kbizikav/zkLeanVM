@@ -17,7 +17,9 @@ use lean_prover::{
         verify_execution_with_profile_hash_and_public_memory, verify_execution_with_two_commitment_whir,
     },
 };
-use lean_vm::{Bytecode, DIGEST_LEN, DIMENSION, EF, ExecutionWitness, F, Hints, PUBLIC_INPUT_LEN};
+use lean_vm::{
+    Bytecode, BytecodeDebugInfo, DIGEST_LEN, DIMENSION, EF, ExecutionWitness, F, Hints, PUBLIC_INPUT_LEN,
+};
 
 use crate::bytecode_claims::{
     ReducedBytecodeClaims, bytecode_reduction_sumcheck_proof_size, compute_bytecode_value_at_for,
@@ -856,18 +858,39 @@ pub fn compile_terminal_binary_node_bytecode_for_fixed_shape_with_options(
     )
 }
 
-/// A terminal node whose `application_root` is what its two lifted proofs state, which must be
-/// the same (one proof, twice), in place of the hash of the two: for a statement that whoever
-/// checks the node computes without a hash of this field.
+/// The two step programs of a statement node as one program, the first in its lower half: what
+/// the node's claim of the program below the lift is of. They are of one size, so a claim of one
+/// of them at a point is a claim of this at 0 or 1, then that point.
+pub fn pair_bytecode(programs: [&Bytecode; 2]) -> Bytecode {
+    let [first, second] = programs;
+    assert_eq!(first.size(), second.size(), "the two programs of a node are of one size");
+    let code = [first.code(), second.code()].concat();
+    let locations = |program: &Bytecode| program.debug_info().pc_to_location.clone();
+    let debug_info = BytecodeDebugInfo {
+        pc_to_location: [locations(first), locations(second)].concat(),
+        ..Default::default()
+    };
+    let unpadded_size = code.len();
+    Bytecode::new(code, unpadded_size, first.starting_frame_memory(), BTreeMap::new(), debug_info)
+}
+
+/// A terminal node over the lifts of two chains of steps, the first of `programs[0]` and the
+/// second of `programs[1]`, which state the same thing: its `application_root` is that statement
+/// as it is, in place of the hash of the two, for whoever checks the node to compute without a
+/// hash of this field. The node's claim of the program below the lift is of
+/// [`pair_bytecode`]: one program takes the other's place in a node of its own, and the proofs of
+/// the one that stays are read as they were.
 pub fn compile_terminal_statement_node_bytecode_for_fixed_shape_with_options(
-    child_bytecode: &Bytecode,
+    programs: [&Bytecode; 2],
+    step_profile: &WhirExecutionProfile,
     lifted_child_bytecode: &Bytecode,
     lift_profile: &WhirExecutionProfile,
     options: &RecursiveVerifierOptions,
     child_shape: &RecursiveChildShape,
 ) -> Bytecode {
-    let shape = Some(child_shape);
-    compile_binary_node(child_bytecode, lifted_child_bytecode, lift_profile, options, None, shape, true, true)
+    let halves = Some((programs, step_profile));
+    let pair = pair_bytecode(programs);
+    compile_binary_node(&pair, lifted_child_bytecode, lift_profile, options, None, Some(child_shape), true, halves)
 }
 
 fn compile_binary_node_with_dimension(
@@ -887,7 +910,7 @@ fn compile_binary_node_with_dimension(
         child_num_variables,
         child_shape,
         terminal_public_memory,
-        false,
+        None,
     )
 }
 
@@ -900,13 +923,14 @@ fn compile_binary_node(
     child_num_variables: Option<usize>,
     child_shape: Option<&RecursiveChildShape>,
     terminal_public_memory: bool,
-    statement_root: bool,
+    statement_halves: Option<([&Bytecode; 2], &WhirExecutionProfile)>,
 ) -> Bytecode {
     assert!(
         child_num_variables.is_none() || child_shape.is_none(),
         "choose either a child dimension or an exact child shape"
     );
-    let lifted_layout = LiftedInfoLayout::for_child(child_bytecode);
+    // what a lifted proof carries is of the program its chain is of: a half, where there are two
+    let lifted_layout = LiftedInfoLayout::for_child(statement_halves.map_or(child_bytecode, |(halves, _)| halves[0]));
     let mut replacements = expected_child_cap_replacement(lifted_child_bytecode, Some(lift_profile));
     replacements.extend(original_bytecode_replacements(child_bytecode));
     replacements.insert(
@@ -921,24 +945,49 @@ fn compile_binary_node(
         "LIFTED_APPLICATION_DIGEST_OFFSET_PLACEHOLDER".to_string(),
         lifted_layout.application_digest_offset.to_string(),
     );
-    if statement_root {
+    if let Some((halves, step_profile)) = statement_halves {
         let statement = |child: usize| format!("lifted_infos[{child}] + LIFTED_APPLICATION_DIGEST_OFFSET");
         replacements.insert(
             "APPLICATION_ROOT_PLACEHOLDER".to_string(),
             format!("lifted_statement({}, {})", statement(0), statement(1)),
         );
-        // The host hands the statement over, and tells by this hint that a node is compiled so:
-        // the function is in the program only then.
-        let function = [
-            "def lifted_statement(left, right):",
-            "    statement = Array(DIGEST_LEN)",
-            "    hint_witness(\"application_statement\", statement)",
-            "    copy_8(left, statement)",
-            "    copy_8(right, statement)",
-            "    return statement",
-            "",
+        replacements.insert("ORIGINAL_CLAIM_PLACEHOLDER".to_string(), "claim_of_half(lifted_info, i)".to_string());
+        let capacities = halves.map(|half| {
+            let capacity = step_profile.fiat_shamir_domain_sep(half).map(|value| value.as_canonical_u32().to_string());
+            format!("[{}]", capacity.join(", "))
+        });
+        replacements.insert("HALF_CAPACITIES_PLACEHOLDER".to_string(), format!("[{}]", capacities.join(", ")));
+        let half_claim_size = halves[0].bytecode_claim_size();
+        // The functions are in the program only when a node is compiled so. The host hands the
+        // statement over.
+        let functions = [
+            "def lifted_statement(left, right):".to_string(),
+            "    statement = Array(DIGEST_LEN)".to_string(),
+            "    hint_witness(\"application_statement\", statement)".to_string(),
+            "    copy_8(left, statement)".to_string(),
+            "    copy_8(right, statement)".to_string(),
+            "    return statement".to_string(),
+            String::new(),
+            String::new(),
+            "# The i-th lifted proof is of a chain of the i-th of two programs, which the lift left to".to_string(),
+            "# be compared here: the capacity it read the chain under is that program's, and its claim".to_string(),
+            "# of that program is a claim of the two as one, at i and then its own point.".to_string(),
+            "def claim_of_half(lifted_info, i: Const):".to_string(),
+            "    for k in unroll(0, DIGEST_LEN):".to_string(),
+            format!("        assert lifted_info[{} + k] == HALF_CAPACITIES[i][k]", lifted_layout.cap_offset),
+            format!("    for k in unroll({half_claim_size}, {}):", lifted_layout.claim_size_padded),
+            "        assert lifted_info[DIGEST_LEN + k] == 0".to_string(),
+            "    claim = Array(ORIGINAL_BYTECODE_CLAIM_SIZE_PADDED)".to_string(),
+            "    claim[0] = i".to_string(),
+            "    for k in unroll(1, DIM):".to_string(),
+            "        claim[k] = 0".to_string(),
+            format!("    copy_many_ef(lifted_info + DIGEST_LEN, claim + DIM, {})", half_claim_size / DIMENSION),
+            "    for k in unroll(ORIGINAL_BYTECODE_CLAIM_SIZE, ORIGINAL_BYTECODE_CLAIM_SIZE_PADDED):".to_string(),
+            "        claim[k] = 0".to_string(),
+            "    return claim".to_string(),
+            String::new(),
         ];
-        replacements.insert("APPLICATION_STATEMENT_FUNCTION_PLACEHOLDER".to_string(), function.join("\n"));
+        replacements.insert("APPLICATION_STATEMENT_FUNCTION_PLACEHOLDER".to_string(), functions.join("\n"));
     }
     if terminal_public_memory {
         assert_eq!(
@@ -1124,6 +1173,7 @@ pub fn prepare_binary_node_with_profiles(
         child_profile,
         lift_profile,
         false,
+        None,
     )
 }
 
@@ -1144,9 +1194,36 @@ pub fn prepare_terminal_binary_node_with_profiles(
         child_profile,
         lift_profile,
         true,
+        None,
     )
 }
 
+/// [`prepare_terminal_binary_node_with_profiles`] for a statement node: `children[i]` is the lift
+/// of a chain of `halves[i]`, and `pair` is their [`pair_bytecode`].
+pub fn prepare_terminal_statement_node_with_profiles(
+    halves: [&Bytecode; 2],
+    pair: &Bytecode,
+    lifted_child_bytecode: &Bytecode,
+    node_bytecode: &Bytecode,
+    children: [&LiftedExecutionProof; 2],
+    child_profile: &WhirExecutionProfile,
+    lift_profile: &WhirExecutionProfile,
+) -> Result<(BinaryNodeInfo, [F; PUBLIC_INPUT_LEN], ExecutionWitness), AggregationError> {
+    prepare_binary_node_with_public_memory_mode(
+        pair,
+        lifted_child_bytecode,
+        node_bytecode,
+        children,
+        child_profile,
+        lift_profile,
+        true,
+        Some(halves),
+    )
+}
+
+/// `statement_halves` are the two programs of a statement node, whose pair `child_bytecode` is:
+/// `children[i]` is then the lift of a chain of the i-th.
+#[allow(clippy::too_many_arguments)]
 fn prepare_binary_node_with_public_memory_mode(
     child_bytecode: &Bytecode,
     lifted_child_bytecode: &Bytecode,
@@ -1155,17 +1232,20 @@ fn prepare_binary_node_with_public_memory_mode(
     child_profile: &WhirExecutionProfile,
     lift_profile: &WhirExecutionProfile,
     terminal_public_memory: bool,
+    statement_halves: Option<[&Bytecode; 2]>,
 ) -> Result<(BinaryNodeInfo, [F; PUBLIC_INPUT_LEN], ExecutionWitness), AggregationError> {
+    assert_eq!(
+        node_bytecode.has_hint("application_statement"),
+        statement_halves.is_some(),
+        "a statement node, and no other, is over two programs"
+    );
+    // the program each child's chain is of
+    let programs = statement_halves.unwrap_or([child_bytecode; 2]);
     let verified = children
         .iter()
-        .map(|child| {
-            verify_lifted_execution_proof_with_profiles(
-                child_bytecode,
-                lifted_child_bytecode,
-                child,
-                child_profile,
-                lift_profile,
-            )
+        .zip(programs)
+        .map(|(child, program)| {
+            verify_lifted_execution_proof_with_profiles(program, lifted_child_bytecode, child, child_profile, lift_profile)
         })
         .collect::<Result<Vec<_>, _>>()?;
     let claims = verified
@@ -1179,16 +1259,26 @@ fn prepare_binary_node_with_public_memory_mode(
     );
     let original_claims = children
         .iter()
-        .map(|child| child.info.child_bytecode_claim.clone())
+        .enumerate()
+        .map(|(half, child)| {
+            let claim = child.info.child_bytecode_claim.clone();
+            if statement_halves.is_none() {
+                return claim;
+            }
+            // as the guest: a claim of a half is a claim of the pair at the half, then its point
+            let point = [vec![EF::from_usize(half)], claim.point.0].concat();
+            Evaluation::new(MultilinearPoint(point), claim.value)
+        })
         .collect::<Vec<_>>();
     let original_reduction = reduce_evaluations_for_bytecode_with_cap(
         child_bytecode,
         &original_claims,
         original_bytecode_reduction_cap(child_bytecode),
     );
-    // a node compiled to pass on the statement of its children reads it (binary_node.py)
-    let statement_root = node_bytecode.has_hint("application_statement");
-    let application_root = if statement_root {
+    let application_root = if statement_halves.is_some() {
+        if children[0].info.application_digest != children[1].info.application_digest {
+            return Err(ProofError::InvalidProof.into());
+        }
         children[0].info.application_digest
     } else {
         binary_application_root(&children[0].info.application_digest, &children[1].info.application_digest)
@@ -1213,7 +1303,7 @@ fn prepare_binary_node_with_public_memory_mode(
         "original_bytecode_sumcheck_proof",
         arena_vec![ArenaVec::from_slice(&original_reduction.sumcheck_transcript)],
     );
-    if statement_root {
+    if statement_halves.is_some() {
         hints.insert(
             node_bytecode,
             "application_statement",
@@ -1226,9 +1316,9 @@ fn prepare_binary_node_with_public_memory_mode(
         "lifted_info",
         children
             .iter()
-            .map(|child| {
-                lifted_info_data(child_bytecode, &child.info, Some(child_profile))
-                    .map(|data| ArenaVec::from_slice(&data))
+            .zip(programs)
+            .map(|(child, program)| {
+                lifted_info_data(program, &child.info, Some(child_profile)).map(|data| ArenaVec::from_slice(&data))
             })
             .collect::<Result<ArenaVec<_>, _>>()?,
     );
@@ -1404,6 +1494,7 @@ pub fn prove_terminal_binary_node_c1_v1_with_preprocessing(
         secondary_commitment,
         vm_profiler,
         false,
+        None,
     )
 }
 
@@ -1433,6 +1524,40 @@ pub fn prove_terminal_binary_node_grouped_logup_with_preprocessing(
         secondary_commitment,
         vm_profiler,
         true,
+        None,
+    )
+}
+
+/// [`prove_terminal_binary_node_grouped_logup_with_preprocessing`] for a statement node:
+/// `children[i]` is the lift of a chain of `halves[i]`, and `spark_bytecode` is their
+/// [`pair_bytecode`].
+#[allow(clippy::too_many_arguments)]
+pub fn prove_terminal_statement_node_grouped_logup_with_preprocessing(
+    halves: [&Bytecode; 2],
+    spark_bytecode: &Bytecode,
+    lift_bytecode: &Bytecode,
+    root_bytecode: &Bytecode,
+    children: [&LiftedExecutionProof; 2],
+    child_profile: &WhirExecutionProfile,
+    lift_profile: &WhirExecutionProfile,
+    root_profile: &WhirExecutionProfile,
+    fixed_programs: TerminalC1FixedPrograms,
+    secondary_commitment: TwoCommitmentWhirPreprocessedCommitment,
+    vm_profiler: bool,
+) -> Result<BinaryNodeProof, AggregationError> {
+    prove_terminal_binary_node_fixed_programs_inner(
+        spark_bytecode,
+        lift_bytecode,
+        root_bytecode,
+        children,
+        child_profile,
+        lift_profile,
+        root_profile,
+        fixed_programs,
+        secondary_commitment,
+        vm_profiler,
+        true,
+        Some(halves),
     )
 }
 
@@ -1449,6 +1574,7 @@ fn prove_terminal_binary_node_fixed_programs_inner(
     secondary_commitment: TwoCommitmentWhirPreprocessedCommitment,
     vm_profiler: bool,
     grouped_logup: bool,
+    statement_halves: Option<[&Bytecode; 2]>,
 ) -> Result<BinaryNodeProof, AggregationError> {
     let prove_execution = if grouped_logup {
         lean_prover::prove_execution::prove_execution_with_grouped_logup
@@ -1463,13 +1589,15 @@ fn prove_terminal_binary_node_fixed_programs_inner(
     if fixed_programs.program_dimensions != expected_dimensions {
         return Err(ProofError::InvalidProof.into());
     }
-    let (info, public_input, witness) = prepare_terminal_binary_node_with_profiles(
+    let (info, public_input, witness) = prepare_binary_node_with_public_memory_mode(
         spark_bytecode,
         lift_bytecode,
         root_bytecode,
         children,
         child_profile,
         lift_profile,
+        true,
+        statement_halves,
     )?;
     let region = terminal_binary_node_public_memory(spark_bytecode, lift_bytecode, &info, lift_profile)?;
     let secondary_statements = fixed_programs.public_statements(&info)?;
