@@ -1,8 +1,33 @@
 # SHA-256 in the guest: its compression function, for what a contract hashes and a proof must
-# hash again. A word is WORD cells: its 32 bits, most significant first, then its two halves of
-# 16 bits as numbers (a number of 32 bits does not fit a field element).
-WORD = 34
+# hash again. A word is WORD cells: its two halves of 16 bits as numbers (a number of 32 bits
+# does not fit a field element), then for each of its 4 bytes, the least significant first, the
+# address of the byte's row in the table of sha256_tables. A word is only ever made by
+# sha256_word, which checks that its bytes are bytes, or by sha256_constant.
+WORD = 6
 HALF = 65536
+# A row of the table of bytes, and one of the table of sums.
+BYTE_ROW = 16
+SUM_ROW = 8
+SHA256_SUMS = 256 * BYTE_ROW
+SHA256_K = SHA256_SUMS + 256 * SUM_ROW
+# 4 bits with a zero above each: the sum of 3 of these has, in each pair of bits, how many of
+# the 3 have the bit.
+SPREAD = [0, 1, 4, 5, 16, 17, 20, 21, 64, 65, 68, 69, 80, 81, 84, 85]
+# The shifts of the functions of one word: the two of a round, then the two of the schedule,
+# whose third shift drops the bits it moves out instead of bringing them around. The first
+# of each is 2 or 3 past a multiple of 4: it is read with the address of the table of sums.
+SHA256_SHIFTS = [[2, 13, 22], [6, 11, 25], [18, 7, 3], [19, 17, 10]]
+# The state through the rounds, a link of LINK cells after each: the word `a` then the halves
+# of its sigma plus the majority of it and the two before; from E_WORD the word `e` then the
+# halves of its sigma plus the choice between the two before, plus the `e` of 3 links before,
+# which is the `h` of the round that reads them.
+LINK = 16
+E_WORD = 8
+SUMS_OF = WORD
+# The schedule, SCHEDULED cells a word: its halves, the halves of its first sigma plus the word
+# before, the halves of its second sigma plus the word 5 before. Word t is the sum of the
+# first of word t - 15 and the second of word t - 2.
+SCHEDULED = 6
 SHA256_K_HI = [
     17034, 28983, 46528, 59829, 14678, 23025, 37439, 43804,
     55303, 4739, 9265, 21772, 29374, 32990, 39900, 49563,
@@ -32,182 +57,333 @@ SHA256_IV_LO = [
 
 
 def sha256_tables():
-    # Read by the number of ones among 3 bits, per place in a half: 16 tables of the place's
-    # weight where that number is odd, then 16 where it is 2 or 3. Then the round constants.
-    tables = Array(128 + 128)
-    for j in unroll(0, 16):
-        tables[4 * j] = 0
-        tables[4 * j + 1] = 2 ** (15 - j)
-        tables[4 * j + 2] = 0
-        tables[4 * j + 3] = 2 ** (15 - j)
-        tables[64 + 4 * j] = 0
-        tables[64 + 4 * j + 1] = 0
-        tables[64 + 4 * j + 2] = 2 ** (15 - j)
-        tables[64 + 4 * j + 3] = 2 ** (15 - j)
+    # Three tables in one array.
+    #
+    # Of bytes, 256 rows. A row serves a byte of a word, and also the 8 bits that the high half
+    # of a byte and the low half of the next make: a word is read through 8 such windows, one
+    # every 4 bits, the last one wrapping around. Columns, for the 8 bits b:
+    #   r - 1, r in 1..4   the spread of the 4 bits of b from bit r, times SUM_ROW
+    #   r + 2, r in 2..4   the same, plus the address of the table of sums (3 is unused)
+    #   6, 7               the spread of the low 4 bits of b shifted down by 2, by 3
+    #   8, 9               what the high 4 bits, and the low 4 bits, bring to the address of the
+    #                      row of a window: column 9 of a byte plus column 8 of the byte below
+    #   10, 11             the spread of the low 4 bits, and of the high 4 bits
+    #   12, 13             the same, plus the address of the table of sums
+    #   14, 15             the same of the 4 bits inverted
+    #
+    # Of sums, 256 rows: a sum of 2 or 3 spreads (times SUM_ROW, plus the address of the table)
+    # is the address of its row. Column i in 0..4 has 16^i times the 4 bits that are odd in the
+    # sum, column 4 + i the 4 bits that at least 2 of the summed have.
+    #
+    # Then the round constants.
+    tables = Array(SHA256_K + 128)
+    sums = tables + SHA256_SUMS
+    for b in unroll(0, 256):
+        for r in unroll(1, 4):
+            tables[b * BYTE_ROW + r - 1] = SUM_ROW * SPREAD[div_floor(b, 2 ** r) % 16]
+        for r in unroll(2, 4):
+            tables[b * BYTE_ROW + r + 2] = sums + SUM_ROW * SPREAD[div_floor(b, 2 ** r) % 16]
+        tables[b * BYTE_ROW + 6] = SUM_ROW * SPREAD[div_floor(b % 16, 4)]
+        tables[b * BYTE_ROW + 7] = SUM_ROW * SPREAD[div_floor(b % 16, 8)]
+        tables[b * BYTE_ROW + 8] = BYTE_ROW * div_floor(b, 16)
+        tables[b * BYTE_ROW + 9] = tables + 16 * BYTE_ROW * (b % 16)
+        tables[b * BYTE_ROW + 10] = SUM_ROW * SPREAD[b % 16]
+        tables[b * BYTE_ROW + 11] = SUM_ROW * SPREAD[div_floor(b, 16)]
+        tables[b * BYTE_ROW + 12] = sums + SUM_ROW * SPREAD[b % 16]
+        tables[b * BYTE_ROW + 13] = sums + SUM_ROW * SPREAD[div_floor(b, 16)]
+        tables[b * BYTE_ROW + 14] = sums + SUM_ROW * SPREAD[15 - b % 16]
+        tables[b * BYTE_ROW + 15] = sums + SUM_ROW * SPREAD[15 - div_floor(b, 16)]
+    for s in unroll(0, 256):
+        for i in unroll(0, 4):
+            tables[SHA256_SUMS + s * SUM_ROW + i] = 16 ** i * (s % 2 + 2 * (div_floor(s, 4) % 2) + 4 * (div_floor(s, 16) % 2) + 8 * (div_floor(s, 64) % 2))
+            tables[SHA256_SUMS + s * SUM_ROW + 4 + i] = 16 ** i * (div_floor(s, 2) % 2 + 2 * (div_floor(s, 8) % 2) + 4 * (div_floor(s, 32) % 2) + 8 * (div_floor(s, 128) % 2))
     for t in unroll(0, 64):
-        tables[128 + 2 * t] = SHA256_K_HI[t]
-        tables[128 + 2 * t + 1] = SHA256_K_LO[t]
+        tables[SHA256_K + 2 * t] = SHA256_K_HI[t]
+        tables[SHA256_K + 2 * t + 1] = SHA256_K_LO[t]
     return tables
 
 
-def sha256_iv(state):
+def sha256_iv(tables, state):
     # the state a hash starts from: 8 words
     for i in unroll(0, 8):
-        for j in unroll(0, 16):
-            state[i * WORD + j] = div_floor(SHA256_IV_HI[i], 2 ** (15 - j)) % 2
-            state[i * WORD + 16 + j] = div_floor(SHA256_IV_LO[i], 2 ** (15 - j)) % 2
-        state[i * WORD + 32] = SHA256_IV_HI[i]
-        state[i * WORD + 33] = SHA256_IV_LO[i]
+        state[i * WORD] = SHA256_IV_HI[i]
+        state[i * WORD + 1] = SHA256_IV_LO[i]
+        state[i * WORD + 2] = tables + BYTE_ROW * (SHA256_IV_LO[i] % 256)
+        state[i * WORD + 3] = tables + BYTE_ROW * div_floor(SHA256_IV_LO[i], 256)
+        state[i * WORD + 4] = tables + BYTE_ROW * (SHA256_IV_HI[i] % 256)
+        state[i * WORD + 5] = tables + BYTE_ROW * div_floor(SHA256_IV_HI[i], 256)
     return
 
 
-def sha256_constant(high: Const, low: Const, out):
+def sha256_constant(tables, high: Const, low: Const, out):
     # a word that the program fixes, as its two halves (2^31 is past the field)
-    for j in unroll(0, 16):
-        out[j] = div_floor(high, 2 ** (15 - j)) % 2
-        out[16 + j] = div_floor(low, 2 ** (15 - j)) % 2
-    out[32] = high
-    out[33] = low
+    out[0] = high
+    out[1] = low
+    out[2] = tables + BYTE_ROW * (low % 256)
+    out[3] = tables + BYTE_ROW * div_floor(low, 256)
+    out[4] = tables + BYTE_ROW * (high % 256)
+    out[5] = tables + BYTE_ROW * div_floor(high, 256)
     return
 
 
-def sha256_compress(tables, state, w, out):
-    # `state` and `out` are 8 words. `w` has room for 64, of which the first 16 are the block.
-    odd = tables
-    majority = tables + 64
-    k = tables + 128
-    for t in range(16, 64):
-        s0 = Array(2)
-        sha256_small_sigma(odd, w + (t - 15) * WORD, 7, 18, 3, s0)
-        s1 = Array(2)
-        sha256_small_sigma(odd, w + (t - 2) * WORD, 17, 19, 10, s1)
-        w7 = w + (t - 7) * WORD
-        w16 = w + (t - 16) * WORD
-        sha256_word(s0[0] + s1[0] + w7[32] + w16[32], s0[1] + s1[1] + w7[33] + w16[33], w + t * WORD)
+def sha256_word(tables, sum_hi, sum_lo, out):
+    # The word that two sums of at most 7 halves are, the low one carrying into the high one
+    # and what passes 32 bits dropped. Of two numbers that the prover gives, it is a word only
+    # if they are halves: the caller compares out[0] with the high one.
+    x = Array(WORD)
+    sha256_reduce(tables, sum_hi, sum_lo, x, 1)
+    for c in unroll(0, WORD):
+        out[c] = x[c]
+    return
 
-    # round t reads a, b, c, d at as + (t + 3, t + 2, t + 1, t) words, and e, f, g, h likewise
-    as = Array(68 * WORD)
-    es = Array(68 * WORD)
+
+@inline
+def sha256_reduce(tables, sum_hi, sum_lo, x, step):
+    # x, an array of the caller's frame: the halves at 0 and 1, the row of byte i at 2 + step * i.
+    # A carry is less than 8 as the sums are less than 7 * 2^16, and no other value of it leaves
+    # a half less than 2^16, which sha256_half checks.
+    carry: Imm
+    rest: Imm
+    hint_div_floor(sum_lo, HALF, carry, rest)
+    assert carry < 8
+    x[1] = sum_lo - HALF * carry
+    sha256_half(tables, x[1], x, 2, 2 + step)
+    carried = sum_hi + carry
+    dropped: Imm
+    rest_hi: Imm
+    hint_div_floor(carried, HALF, dropped, rest_hi)
+    assert dropped < 8
+    x[0] = carried - HALF * dropped
+    sha256_half(tables, x[0], x, 2 + 2 * step, 2 + 3 * step)
+    return
+
+
+@inline
+def sha256_half(tables, half, x, low, high):
+    # x[low] and x[high]: the rows of the two bytes that `half` is. A row is only read at the
+    # address of a number that is checked to be a byte.
+    byte: Imm
+    rest: Imm
+    hint_div_floor(half, 256, byte, rest)
+    assert byte < 256
+    other = half - 256 * byte
+    assert other < 256
+    x[high] = tables + BYTE_ROW * byte
+    x[low] = tables + BYTE_ROW * other
+    return
+
+
+@inline
+def sha256_windows(x):
+    # x[2 + k], k in 0..8: the row of the 8 bits of a word from bit 4 * k, around. Those at even
+    # k are its bytes, which are there; these are the 4 between.
+    for i in unroll(0, 4):
+        above = x[2 + (2 * i + 2) % 8]
+        below = x[2 + 2 * i]
+        x[3 + 2 * i] = above[9] + below[8]
+    return
+
+
+@inline
+def sha256_window(x, k, column):
+    row = x[2 + k % 8]
+    cell = row[column]
+    return cell
+
+
+@inline
+def sha256_sigma(x, kind, hi0, lo0):
+    # hi0 and lo0 plus the halves of the xor of the 3 shifts of the word of windows x. 4 bits
+    # of a word shifted by 4 * q + r are those from bit r of a window, q windows further.
+    hi: Mut = hi0
+    lo: Mut = lo0
+    for j in unroll(0, 8):
+        first = sha256_window(x, j + div_floor(SHA256_SHIFTS[kind][0], 4), SHA256_SHIFTS[kind][0] % 4 + 2)
+        second = sha256_window(x, j + div_floor(SHA256_SHIFTS[kind][1], 4), SHA256_SHIFTS[kind][1] % 4 - 1)
+        row: Imm
+        if kind < 2:
+            third = sha256_window(x, j + div_floor(SHA256_SHIFTS[kind][2], 4), SHA256_SHIFTS[kind][2] % 4 - 1)
+            row = first + second + third
+        elif j + div_floor(SHA256_SHIFTS[kind][2], 4) < 7:
+            third = sha256_window(x, j + div_floor(SHA256_SHIFTS[kind][2], 4), SHA256_SHIFTS[kind][2] % 4 - 1)
+            row = first + second + third
+        elif j + div_floor(SHA256_SHIFTS[kind][2], 4) == 7:
+            # the top 4 bits of the word, which are the low 4 of the window that wraps
+            third = sha256_window(x, 7, SHA256_SHIFTS[kind][2] % 4 + 4)
+            row = first + second + third
+        else:
+            row = first + second
+        if j < 4:
+            lo += row[j]
+        else:
+            hi += row[j - 4]
+    return hi, lo
+
+
+@inline
+def sha256_majority(x, q, b, c, hi0, lo0):
+    # hi0 and lo0 plus the halves of the majority of the word of windows x and the words at
+    # q + b and q + c
+    hi: Mut = hi0
+    lo: Mut = lo0
+    for i in unroll(0, 4):
+        mine = x[2 + 2 * i]
+        second = q[b + 2 + i]
+        third = q[c + 2 + i]
+        low = mine[12] + second[10] + third[10]
+        high = mine[13] + second[11] + third[11]
+        if i < 2:
+            lo += low[4 + 2 * i]
+            lo += high[5 + 2 * i]
+        else:
+            hi += low[2 * i]
+            hi += high[1 + 2 * i]
+    return hi, lo
+
+
+@inline
+def sha256_choose(x, q, f, g, hi0, lo0):
+    # hi0 and lo0 plus the halves of: the word at q + f where the word of windows x has a 1,
+    # the word at q + g where it has a 0. Of 2 bits, both are 1 where at least 2 are.
+    hi: Mut = hi0
+    lo: Mut = lo0
+    for i in unroll(0, 4):
+        mine = x[2 + 2 * i]
+        first = q[f + 2 + i]
+        second = q[g + 2 + i]
+        low_1 = mine[12] + first[10]
+        low_0 = mine[14] + second[10]
+        high_1 = mine[13] + first[11]
+        high_0 = mine[15] + second[11]
+        if i < 2:
+            lo += low_1[4 + 2 * i]
+            lo += low_0[4 + 2 * i]
+            lo += high_1[5 + 2 * i]
+            lo += high_0[5 + 2 * i]
+        else:
+            hi += low_1[2 * i]
+            hi += low_0[2 * i]
+            hi += high_1[1 + 2 * i]
+            hi += high_0[1 + 2 * i]
+    return hi, lo
+
+
+@inline
+def sha256_link(q, xa, xe):
+    # the sums of the link at q + 4 * LINK, whose words have the windows xa and xe
+    e_hi, e_lo = sha256_sigma(xe, 1, q[LINK + E_WORD], q[LINK + E_WORD + 1])
+    e_hi_2, e_lo_2 = sha256_choose(xe, q, 3 * LINK + E_WORD, 2 * LINK + E_WORD, e_hi, e_lo)
+    q[4 * LINK + E_WORD + SUMS_OF] = e_hi_2
+    q[4 * LINK + E_WORD + SUMS_OF + 1] = e_lo_2
+    a_hi, a_lo = sha256_sigma(xa, 0, 0, 0)
+    a_hi_2, a_lo_2 = sha256_majority(xa, q, 3 * LINK, 2 * LINK, a_hi, a_lo)
+    q[4 * LINK + SUMS_OF] = a_hi_2
+    q[4 * LINK + SUMS_OF + 1] = a_lo_2
+    return
+
+
+@inline
+def sha256_sigmas(x, wq, at, first, second):
+    # of the word at wq + at, of windows x, the sums that later words need
+    if first == 1:
+        hi, lo = sha256_sigma(x, 2, wq[at - SCHEDULED], wq[at - SCHEDULED + 1])
+        wq[at + 2] = hi
+        wq[at + 3] = lo
+    if second == 1:
+        hi_2, lo_2 = sha256_sigma(x, 3, wq[at - 5 * SCHEDULED], wq[at - 5 * SCHEDULED + 1])
+        wq[at + 4] = hi_2
+        wq[at + 5] = lo_2
+    return
+
+
+@inline
+def sha256_given(word, wq, at, first, second):
+    # the same of a word of the block
+    x = Array(10)
+    for i in unroll(0, 4):
+        x[2 + 2 * i] = word[2 + i]
+    sha256_windows(x)
+    sha256_sigmas(x, wq, at, first, second)
+    return
+
+
+@inline
+def sha256_scheduled(tables, wq, first, second):
+    # the word 16 after wq
+    x = Array(10)
+    sha256_reduce(tables, wq[14 * SCHEDULED + 4] + wq[SCHEDULED + 2], wq[14 * SCHEDULED + 5] + wq[SCHEDULED + 3], x, 2)
+    wq[16 * SCHEDULED] = x[0]
+    wq[16 * SCHEDULED + 1] = x[1]
+    if first + second != 0:
+        sha256_windows(x)
+    sha256_sigmas(x, wq, 16 * SCHEDULED, first, second)
+    return
+
+
+def sha256_compress(tables, state, block, out):
+    # `state` and `out` are 8 words, `block` is 16.
+    # The first sigma is read of words 1 to 48, the second of words 14 to 61.
+    ws = Array(64 * SCHEDULED)
+    for t in unroll(0, 16):
+        ws[t * SCHEDULED] = block[t * WORD]
+        ws[t * SCHEDULED + 1] = block[t * WORD + 1]
+    for t in range(1, 14):
+        sha256_given(block + t * WORD, ws + (t - 1) * SCHEDULED, SCHEDULED, 1, 0)
+    for t in range(14, 16):
+        sha256_given(block + t * WORD, ws + (t - 5) * SCHEDULED, 5 * SCHEDULED, 1, 1)
+    for t in range(16, 49):
+        sha256_scheduled(tables, ws + (t - 16) * SCHEDULED, 1, 1)
+    for t in range(49, 62):
+        sha256_scheduled(tables, ws + (t - 16) * SCHEDULED, 0, 1)
+    for t in range(62, 64):
+        sha256_scheduled(tables, ws + (t - 16) * SCHEDULED, 0, 0)
+
+    # Round t reads d, c, b, a in the links t to t + 3, and h, g, f, e likewise, and makes the
+    # link t + 4.
+    chain = Array(68 * LINK)
     for i in unroll(0, 4):
         for c in unroll(0, WORD):
-            as[(3 - i) * WORD + c] = state[i * WORD + c]
-            es[(3 - i) * WORD + c] = state[(4 + i) * WORD + c]
+            chain[(3 - i) * LINK + c] = state[i * WORD + c]
+            chain[(3 - i) * LINK + E_WORD + c] = state[(4 + i) * WORD + c]
+    xa = Array(10)
+    xe = Array(10)
+    for i in unroll(0, 4):
+        xa[2 + 2 * i] = state[2 + i]
+        xe[2 + 2 * i] = state[4 * WORD + 2 + i]
+    sha256_windows(xa)
+    sha256_windows(xe)
+    sha256_link(chain - LINK, xa, xe)
     for t in range(0, 64):
-        a = as + (t + 3) * WORD
-        e = es + (t + 3) * WORD
-        d = as + t * WORD
-        h = es + t * WORD
-        wt = w + t * WORD
-        s1 = Array(2)
-        sha256_big_sigma(odd, e, 6, 11, 25, s1)
-        ch = Array(2)
-        sha256_choose(e, e - WORD, e - 2 * WORD, ch)
-        s0 = Array(2)
-        sha256_big_sigma(odd, a, 2, 13, 22, s0)
-        mj = Array(2)
-        sha256_majority(majority, a, a - WORD, a - 2 * WORD, mj)
-        t1_hi = h[32] + s1[0] + ch[0] + k[2 * t] + wt[32]
-        t1_lo = h[33] + s1[1] + ch[1] + k[2 * t + 1] + wt[33]
-        sha256_word(d[32] + t1_hi, d[33] + t1_lo, es + (t + 4) * WORD)
-        sha256_word(t1_hi + s0[0] + mj[0], t1_lo + s0[1] + mj[1], as + (t + 4) * WORD)
+        sha256_round(tables, chain + t * LINK, tables + SHA256_K + 2 * t, ws + t * SCHEDULED)
 
     for i in unroll(0, 4):
-        old_a = state + i * WORD
-        new_a = as + (67 - i) * WORD
-        sha256_word(old_a[32] + new_a[32], old_a[33] + new_a[33], out + i * WORD)
-        old_e = state + (4 + i) * WORD
-        new_e = es + (67 - i) * WORD
-        sha256_word(old_e[32] + new_e[32], old_e[33] + new_e[33], out + (4 + i) * WORD)
+        sha256_word(tables, state[i * WORD] + chain[(67 - i) * LINK], state[i * WORD + 1] + chain[(67 - i) * LINK + 1], out + i * WORD)
+        sha256_word(
+            tables,
+            state[(4 + i) * WORD] + chain[(67 - i) * LINK + E_WORD],
+            state[(4 + i) * WORD + 1] + chain[(67 - i) * LINK + E_WORD + 1],
+            out + (4 + i) * WORD,
+        )
     return
 
 
-def sha256_word(sum_hi, sum_lo, out):
-    # The word that sums of at most 7 halves make, mod 2^32: its bits are checked to be bits.
-    carry: Imm
-    lo: Imm
-    hint_div_floor(sum_lo, HALF, carry, lo)
-    assert carry < 8
-    assert carry * HALF + lo == sum_lo
-    carried = sum_hi + carry
-    over: Imm
-    hi: Imm
-    hint_div_floor(carried, HALF, over, hi)
-    assert over < 8
-    assert over * HALF + hi == carried
-    sha256_half(hi, out)
-    sha256_half(lo, out + 16)
-    out[32] = hi
-    out[33] = lo
-    return
-
-
-def sha256_half(half, bits):
-    # 16 bits that make `half`, which is then below 2^16
-    hint_decompose_bits(half, bits, 16)
-    sum: Mut = 0
-    for j in unroll(0, 16):
-        b = bits[j]
-        assert b * (1 - b) == 0
-        sum += b * 2 ** (15 - j)
-    assert sum == half
-    return
-
-
-def sha256_big_sigma(odd, x, r1: Const, r2: Const, r3: Const, out):
-    # the halves of x rotated right by r1, by r2 and by r3, xored
-    hi: Mut = 0
-    for i in unroll(0, 16):
-        ones = x[(i + 32 - r1) % 32] + x[(i + 32 - r2) % 32] + x[(i + 32 - r3) % 32]
-        hi += odd[4 * i + ones]
-    lo: Mut = 0
-    for i in unroll(16, 32):
-        ones = x[(i + 32 - r1) % 32] + x[(i + 32 - r2) % 32] + x[(i + 32 - r3) % 32]
-        lo += odd[4 * (i - 16) + ones]
-    out[0] = hi
-    out[1] = lo
-    return
-
-
-def sha256_small_sigma(odd, x, r1: Const, r2: Const, s: Const, out):
-    # the halves of x rotated right by r1 and by r2 and shifted right by s (below 16), xored
-    hi: Mut = 0
-    for i in unroll(0, s):
-        ones = x[(i + 32 - r1) % 32] + x[(i + 32 - r2) % 32]
-        hi += odd[4 * i + ones]
-    for i in unroll(s, 16):
-        ones = x[(i + 32 - r1) % 32] + x[(i + 32 - r2) % 32] + x[i - s]
-        hi += odd[4 * i + ones]
-    lo: Mut = 0
-    for i in unroll(16, 32):
-        ones = x[(i + 32 - r1) % 32] + x[(i + 32 - r2) % 32] + x[i - s]
-        lo += odd[4 * (i - 16) + ones]
-    out[0] = hi
-    out[1] = lo
-    return
-
-
-def sha256_choose(e, f, g, out):
-    # the halves of: f where e is 1, g where it is 0, which is g, plus f - g where e is 1
-    hi: Mut = g[32]
-    for i in unroll(0, 16):
-        hi += e[i] * (f[i] - g[i]) * 2 ** (15 - i)
-    lo: Mut = g[33]
-    for i in unroll(16, 32):
-        lo += e[i] * (f[i] - g[i]) * 2 ** (31 - i)
-    out[0] = hi
-    out[1] = lo
-    return
-
-
-def sha256_majority(majority, a, b, c, out):
-    hi: Mut = 0
-    for i in unroll(0, 16):
-        ones = a[i] + b[i] + c[i]
-        hi += majority[4 * i + ones]
-    lo: Mut = 0
-    for i in unroll(16, 32):
-        ones = a[i] + b[i] + c[i]
-        lo += majority[4 * (i - 16) + ones]
-    out[0] = hi
-    out[1] = lo
+@inline
+def sha256_round(tables, q, k, w):
+    # t1 is h, the sigma of e and the choice, which the link of e has summed, plus the round
+    # constant and the scheduled word: 5 halves. The new a adds the 2 of the link of a.
+    t1_hi = q[3 * LINK + E_WORD + SUMS_OF] + k[0] + w[0]
+    t1_lo = q[3 * LINK + E_WORD + SUMS_OF + 1] + k[1] + w[1]
+    xe = Array(10)
+    sha256_reduce(tables, q[0] + t1_hi, q[1] + t1_lo, xe, 2)
+    xa = Array(10)
+    sha256_reduce(tables, t1_hi + q[3 * LINK + SUMS_OF], t1_lo + q[3 * LINK + SUMS_OF + 1], xa, 2)
+    for c in unroll(0, 2):
+        q[4 * LINK + c] = xa[c]
+        q[4 * LINK + E_WORD + c] = xe[c]
+    for i in unroll(0, 4):
+        q[4 * LINK + 2 + i] = xa[2 + 2 * i]
+        q[4 * LINK + E_WORD + 2 + i] = xe[2 + 2 * i]
+    sha256_windows(xa)
+    sha256_windows(xe)
+    sha256_link(q, xa, xe)
     return

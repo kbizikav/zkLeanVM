@@ -57,6 +57,15 @@ fn the_guest_hashes_as_sha256() {
             assert!(hash(b"abd", abc).is_none());
             // the host's, which says what a guest must get
             let hex = |bytes: [u8; 32]| bytes.iter().map(|byte| format!("{byte:02x}")).collect::<String>();
+            // 11 blocks of bytes of no pattern, which read every row of the guest's tables
+            let mut seed = 1u32;
+            let noise: Vec<u8> = (0..640)
+                .map(|_| {
+                    seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                    (seed >> 24) as u8
+                })
+                .collect();
+            assert!(hash(&noise, &hex(rec_aggregation::sha256::sha256(&noise))).is_some());
             assert_eq!(hex(rec_aggregation::sha256::sha256(b"abc")), abc);
             assert_eq!(
                 hex(rec_aggregation::sha256::sha256(long)),
