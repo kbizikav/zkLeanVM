@@ -386,6 +386,51 @@ def gkrVerify (τ : GkrTranscript) : Option (EF × List EF × EF × EF) :=
     | some (p, n, d) => some (fracSum τ.nums τ.dens, p, n, d)
   else none
 
+theorem length_gkrLayerClaims {point : List EF} {claimNum claimDen : EF} {L : GkrLayer}
+    {out : List EF × EF × EF} (h : gkrLayerClaims point claimNum claimDen L = some out) :
+    out.1.length = point.length + 1 := by
+  unfold gkrLayerClaims at h
+  split at h
+  case isFalse => simp at h
+  next hlen =>
+    split at h
+    · simp at h
+    · split at h
+      · simp only [Option.some.injEq] at h
+        rw [← h]
+        simp [sumcheckPoint, hlen]
+      · simp at h
+
+theorem length_gkrClaims : ∀ (layers : List GkrLayer) {point : List EF} {claimNum claimDen : EF}
+    {out : List EF × EF × EF}, gkrClaims point claimNum claimDen layers = some out →
+    out.1.length = point.length + layers.length
+  | [], point, claimNum, claimDen, out, h => by
+    simp only [gkrClaims, Option.some.injEq] at h
+    rw [← h]
+    rfl
+  | L :: rest, point, claimNum, claimDen, out, h => by
+    unfold gkrClaims at h
+    split at h
+    · simp at h
+    · next p n d hL =>
+      rw [length_gkrClaims rest h, length_gkrLayerClaims hL, List.length_cons]
+      ring
+
+/-- The point the GKR hands on has a coordinate for each variable of the fractions' table. -/
+theorem length_gkrVerify {τ : GkrTranscript} {quotient : EF} {point : List EF}
+    {claimNum claimDen : EF} (h : gkrVerify τ = some (quotient, point, claimNum, claimDen)) :
+    point.length = τ.point.length + τ.layers.length := by
+  unfold gkrVerify at h
+  split at h
+  case isFalse => simp at h
+  next =>
+    split at h
+    · simp at h
+    · next p n d hclaims =>
+      simp only [Option.some.injEq, Prod.mk.injEq] at h
+      obtain ⟨_, rfl, _, _⟩ := h
+      exact length_gkrClaims τ.layers hclaims
+
 /-- No challenge is bad, `t` the fractions' numerators and denominators: no coordinate of the
 first point hides a wrong top layer, and no layer's challenge is bad. -/
 def GkrTranscript.Avoids (t : List EF × List EF) (τ : GkrTranscript) : Prop :=

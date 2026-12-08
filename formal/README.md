@@ -35,6 +35,20 @@ binary field, and its generic parts are what can be reused):
 | `Axioms.lean` | the theorems above depend on Lean's three standard axioms only (the build fails otherwise) |
 | `Logup/Numerator.lean` | LogUp's numerator over the common denominator is the zero polynomial exactly when the bus is balanced, and an unbalanced bus passes the numerator check for fewer challenges than it has fractions: the check the zero-knowledge verifier makes needs no condition on the denominators |
 | `Logup/Bus.lean` | a bus of tuples, `gamma` drawn before the tuple challenge `beta` as the verifier draws them: if the fractions add up to zero, no denominator is zero and no challenge is bad, the numerators of the fractions with the same tuple add up to zero (`bus_balanced`); an unbalanced bus of `n` fractions, `n^2` below the field's size, has fewer than `n` bad values of `gamma` and of each coordinate of `beta` |
+| `Layout.lean` | a table laid out in sections: the evaluation of the whole is the sum of each section's, a section aligned to its size being its own evaluation times the `eq` of its index; the evaluations of the tables of a constant, of the indices, of zeros then ones, and of a fingerprint of columns row by row |
+| `Logup/Claims.lean` | what `logupClaims` computes, on values and on forms over the pads alike: its loops over the tables, their buses and their lookups return the closed forms `claimsNum` and `claimsDen` of the evaluations read (`ret_logupClaims`) |
+| `Logup/Fractions.lean` | the witness's fractions (`allNums`, `allDens`: the memory, the bytecode, each table's precompile bus and lookups, tallest table first, padded with `0/1`), and that the closed forms are their evaluations at the GKR's point when the evaluations read are the witness's (`claims_eq_fractions`); the layout `logupClaims` computes has the sizes this takes (`layoutOk_of`) |
+| `Logup/Verify.lean` | the LogUp verifier's code: if `verifyLogup` returns, it read a GKR transcript whose checks pass on the closed forms (`ret_verifyLogup`); the evaluations handed on being the witness's and no challenge of the GKR bad, no denominator is zero and the fractions add up to zero (`fractions_sound`, `verifyLogup_sound`) |
+| `ZeroCheck.lean` | a table is its multilinear extension's values; a function affine in each coordinate that does not vanish everywhere does not vanish at a point whose coordinates are drawn in any order, none of them bad (`drawAvoids_ne`), a coordinate having at most one bad value (`card_drawBad_le`); sums over the cube of a reversed point and of a product of the first coordinates |
+| `Air.lean` | the AIR's sumcheck is sound: `airInitialSum` and `airFinalValue` are the claims and the summand; if the checks pass, the column evaluations read are the witness's and neither a sumcheck challenge nor `alpha` is bad, each table's two LogUp claims are the extensions of its precompile bus's columns and every constraint's extension vanishes at LogUp's point (`air_sound`, `claimed_eq_actual`); then the constraint vanishes on every row, no coordinate of the point being bad (`constraint_rows`) |
+| `Logup/Cells.lean` | each fraction is a numerator over `gamma` less a tuple's fingerprint, or the padding `0/1`; a fingerprint is the extension at `beta` of the tuple padded to 16 entries (`fingerPrint_eq`); so fractions that add up to zero are a balanced bus, no challenge being bad (`fractions_balanced`) |
+| `Piop.lean` | **the argument on committed polynomials is sound** (`piop_sound`): if `verifyLogup` returns, the AIR sumcheck's checks pass and the evaluations handed on to the opening are the witness's (`WitnessOk`), then, no challenge being bad, every constraint of every table vanishes on every row and the bus is balanced (`PiopSound`) |
+| `Tables.lean` | the three tables meet what `piop_sound` asks of a table: their shapes (`tables_shape`, `tables_nodup`), their constraints are polynomials of the table's degree, at most 10, in a coordinate the column evaluations are affine in (`tables_airDeg`), and their first two constraints are the precompile bus's multiplicity and the fingerprint of a tuple that does not depend on the challenges (`tables_bus`, `tables_tuple`) |
+| `Stacked.lean` | what a statement says of the stacked polynomial (`Statement.Holds`: each value is the evaluation at the point of a block, or of the block's next rows); `globalStatements` without its loops; if every statement holds, the evaluations handed on are those of the witness read from the polynomial, the public input's is that of its first cells, and the execution table's program counter starts at 0 and ends at the bytecode's last address (`statements_sound`); so **the argument on the stacked polynomial is sound** (`piop_sound_stacked`), with no hypothesis left on the tables or the witness |
+| `Pads.lean` | the forms over the pads a masked proof has where the plain one has values (`padEval`), and its three devices: `finish` (if the one claim it leaves holds of the pads and `eta` is not bad, every check of the ledger holds: `finish_sound`), a check opened on a line (`line_sound`; a line of degree `d` has at most `d` bad challenges: `card_lineBad_le`), and the masked sumcheck (a wrong claim yields a wrong unmasked last value, unless a challenge is bad for the masked summand: `zk_sumcheck_sound`) |
+| `PadsRun.lean` | the masked verifier's monad: what `readSealed`, `line`, `zkSumcheck` and `finish` read, draw, return and add to the ledger when they return (`retZ_readSealed`, `retZ_line`, `retZ_zkSumcheck`, `retZ_finish`) |
+| `GkrZk.lean` | the masked GKR is sound: the top layer's 32 fractions are opened on a line and the numerator of their sum is checked to be zero, each layer is a masked sumcheck and a line; if these checks hold on the pads, no challenge is bad and the two claims handed on are true, the numerator of the sum of all the fractions over the product of the denominators is zero (`zk_gkr_sound`), and that numerator is the bus's sum (`numer_eq_busSum`); `verifyGkrQuotientZk`'s code makes these checks (`retZ_verifyGkrQuotientZk`) |
+| `PiopZk.lean` | **the masked argument is sound**, on committed polynomials (`piop_sound_zk`) and on the stacked polynomial (`piop_sound_stacked_zk`): what `verifyLogupZk`'s code does (`retZ_verifyLogupZk`), the AIR's masked sumcheck and line (`air_sound_zk`), a balanced bus from the numerator alone (`fractions_balanced_of_numer`), how many challenges of each line are bad (`card_layerLineBad_le`, `card_topLineBad_le`, `card_airLineBad_le`), and the statements read through what their forms stand for (`globalStatements_sem`, `stacked_witnessOk_sem`) |
 
 The soundness theorems are about the verifier's checks as functions of what is read and drawn
 (`sumcheckClaim`, `gkrVerify`); `Run.lean` ties the verifier's code to them. A challenge is bad
@@ -42,10 +56,43 @@ for a set fixed by what precedes it, so the bounds hold against a prover that ad
 challenges (round by round). That a challenge drawn from the sponge avoids these sets but with
 small probability (Fiat-Shamir) is not proved yet.
 
-Not proved yet, of the argument on committed polynomials: that LogUp's fractions are what
-`logupClaims` rebuilds from the column evaluations (the layout of the fractions, the
-fingerprints), the AIR's zero check, the column evaluations as statements on the stacked
-polynomial, and the masked proof's version of each.
+`piop_sound_stacked` is about the proof that is not masked. Its hypotheses are that `verifyLogup`
+returns, the checks of the AIR's sumcheck as functions (`sumcheckClaim`, `airInitialSum`,
+`airFinalValue`), which `verifyExecutionM` makes inline, sizes the verifier checks, and that
+every statement of `globalStatements` holds of the polynomial, which is what the opening is to
+give. `Statement.Holds` is the meaning the weights of `roundWeights` are meant to have; that
+they have it (for the next rows, that `nextMle` is the extension of "the index after") is not
+proved yet.
+
+`piop_sound_stacked_zk` is the masked proof's version. A masked proof has forms over committed
+pads where the plain one has values, and its checks are forms that must vanish on the pads. The
+theorem is about any values `pad` of the pads on which the checks hold, and its conclusion is
+about the witness the polynomial holds, as the plain one's is: the pads are not part of what is
+extracted. Its hypotheses are that `verifyLogupZk` returns, that the checks it left in the ledger
+hold on `pad`, the two checks of the AIR's masked sumcheck and line as equations on `pad`
+(`verifyExecutionM` adds them to the ledger inline; `retZ_zkSumcheck` and `retZ_line` say in what
+form), sizes, that LogUp has at least 5 variables (the masked GKR opens a top layer of 32
+fractions), and that every statement holds of the polynomial once each form is replaced by its
+value on `pad`. `finish_sound` gives all the ledger's checks from the one claim `finish` leaves,
+`eta` not being bad. That the opening gives that claim and the statements (each corrected by its
+one pad, as `statementCorrections` says) is what is to be assumed of the hiding WHIR; it is not
+stated yet.
+
+The bad challenges of the masked proof, each in a set fixed by what precedes it:
+
+| Challenge | Bad values, at most | |
+| --- | --- | --- |
+| a round of a masked sumcheck | the summand's degree: 3 in a GKR layer, the tables' degree plus one in the AIR | `card_sumcheckBad_le` |
+| a GKR layer's `alpha`, its line's challenge, its `beta` | 1, 2, 1 | `card_affineBad_le`, `card_layerLineBad_le`, `card_gkrBetaBad_le` |
+| the top layer: a coordinate of its point, its line's challenge | 1, 32 | `card_bindFirstBad_le`, `card_topLineBad_le` |
+| the AIR's line's challenge, its `alpha` | the tables' degree, the number of constraints less one | `card_airLineBad_le`, `card_coeffsBad_le` |
+| a coordinate of LogUp's point, for a constraint | 1 | `card_drawBad_le` |
+| `gamma`, a coordinate of the tuple challenge | the number of fractions less one | `card_busGammaBad_le`, `card_busBetaBad_le` |
+| `eta` of `finish` | the number of checks less one | `card_coeffsBad_le` |
+
+The plain proof's are these without the lines and `eta`, and with a condition that no
+denominator is zero in place of the numerator's check. That the masks hide the witness (zero
+knowledge) is not in scope.
 
 Not covered yet: the terminal proof's modes (grouped LogUp, the second commitment, the Keccak
 challenger) and a public memory region.

@@ -2,6 +2,11 @@ module
 
 import ZkLeanVM.Run
 import ZkLeanVM.Logup.Bus
+import ZkLeanVM.Logup.Verify
+import ZkLeanVM.Piop
+import ZkLeanVM.PiopZk
+import ZkLeanVM.Stacked
+import ZkLeanVM.Tables
 
 /-!
 # The axioms the theorems depend on
@@ -59,3 +64,170 @@ info: 'ZkLeanVM.Logup.card_busGammaBad_le' depends on axioms: [propext, Classica
 info: 'ZkLeanVM.Logup.card_busBetaBad_le' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs in #print axioms ZkLeanVM.Logup.card_busBetaBad_le
+
+/--
+info: 'ZkLeanVM.Logup.ret_logupClaims' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkLeanVM.Logup.ret_logupClaims
+
+/--
+info: 'ZkLeanVM.Logup.claims_eq_fractions' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkLeanVM.Logup.claims_eq_fractions
+
+/-- info: 'ZkLeanVM.Logup.layoutOk_of' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkLeanVM.Logup.layoutOk_of
+
+/--
+info: 'ZkLeanVM.Logup.verifyLogup_sound' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkLeanVM.Logup.verifyLogup_sound
+
+/--
+info: 'ZkLeanVM.Logup.ret_verifyLogup' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkLeanVM.Logup.ret_verifyLogup
+
+/--
+info: 'ZkLeanVM.Logup.fractions_sound' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkLeanVM.Logup.fractions_sound
+
+/-- info: 'ZkLeanVM.drawAvoids_ne' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in #print axioms ZkLeanVM.drawAvoids_ne
+
+/-- info: 'ZkLeanVM.card_drawBad_le' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkLeanVM.card_drawBad_le
+
+/-- info: 'ZkLeanVM.Air.air_sound' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkLeanVM.Air.air_sound
+
+/--
+info: 'ZkLeanVM.Air.constraint_rows' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkLeanVM.Air.constraint_rows
+
+/--
+info: 'ZkLeanVM.Logup.fractions_balanced' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkLeanVM.Logup.fractions_balanced
+
+/-- info: 'ZkLeanVM.piop_sound' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkLeanVM.piop_sound
+
+/-- info: 'ZkLeanVM.tables_shape' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in #print axioms ZkLeanVM.tables_shape
+
+/-- info: 'ZkLeanVM.tables_airDeg' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkLeanVM.tables_airDeg
+
+/-- info: 'ZkLeanVM.tables_tuple' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkLeanVM.tables_tuple
+
+/-- info: 'ZkLeanVM.statements_sound' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkLeanVM.statements_sound
+
+/-- info: 'ZkLeanVM.stacked_witnessOk' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkLeanVM.stacked_witnessOk
+
+/--
+info: 'ZkLeanVM.piop_sound_stacked' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkLeanVM.piop_sound_stacked
+
+/-- info: 'ZkLeanVM.finish_sound' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkLeanVM.finish_sound
+
+/-- info: 'ZkLeanVM.card_lineBad_le' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkLeanVM.card_lineBad_le
+
+/-- info: 'ZkLeanVM.padEval_maskSum' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkLeanVM.padEval_maskSum
+
+/-- info: 'ZkLeanVM.zk_sumcheck_sound' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkLeanVM.zk_sumcheck_sound
+
+/-- info: 'ZkLeanVM.retZ_zkSumcheck' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkLeanVM.retZ_zkSumcheck
+
+/-- info: 'ZkLeanVM.retZ_line' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkLeanVM.retZ_line
+
+/-- info: 'ZkLeanVM.retZ_finish' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in #print axioms ZkLeanVM.retZ_finish
+
+/-- info: 'ZkLeanVM.topNumerator_eq' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkLeanVM.topNumerator_eq
+
+/-- info: 'ZkLeanVM.numer_eq_busSum' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkLeanVM.numer_eq_busSum
+
+/--
+info: 'ZkLeanVM.zk_gkr_layer_sound' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkLeanVM.zk_gkr_layer_sound
+
+/-- info: 'ZkLeanVM.zk_gkr_sound' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkLeanVM.zk_gkr_sound
+
+/--
+info: 'ZkLeanVM.retZ_verifyGkrQuotientZk' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkLeanVM.retZ_verifyGkrQuotientZk
+
+/-- info: 'ZkLeanVM.keeps_logupClaims' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkLeanVM.keeps_logupClaims
+
+/--
+info: 'ZkLeanVM.retZ_verifyLogupZk' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkLeanVM.retZ_verifyLogupZk
+
+/-- info: 'ZkLeanVM.claimsTrue_of_air' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkLeanVM.claimsTrue_of_air
+
+/-- info: 'ZkLeanVM.air_sound_zk' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkLeanVM.air_sound_zk
+
+/--
+info: 'ZkLeanVM.Logup.fractions_balanced_of_numer' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkLeanVM.Logup.fractions_balanced_of_numer
+
+/-- info: 'ZkLeanVM.piop_sound_zk' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkLeanVM.piop_sound_zk
+
+/--
+info: 'ZkLeanVM.polyDeg_airFinalValue' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkLeanVM.polyDeg_airFinalValue
+
+/--
+info: 'ZkLeanVM.card_layerLineBad_le' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkLeanVM.card_layerLineBad_le
+
+/--
+info: 'ZkLeanVM.card_topLineBad_le' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkLeanVM.card_topLineBad_le
+
+/--
+info: 'ZkLeanVM.card_airLineBad_le' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkLeanVM.card_airLineBad_le
+
+/--
+info: 'ZkLeanVM.globalStatements_sem' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkLeanVM.globalStatements_sem
+
+/--
+info: 'ZkLeanVM.stacked_witnessOk_sem' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkLeanVM.stacked_witnessOk_sem
+
+/--
+info: 'ZkLeanVM.piop_sound_stacked_zk' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkLeanVM.piop_sound_stacked_zk
