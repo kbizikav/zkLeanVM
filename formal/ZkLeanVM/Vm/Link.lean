@@ -1,6 +1,7 @@
 module
 
 public import ZkLeanVM.Vm.Valid
+public import ZkLeanVM.Vm.PoseidonComputes
 public import ZkLeanVM.Stacked
 
 @[expose] public section
@@ -217,8 +218,7 @@ over the base field; every constraint vanishes on every row and the bus is balan
 argument gives but for bad challenges (`piop_sound_stacked`); the execution table's first program
 counter is 0 and its last the program's ending one, which the statements give
 (`statements_sound`); and the memory starts with the public input. -/
-theorem stacked_valid {permute : List F → List F} (hpos : PoseidonAirComputes permute)
-    {program : Program} (hwf : program.WellFormed) {Pol : List EF}
+theorem stacked_valid {program : Program} (hwf : program.WellFormed) {Pol : List EF}
     (hP : ∀ i, IsBase (Pol.getD i 0)) {gamma : EF} {beta : List EF}
     {logMemory lb he hx hp lbPad nVars : ℕ}
     (hlog : 16 ≤ logMemory) (hlog' : logMemory ≤ 26) (hlb : lb ≤ logMemory)
@@ -238,7 +238,7 @@ theorem stacked_valid {permute : List F → List F} (hpos : PoseidonAirComputes 
       = EF.ofBase (natToF (2 ^ lb - 1)))
     {publicInput : List F} (hlen : publicInput.length = publicInputLen)
     (hpub : ∀ i, (hi : i < publicInput.length) → Pol.getD i 0 = EF.ofBase publicInput[i]) :
-    ValidExecution permute program publicInput := by
+    ValidExecution Poseidon.permute program publicInput := by
   have hPval : P = 2130706433 := rfl
   have me : (executionTable, he) ∈ wh3 he hx hp := by simp [wh3]
   have hT := fun {x : Table × ℕ} (hx' : x ∈ wh3 he hx hp) =>
@@ -277,7 +277,7 @@ theorem stacked_valid {permute : List F → List F} (hpos : PoseidonAirComputes 
       = tableOffset logMemory lb (wh3 he hx hp) "execution" + 2 ^ he - 1 by omega, hlast,
       Program.endingPc, hsize]
     rfl
-  refine hok.valid hpos hsize (by omega) hwf hlog hf hl hlen fun i hi => ?_
+  refine hok.valid poseidonAirComputes hsize (by omega) hwf hlog hf hl hlen fun i hi => ?_
   · have hi8 : i < 2 ^ logMemory := by
       have : (2 : ℕ) ^ 16 ≤ 2 ^ logMemory := Nat.pow_le_pow_right (by norm_num) hlog
       have : publicInput.length = 8 := hlen

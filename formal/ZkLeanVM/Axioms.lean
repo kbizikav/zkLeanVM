@@ -287,3 +287,22 @@ info: 'ZkLeanVM.Vm.tableOffset_dvd' depends on axioms: [propext, Classical.choic
 
 /-- info: 'ZkLeanVM.Vm.stacked_valid' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms ZkLeanVM.Vm.stacked_valid
+
+/-- info: 'ZkLeanVM.Vm.PSym.check_init' depends on axioms: [propext] -/
+#guard_msgs in #print axioms ZkLeanVM.Vm.PSym.check_init
+
+/--
+info: 'ZkLeanVM.Vm.Pos.constraints_eq' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkLeanVM.Vm.Pos.constraints_eq
+
+/-- info: 'ZkLeanVM.Vm.Pos.sp_head' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkLeanVM.Vm.Pos.sp_head
+
+/-- info: 'ZkLeanVM.Vm.Pos.sp_last' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkLeanVM.Vm.Pos.sp_last
+
+/--
+info: 'ZkLeanVM.Vm.poseidonAirComputes' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkLeanVM.Vm.poseidonAirComputes
