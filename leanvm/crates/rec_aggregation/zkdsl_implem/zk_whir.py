@@ -34,6 +34,7 @@ ZK_MASK_TREE_OFFSETS = ZK_MASK_TREE_OFFSETS_PLACEHOLDER  # [_; N_ROUNDS + 1] ind
 ZK_MASK_TREE_WIDTHS = ZK_MASK_TREE_WIDTHS_PLACEHOLDER  # [_; N_ROUNDS + 1]
 ZK_SCALES = ZK_SCALES_PLACEHOLDER  # [_; N_ROUNDS + 1] 2^-(variables bound after batch b)
 ZK_ELL = 3  # coefficients of a sumcheck mask: the round polynomials have degree 2
+ZK_EVAL_BLOCK = 16  # coefficients that zk_eval_on_base sums at once
 
 
 def zk_whir_open(prev_fs, root, claimed_sum, n_rounds: Const):
@@ -224,12 +225,31 @@ def zk_fold_rows(rows, gammas, r: Const):
 
 
 def zk_eval_on_base(coeffs, alpha, start, dst, n: Const):
-    # dst = start * sum_{e < n} coeffs[e] * alpha^e, for base field alpha and start
-    alpha_powers = Array(n)
-    alpha_powers[0] = start
-    for e in unroll(0, n - 1):
-        alpha_powers[e + 1] = alpha_powers[e] * alpha
-    dot_product_be(alpha_powers, coeffs, dst, n)
+    # dst = start * sum_{e < n} coeffs[e] * alpha^e, for base field alpha and start.
+    # By blocks of ZK_EVAL_BLOCK coefficients, which takes the powers of alpha below the size
+    # of a block only: block b is summed against them, and the sums of the blocks against
+    # start * alpha^(b * ZK_EVAL_BLOCK).
+    powers = Array(n - saturating_sub(n, ZK_EVAL_BLOCK))
+    powers[0] = 1
+    for e in unroll(0, n - saturating_sub(n, ZK_EVAL_BLOCK) - 1):
+        powers[e + 1] = powers[e] * alpha
+    scales = Array(div_ceil(n, ZK_EVAL_BLOCK))
+    scales[0] = start
+    if ZK_EVAL_BLOCK < n:
+        block = powers[ZK_EVAL_BLOCK - 1] * alpha
+        for b in unroll(0, div_ceil(n, ZK_EVAL_BLOCK) - 1):
+            scales[b + 1] = scales[b] * block
+    sums = Array(div_ceil(n, ZK_EVAL_BLOCK) * DIM)
+    for b in unroll(0, div_floor(n, ZK_EVAL_BLOCK)):
+        dot_product_be(powers, coeffs + b * ZK_EVAL_BLOCK * DIM, sums + b * DIM, ZK_EVAL_BLOCK)
+    if n % ZK_EVAL_BLOCK != 0:
+        dot_product_be(
+            powers,
+            coeffs + (n - n % ZK_EVAL_BLOCK) * DIM,
+            sums + div_floor(n, ZK_EVAL_BLOCK) * DIM,
+            n % ZK_EVAL_BLOCK,
+        )
+    dot_product_be(scales, sums, dst, div_ceil(n, ZK_EVAL_BLOCK))
     return
 
 
