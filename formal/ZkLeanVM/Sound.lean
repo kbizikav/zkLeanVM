@@ -23,8 +23,9 @@ open ZkStatement ZkStatement.Verifier ZkLeanVM.Logup ZkLeanVM.Air ZkLeanVM.Vm
 
 /-- **No challenge of a run is bad** for the witness the polynomial `Pol` holds: the AIR
 sumcheck's, `alpha`, the GKR's (its transcript `τ`), a coordinate of LogUp's point for a
-constraint, `gamma` and `beta` for the bus, and a coordinate of the public input's point. Each
-is in a set fixed by what precedes it. -/
+constraint, `gamma` and `beta` for the bus if it is not balanced, and a coordinate of the public
+input's point if the polynomial does not hold the public input. Each is in a set fixed by what
+precedes it, of few elements. -/
 def Good (τ : GkrTranscript) (gamma alpha : EF) (beta : List EF) (logMemory : ℕ)
     (bytecode : List F) (wh : List (Table × ℕ)) (claims : LogupClaims EF)
     (rounds : List (List EF × EF)) (pm : List EF) (publicInput : List F) (Pol : List EF) : Prop :=
@@ -45,10 +46,12 @@ def Good (τ : GkrTranscript) (gamma alpha : EF) (beta : List EF) (logMemory : �
     ∧ (∀ x ∈ wh, ∀ k, 2 ≤ k → k < x.1.nConstraints →
       DrawAvoids (fun z' => evalMultilinearByEvals
         (constraintTable (evalEq beta) (W.table x.1.name) x k) (lastN z' x.2)) z []
-        (List.range z.length))
-    ∧ gamma ∉ busGammaBad (fun i : Fin real.length => real[i].1) (fun i => real[i].2) beta.length
-    ∧ BusAvoids (fun i : Fin real.length => real[i].1) (fun i => real[i].2) gamma [] beta
-    ∧ MleAvoids (blockAt Pol pm.length 0) (publicInput.map EF.ofBase) pm
+        (drawOrder z.length))
+    ∧ (¬ Balanced real →
+      gamma ∉ busGammaBad (fun i : Fin real.length => real[i].1) (fun i => real[i].2) beta.length
+        ∧ BusAvoids (fun i : Fin real.length => real[i].1) (fun i => real[i].2) gamma [] beta)
+    ∧ (blockAt Pol pm.length 0 ≠ publicInput.map EF.ofBase →
+      MleAvoids (blockAt Pol pm.length 0) (publicInput.map EF.ofBase) pm)
 
 theorem length_bytecode (program : Program) :
     program.bytecode.length = 16 * program.code.size := by
@@ -71,9 +74,83 @@ theorem wh3_le_max (he hx hp : ℕ) :
   simp only [wh3, List.map_cons, List.map_nil, List.foldl_cons, List.foldl_nil]
   rcases hy with rfl | rfl | rfl <;> simp
 
+/-- **A run's facts give a valid execution**, the one the polynomial holds: what the LogUp
+verifier's checks establish on the GKR transcript `τ`, the AIR sumcheck's checks, the statements
+of the opening true of `Pol`, and no challenge bad for `Pol`. -/
+theorem run_valid_for {program : Program} (hwf : program.WellFormed)
+    {publicInput : List F} {gamma alpha : EF} {beta : List EF} {logMemory he hx hp : ℕ}
+    {claims : LogupClaims EF} {τ : GkrTranscript}
+    (hlogup : LogupOk gamma beta (evalEq beta) logMemory program.bytecode (wh3 he hx hp) claims τ)
+    (hbeta : beta.length = 4)
+    -- the sizes
+    (hlog : 16 ≤ logMemory) (hlog' : logMemory ≤ 26)
+    (hhe : he ≤ 26) (hhx : hx ≤ 22) (hhp : hp ≤ 22)
+    (hbytecode : program.bytecode.length = 2 ^ (Nat.log2 program.bytecode.length - 4 + 4))
+    (hpad : max (((wh3 he hx hp).map (·.2)).foldl max 0) (Nat.log2 program.bytecode.length - 4)
+      ≤ logMemory)
+    -- the AIR's sumcheck
+    {n : ℕ} {rounds : List (List EF × EF)} {value : EF} {colEvals : List EF}
+    (hn : ∀ x ∈ wh3 he hx hp, x.2 ≤ n)
+    (hclaim : sumcheckClaim (airInitialSum claims gamma
+      (powers alpha (tables.map (·.nConstraints)).sum)) rounds = some value)
+    (hrounds : rounds.length = n)
+    (hfinal : airFinalValue (wh3 he hx hp) claims.gkrPoint (rounds.map (·.2)) (evalEq beta)
+      (powers alpha (tables.map (·.nConstraints)).sum) colEvals = value)
+    (hlen : colEvals.length = ((wh3 he hx hp).map width).sum)
+    -- the public input
+    {pm : List EF} (hpm : pm.length = 3) (hpub : publicInput.length = publicInputLen)
+    -- the polynomial
+    {nv : ℕ} {Pol : List EF} (hbase : ∀ i, IsBase (Pol.getD i 0))
+    (hall : ∀ st ∈ globalStatements nv logMemory (Nat.log2 program.bytecode.length - 4)
+      (wh3 he hx hp) claims (rounds.map (·.2)) colEvals pm
+      (evalMultilinearByEvals (publicInput.map EF.ofBase) pm), st.Holds Pol) :
+    Good τ gamma alpha beta logMemory program.bytecode (wh3 he hx hp) claims rounds pm
+      publicInput Pol →
+      (traceOf (stackedWitness Pol gamma (evalEq beta) logMemory
+        (Nat.log2 program.bytecode.length - 4) (wh3 he hx hp)) logMemory
+        (Nat.log2 program.bytecode.length - 4) he hx hp).execution.Valid Poseidon.permute program
+        publicInput := by
+  have hts : (wh3 he hx hp).map (·.1) = tables := rfl
+  have hgood := piop_sound_stacked_for hlogup hts hbeta hbytecode hpad rfl hn hclaim hrounds hfinal
+    hlen hall (drawOrder claims.gkrPoint.length) (fun i hi => mem_drawOrder hi)
+  rintro ⟨g1, g2, g3, g4, g5, g6⟩
+  obtain ⟨hrows, hbal⟩ := hgood g1 g2 g3
+  have hnodup : ((wh3 he hx hp).map (·.1.name)).Nodup := wh3_nodup he hx hp
+  obtain ⟨hmem, hlb, hh⟩ := le_logupNVars logMemory (Nat.log2 program.bytecode.length - 4)
+    (wh3 he hx hp)
+  obtain ⟨hz, _, _, hfound, _⟩ := id hlogup
+  rw [← hz] at hmem hlb hh
+  obtain ⟨-, -, -, -, -, hpmEval, hpc⟩ := statements_sound gamma (evalEq beta) hall hnodup hlen
+    hfound.length_eq.symm hmem hlb fun x hx' => ⟨hh x hx', by
+      rw [List.length_map, hrounds]
+      exact hn x hx'⟩
+  obtain ⟨hfirst, hlast⟩ := hpc (executionTable, he) (by simp [wh3]) rfl
+  -- the sizes
+  have hsize : program.code.size = 2 ^ (Nat.log2 program.bytecode.length - 4) := by
+    have := length_bytecode program
+    rw [hbytecode, pow_add] at this
+    omega
+  -- the public input
+  have hblock : blockAt Pol pm.length 0 = publicInput.map EF.ofBase := by
+    by_contra hne
+    exact evalML_ne (length_blockAt Pol pm.length 0)
+      (by rw [List.length_map, hpub, hpm]; rfl) hne (g6 hne) hpmEval.symm
+  refine stacked_valid hwf hbase hlog hlog' (le_trans (le_max_right _ _) hpad) hhe hhx hhp
+    (fun y hy => le_trans (le_trans (wh3_le_max he hx hp y hy) (le_max_left _ _)) hpad) hsize
+    (fun x hx' k hk hkn r hr => hrows x hx' k hk hkn (g4 x hx' k hk hkn) r hr)
+    (by_contra fun hnb => hnb (hbal (g5 hnb).1 (g5 hnb).2)) hfirst hlast hpub fun i hi => ?_
+  have hi8 : i < 2 ^ pm.length := by
+    rw [hpm]
+    rw [hpub] at hi
+    exact hi
+  have := blockAt_getD Pol pm.length 0 i
+  rw [hblock, ite_eq_left hi8, Nat.zero_mul, Nat.zero_add] at this
+  rw [← this]
+  simp [List.getD, hi]
+
 variable {m : Type → Type} [Monad m] [MonadSupport m] (π : List F → m (List F))
 
-/-- **A run's facts give a valid execution.** -/
+/-- **A run's facts give a valid execution**, of a run of `verifyLogup`. -/
 theorem run_valid (hπ : PermWF π) {program : Program} (hwf : program.WellFormed)
     {publicInput : List F} {gamma alpha : EF} {beta : List EF} {logMemory he hx hp : ℕ}
     {s s' : State} {claims : LogupClaims EF}
@@ -106,55 +183,21 @@ theorem run_valid (hπ : PermWF π) {program : Program} (hwf : program.WellForme
       (Good τ gamma alpha beta logMemory program.bytecode (wh3 he hx hp) claims rounds pm
         publicInput Pol → ValidExecution Poseidon.permute program publicInput) := by
   have hts : (wh3 he hx hp).map (·.1) = tables := rfl
-  have hsound := piop_sound_stacked π hπ h hs hts hbeta hbytecode hpad rfl hn hclaim hrounds hfinal
-    hlen hall (List.range claims.gkrPoint.length) (fun i hi => List.mem_range.mpr hi)
-  obtain ⟨τ, hτ, hgood⟩ := hsound
-  refine ⟨τ, hτ, fun ⟨g1, g2, g3, g4, g5, g6, g7⟩ => ?_⟩
-  obtain ⟨hrows, hbal⟩ := hgood g1 g2 g3
-  have hnodup : ((wh3 he hx hp).map (·.1.name)).Nodup := wh3_nodup he hx hp
-  obtain ⟨hmem, hlb, hh⟩ := le_logupNVars logMemory (Nat.log2 program.bytecode.length - 4)
-    (wh3 he hx hp)
   have hshape : ∀ x ∈ wh3 he hx hp, TableShape x.1 := fun x hx' =>
     (tables_shape _ (hts ▸ List.mem_map_of_mem hx')).1
-  obtain ⟨hz, _, _, hfound, _⟩ := ret_verifyLogup π hπ h hs hshape
-  rw [← hz] at hmem hlb hh
-  obtain ⟨-, -, -, -, -, hpmEval, hpc⟩ := statements_sound gamma (evalEq beta) hall hnodup hlen
-    hfound.length_eq.symm hmem hlb fun x hx' => ⟨hh x hx', by
-      rw [List.length_map, hrounds]
-      exact hn x hx'⟩
-  obtain ⟨hfirst, hlast⟩ := hpc (executionTable, he) (by simp [wh3]) rfl
-  -- the sizes
-  have hsize : program.code.size = 2 ^ (Nat.log2 program.bytecode.length - 4) := by
-    have := length_bytecode program
-    rw [hbytecode, pow_add] at this
-    omega
-  -- the public input
-  have hblock : blockAt Pol pm.length 0 = publicInput.map EF.ofBase := by
-    by_contra hne
-    exact evalML_ne (length_blockAt Pol pm.length 0)
-      (by rw [List.length_map, hpub, hpm]; rfl) hne g7 hpmEval.symm
-  refine stacked_valid hwf hbase hlog hlog' (le_trans (le_max_right _ _) hpad) hhe hhx hhp
-    (fun y hy => le_trans (le_trans (wh3_le_max he hx hp y hy) (le_max_left _ _)) hpad) hsize
-    (fun x hx' k hk hkn r hr => hrows x hx' k hk hkn (g4 x hx' k hk hkn) r hr)
-    (hbal g5 g6) hfirst hlast hpub fun i hi => ?_
-  have hi8 : i < 2 ^ pm.length := by
-    rw [hpm]
-    rw [hpub] at hi
-    exact hi
-  have := blockAt_getD Pol pm.length 0 i
-  rw [hblock, ite_eq_left hi8, Nat.zero_mul, Nat.zero_add] at this
-  rw [← this]
-  simp [List.getD, hi]
+  obtain ⟨hlen', hpnl, hpdl, hfound, τ, hverify⟩ := ret_verifyLogup π hπ h hs hshape
+  exact ⟨τ, ⟨_, _, hverify⟩, fun hgood => ⟨_, run_valid_for hwf
+    ⟨hlen', hpnl, hpdl, hfound, hverify⟩ hbeta hlog hlog' hhe hhx hhp hbytecode hpad hn hclaim
+    hrounds hfinal hlen hpm hpub hbase hall hgood⟩⟩
 
 /-! ## The verifier's code, of a proof that is not masked -/
 
-/-- The verification of a proof that is not masked, from the public input on: `verifyExecutionM`
-after its sponge is started, without the masked proof's branch. -/
-def plainTail (whirConfig : (logInvRate numVariables : Nat) → Option WhirConfig)
+/-- The verification of a proof that is not masked, from the proof's first element on:
+`verifyExecutionM` after the public input is absorbed, without the masked proof's branch. -/
+def plainBody (whirConfig : (logInvRate numVariables : Nat) → Option WhirConfig)
     (profile : Option Profile) (bytecode publicInput : List F) : VerifierM m Unit := do
   let zkWhir := profile.any (·.zkWhir)
   let bytecodeLogSize := Nat.log2 bytecode.length - 4
-  observeMany π publicInput
   let dims ← nextBaseScalars π (2 + tables.length)
   let logInvRate := (dims.getD 0 0).val
   let logMemory := (dims.getD 1 0).val
@@ -204,6 +247,12 @@ def plainTail (whirConfig : (logInvRate numVariables : Nat) → Option WhirConfi
     verifyWhir π cfg commitment statements
   fullyConsumed
 
+/-- The verification of a proof that is not masked, from the public input on. -/
+def plainTail (whirConfig : (logInvRate numVariables : Nat) → Option WhirConfig)
+    (profile : Option Profile) (bytecode publicInput : List F) : VerifierM m Unit := do
+  observeMany π publicInput
+  plainBody π whirConfig profile bytecode publicInput
+
 /-- A step that may be skipped. -/
 theorem ret_skip {α : Type} {c : Prop} [Decidable c] {x : VerifierM m PUnit}
     {rest : VerifierM m α} {s : State} {a : α} {s' : State}
@@ -247,7 +296,7 @@ theorem ret_verifyExecution_plain
       rw [ret_bind] at h
       obtain ⟨_, _, -, h⟩ := h
       obtain ⟨t', h⟩ := ret_skip h
-      exact ⟨t', by unfold plainTail; simp only []; exact h⟩
+      exact ⟨t', by unfold plainTail plainBody; simp only []; exact h⟩
     | some p =>
       simp only [] at h
       rw [ret_bind] at h
@@ -255,7 +304,7 @@ theorem ret_verifyExecution_plain
       rw [ret_bind] at h
       obtain ⟨_, _, -, h⟩ := h
       obtain ⟨t', h⟩ := ret_skip h
-      exact ⟨t', by unfold plainTail; simp only []; exact h⟩
+      exact ⟨t', by unfold plainTail plainBody; simp only []; exact h⟩
 
 theorem ret_parse (hπ : PermWF π) {nv nOod : ℕ} {s s' : State} {c : WhirCommitment}
     (h : Ret (WhirCommitment.parse π nv nOod) s c s') (hs : WF s) : WF s' := by
@@ -331,7 +380,7 @@ theorem plainTail_valid (hπ : PermWF π)
         ∃ τ : GkrTranscript, (∃ num den, gkrVerify τ = some (0, claims.gkrPoint, num, den)) ∧
           (Good τ gamma alpha beta logMemory program.bytecode (wh3 he hx hp) claims rounds pm
             publicInput Pol → ValidExecution Poseidon.permute program publicInput) := by
-  unfold plainTail at h
+  unfold plainTail plainBody at h
   simp only [ret_bind, ret_require] at h
   obtain ⟨_, s1, hobs, dims, s2, hdims, _, _, ⟨-, rfl⟩, _, _, ⟨hlm, rfl⟩, _, _, ⟨-, rfl⟩,
     _, _, ⟨hmax, rfl⟩, _, _, ⟨hheights, rfl⟩, _, _, ⟨-, rfl⟩, hrest⟩ := h
@@ -459,10 +508,12 @@ def GoodZk (pad : ℕ → EF) (τ : ZkGkrTranscript) (gamma alpha : EF) (beta : 
     ∧ (∀ x ∈ wh, ∀ k, 2 ≤ k → k < x.1.nConstraints →
       DrawAvoids (fun z' => evalMultilinearByEvals
         (constraintTable (evalEq beta) (W.table x.1.name) x k) (lastN z' x.2)) z []
-        (List.range z.length))
-    ∧ gamma ∉ busGammaBad (fun i : Fin real.length => real[i].1) (fun i => real[i].2) beta.length
-    ∧ BusAvoids (fun i : Fin real.length => real[i].1) (fun i => real[i].2) gamma [] beta
-    ∧ MleAvoids (blockAt Pol pm.length 0) (publicInput.map EF.ofBase) pm
+        (drawOrder z.length))
+    ∧ (¬ Balanced real →
+      gamma ∉ busGammaBad (fun i : Fin real.length => real[i].1) (fun i => real[i].2) beta.length
+        ∧ BusAvoids (fun i : Fin real.length => real[i].1) (fun i => real[i].2) gamma [] beta)
+    ∧ (blockAt Pol pm.length 0 ≠ publicInput.map EF.ofBase →
+      MleAvoids (blockAt Pol pm.length 0) (publicInput.map EF.ofBase) pm)
 
 /-- **A masked run's facts give a valid execution**, on pads on which the ledger's checks
 hold. -/
@@ -515,10 +566,10 @@ theorem run_valid_zk (hπ : PermWF π) {program : Program} (hwf : program.WellFo
   have h5 : 5 ≤ logupNVars logMemory (Nat.log2 program.bytecode.length - 4) (wh3 he hx hp) := by
     omega
   have hsound := piop_sound_stacked_zk π hπ h hs hts hbeta hbytecode hpad h5 pad hzero hD rfl hn
-    heps hrel hclaim hrounds hfinal hlen hall (List.range claims.gkrPoint.length)
-    (fun i hi => List.mem_range.mpr hi)
+    heps hrel hclaim hrounds hfinal hlen hall (drawOrder claims.gkrPoint.length)
+    (fun i hi => mem_drawOrder hi)
   obtain ⟨τ, hτ, hgood⟩ := hsound
-  refine ⟨τ, hτ, fun ⟨g0, g0', g1, g2, g3, g4, g5, g6⟩ => ?_⟩
+  refine ⟨τ, hτ, fun ⟨g0, g0', g1, g2, g3, g4, g5⟩ => ?_⟩
   obtain ⟨hrows, hbal⟩ := hgood g0 g0' g1 g2
   have hnodup : ((wh3 he hx hp).map (·.1.name)).Nodup := wh3_nodup he hx hp
   have hshape : ∀ x ∈ wh3 he hx hp, TableShape x.1 := fun x hx' =>
@@ -550,11 +601,11 @@ theorem run_valid_zk (hπ : PermWF π) {program : Program} (hwf : program.WellFo
   have hblock : blockAt Pol pm.length 0 = publicInput.map EF.ofBase := by
     by_contra hne
     exact evalML_ne (length_blockAt Pol pm.length 0)
-      (by rw [List.length_map, hpub, hpm]; rfl) hne g6 hpmEval.symm
-  refine stacked_valid hwf hbase hlog hlog' (le_trans (le_max_right _ _) hpad) hhe hhx hhp
+      (by rw [List.length_map, hpub, hpm]; rfl) hne (g5 hne) hpmEval.symm
+  refine ⟨_, stacked_valid (gamma := gamma) (beta := beta) hwf hbase hlog hlog' (le_trans (le_max_right _ _) hpad) hhe hhx hhp
     (fun y hy => le_trans (le_trans (wh3_le_max he hx hp y hy) (le_max_left _ _)) hpad) hsize
     (fun x hx' k hk hkn r hr => hrows x hx' k hk hkn (g3 x hx' k hk hkn) r hr)
-    (hbal g4 g5) hfirst hlast hpub fun i hi => ?_
+    (by_contra fun hnb => hnb (hbal (g4 hnb).1 (g4 hnb).2)) hfirst hlast hpub fun i hi => ?_⟩
   have hi8 : i < 2 ^ pm.length := by
     rw [hpm]
     rw [hpub] at hi

@@ -12,8 +12,9 @@ The statement's verifier is monadic code over a state (`VerifierM`). The Fiat-Sh
 reads it twice: as that code, run on a proof with a permutation, and as a public-coin protocol
 in which the prover sends field elements and trees and the verifier draws its challenges. Both
 readings need the verifier as a tree of the transcript's operations: `VP`, with `VP.run` its
-reading as the statement's code. A computation of the statement is such a tree if it is built
-from the transcript's operations alone (`Reif`).
+reading as the statement's code. The trees form a monad, so a verifier is written as a program the
+way the statement writes it (`requireP`, `observeP`, `sampleRateP`, `readPaddedP`, `rootP`,
+`openingP`).
 
 * `absorb`: the sponge absorbs a chunk the verifier knows, of 8 elements (`observe`; `duplex`
   absorbs zeros);
@@ -120,51 +121,56 @@ end Run
 
 end VP
 
-/-! ## Computations that are programs -/
+/-! ## The programs form a monad -/
 
-/-- **A computation of the statement is a program**: for every monad and permutation, it is one
-tree's reading. -/
-def Reif (x : (m : Type → Type) → [Monad m] → (List F → m (List F)) → VerifierM m α) : Prop :=
-  ∃ P : VP α, ∀ (m : Type → Type) [Monad m] [LawfulMonad m] (π : List F → m (List F)),
-    x m π = P.run π
+namespace VP
 
-namespace Reif
+theorem bind_ret (p : VP α) : p.bind ret = p := by
+  induction p <;> simp [bind, *]
 
-theorem pure (a : α) : Reif fun m _ _ => (Pure.pure a : VerifierM m α) :=
-  ⟨.ret a, fun _ _ _ _ => rfl⟩
+theorem bind_assoc (p : VP α) (f : α → VP β) (g : β → VP γ) :
+    (p.bind f).bind g = p.bind fun a => (f a).bind g := by
+  induction p <;> simp [bind, *]
 
-theorem failure : Reif fun m _ _ => (Alternative.failure : VerifierM m α) :=
-  ⟨.fail, fun _ _ _ _ => rfl⟩
+instance : LawfulMonad VP := LawfulMonad.mk'
+  (id_map := fun x => bind_ret x)
+  (pure_bind := fun _ _ => rfl)
+  (bind_assoc := bind_assoc)
 
-theorem bind {x : (m : Type → Type) → [Monad m] → (List F → m (List F)) → VerifierM m α}
-    {f : α → (m : Type → Type) → [Monad m] → (List F → m (List F)) → VerifierM m β}
-    (hx : Reif x) (hf : ∀ a, Reif (f a)) : Reif fun m _ π => x m π >>= fun a => f a m π := by
-  obtain ⟨P, hP⟩ := hx
-  choose Q hQ using hf
-  refine ⟨P.bind Q, fun m _ _ π => ?_⟩
-  show x m π >>= (fun a => f a m π) = _
-  rw [VP.run_bind, hP]
-  exact congrArg _ (funext fun a => hQ a m π)
+instance : Alternative VP where
+  failure := fail
+  orElse p _ := p
 
-theorem require (c : Bool) : Reif fun m _ _ => (Verifier.require c : VerifierM m Unit) := by
-  unfold Verifier.require
-  split
-  · exact pure ()
-  · exact failure
+end VP
 
-theorem observe (chunk : List F) (h : chunk.length = 8) :
-    Reif fun _ _ π => Verifier.observe π chunk :=
-  ⟨.absorb chunk (.ret ()), fun _ _ _ π => by simp [VP.run, pad8_of_length h]⟩
+/-! ## The transcript's operations, as programs -/
 
-theorem sampleRate : Reif fun m _ _ => (Verifier.sampleRate : VerifierM m (List F)) :=
-  ⟨.sample .ret, fun _ _ _ π => by simp [VP.run]⟩
+/-- Rejects unless `condition`. -/
+def requireP (condition : Bool) : VP Unit := if condition then pure () else failure
 
-theorem readPadded (n : ℕ) : Reif fun _ _ π => Verifier.readPadded π n :=
-  ⟨.read n .ret, fun _ _ _ π => by simp [VP.run]⟩
+/-- Absorbs 8 elements. -/
+def observeP (chunk : List F) : VP Unit := .absorb chunk (.ret ())
 
-theorem fullyConsumed : Reif fun m _ _ => (Verifier.fullyConsumed : VerifierM m Unit) :=
-  ⟨.consumed (.ret ()), fun _ _ _ π => by simp [VP.run]⟩
+/-- Permutes with a zero rate. -/
+def duplexP : VP Unit := observeP (List.replicate rate 0)
 
-end Reif
+/-- The rate, once per permutation. -/
+def sampleRateP : VP (List F) := .sample .ret
+
+/-- The rate's first element, not drawn. -/
+def peekP : VP F := .peek .ret
+
+/-- Reads `n` elements of the proof, absorbed. -/
+def readPaddedP (n : ℕ) : VP (List F) := .read n .ret
+
+/-- Reads a Merkle root of the proof, absorbed. -/
+def rootP : VP (List F) := .commit .ret
+
+/-- The next opening of the proof, its leaf tested, then checked against a root: the leaf. -/
+def openingP (root : List F) (logHeight index : ℕ) (pre : List F → Bool) : VP (List F) :=
+  .opening root logHeight index pre .ret
+
+/-- The proof was read whole. -/
+def fullyConsumedP : VP Unit := .consumed (.ret ())
 
 end ZkLeanVM.Fs

@@ -96,6 +96,14 @@ theorem drawAvoids_ne {f : List EF → EF} {z : List EF} : ∀ (order drawn : Li
         · exact Or.inl List.mem_cons_self
         · exact Or.inr h
 
+/-- **The order LogUp's point is drawn in**: the GKR's last sumcheck binds the coordinates before
+the last, the last of them first, then the line's challenge is the last coordinate. -/
+def drawOrder (n : ℕ) : List ℕ := (List.range (n - 1)).reverse ++ [n - 1]
+
+theorem mem_drawOrder {n i : ℕ} (hi : i < n) : i ∈ drawOrder n := by
+  simp only [drawOrder, List.mem_append, List.mem_reverse, List.mem_range, List.mem_singleton]
+  omega
+
 open scoped Classical in
 /-- **The bad values of coordinate `i`**, the coordinates `drawn` of `z` drawn before it. -/
 noncomputable def drawBad (f : List EF → EF) (z : List EF) (drawn : List ℕ) (i : ℕ) : Finset EF :=

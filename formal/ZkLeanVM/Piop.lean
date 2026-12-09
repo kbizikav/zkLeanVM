@@ -119,11 +119,11 @@ theorem claimsTrue_of_air {V : Type} [LinearValue V] (S : LinearSem V) {gamma : 
         rw [hpden _ hx, evalML_map_sub _ _ _ (hCT _ hx 1), ← hf]
         simp }
 
-/-- **What the argument shows**: the GKR's checks passed on some transcript, and unless a
-challenge is bad (one of the sumcheck's, `alpha`, one of the GKR's; then a coordinate of LogUp's
-point for a constraint; `gamma` or one of `beta` for the bus), every constraint of every table
-vanishes on every row, and the bus is balanced. -/
-def PiopSound (gamma alpha : EF) (beta : List EF) (logMemory : ℕ) (bytecode : List F)
+/-- **What the argument shows**, `τ` the GKR transcript read and drawn: unless a challenge is
+bad (one of the sumcheck's, `alpha`, one of the GKR's; then a coordinate of LogUp's point for a
+constraint; `gamma` or one of `beta` for the bus), every constraint of every table vanishes on
+every row, and the bus is balanced. -/
+def PiopSoundFor (τ : GkrTranscript) (gamma alpha : EF) (beta : List EF) (logMemory : ℕ) (bytecode : List F)
     (wh : List (Table × ℕ)) (claims : LogupClaims EF) (rounds : List (List EF × EF)) (N D : ℕ)
     (W : Witness) (ptup : Table × ℕ → ℕ → List EF) (order : List ℕ) : Prop :=
   let lb := Nat.log2 bytecode.length - 4
@@ -134,8 +134,7 @@ def PiopSound (gamma alpha : EF) (beta : List EF) (logMemory : ℕ) (bytecode : 
   let dens := allDens gamma (evalEq beta) W logMemory lb lbPad z.length bytecode sorted
   let real : List (EF × List EF) :=
     (allCells W ptup logMemory lb lbPad z.length bytecode sorted).filterMap id
-  ∃ τ : GkrTranscript, (∃ num den, gkrVerify τ = some (0, z, num, den)) ∧
-    (SumcheckAvoids D (fun pt => summand W.table z (evalEq beta) (powers alpha N) wh 0 pt.reverse) []
+  SumcheckAvoids D (fun pt => summand W.table z (evalEq beta) (powers alpha N) wh 0 pt.reverse) []
         rounds →
       alpha ∉ coeffsBad
         (claimed LinearSem.id gamma claims.precompileNums claims.precompileDens tables 0)
@@ -149,7 +148,77 @@ def PiopSound (gamma alpha : EF) (beta : List EF) (logMemory : ℕ) (bytecode : 
               beta.length →
             BusAvoids (fun i : Fin real.length => real[i].1) (fun i => real[i].2) gamma []
               beta →
-            Balanced real))
+            Balanced real)
+
+/-- **What the argument shows**: the GKR's checks passed on some transcript, and what
+`PiopSoundFor` says of it. -/
+def PiopSound (gamma alpha : EF) (beta : List EF) (logMemory : ℕ) (bytecode : List F)
+    (wh : List (Table × ℕ)) (claims : LogupClaims EF) (rounds : List (List EF × EF)) (N D : ℕ)
+    (W : Witness) (ptup : Table × ℕ → ℕ → List EF) (order : List ℕ) : Prop :=
+  ∃ τ : GkrTranscript, (∃ num den, gkrVerify τ = some (0, claims.gkrPoint, num, den)) ∧
+    PiopSoundFor τ gamma alpha beta logMemory bytecode wh claims rounds N D W ptup order
+
+/-- **The argument on committed polynomials is sound**, from what the LogUp verifier's checks
+establish. -/
+theorem piop_sound_for {gamma alpha : EF} {beta : List EF} {logMemory : ℕ}
+    {bytecode : List F} {wh : List (Table × ℕ)} {claims : LogupClaims EF} {τ : GkrTranscript}
+    (hlogup : LogupOk gamma beta (evalEq beta) logMemory bytecode wh claims τ)
+    -- the tables
+    (hts : wh.map (·.1) = tables) {D : ℕ}
+    (hair : ∀ x ∈ wh, AirDeg x.1 ∧ x.1.airDegree + 1 ≤ D ∧ 2 ≤ x.1.nConstraints)
+    (hnodup : (wh.map (·.1.name)).Nodup)
+    (hcols : ∀ x ∈ wh, ∀ b ∈ x.1.buses.tail, b.cols.length ≤ 15)
+    -- the sizes
+    (hbeta : beta.length = 4)
+    (hbytecode : bytecode.length = 2 ^ (Nat.log2 bytecode.length - 4 + 4))
+    (hpad : max ((wh.map (·.2)).foldl max 0) (Nat.log2 bytecode.length - 4) ≤ logMemory)
+    -- the AIR's sumcheck
+    {N n : ℕ} {rounds : List (List EF × EF)} {value : EF} {colEvals : List EF}
+    (hN : N = (tables.map (·.nConstraints)).sum) (hn : ∀ x ∈ wh, x.2 ≤ n)
+    (hclaim : sumcheckClaim (airInitialSum claims gamma (powers alpha N)) rounds = some value)
+    (hrounds : rounds.length = n)
+    (hfinal : airFinalValue wh claims.gkrPoint (rounds.map (·.2)) (evalEq beta)
+      (powers alpha N) colEvals = value)
+    -- the witness
+    (W : Witness) (ptup : Table × ℕ → ℕ → List EF)
+    (hW : WitnessOk LinearSem.id gamma beta logMemory (Nat.log2 bytecode.length - 4) wh claims
+      (rounds.map (·.2)) colEvals W ptup)
+    -- the order the coordinates of LogUp's point are drawn in
+    (order : List ℕ) (horder : ∀ i < claims.gkrPoint.length, i ∈ order) :
+    PiopSoundFor τ gamma alpha beta logMemory bytecode wh claims rounds N D W ptup order := by
+  unfold PiopSoundFor
+  intro lb lbPad sorted z nums dens real
+  obtain ⟨hmem, hacc, hbacc, hgood, hsized, hpnum, hpden, hptup, -, -, -, -, hcolEvals⟩ := id hW
+  obtain ⟨hlen, hpnl, hpdl, hfound, hverify⟩ := hlogup
+  intro hsc halpha hτ
+  have hheight : ∀ x ∈ wh, x.2 ≤ z.length := fun x hx => (hgood x hx).height
+  have h2 : ∀ t ∈ tables, 2 ≤ t.nConstraints := by
+    rw [← hts]
+    intro t ht
+    obtain ⟨x, hx, rfl⟩ := List.mem_map.mp ht
+    exact (hair x hx).2.2
+  -- the AIR's sumcheck: the sums are what the claims say
+  have heq := air_sound W.table z (evalEq beta) h2 hts
+    (fun x hx => ⟨(hair x hx).1, (hair x hx).2.1, hsized x hx, hn x hx, hheight x hx⟩)
+    hN hclaim hrounds hfinal hcolEvals hsc halpha
+  rw [← hts] at heq
+  obtain ⟨htrue, hfacts⟩ := claimsTrue_of_air LinearSem.id hW (fun x hx => (hair x hx).2.2) hpnl
+    hpdl heq
+  -- so the fractions add up to zero
+  have hok := layoutOk_of z hlen hpad hmem hacc hbacc hnodup hgood
+  have hperm : sorted.Perm wh := List.mergeSort_perm _ _
+  obtain ⟨hdenNZ, hsum⟩ := fractions_sound hverify hok hperm hbeta hbytecode htrue hfound hτ
+  refine ⟨fun x hx k hk hkn hav r hr => ?_, fun hgamma hbetaAv => ?_⟩
+  · obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp hx
+    exact constraint_rows z (evalEq beta) (W.table x.1.name) (hheight x hx) order horder
+      (hfacts i x hi k hk hkn) hav r hr
+  · exact fractions_balanced gamma W ptup hbeta hbytecode hacc hbacc
+      (fun x hx => by rw [hpnum x (hperm.subset hx)]; simp [constraintTable])
+      (fun x hx => ⟨by rw [hpden x (hperm.subset hx)]; simp [constraintTable],
+        fun row hrow => by
+          rw [hpden x (hperm.subset hx), ← hptup x (hperm.subset hx) row hrow]
+          simp [constraintTable, List.getD, hrow]⟩)
+      (fun x hx => hcols x (hperm.subset hx)) hdenNZ hsum hgamma hbetaAv
 
 variable {m : Type → Type} [Monad m] [MonadSupport m] (π : List F → m (List F))
 
@@ -181,38 +250,8 @@ theorem piop_sound (hπ : PermWF π) {gamma alpha : EF} {beta : List EF} {logMem
     -- the order the coordinates of LogUp's point are drawn in
     (order : List ℕ) (horder : ∀ i < claims.gkrPoint.length, i ∈ order) :
     PiopSound gamma alpha beta logMemory bytecode wh claims rounds N D W ptup order := by
-  unfold PiopSound
-  intro lb lbPad sorted z nums dens real
-  obtain ⟨hmem, hacc, hbacc, hgood, hsized, hpnum, hpden, hptup, -, -, -, -, hcolEvals⟩ := id hW
   obtain ⟨hlen, hpnl, hpdl, hfound, τ, hverify⟩ := ret_verifyLogup π hπ h hs hshape
-  refine ⟨τ, ⟨_, _, hverify⟩, fun hsc halpha hτ => ?_⟩
-  have hheight : ∀ x ∈ wh, x.2 ≤ z.length := fun x hx => (hgood x hx).height
-  have h2 : ∀ t ∈ tables, 2 ≤ t.nConstraints := by
-    rw [← hts]
-    intro t ht
-    obtain ⟨x, hx, rfl⟩ := List.mem_map.mp ht
-    exact (hair x hx).2.2
-  -- the AIR's sumcheck: the sums are what the claims say
-  have heq := air_sound W.table z (evalEq beta) h2 hts
-    (fun x hx => ⟨(hair x hx).1, (hair x hx).2.1, hsized x hx, hn x hx, hheight x hx⟩)
-    hN hclaim hrounds hfinal hcolEvals hsc halpha
-  rw [← hts] at heq
-  obtain ⟨htrue, hfacts⟩ := claimsTrue_of_air LinearSem.id hW (fun x hx => (hair x hx).2.2) hpnl
-    hpdl heq
-  -- so the fractions add up to zero
-  have hok := layoutOk_of z hlen hpad hmem hacc hbacc hnodup hgood
-  have hperm : sorted.Perm wh := List.mergeSort_perm _ _
-  obtain ⟨hdenNZ, hsum⟩ := fractions_sound hverify hok hperm hbeta hbytecode htrue hfound hτ
-  refine ⟨fun x hx k hk hkn hav r hr => ?_, fun hgamma hbetaAv => ?_⟩
-  · obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp hx
-    exact constraint_rows z (evalEq beta) (W.table x.1.name) (hheight x hx) order horder
-      (hfacts i x hi k hk hkn) hav r hr
-  · exact fractions_balanced gamma W ptup hbeta hbytecode hacc hbacc
-      (fun x hx => by rw [hpnum x (hperm.subset hx)]; simp [constraintTable])
-      (fun x hx => ⟨by rw [hpden x (hperm.subset hx)]; simp [constraintTable],
-        fun row hrow => by
-          rw [hpden x (hperm.subset hx), ← hptup x (hperm.subset hx) row hrow]
-          simp [constraintTable, List.getD, hrow]⟩)
-      (fun x hx => hcols x (hperm.subset hx)) hdenNZ hsum hgamma hbetaAv
+  exact ⟨τ, ⟨_, _, hverify⟩, piop_sound_for ⟨hlen, hpnl, hpdl, hfound, hverify⟩ hts hair hnodup
+    hcols hbeta hbytecode hpad hN hn hclaim hrounds hfinal W ptup hW order horder⟩
 
 end ZkLeanVM

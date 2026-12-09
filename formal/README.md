@@ -5,7 +5,7 @@ Lean 4 work towards a proof that zkLeanVM is knowledge sound: the proof system o
 Solidity verifier of `verifier/`. The end goal is that the funds of a contract that trusts these
 proofs cannot be taken without a valid execution.
 
-**The soundness theorem is not proved yet.** What is here:
+**The soundness theorem is proved for a proof that is not masked, from assumptions** (`ks_plain`: the opening's soundness, and a bound on the verifier's calls); for a masked proof it is not proved yet. What is here:
 
 The statement's vocabulary (`ZkStatement/`, Lean's core only, so that a reader of the end
 statement reads no library), each part checked against the Rust by running both:
@@ -64,6 +64,11 @@ binary field, and its generic parts are what can be reused):
 | `Fs/Sim.lean` | the verifier's run is a run in the log: a Merkle path the statement's code accepts is a path in the log (`ret_merkleVerifyPath`), a message read chunk by chunk moves the run (`sim_read`), and a run of a session's program that accepts, from the seed's sponge, is an accepting run in the log, on a history whose roots are chunks of the proof (`RootOf`) holding the words they hold in the log (`accepts_of_run`) |
 | `Fs/Seed.lean` | a session is a bytecode and a public input; its seed is the chain of the bytecode's hash, the domain separator, the profile, the modes and the public input (`seedIv`, `seedC`, `seedSteps`), and two sessions' seeds followed by sponge steps are equal only if the sessions are (`seed_sep`) |
 | `Fs/Experiment.lean` | **knowledge soundness from a family of sessions** (`ks_of_family`): the experiment's run is the verifier's over a permutation answering from the last log (`runs_mayIn`, `permIn_oracle`); the bound is `Q + QV` edges times the mean rise (`fsBound`); **the extractor reads the adversary's log** (`logExtractor`): the log shows the adversary's edges (`edgesOf`, `runs_record`), each root holds a word in them, and the extractor returns a valid execution read off one of those words; an acceptance is bad when no committed word gives a valid execution |
+| `Fs/Code.lean`, `Fs/Reify.lean`, `Fs/Verify.lean` | the statement's verifier is such a tree: the verifier written again, operation for operation, in the monad of trees (`verifyWhirP`, `verifyLogupP`, `verifyZkWhirP`, `plainBodyP`), and a computation and a tree built alike, from the transcript's operations by sequencing, tests, matches and loops, are one: the tree's reading is the computation (`Reified`, by the tactic `reify`), and the tree opens roots it has read as commitments alone (`VP.wp`, `opens_of_wp`); this for the opening's verifiers, the buses' and the verification of a proof that is not masked from the proof's first element on (`Reified.plainBody`); before that, the verification runs the session's seed in the log (`ret_seed_plain`), so the verifier accepting is the session's program accepting from the seed (`plainProg`, `verifier_plain`, `plainProg_opens`) |
+| `Weights.lean` | the weight the opening's verifier gives a value of a statement (`weightAt`, `roundWeights_eq`) and what a statement says in these weights, a sum over the cube of the weight times the polynomial (`Statement.HoldsW`); **the weights mean what the statement says of the stacked polynomial** (`holdsW_iff`), for a selector within the polynomial: the selector's weight picks a block (`cubeSum_eqAtIndex`), `eq` evaluates it at the point, and `nextMle` evaluates the block moved up by one row (`cubeSum_nextMle`) |
+| `Fs/Escape.lean`, `Fs/Uniform.lean`, `Fs/Rounds.lean` | what escapes a part of the tree, as a function of what escapes after it (`E`, `esc_eq`, `E_bind`): a message of the prover escapes nothing if each group after it escapes with at most `ε`, a challenge outside a set of `k` elements leaves what the rest escapes, plus `k / |EF|` (`avg_le_of_efOf`); the elements drawn from the sponge are uniform, several extension elements one after the other (`Eavg_sampleEFsP_seq`); a part that only reads (`E_quiet`); the sumcheck, the GKR and the LogUp verifier walked with an invariant of the challenges so far (`E_verifySumcheckP`, `E_verifyGkrQuotientP`, `E_verifyLogupP`) |
+| `Fs/Kept.lean`, `Fs/Cand.lean` | no challenge drawn so far is bad, for each soundness theorem's condition: it holds of none drawn, a challenge outside a set of few elements keeps it, and of all it is the theorem's hypothesis (`SumcheckKept`, `MleKept`, `BusKept`, `DrawKept`, `GkrKept`, `LayerKept`); for a polynomial fixed at the commitment, the bus's cells do not depend on the challenges (`candReal_eq`), and the invariants of a whole run give `Good` (`good_of_kept`) |
+| `Fs/Plain.lean` | **the verifier of a proof that is not masked is sound round by round** (`plain_root`): given that the opening is (`WhirSound`, an assumption about the configurations of the parameters' table and a commitment read as the verifier reads it: each committed word is close to at most `L` polynomials over the base field, and if none satisfies the statements the opening escapes with at most `κ`), the first group of the session's program is doomed, the bad challenges of each group counted over the `L` polynomials (`E_plainTail`); an acceptance is bad when no execution read off a committed word, the one a polynomial close to it holds (`execOf`, `plainCand`), is valid; **knowledge soundness of a proof that is not masked** (`ks_plain`): the sessions of the sizes the verifier checks are a family (`plainFamily`), so the statement's `KnowledgeSoundness` holds with the bound `fsBound ε QV T`, for the extractor that reads the adversary's log, given `WhirSound` and that an accepting verifier makes at most `QV` new calls on a proof of at most `8 T` elements (`hsize`) |
 
 The soundness theorems are about the verifier's checks as functions of what is read and drawn
 (`sumcheckClaim`, `gkrVerify`); `Run.lean` ties the verifier's code to them. A challenge is bad
@@ -71,18 +76,24 @@ for a set fixed by what precedes it, so the bounds hold against a prover that ad
 challenges (round by round). That a challenge drawn from the sponge avoids these sets but with
 small probability (Fiat-Shamir) is proved for a verifier given as a tree of the transcript's
 operations whose first group of challenges is doomed (`Fs/`, `ks_of_family`), in the random-permutation model, the
-one permutation being the sponge's and the Merkle trees', with `π⁻¹` queries. That the statement's
-verifier is such a tree and that its argument dooms it are not proved yet: `ks_of_family`
-is not yet about a named verifier, and what the extractor reads off a word (`cand`) is its
-parameter.
+one permutation being the sponge's and the Merkle trees', with `π⁻¹` queries. The statement's
+verifier is such a tree, for a proof that is not masked (`verifier_plain`), and the argument
+dooms it if the opening is sound round by round (`plain_root`, from the assumption `WhirSound`),
+which gives the statement's `KnowledgeSoundness` for a proof that is not masked (`ks_plain`).
+Its hypotheses, not proved: `WhirSound`, the opening's soundness round by round over the at most
+`L` polynomials a committed word is close to; that the parameters' table gives at least one
+out-of-domain sample (`hood`); and that an accepting verifier makes few calls (`hsize`).
+`WhirSound` is still about `Statement.Holds`, so it includes that the weights of `roundWeights`
+mean it. They do, for a selector within the polynomial (`holdsW_iff`); that the selectors of
+`globalStatements` are within it is not proved yet, and with it `WhirSound` is to be about the
+weights alone (`Statement.HoldsW`). The same for a masked proof is not proved yet.
 
 `piop_sound_stacked` is about the proof that is not masked. Its hypotheses are that `verifyLogup`
 returns, the checks of the AIR's sumcheck as functions (`sumcheckClaim`, `airInitialSum`,
 `airFinalValue`), which `verifyExecutionM` makes inline, sizes the verifier checks, and that
 every statement of `globalStatements` holds of the polynomial, which is what the opening is to
-give. `Statement.Holds` is the meaning the weights of `roundWeights` are meant to have; that
-they have it (for the next rows, that `nextMle` is the extension of "the index after") is not
-proved yet.
+give. `Statement.Holds` is the meaning the weights of `roundWeights` have, for a selector
+within the polynomial (`holdsW_iff`).
 
 `piop_sound_stacked_zk` is the masked proof's version. A masked proof has forms over committed
 pads where the plain one has values, and its checks are forms that must vanish on the pads. The

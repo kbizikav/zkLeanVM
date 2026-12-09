@@ -213,7 +213,8 @@ theorem stacked_col0 (Pol : List EF) {h off r : ℕ} (hdvd : 2 ^ h ∣ off) (hr 
 
 /-! ## The program has a valid execution -/
 
-/-- **What the argument gives of the stacked polynomial is a valid execution.** The polynomial is
+/-- **What the argument gives of the stacked polynomial is a valid execution**, the one the
+polynomial holds. The polynomial is
 over the base field; every constraint vanishes on every row and the bus is balanced, which the
 argument gives but for bad challenges (`piop_sound_stacked`); the execution table's first program
 counter is 0 and its last the program's ending one, which the statements give
@@ -238,7 +239,8 @@ theorem stacked_valid {program : Program} (hwf : program.WellFormed) {Pol : List
       = EF.ofBase (natToF (2 ^ lb - 1)))
     {publicInput : List F} (hlen : publicInput.length = publicInputLen)
     (hpub : ∀ i, (hi : i < publicInput.length) → Pol.getD i 0 = EF.ofBase publicInput[i]) :
-    ValidExecution Poseidon.permute program publicInput := by
+    (traceOf (stackedWitness Pol gamma (evalEq beta) logMemory lb (wh3 he hx hp)) logMemory lb
+      he hx hp).execution.Valid Poseidon.permute program publicInput := by
   have hPval : P = 2130706433 := rfl
   have me : (executionTable, he) ∈ wh3 he hx hp := by simp [wh3]
   have hT := fun {x : Table × ℕ} (hx' : x ∈ wh3 he hx hp) =>

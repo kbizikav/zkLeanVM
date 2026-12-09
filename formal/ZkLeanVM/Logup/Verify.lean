@@ -17,6 +17,61 @@ namespace ZkLeanVM.Logup
 
 open ZkStatement ZkStatement.Verifier
 
+/-- **What the LogUp verifier's checks establish**, `τ` the GKR transcript it read and drew: the
+GKR's checks pass on it with quotient zero, and the two claims the GKR hands on are the closed
+forms of the evaluations read. -/
+def LogupOk (gamma : EF) (beta betaEq : List EF) (logMemory : ℕ) (bytecode : List F)
+    (tables : List (Table × ℕ)) (claims : LogupClaims EF) (τ : GkrTranscript) : Prop :=
+  let lb := Nat.log2 bytecode.length - 4
+  let lbPad := max lb (((sortTablesByHeight tables).head?.map (·.2)).getD 0)
+  let sorted := sortTablesByHeight tables
+  claims.gkrPoint.length = logupNVars logMemory lb tables
+    ∧ claims.precompileNums.length = tables.length
+    ∧ claims.precompileDens.length = tables.length
+    ∧ List.Forall₂ Found tables claims.columnEvals
+    ∧ gkrVerify τ = some (0, claims.gkrPoint,
+        claimsNum LinearSem.id claims.gkrPoint claims.gkrPoint.length logMemory lb
+          (offsets sorted (2 ^ logMemory + 2 ^ lbPad)) tables claims,
+        claimsDen LinearSem.id gamma betaEq claims.gkrPoint claims.gkrPoint.length logMemory lb
+          lbPad (sectionsEnd sorted (2 ^ logMemory + 2 ^ lbPad),
+            offsets sorted (2 ^ logMemory + 2 ^ lbPad)) beta bytecode tables claims)
+
+set_option linter.overlappingInstances false in
+/-- The GKR's checks and the sums `logupClaims` rebuilds, the two agreeing, are the LogUp
+verifier's checks, whatever monad it runs in. -/
+theorem logupOk_of {n : Type → Type} [Monad n] [Alternative n] {σ : Type} [RetMonad n σ]
+    (next : ℕ → n (List EF)) (hnext : ∀ k s l s', RetMonad.ret (next k) s l s' → l.length = k)
+    {gamma : EF} {beta betaEq : List EF} {logMemory : ℕ} {bytecode : List F}
+    {tables : List (Table × ℕ)} (hshape : ∀ x ∈ tables, TableShape x.1) {τ : GkrTranscript}
+    {gkrPoint : List EF} {claimNum claimDen : EF}
+    (hverify : gkrVerify τ = some (0, gkrPoint, claimNum, claimDen))
+    (hvars : τ.point.length + τ.layers.length
+      = logupNVars logMemory (Nat.log2 bytecode.length - 4) tables)
+    {s s' : σ} {claims : LogupClaims EF}
+    (hclaims : RetMonad.ret (logupClaims next gamma beta betaEq logMemory bytecode tables gkrPoint)
+      s (claims, claimNum, claimDen) s') :
+    LogupOk gamma beta betaEq logMemory bytecode tables claims τ := by
+  unfold LogupOk
+  intro lb lbPad sorted
+  obtain ⟨hpoint, hpn, hpd, _, hfound, hnumEq, hdenEq⟩ :=
+    ret_logupClaims LinearSem.id gamma betaEq gkrPoint next hnext beta logMemory bytecode tables
+      hshape hclaims
+  subst hpoint
+  have hlen : claims.gkrPoint.length = logupNVars logMemory lb tables := by
+    rw [length_gkrVerify hverify, hvars]
+  have hlay : layout logMemory lb tables
+      = (sectionsEnd sorted (2 ^ logMemory + 2 ^ lbPad),
+          offsets sorted (2 ^ logMemory + 2 ^ lbPad)) := by
+    rw [layout, foldl_layoutStep, List.nil_append]
+  rw [← hlen] at hnumEq hdenEq
+  rw [show layout logMemory (Nat.log2 bytecode.length - 4) tables = _ from hlay]
+    at hnumEq hdenEq
+  refine ⟨hlen, hpn, hpd, hfound, ?_⟩
+  have hn : claimNum = _ := hnumEq
+  have hd : claimDen = _ := hdenEq
+  rw [← hn, ← hd]
+  exact hverify
+
 variable {m : Type → Type} [Monad m] [MonadSupport m] (π : List F → m (List F))
 
 /-- **What the LogUp verifier's code does.** If `verifyLogup` returns, it read a GKR transcript
@@ -47,25 +102,10 @@ theorem ret_verifyLogup (hπ : PermWF π) {gamma : EF} {beta betaEq : List EF} {
   have hq0 : quotient = 0 := by simpa using hq
   obtain ⟨hnum, hden⟩ : num = claimNum ∧ den = claimDen := by simpa using hcheck
   subst hnum hden hq0
-  obtain ⟨hpoint, hpn, hpd, _, hfound, hnumEq, hdenEq⟩ :=
-    ret_logupClaims (n := VerifierM m) LinearSem.id gamma betaEq gkrPoint (nextEFs π)
-      (fun k s l s' hl => (ret_nextEFs π hπ hl).1) beta logMemory bytecode tables hshape hclaims
-  subst hpoint
   obtain ⟨hs₁, τ, hverify, _, hvars, _⟩ := ret_verifyGkrQuotient π hπ hgkr hs
-  have hlen : claims.gkrPoint.length = logupNVars logMemory lb tables := by
-    rw [length_gkrVerify hverify, hvars]
-  have hlay : layout logMemory lb tables
-      = (sectionsEnd sorted (2 ^ logMemory + 2 ^ lbPad),
-          offsets sorted (2 ^ logMemory + 2 ^ lbPad)) := by
-    rw [layout, foldl_layoutStep, List.nil_append]
-  rw [← hlen] at hnumEq hdenEq
-  rw [show layout logMemory (Nat.log2 bytecode.length - 4) tables = _ from hlay]
-    at hnumEq hdenEq
-  refine ⟨hlen, hpn, hpd, hfound, τ, ?_⟩
-  have hn : num = _ := hnumEq
-  have hd : den = _ := hdenEq
-  rw [← hn, ← hd]
-  exact hverify
+  obtain ⟨h1, h2, h3, h4, h5⟩ := logupOk_of (n := VerifierM m) (nextEFs π)
+    (fun k s l s' hl => (ret_nextEFs π hπ hl).1) hshape hverify hvars hclaims
+  exact ⟨h1, h2, h3, h4, τ, h5⟩
 
 /-- **LogUp's fractions add up to the GKR's quotient**, the GKR's checks passing on the closed
 forms of evaluations that are the witness's, and no challenge of it bad. -/

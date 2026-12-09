@@ -10,6 +10,9 @@ import ZkLeanVM.Tables
 import ZkLeanVM.Vm.Link
 import ZkLeanVM.Sound
 import ZkLeanVM.Fs.Experiment
+import ZkLeanVM.Fs.Verify
+import ZkLeanVM.Fs.Plain
+import ZkLeanVM.Weights
 
 /-!
 # The axioms the theorems depend on
@@ -367,3 +370,57 @@ info: 'ZkLeanVM.Fs.ret_merkleVerifyPath' depends on axioms: [propext, Classical.
 
 /-- info: 'ZkLeanVM.Fs.ks_of_family' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms ZkLeanVM.Fs.ks_of_family
+
+/-- info: 'ZkLeanVM.Fs.Reified.plainBody' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkLeanVM.Fs.Reified.plainBody
+
+/-- info: 'ZkLeanVM.Fs.ret_seed_plain' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkLeanVM.Fs.ret_seed_plain
+
+/-- info: 'ZkLeanVM.Fs.verifier_plain' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkLeanVM.Fs.verifier_plain
+
+/-- info: 'ZkLeanVM.Fs.plainProg_opens' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkLeanVM.Fs.plainProg_opens
+
+/-- info: 'ZkLeanVM.Fs.esc_eq' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkLeanVM.Fs.esc_eq
+
+/-- info: 'ZkLeanVM.Fs.E_bind' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkLeanVM.Fs.E_bind
+
+/-- info: 'ZkLeanVM.Fs.E_quiet' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkLeanVM.Fs.E_quiet
+
+/-- info: 'ZkLeanVM.Fs.Eavg_sampleEFsP_seq' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkLeanVM.Fs.Eavg_sampleEFsP_seq
+
+/-- info: 'ZkLeanVM.Fs.E_verifySumcheckP' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkLeanVM.Fs.E_verifySumcheckP
+
+/-- info: 'ZkLeanVM.Fs.E_verifyGkrQuotientP' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkLeanVM.Fs.E_verifyGkrQuotientP
+
+/-- info: 'ZkLeanVM.Fs.E_verifyLogupP' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkLeanVM.Fs.E_verifyLogupP
+
+/-- info: 'ZkLeanVM.Fs.gkrKept_layer' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkLeanVM.Fs.gkrKept_layer
+
+/-- info: 'ZkLeanVM.Fs.good_of_kept' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkLeanVM.Fs.good_of_kept
+
+/-- info: 'ZkLeanVM.Fs.E_plainTail' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkLeanVM.Fs.E_plainTail
+
+/-- info: 'ZkLeanVM.Fs.plain_root' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkLeanVM.Fs.plain_root
+
+/-- info: 'ZkLeanVM.run_valid_for' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkLeanVM.run_valid_for
+
+/-- info: 'ZkLeanVM.Fs.ks_plain' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkLeanVM.Fs.ks_plain
+
+/-- info: 'ZkLeanVM.holdsW_iff' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkLeanVM.holdsW_iff

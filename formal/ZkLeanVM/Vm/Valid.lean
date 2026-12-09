@@ -81,6 +81,10 @@ theorem Trace.Ok.run {permute : List F → List F} (hpos : PoseidonAirComputes p
     congr 2
     omega
 
+/-- The execution a trace holds: its memory, its first frame pointer, and one step for each row
+after the first. -/
+def Trace.execution (T : Trace) : Execution := ⟨T.memory, (T.exec 0).getD 1 0, 2 ^ T.he - 1⟩
+
 /-- **A trace is a valid execution.** -/
 theorem Trace.Ok.valid {permute : List F → List F} (hpos : PoseidonAirComputes permute)
     (h : T.Ok program.bytecode) (hsize : program.code.size = 2 ^ T.lb)
@@ -89,9 +93,9 @@ theorem Trace.Ok.valid {permute : List F → List F} (hpos : PoseidonAirComputes
     (hlast : (T.exec (2 ^ T.he - 1)).getD 0 0 = natToF program.endingPc)
     {publicInput : List F} (hlen : publicInput.length = publicInputLen)
     (hpub : ∀ i, (hi : i < publicInput.length) → T.mem i = publicInput[i]) :
-    ValidExecution permute program publicInput := by
-  refine ⟨⟨T.memory, (T.exec 0).getD 1 0, 2 ^ T.he - 1⟩,
-    ⟨T.logMemory, rfl, hlog, h.logMemory_le⟩, hlen, hpub, T.reg (2 ^ T.he - 1), ?_, hlast⟩
+    T.execution.Valid permute program publicInput := by
+  refine ⟨⟨T.logMemory, rfl, hlog, h.logMemory_le⟩, hlen, hpub, T.reg (2 ^ T.he - 1), ?_, hlast⟩
+  show ZkStatement.run permute program T.memory (2 ^ T.he - 1) ⟨0, (T.exec 0).getD 1 0⟩ = _
   have h0 : (⟨0, (T.exec 0).getD 1 0⟩ : Registers) = T.reg 0 := by
     rw [Trace.reg, hfirst]
   have hpos2 : 0 < 2 ^ T.he := Nat.pos_of_ne_zero (by positivity)

@@ -433,12 +433,60 @@ theorem le_logupNVars (logMemory lb : ℕ) (wh : List (Table × ℕ)) :
     exact Nat.le_add_right_of_le (Nat.le_add_left_of_le
       (le_trans (Nat.pow_le_pow_right (by norm_num) hle) (le_max_right _ _)))
 
+/-- **The argument on the stacked polynomial is sound.** If the LogUp verifier's checks pass on
+the GKR transcript `τ`, the AIR sumcheck's checks pass on the evaluations read, and every
+statement the verifier hands on to the opening holds of the polynomial `P`, then, no challenge
+being bad, every constraint of the three tables vanishes on every row of the columns `P` holds,
+and the bus is balanced. -/
+theorem piop_sound_stacked_for {gamma alpha : EF} {beta : List EF} {logMemory : ℕ}
+    {bytecode : List F} {wh : List (Table × ℕ)} {claims : LogupClaims EF} {τ : GkrTranscript}
+    (hlogup : LogupOk gamma beta (evalEq beta) logMemory bytecode wh claims τ)
+    (hts : wh.map (·.1) = tables)
+    -- the sizes
+    (hbeta : beta.length = 4)
+    (hbytecode : bytecode.length = 2 ^ (Nat.log2 bytecode.length - 4 + 4))
+    (hpad : max ((wh.map (·.2)).foldl max 0) (Nat.log2 bytecode.length - 4) ≤ logMemory)
+    -- the AIR's sumcheck
+    {N n : ℕ} {rounds : List (List EF × EF)} {value : EF} {colEvals : List EF}
+    (hN : N = (tables.map (·.nConstraints)).sum) (hn : ∀ x ∈ wh, x.2 ≤ n)
+    (hclaim : sumcheckClaim (airInitialSum claims gamma (powers alpha N)) rounds = some value)
+    (hrounds : rounds.length = n)
+    (hfinal : airFinalValue wh claims.gkrPoint (rounds.map (·.2)) (evalEq beta)
+      (powers alpha N) colEvals = value)
+    (hlen : colEvals.length = (wh.map width).sum)
+    -- the statements
+    {nv : ℕ} {pm : List EF} {pmEval : EF} {P : List EF}
+    (hall : ∀ st ∈ globalStatements nv logMemory (Nat.log2 bytecode.length - 4) wh claims
+      (rounds.map (·.2)) colEvals pm pmEval, st.Holds P)
+    -- the order the coordinates of LogUp's point are drawn in
+    (order : List ℕ) (horder : ∀ i < claims.gkrPoint.length, i ∈ order) :
+    let W := stackedWitness P gamma (evalEq beta) logMemory (Nat.log2 bytecode.length - 4) wh
+    PiopSoundFor τ gamma alpha beta logMemory bytecode wh claims rounds N 11 W
+      (fun x r => busTuple x.1
+        ((List.range x.1.nColumns).map fun i => ((W.table x.1.name).cols i).getD r 0)
+        ((List.range x.1.nShift).map fun i => ((W.table x.1.name).next i).getD r 0)) order := by
+  intro W
+  have htab : ∀ x ∈ wh, x.1 ∈ tables := fun x hx => hts ▸ List.mem_map_of_mem hx
+  obtain ⟨hz, _, _, hfound, _⟩ := id hlogup
+  obtain ⟨hmem, hlb, hh⟩ := le_logupNVars logMemory (Nat.log2 bytecode.length - 4) wh
+  rw [← hz] at hmem hlb hh
+  have hsc : (rounds.map (·.2)).length = n := by simp [hrounds]
+  have hnodup : (wh.map (·.1.name)).Nodup := by
+    have : wh.map (·.1.name) = (wh.map (·.1)).map (·.name) := by simp
+    rw [this, hts]
+    exact tables_nodup
+  exact piop_sound_for hlogup hts
+    (fun x hx => ⟨(tables_airDeg _ (htab x hx)).1, (tables_airDeg _ (htab x hx)).2,
+      (tables_shape _ (htab x hx)).2.1⟩)
+    hnodup (fun x hx => (tables_shape _ (htab x hx)).2.2.1) hbeta hbytecode hpad hN hn hclaim
+    hrounds hfinal W _
+    (stacked_witnessOk gamma hbeta hts hall hlen hfound.length_eq.symm hmem hlb
+      fun x hx => ⟨hh x hx, hsc ▸ hn x hx⟩)
+    order horder
+
 variable {m : Type → Type} [Monad m] [MonadSupport m] (π : List F → m (List F))
 
-/-- **The argument on the stacked polynomial is sound.** If `verifyLogup` returns, the AIR
-sumcheck's checks pass on the evaluations read, and every statement the verifier hands on to the
-opening holds of the polynomial `P`, then, no challenge being bad, every constraint of the three
-tables vanishes on every row of the columns `P` holds, and the bus is balanced. -/
+/-- **The argument on the stacked polynomial is sound**, of a run of `verifyLogup`. -/
 theorem piop_sound_stacked (hπ : PermWF π) {gamma alpha : EF} {beta : List EF} {logMemory : ℕ}
     {bytecode : List F} {wh : List (Table × ℕ)} {s s' : State} {claims : LogupClaims EF}
     (h : Ret (verifyLogup π gamma beta (evalEq beta) logMemory bytecode wh) s claims s')
@@ -467,23 +515,10 @@ theorem piop_sound_stacked (hπ : PermWF π) {gamma alpha : EF} {beta : List EF}
         ((List.range x.1.nColumns).map fun i => ((W.table x.1.name).cols i).getD r 0)
         ((List.range x.1.nShift).map fun i => ((W.table x.1.name).next i).getD r 0)) order := by
   intro W
-  have htab : ∀ x ∈ wh, x.1 ∈ tables := fun x hx => hts ▸ List.mem_map_of_mem hx
-  have hshape : ∀ x ∈ wh, TableShape x.1 := fun x hx => (tables_shape _ (htab x hx)).1
-  obtain ⟨hz, _, _, hfound, _⟩ := ret_verifyLogup π hπ h hs hshape
-  obtain ⟨hmem, hlb, hh⟩ := le_logupNVars logMemory (Nat.log2 bytecode.length - 4) wh
-  rw [← hz] at hmem hlb hh
-  have hsc : (rounds.map (·.2)).length = n := by simp [hrounds]
-  have hnodup : (wh.map (·.1.name)).Nodup := by
-    have : wh.map (·.1.name) = (wh.map (·.1)).map (·.name) := by simp
-    rw [this, hts]
-    exact tables_nodup
-  exact piop_sound π hπ h hs hts hshape
-    (fun x hx => ⟨(tables_airDeg _ (htab x hx)).1, (tables_airDeg _ (htab x hx)).2,
-      (tables_shape _ (htab x hx)).2.1⟩)
-    hnodup (fun x hx => (tables_shape _ (htab x hx)).2.2.1) hbeta hbytecode hpad hN hn hclaim
-    hrounds hfinal W _
-    (stacked_witnessOk gamma hbeta hts hall hlen hfound.length_eq.symm hmem hlb
-      fun x hx => ⟨hh x hx, hsc ▸ hn x hx⟩)
-    order horder
+  have hshape : ∀ x ∈ wh, TableShape x.1 := fun x hx =>
+    (tables_shape _ (hts ▸ List.mem_map_of_mem hx)).1
+  obtain ⟨hlen', hpnl, hpdl, hfound, τ, hverify⟩ := ret_verifyLogup π hπ h hs hshape
+  exact ⟨τ, ⟨_, _, hverify⟩, piop_sound_stacked_for ⟨hlen', hpnl, hpdl, hfound, hverify⟩ hts hbeta
+    hbytecode hpad hN hn hclaim hrounds hfinal hlen hall order horder⟩
 
 end ZkLeanVM
