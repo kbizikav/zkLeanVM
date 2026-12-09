@@ -41,10 +41,12 @@ def compress (left right : List F) : VerifierM m (List F) := do
   pure ((List.zipWith (· + ·) permuted input).take 8)
 
 /-- Rejects unless `opening` opens the leaf at `index` of the tree of height `logHeight` with
-root `root`. -/
+root `root`. A sibling is a digest, 8 elements (an array of 8 in the Rust): a longer one would
+push the digest it is compressed with out of the permutation's input. -/
 def merkleVerifyPath (root : List F) (logHeight index : Nat) (opening : MerkleOpening) :
     VerifierM m Unit := do
   require (opening.path.length == logHeight)
+  require (opening.path.all (·.length == 8))
   let leaf ← spongeHash π (chunks8 opening.leafData).reverse
   let (current, _) ← opening.path.foldlM
     (fun (acc : List F × Nat) sibling => do
