@@ -22,6 +22,10 @@ log has an accident.
   some group of the run begins doomed and ends by an escape.
 
 So a run that accepts on a bad history has probability at most `N` times these (`fs_bound`).
+
+When the game is an adversary and then a verifier, the roots the adversary's proof names hold
+after the verifier the words they held after the adversary, but for the probability that a fresh
+state makes one of them (`Moved`, `fs_bound_two`).
 -/
 
 namespace ZkLeanVM.Fs
@@ -632,55 +636,235 @@ theorem not_mem_of_lookup_none {x : PoseidonState} :
       simp only [List.map_cons, List.mem_cons, not_or]
       exact ⟨by simpa using hne, this⟩
 
+theorem failF_mono {n N : ℕ} (hN : N < stateCount) (h : n ≤ N) : failF n ≤ failF N := by
+  have hNq : (N : ℚ) < stateCount := Nat.cast_lt.mpr hN
+  have hMN : (0 : ℚ) < (stateCount : ℚ) - N := by linarith
+  have hq : (n : ℚ) ≤ N := Nat.cast_le.mpr h
+  unfold failF
+  refine div_mono ?_ (by positivity) hMN (by linarith)
+  have : (0 : ℚ) ≤ (P : ℚ) ^ 8 := by positivity
+  nlinarith
+
+theorem failI_mono {n N : ℕ} (hN : N < stateCount) (h : n ≤ N) : failI n ≤ failI N := by
+  have hNq : (N : ℚ) < stateCount := Nat.cast_lt.mpr hN
+  have hMN : (0 : ℚ) < (stateCount : ℚ) - N := by linarith
+  have hq : (n : ℚ) ≤ N := Nat.cast_le.mpr h
+  unfold failI
+  refine div_mono ?_ (by positivity) hMN (by linarith)
+  have : (0 : ℚ) ≤ (P : ℚ) ^ 8 := by positivity
+  nlinarith
+
+theorem bias_nonneg {N : ℕ} (hN : N < stateCount) : 0 ≤ (N : ℚ) / ((stateCount : ℚ) - N) := by
+  have hNq : (N : ℚ) < stateCount := Nat.cast_lt.mpr hN
+  exact div_nonneg (Nat.cast_nonneg _) (by linarith)
+
+theorem fsDelta_nonneg {ε : ℚ} (hε : 0 ≤ ε) {N : ℕ} (hN : N < stateCount) : 0 ≤ fsDelta ε N := by
+  unfold fsDelta
+  linarith [failF_nonneg hN, failI_nonneg hN, bias_nonneg hN]
+
+/-- The potential at a fresh `π x`, on a log of fewer than `N` edges. -/
+theorem Ψ_fwd (fam : Family S) {N : ℕ} (hN : N < stateCount) (E : Edges) (x : PoseidonState)
+    (hlen : E.length < N) (hlook : List.lookup x E = none) :
+    Ex (freshState (E.map Prod.snd)) (fun y => Ψ fam ((x, y) :: E))
+      ≤ Ψ fam E + fsDelta fam.ε N := by
+  have hNq : (N : ℚ) < stateCount := Nat.cast_lt.mpr hN
+  have hMN : (0 : ℚ) < (stateCount : ℚ) - N := by linarith
+  have hlenq : (E.length : ℚ) ≤ N := Nat.cast_le.mpr hlen.le
+  refine le_trans (ex_fwd fam (hlen.trans hN) (not_mem_of_lookup_none hlook)) ?_
+  have h2 : (E.length : ℚ) / ((stateCount : ℚ) - E.length) ≤ N / ((stateCount : ℚ) - N) :=
+    div_mono hlenq (Nat.cast_nonneg _) hMN (by linarith)
+  unfold fsDelta
+  linarith [failF_mono hN hlen.le, failI_nonneg hN]
+
+/-- The potential at a fresh `π⁻¹ y`, on a log of fewer than `N` edges. -/
+theorem Ψ_inv (fam : Family S) {N : ℕ} (hN : N < stateCount) (E : Edges) (y : PoseidonState)
+    (hlen : E.length < N) (_ : List.lookup y (E.map Prod.swap) = none) :
+    Ex (freshState (E.map Prod.fst)) (fun x => Ψ fam ((x, y) :: E))
+      ≤ Ψ fam E + fsDelta fam.ε N := by
+  refine le_trans (ex_inv fam (hlen.trans hN) y) ?_
+  unfold fsDelta
+  linarith [failI_mono hN hlen.le, failF_nonneg hN, bias_nonneg hN, fam.ε_nonneg]
+
+/-- A log in which, unless it has an accident, a session's run accepts on a bad history has
+potential one. -/
+theorem one_le_Ψ (h : NoFail E → Accepts fam E) : 1 ≤ Ψ fam E := by
+  classical
+  by_cases hE : NoFail E
+  · unfold Ψ
+    rw [ite_eq_left hE]
+    exact le_min (le_refl _) (one_le_total hE (h hE))
+  · unfold Ψ
+    rw [ite_eq_right hE]
+
 /-- **The random-permutation bound**: a game against the lazily sampled permutation ends in a log
 of at most `N` edges in which, unless it has an accident, a session's run accepts on a bad
-history, with
-probability at most `N` times the escape bound, the accidents' probabilities and the bias of a
-fresh state. -/
+history, with probability at most `N` times the escape bound, the accidents' probabilities and
+the bias of a fresh state. -/
 theorem fs_bound (fam : Family S) (N : ℕ) (hN : N < stateCount) {α : Type} (game : Comp α)
     (bad : α → Prop)
     (hbad : ∀ a E, Runs game [] a E → bad a → E.length ≤ N ∧ (NoFail E → Accepts fam E)) :
-    Pr (Rpm.run game) bad ≤ N * fsDelta fam.ε N := by
+    Pr (Rpm.run game) bad ≤ N * fsDelta fam.ε N :=
+  pr_le_of_potential (Ψ fam) (Ψ_nonneg fam) (Ψ_nil fam) N _ (fsDelta_nonneg fam.ε_nonneg hN)
+    (Ψ_fwd fam hN) (Ψ_inv fam hN) game bad fun a E hrun hb =>
+      ⟨(hbad a E hrun hb).1, one_le_Ψ (hbad a E hrun hb).2⟩
+
+/-! ## The roots of a proof, after the adversary
+
+The adversary ends with the edges `E₁` and a proof that names roots. The verifier's calls add
+edges. An edge that opens a new leaf under one of those roots makes the root: a fresh `π x` does
+so on few states, a fresh `π⁻¹ y` only by an accident. So, but for a small probability, the
+roots hold after the verifier the words they held after the adversary. -/
+
+/-- A root of `L` opens in `E` a leaf that it does not open in `E₁`. -/
+def Moved (L : List (List F)) (E₁ E : Edges) : Prop :=
+  ∃ r ∈ L, ∃ lh idx leaf, PathIn E r lh idx leaf ∧ ¬ PathIn E₁ r lh idx leaf
+
+/-- The potential of the roots: one once a root has moved, in a log without accident. -/
+noncomputable def moved (L : List (List F)) (E₁ E : Edges) : ℚ :=
+  open Classical in if NoFail E ∧ Moved L E₁ E then 1 else 0
+
+variable {L : List (List F)} {E₁ : Edges}
+
+theorem moved_nonneg (L : List (List F)) (E₁ E : Edges) : 0 ≤ moved L E₁ E := by
+  unfold moved
+  split <;> norm_num
+
+theorem moved_self (L : List (List F)) (E : Edges) : moved L E E = 0 := by
+  unfold moved
+  refine ite_eq_right fun h => ?_
+  obtain ⟨-, r, -, lh, idx, leaf, hp, hn⟩ := h
+  exact hn hp
+
+theorem Moved.cons (hE : NoFail (e₀ :: E)) (h : Moved L E₁ (e₀ :: E)) :
+    Moved L E₁ E ∨ ((∃ r ∈ L, r = rateY e₀ ∨ r = dig e₀) ∧ ¬ InvOK E e₀) := by
+  obtain ⟨r, hr, lh, idx, leaf, hp, hn⟩ := h
+  by_cases hp' : PathIn E r lh idx leaf
+  · exact Or.inl ⟨r, hr, lh, idx, leaf, hp', hn⟩
+  · obtain ⟨h1, h2⟩ := pathIn_cons_new hE hp hp'
+    exact Or.inr ⟨⟨r, hr, h1⟩, h2⟩
+
+theorem moved_cons_le {A : Prop}
+    (hA : (∃ r ∈ L, r = rateY e₀ ∨ r = dig e₀) ∧ ¬ InvOK E e₀ → A) :
+    moved L E₁ (e₀ :: E) ≤ (open Classical in if A then (1 : ℚ) else 0) + moved L E₁ E := by
+  classical
+  unfold moved
+  by_cases h : NoFail (e₀ :: E) ∧ Moved L E₁ (e₀ :: E)
+  · rw [ite_eq_left h]
+    rcases Moved.cons h.1 h.2 with hm | hm
+    · rw [ite_eq_left (⟨h.1.2.2, hm⟩ : NoFail E ∧ Moved L E₁ E)]
+      split <;> norm_num
+    · rw [ite_eq_left (hA hm)]
+      split <;> norm_num
+  · rw [ite_eq_right h]
+    split <;> split <;> norm_num
+
+/-- The fresh states that make a root of `L`. -/
+def MakesRoot (L : List (List F)) (σ τ : Slot) (y : PoseidonState) : Prop :=
+  ∃ r ∈ L, σ.read y = r ∨ τ.read y = r
+
+theorem cnt_makesRoot_le (L : List (List F)) (σ τ : Slot) :
+    cnt (MakesRoot L σ τ) ≤ L.length * (2 * (P : ℚ) ^ 8) := by
+  refine cnt_exists_mem_le L (fun r y => σ.read y = r ∨ τ.read y = r) _ fun r _ => ?_
+  refine le_trans (cnt_or_le _ _) ?_
+  rw [two_mul]
+  exact add_le_add (σ.eq_le r) (τ.eq_le r)
+
+theorem moved_fwd_le (L : List (List F)) (E₁ E : Edges) (x y : PoseidonState)
+    (hx : (capOf x).length = 8) :
+    moved L E₁ ((x, y) :: E) ≤ (open Classical in
+      if MakesRoot L Slot.rate (Slot.dig (capOf x) hx) y then (1 : ℚ) else 0) + moved L E₁ E :=
+  moved_cons_le fun h => by
+    obtain ⟨⟨r, hr, hrr⟩, -⟩ := h
+    refine ⟨r, hr, ?_⟩
+    rcases hrr with h1 | h1
+    · exact Or.inl h1.symm
+    · exact Or.inr h1.symm
+
+/-- A fresh `π x` moves a root on at most `2 |L| P^8` states. -/
+theorem ex_moved_fwd (L : List (List F)) (E₁ E : Edges) (hN : E.length < stateCount)
+    (x : PoseidonState) :
+    Ex (freshState (E.map Prod.snd)) (fun y => moved L E₁ ((x, y) :: E))
+      ≤ moved L E₁ E + L.length * (2 * (P : ℚ) ^ 8) / ((stateCount : ℚ) - E.length) := by
+  have hx : (capOf x).length = 8 := capOf_length x
+  have hlen : (E.map Prod.snd).length = E.length := List.length_map _
+  have h := ex_fresh_ind_le (E.map Prod.snd) (by rw [hlen]; exact hN)
+    (MakesRoot L Slot.rate (Slot.dig (capOf x) hx))
+  rw [hlen] at h
+  have hpos : (0 : ℚ) < (stateCount : ℚ) - E.length := by
+    have : (E.length : ℚ) < stateCount := Nat.cast_lt.mpr hN
+    linarith
+  have hdiv := div_le_div_of_nonneg_right
+    (cnt_makesRoot_le L Slot.rate (Slot.dig (capOf x) hx)) hpos.le
+  refine le_trans (ex_mono _ fun y => moved_fwd_le L E₁ E x y hx) ?_
+  rw [ex_add_const]
+  linarith
+
+/-- A fresh `π⁻¹ y` moves a root only by an accident. -/
+theorem ex_moved_inv (L : List (List F)) (E₁ E : Edges) (hN : E.length < stateCount)
+    (y : PoseidonState) :
+    Ex (freshState (E.map Prod.fst)) (fun x => moved L E₁ ((x, y) :: E))
+      ≤ moved L E₁ E + failI E.length := by
+  have hpt : ∀ x, moved L E₁ ((x, y) :: E) ≤ (open Classical in
+      if InvOK E (x, y) ∧ x ∉ E.map Prod.fst then (0 : ℚ) else 1) + moved L E₁ E := by
+    intro x
+    classical
+    refine le_trans (moved_cons_le (A := ¬ InvOK E (x, y)) fun h => h.2) ?_
+    by_cases hc : InvOK E (x, y) ∧ x ∉ E.map Prod.fst
+    · rw [ite_eq_left hc, ite_eq_right (not_not.mpr hc.1)]
+    · rw [ite_eq_right hc]
+      split <;> linarith
+  refine le_trans (ex_mono _ hpt) ?_
+  rw [ex_add_const]
+  linarith [ex_inv_fail E hN y]
+
+/-- The mean rise of the roots' potential at a query, for at most `T` roots, on a log of at most
+`N` edges. -/
+noncomputable def moveDelta (T N : ℕ) : ℚ :=
+  T * (2 * (P : ℚ) ^ 8) / ((stateCount : ℚ) - N) + failI N
+
+/-- **The random-permutation bound, the verifier after the adversary.** The game runs `A`, which
+names at most `T` roots, then `V`. It ends in a log of at most `N` edges in which, unless it has an
+accident or a root holds another word than after `A`, a session's run accepts on a bad history,
+with probability at most `N` times the escape bound, the accidents' probabilities, the bias of a
+fresh state and the probability that a fresh state makes a root. -/
+theorem fs_bound_two (fam : Family S) (N T : ℕ) (hN : N < stateCount) {α β : Type} (A : Comp β)
+    (V : β → Comp α) (L : β → List (List F)) (hL : ∀ b, (L b).length ≤ T) (bad : α → Prop)
+    (hbad : ∀ b E₁ a E, Runs A [] b E₁ → Runs (V b) E₁ a E → bad a →
+      E.length ≤ N ∧ (NoFail E → ¬ Moved (L b) E₁ E → Accepts fam E)) :
+    Pr (Rpm.run (A >>= V)) bad ≤ N * (fsDelta fam.ε N + moveDelta T N) := by
   have hNq : (N : ℚ) < stateCount := Nat.cast_lt.mpr hN
   have hMN : (0 : ℚ) < (stateCount : ℚ) - N := by linarith
-  have hfF := failF_nonneg hN
-  have hfI := failI_nonneg hN
-  have hηN : 0 ≤ (N : ℚ) / ((stateCount : ℚ) - N) := div_nonneg (Nat.cast_nonneg _) hMN.le
-  have hε := fam.ε_nonneg
-  have hδ : 0 ≤ fsDelta fam.ε N := by unfold fsDelta; linarith
-  refine pr_le_of_potential (Ψ fam) (Ψ_nonneg fam) (Ψ_nil fam) N _ hδ ?_ ?_ game bad ?_
-  · intro E x hlen hlook
-    have hx := not_mem_of_lookup_none hlook
+  have hP : (0 : ℚ) ≤ 2 * (P : ℚ) ^ 8 := by positivity
+  have hroot : (0 : ℚ) ≤ T * (2 * (P : ℚ) ^ 8) / ((stateCount : ℚ) - N) :=
+    div_nonneg (mul_nonneg (Nat.cast_nonneg _) hP) hMN.le
+  have hδ₂ : 0 ≤ moveDelta T N := by
+    unfold moveDelta
+    linarith [failI_nonneg hN]
+  refine pr_two_phase (Ψ fam) (Ψ_nonneg fam) (Ψ_nil fam) N _ _ (fsDelta_nonneg fam.ε_nonneg hN)
+    hδ₂ (Ψ_fwd fam hN) (Ψ_inv fam hN) (fun b E₁ E => moved (L b) E₁ E)
+    (fun b E₁ E => moved_nonneg (L b) E₁ E) (fun b E₁ => moved_self (L b) E₁) ?_ ?_ A V bad ?_
+  · intro b E₁ E x hlen _
     have hlenq : (E.length : ℚ) ≤ N := Nat.cast_le.mpr hlen.le
-    refine le_trans (ex_fwd fam (hlen.trans hN) hx) ?_
-    have h1 : failF E.length ≤ failF N := by
-      unfold failF
-      refine div_mono ?_ (by positivity) hMN (by linarith)
-      have : (0 : ℚ) ≤ (P : ℚ) ^ 8 := by positivity
-      nlinarith
-    have h2 : (E.length : ℚ) / ((stateCount : ℚ) - E.length) ≤ N / ((stateCount : ℚ) - N) :=
-      div_mono hlenq (Nat.cast_nonneg _) hMN (by linarith)
-    unfold fsDelta
-    linarith
-  · intro E y hlen hlook
-    have hlenq : (E.length : ℚ) ≤ N := Nat.cast_le.mpr hlen.le
-    refine le_trans (ex_inv fam (hlen.trans hN) y) ?_
-    have h1 : failI E.length ≤ failI N := by
-      unfold failI
-      refine div_mono ?_ (by positivity) hMN (by linarith)
-      have : (0 : ℚ) ≤ (P : ℚ) ^ 8 := by positivity
-      nlinarith
-    unfold fsDelta
-    linarith
-  · intro a E hrun hb
-    obtain ⟨hlen, hacc⟩ := hbad a E hrun hb
+    refine le_trans (ex_moved_fwd (L b) E₁ E (hlen.trans hN) x) ?_
+    have hLq : ((L b).length : ℚ) ≤ T := Nat.cast_le.mpr (hL b)
+    have h1 : ((L b).length : ℚ) * (2 * (P : ℚ) ^ 8) / ((stateCount : ℚ) - E.length)
+        ≤ T * (2 * (P : ℚ) ^ 8) / ((stateCount : ℚ) - N) :=
+      div_mono (mul_le_mul_of_nonneg_right hLq hP) (mul_nonneg (Nat.cast_nonneg _) hP) hMN
+        (by linarith)
+    unfold moveDelta
+    linarith [failI_nonneg hN]
+  · intro b E₁ E y hlen _
+    refine le_trans (ex_moved_inv (L b) E₁ E (hlen.trans hN) y) ?_
+    unfold moveDelta
+    linarith [failI_mono hN hlen.le]
+  · intro b E₁ a E hrun₁ hrun hb
+    obtain ⟨hlen, hacc⟩ := hbad b E₁ a E hrun₁ hrun hb
     refine ⟨hlen, ?_⟩
     classical
-    by_cases hE : NoFail E
-    · unfold Ψ
-      rw [ite_eq_left hE]
-      exact le_min (le_refl _) (one_le_total hE (hacc hE))
-    · unfold Ψ
-      rw [ite_eq_right hE]
+    by_cases hm : NoFail E ∧ Moved (L b) E₁ E
+    · have h1 : moved (L b) E₁ E = 1 := by unfold moved; rw [ite_eq_left hm]
+      linarith [Ψ_nonneg fam E]
+    · have h1 := one_le_Ψ (fam := fam) (E := E) fun hE => hacc hE fun hmv => hm ⟨hE, hmv⟩
+      linarith [moved_nonneg (L b) E₁ E]
 
 end ZkLeanVM.Fs

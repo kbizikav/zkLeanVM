@@ -1,5 +1,6 @@
 module
 
+public import ZkLeanVM.Fs.Seed
 public import ZkLeanVM.Fs.Sim
 public import ZkStatement.Soundness
 
@@ -16,10 +17,15 @@ queries cost what its queries cost (`cost_record`), and add at most that many ed
 (`runs_length`).
 
 So knowledge soundness follows (`ks_of_family`) from a family of sessions whose programs are
-sound round by round, the verifier's code being the seed's permutations and then the session's program,
-and a bound on the permutations of an accepting verifier. The extractor chooses a valid
-execution when there is one (`choiceExtractor`): what is proved is that an accepted statement has
-one.
+sound round by round, the verifier's code being the seed's permutations and then the session's
+program, and a bound on the permutations and on the proof of an accepting verifier.
+
+The extractor reads the adversary's log (`logExtractor`). The log shows the adversary's edges
+(`edgesOf`, `runs_record`), in which each root holds a word; the extractor returns a valid
+execution read off one of those words. An acceptance is bad when no committed word gives a valid
+execution. The verifier's own calls come after the log: but for the probability that one of them
+makes a root of the proof (`fs_bound_two`), the roots it reads hold the words they held in the
+adversary's log.
 -/
 
 namespace ZkLeanVM.Fs
@@ -27,21 +33,6 @@ namespace ZkLeanVM.Fs
 open ZkStatement ZkStatement.Rpm ZkStatement.Verifier
 
 variable {α β : Type}
-
-/-! ## The free monad is lawful -/
-
-instance {Q : Type} {A : Q → Type} : LawfulMonad (Free Q A) := LawfulMonad.mk'
-  (id_map := fun x => by
-    show Free.bind x (Free.pure ∘ id) = x
-    induction x with
-    | pure a => rfl
-    | query q k ih => simp only [Free.bind]; congr; funext r; exact ih r)
-  (pure_bind := fun _ _ => rfl)
-  (bind_assoc := fun x f g => by
-    show Free.bind (Free.bind x f) g = Free.bind x (fun a => Free.bind (f a) g)
-    induction x with
-    | pure a => rfl
-    | query q k ih => simp only [Free.bind]; congr; funext r; exact ih r)
 
 /-! ## Runs -/
 
@@ -226,57 +217,142 @@ theorem cost_record (x : Comp α) : ∀ (n : ℕ) (log : Log),
       (Free.query q fun r => ((k r).interp recordQuery).run (log ++ [⟨q, r⟩])) n
     exact ⟨h.1, fun r => ih r _ _ (h.2 r)⟩
 
+/-! ## The adversary's log -/
+
+/-- The edge a recorded query shows. -/
+def edgeOf : ((q : Query) × q.Answer) → List Edge
+  | ⟨.coin _, _⟩ => []
+  | ⟨.permutation (.forward x), y⟩ => [(x, y)]
+  | ⟨.permutation (.inverse y), x⟩ => [(x, y)]
+
+/-- **The edges a log shows**: its calls of `π` and `π⁻¹`, with their answers. -/
+def edgesOf (log : Log) : Edges := log.flatMap edgeOf
+
+/-- The edges after a query are the edges before it and the edge the query shows. -/
+theorem stepTo_mem {q : Query} {E E' : Edges} {r : q.Answer} (h : StepTo q E r E') (e : Edge) :
+    e ∈ E' ↔ e ∈ E ∨ e ∈ edgeOf ⟨q, r⟩ := by
+  cases q with
+  | coin n =>
+    rw [stepTo_coin h]
+    simp [edgeOf]
+  | permutation pq =>
+    cases pq with
+    | forward x =>
+      rcases stepTo_forward h with ⟨hl, rfl⟩ | ⟨-, -, rfl⟩
+      · have hmem := mem_of_lookup hl
+        simp only [edgeOf, List.mem_singleton]
+        constructor
+        · exact Or.inl
+        · rintro (h | rfl)
+          · exact h
+          · exact hmem
+      · simp only [edgeOf, List.mem_cons, List.not_mem_nil, or_false]
+        exact or_comm
+    | inverse y =>
+      rcases stepTo_inverse h with ⟨hl, rfl⟩ | ⟨-, -, rfl⟩
+      · have hmem := mem_of_lookup_swap hl
+        simp only [edgeOf, List.mem_singleton]
+        constructor
+        · exact Or.inl
+        · rintro (h | rfl)
+          · exact h
+          · exact hmem
+      · simp only [edgeOf, List.mem_cons, List.not_mem_nil, or_false]
+        exact or_comm
+
+/-- **The edges after a recorded computation are those its log shows.** -/
+theorem runs_record (x : Comp α) : ∀ {log log' : Log} {E₀ E₁ : Edges} {a : α},
+    Runs ((x.interp recordQuery).run log) E₀ (a, log') E₁ →
+    (∀ e, e ∈ E₀ ↔ e ∈ edgesOf log) → ∀ e, e ∈ E₁ ↔ e ∈ edgesOf log' := by
+  induction x with
+  | pure a₀ =>
+    intro log log' E₀ E₁ a h h0
+    have h' : Runs (Free.pure (a₀, log) : Comp (α × Log)) E₀ (a, log') E₁ := h
+    obtain ⟨heq, rfl⟩ := (runs_pure _ _ _ _).mp h'
+    cases heq
+    exact h0
+  | query q k ih =>
+    intro log log' E₀ E₁ a h h0
+    have h' : Runs (Free.query q fun r => ((k r).interp recordQuery).run (log ++ [⟨q, r⟩])) E₀
+        (a, log') E₁ := h
+    obtain ⟨r, E', hs, hk⟩ := (runs_query _ _ _ _ _).mp h'
+    refine ih r hk fun e => ?_
+    rw [stepTo_mem hs, h0]
+    simp only [edgesOf, List.flatMap_append, List.mem_append, List.flatMap_cons,
+      List.flatMap_nil, List.append_nil]
+
+/-- The first `T` chunks of 8 of a proof. -/
+def rootsOf (t : Array F) (T : ℕ) : List (List F) :=
+  (List.range T).map fun k => (t.extract (8 * k) (8 * k + 8)).toList
+
+theorem RootOf.mem {t : Array F} {r : List F} {T : ℕ} (h : RootOf t r) (hT : t.size ≤ 8 * T) :
+    r ∈ rootsOf t T := by
+  obtain ⟨k, hk, rfl⟩ := h
+  exact List.mem_map.mpr ⟨k, List.mem_range.mpr (by omega), rfl⟩
+
 /-! ## Knowledge soundness from a family of sessions -/
 
-/-- **The extractor**: a valid execution of the program on the public input, if there is one. It
-reads neither the transcript nor the proof. -/
-noncomputable def choiceExtractor : StraightLineExtractor := fun program publicInput _ _ =>
+/-- **The extractor.** The adversary's log shows edges, and in them each root holds a word
+(`wordIn`). `cand s w x` says that the execution `x` is read off the word `w`, for the statement
+`s`. The extractor returns an execution read off the word of some root, and valid, if there is
+one. It reads the adversary's queries and nothing else. -/
+noncomputable def logExtractor (cand : Program × List F → Word → Execution → Prop) :
+    StraightLineExtractor := fun program publicInput log _ =>
   open Classical in
-  if h : ValidExecution Poseidon.permute program publicInput then some h.choose else none
+  if h : ∃ x : Execution, (∃ r, cand (program, publicInput) (wordIn (edgesOf log) r) x) ∧
+      x.Valid Poseidon.permute program publicInput then some h.choose else none
 
 theorem pr_le_one (c : Coins α) (p : α → Prop) : Pr c p ≤ 1 := by
   rw [pr_eq_ex]
   refine ex_le_const c fun a => ?_
   split <;> norm_num
 
-/-- The bound: `N = Q + QV` edges, each raising the potential by `fsDelta ε N`. -/
-noncomputable def fsBound (ε : ℚ) (QV : ℕ) (Q : ℕ) : ℚ :=
-  if Q + QV < stateCount then ((Q + QV : ℕ) : ℚ) * fsDelta ε (Q + QV) else 1
+/-- The bound: `N = Q + QV` edges, each raising the potential by `fsDelta ε N`, and that of the
+proof's at most `T` roots by `moveDelta T N`. -/
+noncomputable def fsBound (ε : ℚ) (QV T : ℕ) (Q : ℕ) : ℚ :=
+  if Q + QV < stateCount then
+    ((Q + QV : ℕ) : ℚ) * (fsDelta ε (Q + QV) + moveDelta T (Q + QV))
+  else 1
 
-/-- **Knowledge soundness from a family of sessions.** The sessions are the statements, an
-acceptance of a statement with no valid execution being bad. If the verifier, over any
-permutation whose calls are edges of a log, accepts only by running the session's program from
-the sponge of the session's seed, an edge chain of the log, and an accepting verifier adds at most
-`QV` edges, then the verifier is knowledge sound, with the random-permutation bound. -/
+/-- **Knowledge soundness from a family of sessions.** The sessions are the statements as the
+verifier reads them, a bytecode and a public input. An acceptance is bad when no word committed to gives a valid execution (`cand`). If the verifier,
+over any permutation whose calls are edges of a log, accepts only by running the session's program
+on the proof, from the sponge of the session's seed, an edge chain of the log, and an accepting
+verifier adds at most `QV` edges and reads a proof of at most `T` chunks, then the verifier is
+knowledge sound, with the random-permutation bound, for the extractor that reads the adversary's
+log. -/
 theorem ks_of_family (whirConfigs : WhirConfigs) (profile : Option Profile)
-    (fam : Family (Program × List F)) (QV : ℕ)
-    (hB : ∀ (s : Program × List F) (h : List Ev), s.1.WellFormed →
-      ¬ ValidExecution Poseidon.permute s.1 s.2 → fam.B s h)
+    (fam : Family Session) (cand : Program × List F → Word → Execution → Prop)
+    (QV T : ℕ)
+    (hB : ∀ (program : Program) (publicInput : List F) (h : List Ev), program.WellFormed →
+      (∀ r w, Ev.commit r w ∈ h → ∀ x : Execution, cand (program, publicInput) w x →
+        ¬ x.Valid Poseidon.permute program publicInput) →
+      fam.B (program.bytecode, publicInput) h)
     (hverif : ∀ (m : Type → Type) [Monad m] [LawfulMonad m] [MonadSupport m]
       (π : List F → m (List F)) (E : Edges), PermIn π E →
       ∀ (program : Program) (publicInput : List F) (proof : Proof), program.WellFormed →
         MonadSupport.mayReturn (verifier π whirConfigs profile program publicInput proof) true →
         ∃ (e : Edge) (σ σ' : State),
-          Chain E (fam.iv (program, publicInput)) (fam.c₀ (program, publicInput))
-            (fam.steps (program, publicInput)) e ∧
-          σ.sponge = e.2.toList ∧ σ.rateFresh = true ∧
-          Ret ((fam.prog (program, publicInput)).run π) σ true σ')
-    (hQV : ∀ (program : Program) (publicInput : List F) (proof : Proof) (E₁ E : Edges),
+          Chain E (fam.iv (program.bytecode, publicInput)) (fam.c₀ (program.bytecode, publicInput))
+            (fam.steps (program.bytecode, publicInput)) e ∧
+          σ.sponge = e.2.toList ∧ σ.rateFresh = true ∧ ReadsAt proof.transcript σ ∧
+          Ret ((fam.prog (program.bytecode, publicInput)).run π) σ true σ')
+    (hsize : ∀ (program : Program) (publicInput : List F) (proof : Proof) (E₁ E : Edges),
       program.WellFormed →
       Runs (verifier oraclePermutation whirConfigs profile program publicInput proof) E₁ true E →
-      E.length ≤ E₁.length + QV) :
-    KnowledgeSoundness whirConfigs profile (fsBound fam.ε QV) choiceExtractor := by
+      E.length ≤ E₁.length + QV ∧ proof.transcript.size ≤ 8 * T) :
+    KnowledgeSoundness whirConfigs profile (fsBound fam.ε QV T) (logExtractor cand) := by
   intro adversary Q hQ
   unfold fsBound
   split
   swap
   · exact pr_le_one _ _
   next hN =>
-  refine fs_bound fam (Q + QV) hN _ _ ?_
-  intro outcome E hrun hbreak
-  unfold knowledgeSoundnessExperiment at hrun
-  rw [runs_bind] at hrun
-  obtain ⟨⟨⟨⟨program, publicInput⟩, proof⟩, transcript⟩, E₁, hadv, hrun⟩ := hrun
+  unfold knowledgeSoundnessExperiment
+  refine fs_bound_two fam (Q + QV) T hN _ _ (fun b => rootsOf b.1.2.transcript T)
+    (fun b => by simp [rootsOf]) _ ?_
+  intro b E₁ outcome E hadv hrun hbreak
+  obtain ⟨⟨⟨program, publicInput⟩, proof⟩, transcript⟩ := b
   simp only [] at hrun
   rw [runs_bind] at hrun
   obtain ⟨accepted, E₂, hver, hret⟩ := hrun
@@ -285,18 +361,34 @@ theorem ks_of_family (whirConfigs : WhirConfigs) (profile : Option Profile)
   simp only at hwf hacc hno
   subst hacc
   have hlen₁ := runs_length _ (cost_record adversary Q [] hQ) hadv
-  have hlen₂ := hQV program publicInput proof E₁ E hwf hver
-  refine ⟨by simp only [List.length_nil] at hlen₁; omega, fun hE => ?_⟩
-  have hnv : ¬ ValidExecution Poseidon.permute program publicInput := by
-    intro hv
+  obtain ⟨hlen₂, hT⟩ := hsize program publicInput proof E₁ E hwf hver
+  refine ⟨by simp only [List.length_nil] at hlen₁; omega, fun hE hmv => ?_⟩
+  have hsub : ∀ e ∈ E₁, e ∈ E := runs_sub _ hver
+  have hlog : ∀ e, e ∈ E₁ ↔ e ∈ edgesOf transcript := runs_record adversary hadv (by simp [edgesOf])
+  -- no word of the adversary's log gives a valid execution
+  have hnv : ∀ r (x : Execution), cand (program, publicInput) (wordIn E₁ r) x →
+      ¬ x.Valid Poseidon.permute program publicInput := by
+    intro r x hc hv
+    have hw : wordIn (edgesOf transcript) r = wordIn E₁ r := wordIn_congr fun lh idx leaf =>
+      ⟨PathIn.mono fun e he => (hlog e).mpr he, PathIn.mono fun e he => (hlog e).mp he⟩
+    have hex : ∃ x : Execution,
+        (∃ r, cand (program, publicInput) (wordIn (edgesOf transcript) r) x) ∧
+          x.Valid Poseidon.permute program publicInput := ⟨x, ⟨r, by rw [hw]; exact hc⟩, hv⟩
     apply hno
-    refine ⟨hv.choose, ?_, hv.choose_spec⟩
-    unfold choiceExtractor
-    rw [dite_eq_left hv]
+    refine ⟨hex.choose, ?_, hex.choose_spec.2⟩
+    unfold logExtractor
+    rw [dite_eq_left hex]
   let _ := supportIn E
-  obtain ⟨e, σ, σ', hch, hs, hf, hret⟩ := hverif Comp oraclePermutation E (permIn_oracle E) program
-    publicInput proof hwf (runs_mayIn _ hver fun _ he => he)
-  exact accepts_of_run hE (permIn_oracle E) hch hs hf
-    (fun h _ => hB (program, publicInput) h hwf hnv) hret
+  obtain ⟨e, σ, σ', hch, hs, hf, hat, hret⟩ := hverif Comp oraclePermutation E (permIn_oracle E)
+    program publicInput proof hwf (runs_mayIn _ hver fun _ he => he)
+  refine accepts_of_run hE (permIn_oracle E) hch hs hf hat (fun h hh => ?_) hret
+  refine hB program publicInput h hwf fun r w hrw x hc => ?_
+  obtain ⟨rfl, hroot⟩ := hh r w hrw
+  -- the root holds after the verifier the word it held after the adversary
+  have hw : wordIn E r = wordIn E₁ r := wordIn_congr fun lh idx leaf =>
+    ⟨fun hp => Classical.byContradiction fun hn => hmv ⟨r, hroot.mem hT, lh, idx, leaf, hp, hn⟩,
+      PathIn.mono hsub⟩
+  rw [hw] at hc
+  exact hnv r x hc
 
 end ZkLeanVM.Fs

@@ -262,6 +262,21 @@ theorem stepTo_inverse {x y : PoseidonState} {E E' : Edges}
     obtain ⟨rfl, rfl⟩ := Prod.mk.inj h
     exact Or.inr ⟨hx, may_freshState hx', rfl⟩
 
+/-! ## The free monad is lawful -/
+
+instance {Q : Type} {A : Q → Type} : LawfulMonad (Free Q A) := LawfulMonad.mk'
+  (id_map := fun x => by
+    show Free.bind x (Free.pure ∘ id) = x
+    induction x with
+    | pure a => rfl
+    | query q k ih => simp only [Free.bind]; congr; funext r; exact ih r)
+  (pure_bind := fun _ _ => rfl)
+  (bind_assoc := fun x f g => by
+    show Free.bind (Free.bind x f) g = Free.bind x (fun a => Free.bind (f a) g)
+    induction x with
+    | pure a => rfl
+    | query q k ih => simp only [Free.bind]; congr; funext r; exact ih r)
+
 /-! ## The potential -/
 
 /-- A potential, zero past `N` edges. -/
@@ -300,29 +315,31 @@ theorem ex_fresh_step (Ψ : Edges → ℚ) (hΨ : ∀ E, 0 ≤ Ψ E) (N : ℕ) (
     · exact hΨ E
     · exact le_rfl
 
-/-- **The potential along a game.** If `Ψ`, never negative, rises by at most `δ` in the mean at
-each fresh call of `π` or `π⁻¹` from fewer than `N` edges, then the mean of `Ψ` after a game,
-counted as zero past `N` edges, is at most `Ψ` before it plus `δ` for each edge short of `N`. -/
-theorem ex_run_le_potential (Ψ : Edges → ℚ) (hΨ : ∀ E, 0 ≤ Ψ E) (N : ℕ) (δ : ℚ) (hδ : 0 ≤ δ)
+/-- **The potential along a game**, to any function of the game's end that the capped potential
+and what is left of the budget bound. If `Ψ`, never negative, rises by at most `δ` in the mean at
+each fresh call of `π` or `π⁻¹` from fewer than `N` edges, the function's mean is at most `Ψ`
+before the game plus `δ` for each edge short of `N`. -/
+theorem ex_run_le_of (Ψ : Edges → ℚ) (hΨ : ∀ E, 0 ≤ Ψ E) (N : ℕ) (δ : ℚ) (hδ : 0 ≤ δ)
     (hfwd : ∀ E x, E.length < N → List.lookup x E = none →
       Ex (freshState (E.map Prod.snd)) (fun y => Ψ ((x, y) :: E)) ≤ Ψ E + δ)
     (hinv : ∀ E y, E.length < N → List.lookup y (E.map Prod.swap) = none →
       Ex (freshState (E.map Prod.fst)) (fun x => Ψ ((x, y) :: E)) ≤ Ψ E + δ)
-    (game : Comp α) (E : Edges) :
-    Ex ((game.interp lazyPermutation).run E) (fun r => capped Ψ N r.2)
-      ≤ capped Ψ N E + budget N δ E := by
+    (game : Comp α) (E : Edges) (f : α × Edges → ℚ)
+    (hf : ∀ a E', Runs game E a E' → f (a, E') ≤ capped Ψ N E' + budget N δ E') :
+    Ex ((game.interp lazyPermutation).run E) f ≤ capped Ψ N E + budget N δ E := by
   induction game generalizing E with
   | pure a =>
     show Ex (pure (a, E)) _ ≤ _
     rw [ex_pure']
-    exact le_add_of_nonneg_right (mul_nonneg (Nat.cast_nonneg _) hδ)
+    exact hf a E ((runs_pure _ _ _ _).mpr ⟨rfl, rfl⟩)
   | query q k ih =>
     show Ex (lazyPermutation q E >>= fun p => ((k p.1).interp lazyPermutation).run p.2) _ ≤ _
     rw [ex_bind]
-    have step : ∀ p : q.Answer × Edges,
-        Ex (((k p.1).interp lazyPermutation).run p.2) (fun r => capped Ψ N r.2)
-          ≤ capped Ψ N p.2 + budget N δ p.2 := fun p => ih p.1 p.2
-    refine (ex_mono _ step).trans ?_
+    have step : ∀ p : q.Answer × Edges, May (lazyPermutation q E) p →
+        Ex (((k p.1).interp lazyPermutation).run p.2) f
+          ≤ capped Ψ N p.2 + budget N δ p.2 := fun p hp =>
+      ih p.1 p.2 fun a E' hr => hf a E' ((runs_query _ _ _ _ _).mpr ⟨p.1, p.2, hp, hr⟩)
+    refine (ex_mono_may _ step).trans ?_
     cases q with
     | coin n =>
       show Ex (coin n >>= fun i => pure (i, E)) _ ≤ _
@@ -344,6 +361,19 @@ theorem ex_run_le_potential (Ψ : Edges → ℚ) (hΨ : ∀ E, 0 ≤ Ψ E) (N : 
         · next hy =>
           rw [ex_map]
           exact ex_fresh_step Ψ hΨ N δ hδ E _ (fun x => (x, y)) fun hE => hinv E y hE hy
+
+/-- **The potential along a game.** The mean of `Ψ` after a game, counted as zero past `N` edges,
+is at most `Ψ` before it plus `δ` for each edge short of `N`. -/
+theorem ex_run_le_potential (Ψ : Edges → ℚ) (hΨ : ∀ E, 0 ≤ Ψ E) (N : ℕ) (δ : ℚ) (hδ : 0 ≤ δ)
+    (hfwd : ∀ E x, E.length < N → List.lookup x E = none →
+      Ex (freshState (E.map Prod.snd)) (fun y => Ψ ((x, y) :: E)) ≤ Ψ E + δ)
+    (hinv : ∀ E y, E.length < N → List.lookup y (E.map Prod.swap) = none →
+      Ex (freshState (E.map Prod.fst)) (fun x => Ψ ((x, y) :: E)) ≤ Ψ E + δ)
+    (game : Comp α) (E : Edges) :
+    Ex ((game.interp lazyPermutation).run E) (fun r => capped Ψ N r.2)
+      ≤ capped Ψ N E + budget N δ E :=
+  ex_run_le_of Ψ hΨ N δ hδ hfwd hinv game E _ fun _ _ _ =>
+    le_add_of_nonneg_right (mul_nonneg (Nat.cast_nonneg _) hδ)
 
 /-- **A potential bounds an event's probability.** Let `Ψ`, a function of the edges that is never
 negative, be zero on no edge and rise by at most `δ` in the mean at each fresh call of `π` or
@@ -373,5 +403,84 @@ theorem pr_le_of_potential (Ψ : Edges → ℚ) (hΨ : ∀ E, 0 ≤ Ψ E) (h0 : 
     split
     · exact hΨ _
     · exact le_rfl
+
+/-! ## Two phases -/
+
+/-- A game in two phases runs the first, then the second from the edges the first leaves. -/
+theorem run_bind_eq (A : Comp β) (V : β → Comp α) (E : Edges) :
+    ((A >>= V).interp lazyPermutation).run E
+      = (A.interp lazyPermutation).run E >>=
+        fun p => ((V p.1).interp lazyPermutation).run p.2 := by
+  show ((Free.bind A V).interp lazyPermutation).run E = _
+  induction A generalizing E with
+  | pure b => rfl
+  | query q k ih =>
+    show (lazyPermutation q E >>=
+        fun p => ((Free.bind (k p.1) V).interp lazyPermutation).run p.2)
+      = (lazyPermutation q E >>= fun p => ((k p.1).interp lazyPermutation).run p.2) >>= _
+    rw [bind_assoc]
+    congr 1
+    funext p
+    exact ih p.1 p.2
+
+/-- **A potential for each phase bounds an event's probability.** A game runs `A`, then `V` on
+its value. `Ψ` is a potential of the whole game, rising by at most `δ₁`; `Φ`, of `A`'s value and
+edges, is a potential of the second phase, zero when it starts and rising by at most `δ₂`. If,
+wherever the event holds, there are at most `N` edges and the two add up to at least one, the
+event's probability is at most `N (δ₁ + δ₂)`. -/
+theorem pr_two_phase (Ψ : Edges → ℚ) (hΨ : ∀ E, 0 ≤ Ψ E) (h0 : Ψ [] = 0) (N : ℕ) (δ₁ δ₂ : ℚ)
+    (hδ₁ : 0 ≤ δ₁) (hδ₂ : 0 ≤ δ₂)
+    (hfwd : ∀ E x, E.length < N → List.lookup x E = none →
+      Ex (freshState (E.map Prod.snd)) (fun y => Ψ ((x, y) :: E)) ≤ Ψ E + δ₁)
+    (hinv : ∀ E y, E.length < N → List.lookup y (E.map Prod.swap) = none →
+      Ex (freshState (E.map Prod.fst)) (fun x => Ψ ((x, y) :: E)) ≤ Ψ E + δ₁)
+    (Φ : β → Edges → Edges → ℚ) (hΦ : ∀ b E₁ E, 0 ≤ Φ b E₁ E) (hΦ0 : ∀ b E₁, Φ b E₁ E₁ = 0)
+    (hΦfwd : ∀ b E₁ E x, E.length < N → List.lookup x E = none →
+      Ex (freshState (E.map Prod.snd)) (fun y => Φ b E₁ ((x, y) :: E)) ≤ Φ b E₁ E + δ₂)
+    (hΦinv : ∀ b E₁ E y, E.length < N → List.lookup y (E.map Prod.swap) = none →
+      Ex (freshState (E.map Prod.fst)) (fun x => Φ b E₁ ((x, y) :: E)) ≤ Φ b E₁ E + δ₂)
+    (A : Comp β) (V : β → Comp α) (bad : α → Prop)
+    (hbad : ∀ b E₁ a E, Runs A [] b E₁ → Runs (V b) E₁ a E → bad a →
+      E.length ≤ N ∧ 1 ≤ Ψ E + Φ b E₁ E) :
+    Pr (Rpm.run (A >>= V)) bad ≤ N * (δ₁ + δ₂) := by
+  have hδ : 0 ≤ δ₁ + δ₂ := add_nonneg hδ₁ hδ₂
+  -- the second phase, from where the first ends
+  have hsecond : ∀ b E₁, Runs A [] b E₁ →
+      Ex (((V b).interp lazyPermutation).run E₁)
+          ((fun a => open Classical in if bad a then (1 : ℚ) else 0) ∘ Prod.fst)
+        ≤ capped Ψ N E₁ + budget N (δ₁ + δ₂) E₁ := by
+    intro b E₁ hrun₁
+    have h2 := ex_run_le_potential (fun E => Ψ E + Φ b E₁ E)
+      (fun E => add_nonneg (hΨ E) (hΦ b E₁ E)) N (δ₁ + δ₂) hδ
+      (fun E x hE hx => by
+        show Ex _ (fun y => Ψ ((x, y) :: E) + Φ b E₁ ((x, y) :: E)) ≤ Ψ E + Φ b E₁ E + (δ₁ + δ₂)
+        rw [ex_add]
+        linarith [hfwd E x hE hx, hΦfwd b E₁ E x hE hx])
+      (fun E y hE hy => by
+        show Ex _ (fun x => Ψ ((x, y) :: E) + Φ b E₁ ((x, y) :: E)) ≤ Ψ E + Φ b E₁ E + (δ₁ + δ₂)
+        rw [ex_add]
+        linarith [hinv E y hE hy, hΦinv b E₁ E y hE hy])
+      (V b) E₁
+    refine le_trans (ex_mono_may _ fun r hr => ?_) (h2.trans ?_)
+    · by_cases hb : bad r.1
+      · obtain ⟨hlen, h1⟩ := hbad b E₁ r.1 r.2 hrun₁ hr hb
+        simp only [Function.comp, ite_eq_left hb, capped, ite_eq_left hlen]
+        exact h1
+      · simp only [Function.comp, ite_eq_right hb, capped]
+        split
+        · exact add_nonneg (hΨ _) (hΦ _ _ _)
+        · exact le_rfl
+    · simp only [capped, hΦ0, add_zero, le_refl]
+  have h := ex_run_le_of Ψ hΨ N (δ₁ + δ₂) hδ
+    (fun E x hE hx => (hfwd E x hE hx).trans (by linarith))
+    (fun E y hE hy => (hinv E y hE hy).trans (by linarith)) A []
+    (fun p => Ex (((V p.1).interp lazyPermutation).run p.2)
+      ((fun a => open Classical in if bad a then (1 : ℚ) else 0) ∘ Prod.fst))
+    hsecond
+  simp only [capped, budget, List.length_nil, Nat.zero_le, ↓reduceIte, h0, zero_add,
+    Nat.sub_zero] at h
+  refine le_trans (le_of_eq ?_) h
+  show Pr (Prod.fst <$> ((A >>= V).interp lazyPermutation).run []) bad = _
+  rw [pr_eq_ex, ex_map, run_bind_eq, ex_bind]
 
 end ZkLeanVM.Fs

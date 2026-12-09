@@ -13,7 +13,8 @@ from the capacity that holds the leaf's length, then one node an authentication 
 below on the left or on the right of the sibling. In a log without accident a root, a height and
 an index open at most one leaf (`pathIn_unique`), and an edge added after a root is used opens
 nothing more under it (`pathIn_cons`). So a root holds a word (`wordIn`) from the moment it is
-absorbed.
+absorbed. Before that, an edge opens something new under a root only by making the root
+(`pathIn_cons_new`).
 -/
 
 namespace ZkLeanVM.Fs
@@ -152,6 +153,20 @@ theorem pathIn_cons (hE : NoFail (e₀ :: E))
     · exact (hf.1.1 root hnew).2.1 h
     · exact (hf.1.1 root hnew).2.2 h
 
+/-- The newest edge opens a leaf under a root, that the log before it does not open, only if it
+makes the root, and it is then no inverse edge without accident. -/
+theorem pathIn_cons_new (hE : NoFail (e₀ :: E)) (h : PathIn (e₀ :: E) root lh idx leaf)
+    (hn : ¬ PathIn E root lh idx leaf) : (root = rateY e₀ ∨ root = dig e₀) ∧ ¬ InvOK E e₀ := by
+  obtain ⟨c, rest, sibs, e, hc, hlen, hch, hroot⟩ := h
+  rcases chain_cons hE (leafIv_form _) hch with hch | ⟨heq, hni, -, -⟩
+  · exact absurd ⟨c, rest, sibs, e, hc, hlen, hch, hroot⟩ hn
+  · subst heq
+    refine ⟨?_, hni⟩
+    rw [hroot]
+    split
+    · exact Or.inl rfl
+    · exact Or.inr rfl
+
 /-- **The word a root holds** in a log: at a height and an index, the leaf a path opens. -/
 noncomputable def wordIn (E : Edges) (root : List F) : Word := fun logHeight index =>
   open Classical in
@@ -172,6 +187,16 @@ theorem wordIn_cons (hE : NoFail (e₀ :: E))
   funext lh idx
   have : (fun leaf => PathIn (e₀ :: E) root lh idx leaf) = fun leaf => PathIn E root lh idx leaf :=
     funext fun leaf => propext (pathIn_cons hE href)
+  unfold wordIn
+  rw [this]
+
+/-- Logs that open the same leaves under a root hold the same word under it. -/
+theorem wordIn_congr {E' : Edges}
+    (h : ∀ lh idx leaf, PathIn E root lh idx leaf ↔ PathIn E' root lh idx leaf) :
+    wordIn E root = wordIn E' root := by
+  funext lh idx
+  have : (fun leaf => PathIn E root lh idx leaf) = fun leaf => PathIn E' root lh idx leaf :=
+    funext fun leaf => propext (h lh idx leaf)
   unfold wordIn
   rw [this]
 

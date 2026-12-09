@@ -351,6 +351,9 @@ info: 'ZkLeanVM.Fs.pr_le_of_potential' depends on axioms: [propext, Classical.ch
 /-- info: 'ZkLeanVM.Fs.fs_bound' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms ZkLeanVM.Fs.fs_bound
 
+/-- info: 'ZkLeanVM.Fs.fs_bound_two' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkLeanVM.Fs.fs_bound_two
+
 /--
 info: 'ZkLeanVM.Fs.ret_merkleVerifyPath' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
@@ -358,6 +361,9 @@ info: 'ZkLeanVM.Fs.ret_merkleVerifyPath' depends on axioms: [propext, Classical.
 
 /-- info: 'ZkLeanVM.Fs.accepts_of_run' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms ZkLeanVM.Fs.accepts_of_run
+
+/-- info: 'ZkLeanVM.Fs.seed_sep' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in #print axioms ZkLeanVM.Fs.seed_sep
 
 /-- info: 'ZkLeanVM.Fs.ks_of_family' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms ZkLeanVM.Fs.ks_of_family
