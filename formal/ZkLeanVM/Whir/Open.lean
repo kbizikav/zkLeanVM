@@ -1,6 +1,7 @@
 module
 
 public import ZkLeanVM.Whir.Sound
+public import ZkLeanVM.Whir.Base
 public import ZkLeanVM.Fs.Plain
 
 @[expose] public section
@@ -10,7 +11,8 @@ public import ZkLeanVM.Fs.Plain
 
 `whirSound`: the assumption the soundness theorem makes of the opening that is not hidden
 (`WhirSound`), from parameters for each configuration of the table (`Params`). The polynomials a
-word is close to are those close to its tree at the first round's agreement.
+word is close to are those close to its tree at the first round's agreement; they are of the base
+field (`base_of_close`). `ks_plain_params` is the soundness theorem with H1 so proved.
 -/
 
 namespace ZkLeanVM.Whir
@@ -46,13 +48,14 @@ theorem close0_of_mem {whirConfigs : WhirConfigs}
   · simp at hP
 
 /-- **H1, from the configurations' parameters.** Each configuration of the table has parameters;
-the first round's list is at most `L`, a polynomial close to a word of the base field is of the
-base field (`hbase`), and the first round's list times the values, over the field, is at most
-`κ`. -/
+the first round's list is at most `L`, its tree has at most `2^24` leaves, its agreement is at
+least the polynomials' size once folded, and the first round's list times the values, over the
+field, is at most `κ`. -/
 noncomputable def whirSound (whirConfigs : WhirConfigs)
     (p : ∀ cfg, (∃ a b, whirConfigs a b = some cfg) → Params cfg ε) {κ : ℚ} {L : ℕ}
     (hL : ∀ cfg h, (p cfg h).ℓ 0 ≤ L)
-    (hbase : ∀ cfg h w P, Close0 cfg ((p cfg h).a 0) w P → ∀ i, IsBase (P.getD i 0))
+    (hlh : ∀ cfg, (∃ a b, whirConfigs a b = some cfg) → lh cfg 0 ≤ 24)
+    (ha : ∀ cfg h, 2 ^ nv cfg 1 ≤ (p cfg h).a 0)
     (hκ : ∀ cfg h, (((p cfg h).ℓ 0 * (cfg.commitmentOodSamples + maxValues - 1) : ℕ) : ℚ)
       / (Fintype.card EF : ℚ) ≤ κ) : WhirSound whirConfigs ε κ L where
   near := nearOf whirConfigs p
@@ -63,7 +66,8 @@ noncomputable def whirSound (whirConfigs : WhirConfigs)
     · simp
   near_base cfg w P hP := by
     obtain ⟨h, hc⟩ := close0_of_mem hP
-    exact hbase cfg h w P hc
+    exact base_of_close (domPt_inj (hlh cfg h)) (ha cfg h) (fun _ _ => frob_ofBase _)
+      (fun _ _ => tableOf_base _ _ _ _) hc
   near_size cfg w P hP := by
     obtain ⟨h, hc⟩ := close0_of_mem hP
     have := (p cfg h).fold_le 0 (Nat.zero_le _)
@@ -78,5 +82,34 @@ noncomputable def whirSound (whirConfigs : WhirConfigs)
     split
     · exact List.mem_filter.mpr ⟨mem_nearList _ _ _ _ hP, by simpa using show Close0 _ _ _ _ from hP⟩
     · next hne => exact absurd hex hne
+
+/-- **Knowledge soundness of a proof that is not masked, its opening not hidden, from the
+configurations' parameters**: `ks_plain`, with the opening's soundness (H1) proved from each
+configuration's parameters. -/
+theorem ks_plain_params (hε0 : 0 ≤ ε) {κ : ℚ} (hκ0 : 0 ≤ κ) {L : ℕ} (whirConfigs : WhirConfigs)
+    (p : ∀ cfg, (∃ a b, whirConfigs a b = some cfg) → Params cfg ε)
+    (hL : ∀ cfg h, (p cfg h).ℓ 0 ≤ L)
+    (hlh : ∀ cfg, (∃ a b, whirConfigs a b = some cfg) → lh cfg 0 ≤ 24)
+    (ha : ∀ cfg h, 2 ^ nv cfg 1 ≤ (p cfg h).a 0)
+    (hκ : ∀ cfg h, (((p cfg h).ℓ 0 * (cfg.commitmentOodSamples + maxValues - 1) : ℕ) : ℚ)
+      / (Fintype.card EF : ℚ) ≤ κ)
+    (profile : Option Profile)
+    (hzkP : profile.any (·.zkPiop) = false) (hzk : profile.any (·.zkWhir) = false)
+    (hood : ∀ a b cfg, whirConfigs a b = some cfg → 0 < cfg.commitmentOodSamples)
+    (hε₁ : (5 * (L * 2 ^ 30 : ℕ) : ℚ) / (Fintype.card EF : ℚ) ≤ ε)
+    (hε₂ : (6 * (L * (3 + (tables.map (·.nConstraints)).sum) : ℕ) : ℚ) / (Fintype.card EF : ℚ)
+      ≤ ε)
+    (hε₃ : ((L * (tables.map (·.nConstraints)).sum : ℕ) : ℚ) / (Fintype.card EF : ℚ) ≤ ε)
+    (hε₄ : ((L * 11 : ℕ) : ℚ) / (Fintype.card EF : ℚ) ≤ ε)
+    (hε₅ : κ + (3 * (L : ℕ) : ℚ) / (Fintype.card EF : ℚ) ≤ ε)
+    (QV T : ℕ)
+    (hsize : ∀ (program : Program) (publicInput : List F) (proof : Proof) (E₁ E : Rpm.Edges),
+      program.WellFormed →
+      Runs (verifier oraclePermutation whirConfigs profile program publicInput proof) E₁ true E →
+      E.length ≤ E₁.length + QV ∧ proof.transcript.size ≤ 8 * T) :
+    KnowledgeSoundness whirConfigs profile (fsBound ε QV T)
+      (logExtractor (plainCand (nearOf whirConfigs p))) :=
+  ks_plain hε0 hκ0 whirConfigs (whirSound whirConfigs p hL hlh ha hκ) profile hzkP hzk hood
+    hε₁ hε₂ hε₃ hε₄ hε₅ QV T hsize
 
 end ZkLeanVM.Whir

@@ -15,6 +15,7 @@ import ZkLeanVM.Fs.Plain
 import ZkLeanVM.Fs.Zk
 import ZkLeanVM.Fs.Size
 import ZkLeanVM.Weights
+import ZkLeanVM.Whir.Open
 
 /-!
 # The axioms the theorems depend on
@@ -494,3 +495,21 @@ info: 'ZkLeanVM.globalStatements_inRange' depends on axioms: [propext, Classical
 info: 'ZkLeanVM.holdsW_iff_of_inRange' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs in #print axioms ZkLeanVM.holdsW_iff_of_inRange
+
+/--
+info: 'ZkLeanVM.Whir.opening_sound' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkLeanVM.Whir.opening_sound
+
+/--
+info: 'ZkLeanVM.Whir.roundCode_domPt' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkLeanVM.Whir.roundCode_domPt
+
+/-- info: 'ZkLeanVM.Whir.whirSound' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkLeanVM.Whir.whirSound
+
+/--
+info: 'ZkLeanVM.Whir.ks_plain_params' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkLeanVM.Whir.ks_plain_params
