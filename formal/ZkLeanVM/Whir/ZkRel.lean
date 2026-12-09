@@ -168,6 +168,14 @@ theorem mdot_append : ∀ (ξ : List EF[X]) (us us' : List (List EF)), us.length
       List.drop_succ_cons]
     ring
 
+/-- Masks past the covectors count for nothing. -/
+theorem mdot_take : ∀ (ξ : List EF[X]) (us : List (List EF)),
+    mdot (ξ.take us.length) us = mdot ξ us
+  | [], us => by simp
+  | _ :: _, [] => by simp [mdot_nil_right]
+  | p :: ξ, u :: us => by
+    rw [List.length_cons, List.take_succ_cons, mdot, mdot, mdot_take ξ us]
+
 theorem mdot_lin (r : EF) : ∀ (B ξ : List EF[X]) (us : List (List EF)),
     B.length = ξ.length →
     mdot (List.zipWith (fun p q => p + C r * q) B ξ) us = mdot B us + r * mdot ξ us
@@ -357,10 +365,10 @@ theorem scale_eq (eps : EF) (k : ℕ) : eps * ((EF.ofBase 2).pow k).inv = eps * 
   rw [EF_inv_eq, EF_pow_eq, ofBase_two]
 
 /-- **The relation a batch leaves.** -/
-def batchRel (rel : Relation) (eps : EF) (gammas : List EF) (claim : EF) : Relation :=
+def batchRel (rel : Relation) (eps : EF) (k : ℕ) (gammas : List EF) (claim : EF) : Relation :=
   { target := claim
     terms := rel.terms.map fun t => { t with coeff := t.coeff * eps }
-    masks := rel.masks.map (·.map (· * (eps * ((EF.ofBase 2).pow gammas.length).inv)))
+    masks := rel.masks.map (·.map (· * (eps * ((EF.ofBase 2).pow k).inv)))
       ++ gammas.map (powers · zkWhirEll)
     challenges := rel.challenges ++ gammas }
 
@@ -405,7 +413,7 @@ theorem batch_clause {n k : ℕ} (hk : k ≤ n) {rel : Relation}
     (hkept : SumcheckKept 2 (gZ n k (fun y => tW rel.terms (rel.challenges ++ y)) T eps
       (c0 rel ξ eps k) (padOf (ξ.drop rel.masks.length))) k rounds)
     (hclaim : sumcheckClaim (eps * rel.target + maskSum) rounds = some value) :
-    ¬ RelAt (n - k) (batchRel rel eps (rounds.map (·.2)) value)
+    ¬ RelAt (n - k) (batchRel rel eps k (rounds.map (·.2)) value)
       (bindAll (rounds.map (·.2)) T) ξ := by
   have hlen : (rounds.map (·.2)).length = k := by rw [List.length_map, hl]
   have h := sumcheck_sound (degLE_gZ hW k T eps (c0 rel ξ eps k)
@@ -418,19 +426,19 @@ theorem batch_clause {n k : ℕ} (hk : k ≤ n) {rel : Relation}
     (by rw [List.length_drop, hlen]; omega)
   rw [List.drop_zero] at hp
   have hm : mdot ξ (rel.masks.map (·.map
-        (· * (eps * ((EF.ofBase 2).pow (rounds.map (·.2)).length).inv)))
+        (· * (eps * ((EF.ofBase 2).pow k).inv)))
         ++ (rounds.map (·.2)).map (powers · zkWhirEll))
       = c0 rel ξ eps k + maskFn (padOf (ξ.drop rel.masks.length)) 0 2 (rounds.map (·.2)) := by
     rw [mdot_append _ _ _ (by rw [List.length_map]; omega)]
     simp only [List.length_map]
-    rw [mdot_scale, hl, scale_eq, c0]
+    rw [mdot_scale, scale_eq, c0]
     congr 1
   have hrel' : (cubeSum (n - k) fun y =>
       tW (rel.terms.map fun t => { t with coeff := t.coeff * eps })
         (rel.challenges ++ rounds.map (·.2) ++ y)
         * evalMultilinearByEvals (bindAll (rounds.map (·.2)) T) y)
       + mdot ξ (rel.masks.map (·.map
-        (· * (eps * ((EF.ofBase 2).pow (rounds.map (·.2)).length).inv)))
+        (· * (eps * ((EF.ofBase 2).pow k).inv)))
         ++ (rounds.map (·.2)).map (powers · zkWhirEll)) = value := hrel
   have hsum : (cubeSum (n - k) fun y =>
       tW (rel.terms.map fun t => { t with coeff := t.coeff * eps })
