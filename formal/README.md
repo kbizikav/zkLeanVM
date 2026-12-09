@@ -55,6 +55,7 @@ binary field, and its generic parts are what can be reused):
 | `Vm/PoseidonStep.lean`, `Vm/ExtStep.lean` | a Poseidon call's row is a step, given that the Poseidon table's constraints compute the permutation (`PoseidonAirComputes`; `poseidon_step`); an extension operation's row is a step: the table's constraints on coordinates are the extension's operations (`quinticMul_coords`), and a group's first accumulator is the operation's value (`ext_group`, `ext_step`) |
 | `Vm/PoseidonRounds.lean`, `Vm/PoseidonSym.lean`, `Vm/PoseidonComputes.lean` | **the Poseidon table's constraints compute the permutation** (`poseidonAirComputes`): the constraints without their loops (`Pos.constraints_eq`); the table's partial rounds, on sparse factors of the MDS matrix, are the permutation's: both are run on linear forms in the state before them and the twenty cubes, and the kernel checks that the forms agree (`PSym.check_init`, by `decide +kernel`; `Pos.sp_head`, `Pos.sp_last`); the rounds over the extension are the rounds over the base field (`Pos.fullRound_cast`, `Pos.dn_cast`) |
 | `Vm/Valid.lean`, `Vm/Link.lean` | the rows are a run of the program (`Trace.Ok.run`), so a trace is a valid execution (`Trace.Ok.valid`); **what the argument gives of a stacked polynomial over the base field is a valid execution** (`stacked_valid`): the witness's trace (`traceOf_ok`), a table's columns starting at a multiple of its height (`tableOffset_dvd`) |
+| `Sound.lean` | **the verifier accepts, the opening binds a polynomial over the base field, no challenge is bad: the program has a valid execution**, of the statement's `verifier` over any permutation that returns 16 elements, for a proof that is not masked (`verifier_valid`) and for a masked one (`verifier_valid_zk`): the verifier's code from the public input on (`plainTail`, `zkTail`; `ret_verifyExecution_plain`, `ret_verifyExecution_zk`) makes the argument's checks at sizes it checks and hands the statements to the opening's verifier (`Opened`; for a masked proof, with the claim on the pads `finish` leaves); the challenges that are bad for a polynomial (`Good`, `GoodZk`); the argument, the statements and the VM as one statement (`run_valid`, `run_valid_zk`) |
 
 The soundness theorems are about the verifier's checks as functions of what is read and drawn
 (`sumcheckClaim`, `gkrVerify`); `Run.lean` ties the verifier's code to them. A challenge is bad
@@ -84,6 +85,27 @@ value on `pad`. `finish_sound` gives all the ledger's checks from the one claim 
 one pad, as `statementCorrections` says) is what is to be assumed of the hiding WHIR; it is not
 stated yet.
 
+`verifier_valid` is the plain proof's chain as one statement: the statement's `verifier` returns
+`true` in a mode without `zkPiop`; then the opening's verifier returned on the statements of
+`globalStatements`, and for every polynomial over the base field (`IsBase`) of which they hold
+(`Statement.Holds`) and for which no challenge of the run is bad (`Good`: the sets of the table
+below, and a coordinate of the public input's point, one bad value each), the well-formed
+program has a valid execution on the public input. What is left between it and
+`KnowledgeSoundness` is the opening (that an accepted opening binds such a polynomial, to be
+assumed of WHIR, with the meaning of its weights) and Fiat-Shamir (that the sponge's challenges
+are bad but with small probability, and that the GKR's transcript, which is under an existential
+here, is the one read).
+
+`verifier_valid_zk` is the masked proof's: in a mode with `zkPiop`, the hiding opening's verifier
+returned on the statements' constants and a `PadClaim` whose covector and target are `finish`'s
+(`finishOut`) and whose corrections are `statementCorrections`'; and for all pads `pad` (zero
+past those the ledger counts) and every polynomial over the base field such that the claim on
+the pads holds (`padDot`), the statements hold read through the pads (`stmtSem`), `eta` is not
+bad for the ledger's checks and no challenge is bad (`GoodZk`), the program has a valid
+execution. What is to be assumed of the hiding WHIR is that an accepted opening binds such pads
+and such a polynomial: a pad being the extension at `zeta` of its cells of the polynomial, as
+`PadClaim` says.
+
 `stacked_valid` takes what `piop_sound_stacked` and `piop_sound_stacked_zk` conclude, every
 constraint vanishing on every row and the bus balanced, and what `statements_sound` gives of the
 execution table's program counter, and gives `ValidExecution`. Its other hypotheses:
@@ -91,7 +113,7 @@ execution table's program counter, and gives `ValidExecution`. Its other hypothe
 - the polynomial is over the base field (`IsBase`). The opening is to give it: the codeword's
   leaves are of the base field. It is not stated of the opening yet.
 - the memory's first cells are the public input. The verifier checks their extension at a drawn
-  point; that this gives the cells but for a bad point is not proved yet.
+  point, which gives the cells but for a bad coordinate of the point (`run_valid`).
 - the program is well formed (`Program.WellFormed`): a Poseidon call's hard-coded offset is below
   `2^26` and an extension operation's size below `2^24`. The Rust reduces a call's domain
   separator modulo `p`, and all buses share one fingerprint, so a call whose separator is 1 or 2,

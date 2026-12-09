@@ -534,13 +534,12 @@ theorem retZ_verifyGkrQuotientZk {nVars : ℕ} {l l' : Ledger} {s s' : State}
   obtain ⟨hpointLen, hs₂⟩ := ret_sampleEFs π hπ hpoint hs₁
   obtain ⟨hs', hiter⟩ := retZ_forIn_list _ WF Step (fun k r lk sk r' lk' sk' hsk hbody => by
     simp only [retZ_bind, retZ_lift, retZ_pure, retZ_assertZero, ret_bind] at hbody
-    obtain ⟨alpha, la, _, ⟨⟨_, sa, hdup, halpha⟩, hla⟩, ⟨scPoint, summand⟩, l₁, s₂, hsc,
+    obtain ⟨alpha, la, _, ⟨⟨_, _, -, -⟩, hla⟩, ⟨scPoint, summand⟩, l₁, s₂, hsc,
       ⟨inner, constraint⟩, l₂, s₃, hln, beta, lb, _, ⟨hbeta, hlb⟩, _, _, _, ⟨rfl, rfl⟩, rfl, rfl,
       rfl⟩ := hbody
     subst hla hlb
-    have hs₁ := ret_sampleEF π hπ halpha (ret_observe π hπ hdup)
     obtain ⟨hs₂, eps, value, last, rounds, hk0, heps, hrounds, -, hclaim, hout, hrel⟩ :=
-      retZ_zkSumcheck π hπ hsc hs₁
+      retZ_zkSumcheck π hπ hsc
     obtain ⟨hs₃, hrel₂, sent, t, w, hsent, hw, hforms⟩ := retZ_line π hπ hln hs₂
     simp only [Prod.mk.injEq] at hout
     obtain ⟨rfl, rfl⟩ := hout

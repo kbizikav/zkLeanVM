@@ -8,6 +8,7 @@ import ZkLeanVM.PiopZk
 import ZkLeanVM.Stacked
 import ZkLeanVM.Tables
 import ZkLeanVM.Vm.Link
+import ZkLeanVM.Sound
 
 /-!
 # The axioms the theorems depend on
@@ -306,3 +307,31 @@ info: 'ZkLeanVM.Vm.Pos.constraints_eq' depends on axioms: [propext, Classical.ch
 info: 'ZkLeanVM.Vm.poseidonAirComputes' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs in #print axioms ZkLeanVM.Vm.poseidonAirComputes
+
+/-- info: 'ZkLeanVM.run_valid' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkLeanVM.run_valid
+
+/--
+info: 'ZkLeanVM.ret_verifyExecution_plain' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkLeanVM.ret_verifyExecution_plain
+
+/-- info: 'ZkLeanVM.plainTail_valid' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkLeanVM.plainTail_valid
+
+/-- info: 'ZkLeanVM.verifier_valid' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkLeanVM.verifier_valid
+
+/-- info: 'ZkLeanVM.run_valid_zk' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkLeanVM.run_valid_zk
+
+/--
+info: 'ZkLeanVM.ret_verifyExecution_zk' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkLeanVM.ret_verifyExecution_zk
+
+/-- info: 'ZkLeanVM.zkTail_valid' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkLeanVM.zkTail_valid
+
+/-- info: 'ZkLeanVM.verifier_valid_zk' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkLeanVM.verifier_valid_zk

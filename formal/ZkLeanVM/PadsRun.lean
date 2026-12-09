@@ -138,7 +138,7 @@ include hπ in
 `eps` that is not zero; the check that the value is `eps` times the claim plus the mask's sum is
 added; the form returned is the last value unmasked. -/
 theorem retZ_zkSumcheck {n degree : ℕ} {claim : Affine} {l l' : Ledger} {s s' : State}
-    {out : List EF × Affine} (h : RetZ (zkSumcheck π n degree claim) l s out l' s') (hs : WF s) :
+    {out : List EF × Affine} (h : RetZ (zkSumcheck π n degree claim) l s out l' s') :
     WF s' ∧ ∃ (eps value last : EF) (rounds : List (List EF × EF)), 0 < n ∧ eps ≠ 0
       ∧ rounds.length = n ∧ (∀ r ∈ rounds, r.1.length = degree + 1)
       ∧ sumcheckClaim value rounds = some last
@@ -155,7 +155,8 @@ theorem retZ_zkSumcheck {n degree : ℕ} {claim : Affine} {l l' : Ledger} {s s' 
   obtain ⟨rfl, rfl, rfl, rfl⟩ := heq
   have hs₂ := ret_sampleEF π hπ heps (ret_observe π hπ hdup)
   have hs₃ := ret_nextEF π hπ hvalue hs₂
-  obtain ⟨hs₄, rounds, hrounds, hshape, hclaim, rfl⟩ := ret_verifySumcheck π hπ hsc hs₃
+  obtain ⟨hs₄, rounds, hrounds, hshape, hclaim, rfl⟩ := ret_verifySumcheck π hπ hsc
+  replace hs₄ := hs₄ hs₃
   exact ⟨hs₄, eps, value, last, rounds, of_decide_eq_true hn, by simpa using hne, hrounds, hshape,
     hclaim, rfl, rfl⟩
 

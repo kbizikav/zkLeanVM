@@ -168,6 +168,19 @@ theorem ret_observeMany : ∀ (n : ℕ) (scalars : List F), scalars.length = n �
       omega
 
 include hπ in
+/-- Absorbing something leaves a sponge of 16 elements, whatever it was. -/
+theorem ret_observeMany_pos {scalars : List F} (hpos : 0 < scalars.length) {s s' : State}
+    {u : Unit} (h : Ret (observeMany π scalars) s u s') : WF s' := by
+  rw [observeMany] at h
+  split at h
+  · split at h
+    · next hempty => simp [List.isEmpty_iff.mp hempty] at hpos
+    · exact ret_observe π hπ h
+  · rw [ret_bind] at h
+    obtain ⟨_, s₁, h₁, h₂⟩ := h
+    exact ret_observeMany π hπ _ _ rfl h₂ (ret_observe π hπ h₁)
+
+include hπ in
 theorem ret_readPadded {n : ℕ} {s s' : State} {l : List F}
     (h : Ret (readPadded π n) s l s') : l.length = n ∧ (WF s → WF s') := by
   unfold readPadded at h
@@ -178,6 +191,26 @@ theorem ret_readPadded {n : ℕ} {s s' : State} {l : List F}
   simp only [rate] at hsize
   simp only [List.length_take, Array.length_toList, Array.size_extract, rate]
   omega
+
+include hπ in
+theorem ret_readPadded_pos {n : ℕ} (hn : 0 < n) {s s' : State} {l : List F}
+    (h : Ret (readPadded π n) s l s') : WF s' := by
+  unfold readPadded at h
+  simp only [ret_bind, ret_get, ret_require, ret_set, ret_pure] at h
+  obtain ⟨_, _, ⟨rfl, rfl⟩, _, _, ⟨hsize, rfl⟩, _, _, ⟨_, rfl⟩, _, _, rfl, _, _, hobs, rfl, rfl⟩ := h
+  refine ret_observeMany_pos π hπ ?_ hobs
+  have hsize := of_decide_eq_true hsize
+  simp only [rate] at hsize
+  simp only [Array.length_toList, Array.size_extract, rate]
+  omega
+
+include hπ in
+theorem ret_nextEFs_pos {n : ℕ} (hn : 0 < n) {s s' : State} {l : List EF}
+    (h : Ret (nextEFs π n) s l s') : WF s' := by
+  unfold nextEFs at h
+  simp only [ret_bind, ret_pure] at h
+  obtain ⟨flat, _, hflat, rfl, rfl⟩ := h
+  exact ret_readPadded_pos π hπ (by omega) hflat
 
 include hπ in
 theorem ret_nextEFs {n : ℕ} {s s' : State} {l : List EF}
@@ -266,8 +299,8 @@ point and a claim, it read `nRounds` polynomials of `degree + 1` coefficients an
 challenges, the point, on which `sumcheckClaim` returns the claim. -/
 theorem ret_verifySumcheck {target : EF} {nRounds degree powBits : ℕ} {s s' : State}
     {point : List EF} {value : EF}
-    (h : Ret (verifySumcheck π target nRounds degree powBits) s (point, value) s') (hs : WF s) :
-    WF s' ∧ ∃ rounds : List (List EF × EF), rounds.length = nRounds
+    (h : Ret (verifySumcheck π target nRounds degree powBits) s (point, value) s') :
+    (WF s → WF s') ∧ ∃ rounds : List (List EF × EF), rounds.length = nRounds
       ∧ (∀ r ∈ rounds, r.1.length = degree + 1)
       ∧ sumcheckClaim target rounds = some value ∧ point = rounds.map (·.2) := by
   -- one pass of the loop, on the running claim and point
@@ -296,13 +329,14 @@ theorem ret_verifySumcheck {target : EF} {nRounds degree powBits : ℕ} {s s' : 
   unfold verifySumcheck at h
   simp only [Std.Legacy.Range.forIn_eq_forIn_range', ret_bind, ret_pure] at h
   obtain ⟨r, _, hloop, hret, rfl⟩ := h
-  obtain ⟨hs', hiter⟩ := ret_forIn_list _ WF Step (fun x r s r' s' hs hbody => by
+  obtain ⟨hs', hiter⟩ := ret_forIn_list _ (fun t => WF s → WF t) Step
+    (fun x r t r' t' _ hbody => by
     simp only [ret_bind, ret_pure, ret_require] at hbody
     obtain ⟨coeffs, _, hcoeffs, _, _, ⟨hcheck, rfl⟩, _, _, hpow, c, _, hc, rfl, rfl⟩ := hbody
-    obtain ⟨hlen, hwf⟩ := ret_nextEFs π hπ hcoeffs
-    exact ⟨ret_sampleEF π hπ hc (ret_checkPowGrinding π hπ hpow (hwf hs)),
-      _, rfl, coeffs, c, hlen, by simpa using hcheck, rfl, rfl⟩)
-    _ _ _ _ _ hs hloop
+    exact ⟨fun _ => ret_sampleEF π hπ hc (ret_checkPowGrinding π hπ hpow
+        (ret_nextEFs_pos π hπ (Nat.succ_pos degree) hcoeffs)),
+      _, rfl, coeffs, c, (ret_nextEFs π hπ hcoeffs).1, by simpa using hcheck, rfl, rfl⟩)
+    _ _ _ _ _ id hloop
   obtain ⟨rounds, hn, hlens, hclaim, hpoint⟩ := hsteps _ _ _ hiter
   simp only [Prod.mk.injEq] at hret
   obtain ⟨rfl, rfl⟩ := hret
@@ -360,7 +394,8 @@ theorem ret_verifyGkrQuotient {nVars : ℕ} {s s' : State} {out : EF × List EF 
     obtain ⟨_, s₁, hdup, alpha, s₂, halpha, ⟨scPoint, scValue⟩, s₃, hsc, l, s₄, hl, hmatch⟩ :=
       hbody
     have hs₂ := ret_sampleEF π hπ halpha (ret_observe π hπ hdup)
-    obtain ⟨hs₃, rounds, hrounds, hshape, hclaim, rfl⟩ := ret_verifySumcheck π hπ hsc hs₂
+    obtain ⟨hs₃, rounds, hrounds, hshape, hclaim, rfl⟩ := ret_verifySumcheck π hπ hsc
+    replace hs₃ := hs₃ hs₂
     obtain ⟨hlen, hwf₄⟩ := ret_nextEFs π hπ hl
     obtain ⟨nl, nr, dl, dr, rfl⟩ : ∃ a b c d, l = [a, b, c, d] := by
       match l, hlen with
