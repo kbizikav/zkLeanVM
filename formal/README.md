@@ -121,7 +121,7 @@ execution table's program counter, and gives `ValidExecution`. Its other hypothe
   table; the VM does not run such an instruction. `ZkStatement/Soundness.lean` states soundness
   of well-formed programs, and the Rust's encoder refuses any other.
 - sizes the verifier checks: the memory's logarithm between 16 and 26, the tables' heights at
-  most 24, 22 and 22 and at most the memory's, the bytecode a power of two.
+  most 26, 22 and 22 and at most the memory's, the bytecode a power of two.
 
 The bad challenges of the masked proof, each in a set fixed by what precedes it:
 

@@ -243,7 +243,7 @@ def executionTable : Table where
   airDegree := 5
   nConstraints := 14
   nShift := 2
-  maxLogHeight := 24
+  maxLogHeight := 26
   constraints := executionConstraints
 
 /-- The extension-operation table: the precompile bus (pulled), and five memory cells at each of

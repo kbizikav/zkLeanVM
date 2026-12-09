@@ -82,7 +82,7 @@ theorem run_valid (hπ : PermWF π) {program : Program} (hwf : program.WellForme
     (hs : WF s) (hbeta : beta.length = 4)
     -- the sizes
     (hlog : 16 ≤ logMemory) (hlog' : logMemory ≤ 26)
-    (hhe : he ≤ 24) (hhx : hx ≤ 22) (hhp : hp ≤ 22)
+    (hhe : he ≤ 26) (hhx : hx ≤ 22) (hhp : hp ≤ 22)
     (hbytecode : program.bytecode.length = 2 ^ (Nat.log2 program.bytecode.length - 4 + 4))
     (hpad : max (((wh3 he hx hp).map (·.2)).foldl max 0) (Nat.log2 program.bytecode.length - 4)
       ≤ logMemory)
@@ -362,7 +362,7 @@ theorem plainTail_valid (hπ : PermWF π)
         = (tables.map (·.nConstraints)).sum := by rfl
     rw [hN] at hclaim hfinal
     -- the sizes
-    have e1 : executionTable.maxLogHeight = 24 := rfl
+    have e1 : executionTable.maxLogHeight = 26 := rfl
     have e2 : extensionTable.maxLogHeight = 22 := rfl
     have e3 : poseidonTable.maxLogHeight = 22 := rfl
     have hh : ((decide (8 ≤ he.val) && decide (he.val ≤ executionTable.maxLogHeight))
@@ -474,7 +474,7 @@ theorem run_valid_zk (hπ : PermWF π) {program : Program} (hwf : program.WellFo
     (hs : WF s) (hbeta : beta.length = 4)
     -- the sizes
     (hlog : 16 ≤ logMemory) (hlog' : logMemory ≤ 26)
-    (hhe : he ≤ 24) (hhx : hx ≤ 22) (hhp : hp ≤ 22)
+    (hhe : he ≤ 26) (hhx : hx ≤ 22) (hhp : hp ≤ 22)
     (hbytecode : program.bytecode.length = 2 ^ (Nat.log2 program.bytecode.length - 4 + 4))
     (hpad : max (((wh3 he hx hp).map (·.2)).foldl max 0) (Nat.log2 program.bytecode.length - 4)
       ≤ logMemory)
@@ -752,7 +752,7 @@ theorem zkTail_valid (hπ : PermWF π)
     obtain ⟨d0, d1, he, hx, hp, rfl⟩ : ∃ a b c d e, dims = [a, b, c, d, e] := by
       match dims, hdl with
       | [a, b, c, d, e], _ => exact ⟨a, b, c, d, e, rfl⟩
-    have e1 : executionTable.maxLogHeight = 24 := rfl
+    have e1 : executionTable.maxLogHeight = 26 := rfl
     have e2 : extensionTable.maxLogHeight = 22 := rfl
     have e3 : poseidonTable.maxLogHeight = 22 := rfl
     have hh : ((decide (8 ≤ he.val) && decide (he.val ≤ executionTable.maxLogHeight))

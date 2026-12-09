@@ -222,7 +222,7 @@ theorem stacked_valid {program : Program} (hwf : program.WellFormed) {Pol : List
     (hP : ∀ i, IsBase (Pol.getD i 0)) {gamma : EF} {beta : List EF}
     {logMemory lb he hx hp lbPad nVars : ℕ}
     (hlog : 16 ≤ logMemory) (hlog' : logMemory ≤ 26) (hlb : lb ≤ logMemory)
-    (hhe : he ≤ 24) (hhx : hx ≤ 22) (hhp : hp ≤ 22)
+    (hhe : he ≤ 26) (hhx : hx ≤ 22) (hhp : hp ≤ 22)
     (hpad : ∀ y ∈ wh3 he hx hp, y.2 ≤ logMemory)
     (hsize : program.code.size = 2 ^ lb)
     (hair : ∀ x ∈ wh3 he hx hp, ∀ k, 2 ≤ k → k < x.1.nConstraints → ∀ r < 2 ^ x.2,

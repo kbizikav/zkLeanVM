@@ -31,7 +31,7 @@ numerators are the multiplicities the constraints begin with, and the tables are
 they may be. -/
 structure BusOk (W : Witness) (beta : List EF) (bytecode : List F) (logMemory lb he hx hp : ℕ) :
     Prop where
-  he_le : he ≤ 24
+  he_le : he ≤ 26
   hx_le : hx ≤ 22
   hp_le : hp ≤ 22
   pnum : ∀ x ∈ wh3 he hx hp, (W.table x.1.name).pnum
