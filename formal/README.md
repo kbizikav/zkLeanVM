@@ -5,7 +5,7 @@ Lean 4 work towards a proof that zkLeanVM is knowledge sound: the proof system o
 Solidity verifier of `verifier/`. The end goal is that the funds of a contract that trusts these
 proofs cannot be taken without a valid execution.
 
-**The soundness theorem is proved from assumptions**, under every profile (`knowledge_soundness`; `ks_plain`, `ks_plain_hiding` and `ks_zk` by profile): the opening's soundness round by round, hidden or not (`Assumptions`: `WhirSound`, `ZkWhirSound`). **The first, of the opening that is not hidden, is proved** (`whirSound`, `ks_plain_params`), from numeric conditions on each configuration of the parameters' table (`Params`) and the Reed–Solomon code's list size and mutual correlated agreement up to the Johnson radius, taken from ArkLib (`roundCode_domPt`); the hidden opening's (`ZkWhirSound`) is still assumed. The calls an accepting verifier makes and the length of the proof it accepts are counted on the verifier's code (`verifier_size`), from a bound of an opening's calls over the parameters' table. What is here:
+**The soundness theorem is proved from assumptions**, under every profile (`knowledge_soundness`; `ks_plain`, `ks_plain_hiding` and `ks_zk` by profile): the opening's soundness round by round, hidden or not (`Assumptions`: `WhirSound`, `ZkWhirSound`). **Both are proved** (`whirSound`, `zkWhirSound`; `knowledge_soundness_params` is the theorem without them), from numeric conditions on each configuration of the parameters' table (`Params`, and `ZkParams` for the hidden opening) and the Reed–Solomon code's list size and mutual correlated agreement up to the Johnson radius, taken from ArkLib (`roundCode_domPt`, `colCode_domPt`). The calls an accepting verifier makes and the length of the proof it accepts are counted on the verifier's code (`verifier_size`), from a bound of an opening's calls over the parameters' table. What is here:
 
 The statement's vocabulary (`ZkStatement/`, Lean's core only, so that a reader of the end
 statement reads no library), each part checked against the Rust by running both:
@@ -80,6 +80,10 @@ binary field, and its generic parts are what can be reused):
 | `Whir/Sound.lean` | **the opening is sound round by round** (`opening_sound`): for a configuration with parameters (`Params`: each round's agreement, list size and exceptions, with `RoundCode` and each group's bad challenges few against `ε`), a committed word and statements of at most `M` values, if no polynomial close to the word satisfies the statements, the opening's first group escapes with at most `ℓ₀ (ood + M - 1) / \|EF\|`; the invariant carried round by round is `Inv` |
 | `Whir/Ark.lean`, `Whir/Base.lean` | **a round's code, from ArkLib**: the list from the count of sets with small pairwise intersections (`list_of_pairwise`, `Code.pairwiseJohnsonListBound`), the fold from ArkLib's level witness (`level_of_witness`, `TensorMCA.FullSetLevelWitness`), which holds up to the Johnson radius with twice the Johnson count of exceptions (`fullSetLevelWitness_johnson`, `roundCode_johnson`); the points of a tree's indices are distinct, the generator having order `2^24` (`domPt_inj`, `roundCode_domPt`); a polynomial close to a word of the base field is of the base field, the Frobenius map fixing the word (`base_of_close`) |
 | `Whir/Open.lean` | **H1 from the configurations' parameters** (`whirSound`: a `WhirSound`, the polynomials a word is close to being those close to its tree at the first round), and **knowledge soundness of a proof that is not masked with H1 proved** (`ks_plain_params`) |
+| `Whir/Cols.lean`, `Whir/ColsArk.lean` | columns of polynomials as candidates: a tree's rows are close to columns of degree below `D` (`CClose`), **what the hiding opening's soundness asks of a code** (`ColCode`: a list, a fold, hence a line, `ColCode.line`), the table of columns (`colTable`), and the code from ArkLib up to the Johnson radius (`colCode_domPt`); columns close to a word of the base field are of the base field (`base_of_cclose`) |
+| `Whir/ZkRel.lean`, `Whir/ZkSwitch.lean`, `Whir/ZkBase.lean`, `Whir/ZkStart.lean` | the hiding opening's relation without the transcript (`RelAt`: the target is the terms' sum against the polynomial plus the masks' covectors on what the mask trees hold): a batch keeps a false relation false outside few challenges (`batch_clause`), a code switch (`switch_bad`), the base case's `gamma` and claim (`base_gamma`, `base_claim`, `comb_bad`), and the first challenge on the statement's values and the pads' claim (`start_bad_plain`, `start_bad_pads`) |
+| `Whir/ZkSteps.lean`, `Whir/ZkSound.lean` | the hiding verifier as a first challenge, a loop of code switches and a base case (`verifyZkWhirP_eq`), the rows read off the committed words (`zkTable`, `TreesOf`), and **the hiding opening is sound round by round** (`zk_opening_sound`): for a configuration with parameters (`ZkParams`: each oracle's agreement, list size and exceptions, the mask code's, with `ColCode` and each group's bad challenges few against `ε`), a committed word and a statement of at most `M` values, with or without a pads' claim, if no columns close to the word's tree satisfy them, the opening's first challenge escapes with at most `ℓ₀ M / \|EF\|`; the invariant carried is `ZInv` |
+| `Whir/ZkOpen.lean` | **H2 from the configurations' parameters** (`zkWhirSound`: a `ZkWhirSound`, the polynomials a word is close to being the tables of the columns close to its tree at the first oracle), and **knowledge soundness under every profile with H1 and H2 proved** (`knowledge_soundness_params`) |
 
 The soundness theorems are about the verifier's checks as functions of what is read and drawn
 (`sumcheckClaim`, `gkrVerify`); `Run.lean` ties the verifier's code to them. A challenge is bad
@@ -107,7 +111,12 @@ statement says of the stacked polynomial is proved (`holdsW_iff_of_inRange`,
 `ks_zk`), from `ZkWhirSound`: `ZkWhirSound` is about the verifier's weights on the
 statement's public values, their corrections and the pads' claim (`ZkHoldsW`), and that these
 mean the statements on the values the forms stand for, on the pads the polynomial holds, is
-proved (`holds_of_zkHoldsW`). A proof that is not masked whose opening hides is `ks_plain_hiding`,
+proved (`holds_of_zkHoldsW`). `ZkWhirSound` is proved too (`zkWhirSound`), for a table each of
+whose configurations has parameters (`ZkParams`): for each oracle and for the mask code an
+agreement, a list size and a number of exceptions for which the code is as `ColCode` says
+(`colCode_domPt`, from ArkLib), and for which each group's bad challenges are few against `ε`
+(`heps`, `hfold`, `hood`, `hquery`, `hgamma`, `hbase`, `hfinal`); like `Params`, these are not
+checked here against the table the Rust derives. A proof that is not masked whose opening hides is `ks_plain_hiding`,
 and `knowledge_soundness` is the three together, with the sizes `verifier_size` gives
 (`verifierCalls`, `proofChunks`, functions of a bound `CW` of the calls an opening of the
 parameters' table makes, `openCalls`); a profile that masks the proof but not the opening is one
@@ -126,7 +135,7 @@ the list's size `L`:
 | a group of LogUp's GKR | `6 (3 + 145)`, masked `6 (32 + 145)` (`hε₂`), one bound for all its groups | 10, `3(n - 5)` and `3 sum(5..n-1)`, summed over the rounds |
 | `alpha` | 145, the constraints (`hε₃`) | 1023, a ceiling |
 | a round of the AIR's sumcheck | 11 (`hε₄`) | `11n`, summed over the rounds, and `11n` for the random evaluation: here the zero check's point is the GKR's |
-| the public input's point, then the opening | `κ + 3`, masked `κ + 57` (`hε₅`) | 3; the opening's events and the batching of its statements are in `κ`: not hidden, `κ` is the first list times the values batched (`whirSound`) and the opening's later groups are `Params`' conditions; hidden, assumed |
+| the public input's point, then the opening | `κ + 3`, masked `κ + 57` (`hε₅`) | 3; the opening's events and the batching of its statements are in `κ`: not hidden, `κ` is the first list times the values batched (`whirSound`) and the opening's later groups are `Params`' conditions; hidden, `κ` is the first list times the values (`zkWhirSound`) and the later groups are `ZkParams`' conditions |
 
 Where the document sums the rounds of a part, here each round is a group and the bound is the
 largest, round by round, as `Qstar * E` asks. The document has no table of the masked proof. At

@@ -150,6 +150,20 @@ theorem found_map {V W : Type} {x : Table × ℕ} {known : List (ℕ × V)} (f :
   · obtain ⟨q, hq, rfl⟩ := List.mem_map.mp hp
     exact h.2.1 q hq
 
+/-- **The statements of a masked proof have at most `maxValues` values.** -/
+theorem globalStatements_valueCount_zk {n logMemory lb he hx hp : ℕ} {claims : LogupClaims Affine}
+    {sc pm : List EF} {colForms : List Affine} {pmEval : EF}
+    (hfound : List.Forall₂ Found (wh3 he hx hp) claims.columnEvals) :
+    valueCount ((globalStatements n logMemory lb (wh3 he hx hp) claims sc colForms pm
+      pmEval).map (·.constants)) ≤ maxValues := by
+  have e : ∀ l : List (Statement Affine), valueCount (l.map (·.constants))
+      = valueCount (l.map (stmtSem (LinearSem.pads fun _ => 0))) := fun l => by
+    simp [valueCount, Statement.constants, stmtSem, Function.comp_def]
+  rw [e, globalStatements_sem]
+  refine globalStatements_valueCount ?_
+  simp only [claimsSem]
+  exact List.forall₂_map_right_iff.mpr (hfound.imp fun _ _ h => found_map _ h)
+
 /-- **The statements of a masked proof select blocks within the polynomial**, read on any pads. -/
 theorem globalStatements_inRange_zk {n logMemory lb he hx hp : ℕ} {claims : LogupClaims Affine}
     {sc pm : List EF} {colForms : List Affine} {pmEval : EF}
@@ -338,6 +352,7 @@ theorem E_zkTail (hε0 : 0 ≤ ε) {κ : ℚ} (hκ : 0 ≤ κ) {L Nc R : ℕ}
     (hopen : ∀ (statements : List (Statement Affine)) (l : Ledger) (eta : EF) h' v', h <+: h' →
       (∀ st ∈ statements, ∀ v ∈ st.values, v.2.pads.length ≤ 1) →
       (∀ pad, ∀ st ∈ statements, InRange nv (stmtSem (LinearSem.pads pad) st)) →
+      valueCount (statements.map (·.constants)) ≤ maxValues →
       (∀ Pol ∈ cs, ¬ ((∀ st ∈ statements, (stmtSem (LinearSem.pads (padOf Pol)) st).Holds Pol)
         ∧ padDot (padOf Pol) (finishOut l eta).1 = (finishOut l eta).2)) →
       E ε (verifyZkWhirP cfg root (statements.map (·.constants))
@@ -597,6 +612,7 @@ theorem E_zkTail (hε0 : 0 ≤ ε) {κ : ℚ} (hκ : 0 ≤ κ) {L Nc R : ℕ}
         obtain ⟨x, _, rfl⟩ := List.mem_map.mp ha
         simp))
     (fun pad => globalStatements_inRange_zk hlogup.2.2.2.1 hnv (by omega) pad)
+    (globalStatements_valueCount_zk hlogup.2.2.2.1)
     fun Pol hP hboth => hgt ?_)
   obtain ⟨hst, hdot⟩ := hboth
   have hsum : τ.point.length + τ.layers.length = candN bytecode logMemory he hx hp :=
@@ -659,7 +675,7 @@ theorem E_zkTail (hε0 : 0 ≤ ε) {κ : ℚ} (hκ : 0 ≤ κ) {L Nc R : ℕ}
 /-- **H2: the hiding opening is sound round by round**, for the configurations of a table. Each
 committed word is close to at most `L` polynomials, over the base field (`near`). If none of them
 satisfies the statement and the pads' claim the opening is run on, in the verifier's weights
-(`ZkHoldsW`), the opening's first group of challenges escapes with at most `κ`, whatever follows
+(`ZkHoldsW`), the statement having at most `maxValues` values, the opening's first group of challenges escapes with at most `κ`, whatever follows
 the opening; and the same of a statement alone, opened with no pads (`opening_plain`). The
 opening is of a root committed to in the history. -/
 structure ZkWhirSound (whirConfigs : WhirConfigs) (ε κ : ℚ) (L : ℕ) where
@@ -670,13 +686,13 @@ structure ZkWhirSound (whirConfigs : WhirConfigs) (ε κ : ℚ) (L : ℕ) where
   opening : ∀ (a b : ℕ) (cfg : WhirConfig), whirConfigs a b = some cfg →
     ∀ (root : List F) (w : Word) (statement : List SparseStatement) (pads : PadClaim)
     (K : List EF → List Ev → View → ℚ) (h : List Ev) (v : View),
-    wordOf h root = some w → (∀ a h v, K a h v ≤ 1) →
+    wordOf h root = some w → (∀ a h v, K a h v ≤ 1) → valueCount statement ≤ maxValues →
     (∀ P ∈ near cfg w, ¬ ZkHoldsW P cfg.numVariables statement pads) →
     E ε (verifyZkWhirP cfg root statement (some pads)) K h v ≤ κ
   opening_plain : ∀ (a b : ℕ) (cfg : WhirConfig), whirConfigs a b = some cfg →
     ∀ (root : List F) (w : Word) (statement : List SparseStatement)
     (K : List EF → List Ev → View → ℚ) (h : List Ev) (v : View),
-    wordOf h root = some w → (∀ a h v, K a h v ≤ 1) →
+    wordOf h root = some w → (∀ a h v, K a h v ≤ 1) → valueCount statement ≤ maxValues →
     (∀ P ∈ near cfg w, ¬ ∀ st ∈ statement, st.HoldsW P) →
     E ε (verifyZkWhirP cfg root statement none) K h v ≤ κ
 
@@ -691,6 +707,7 @@ theorem zk_open {whirConfigs : WhirConfigs} {κ : ℚ} {L : ℕ} (H : ZkWhirSoun
     (hone : ∀ st ∈ statements, ∀ v ∈ st.values, v.2.pads.length ≤ 1)
     (hrange : ∀ pad, ∀ st ∈ statements,
       InRange cfg.numVariables (stmtSem (LinearSem.pads pad) st))
+    (hcount : valueCount (statements.map (·.constants)) ≤ maxValues)
     (hall : ∀ Pol ∈ H.near cfg w,
       ¬ ((∀ st ∈ statements,
           (stmtSem (LinearSem.pads (padAt fc zeta cfg.numVariables Pol)) st).Holds Pol)
@@ -699,7 +716,7 @@ theorem zk_open {whirConfigs : WhirConfigs} {κ : ℚ} {L : ℕ} (H : ZkWhirSoun
     E ε (verifyZkWhirP cfg root (statements.map (·.constants))
       (some ⟨fc, zeta, (finishOut l eta).1.toList, (finishOut l eta).2,
         statementCorrections statements⟩)) K h v ≤ κ :=
-  H.opening a b cfg hcfg root w _ _ K h v hw hK1 fun P hP hW =>
+  H.opening a b cfg hcfg root w _ _ K h v hw hK1 hcount fun P hP hW =>
     hall P hP (holds_of_zkHoldsW (H.near_size cfg w P hP) hone
       (fun st hst => hrange _ st hst) hW)
 
@@ -798,11 +815,11 @@ theorem zk_root (hε0 : 0 ≤ ε) {κ : ℚ} (hκ : 0 ≤ κ) {L : ℕ}
     (Nat.pow_le_pow_right (by norm_num) hcn) (by rw [card_EF]; decide) (by omega)
     hε₁ hε₂ hε₃ hε₄ hε₅ _ _ hsz cfg _ _
     (fun _ _ _ => E_le_one _ (endK_le_one _) _ _) _
-    (fun statements l eta h' v' hp hone hrange hall =>
+    (fun statements l eta h' v' hp hone hrange hcount hall =>
       zk_open H hcfg root word fc padZeta statements l eta _ h' v'
         (wordOf_of_prefix (hp₂.trans hp) (by simp [wordOf]))
         (fun _ _ _ => E_le_one _ (endK_le_one _) _ _) hone
-        (fun pad st hst => hnv' ▸ hrange pad st hst) hall) ?_
+        (fun pad st hst => hnv' ▸ hrange pad st hst) hcount hall) ?_
   intro Pol hP τ rels gamma alpha beta claims rounds first direction eps value last t sent w pm
     hlogup hbl hz1 heps hrel hclaim hrl hfinal hlen hpml hst hgood h' v' hp
   show E ε (VP.ret true) (endK (plainB H.near (bytecode, publicInput))) h' v' ≤ 0

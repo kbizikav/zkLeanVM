@@ -399,6 +399,7 @@ theorem plain_root (hε0 : 0 ≤ ε) {κ : ℚ} (hκ : 0 ≤ κ) {L : ℕ}
       ∀ (root : List F) (w : Word) (statements : List SparseStatement)
         (K : List EF → List Ev → View → ℚ) (h : List Ev) (v : View),
         wordOf h root = some w → (∀ a h v, K a h v ≤ 1) →
+        valueCount statements ≤ maxValues →
         (∀ P ∈ near cfg w, ¬ ∀ st ∈ statements, st.HoldsW P) →
         E ε (verifyZkWhirP cfg root statements none) K h v ≤ κ)
     {bytecode publicInput : List F} (hpub : publicInput.length = publicInputLen)
@@ -514,11 +515,11 @@ theorem plain_root (hε0 : 0 ≤ ε) {κ : ℚ} (hκ : 0 ≤ κ) {L : ℕ}
       (by rw [card_EF]; decide) hε₁ hε₂ hε₃ hε₄ hε₅ _ hsz
       (fun st => verifyZkWhirP cfg root st none)
       (fun _ _ _ => E_le_one _ (endK_le_one _) _ _) _
-      (fun st h' v' hp hrange _ hall => by
+      (fun st h' v' hp hrange hcount hall => by
         rw [← hnv'] at hrange
         exact hZ hzk _ _ cfg hcfg root word st _ h' v'
           (wordOf_of_prefix hp (by simp [wordOf]))
-          (fun _ _ _ => E_le_one _ (endK_le_one _) _ _)
+          (fun _ _ _ => E_le_one _ (endK_le_one _) _ _) hcount
           fun P hP hW => hall P hP fun s hs =>
             (holdsW_iff_of_inRange (near_size cfg word P hP) (hrange s hs)).mp (hW s hs))
       (hwin root word _ (by simp))
