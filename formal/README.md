@@ -104,7 +104,10 @@ a number of exceptions for which the round's code is as `RoundCode` says, which 
 Johnson radius (`roundCode_domPt`, from ArkLib, in terms of its `johnsonAgreement` and
 `johnsonExceptionCount`), and for which each group's bad challenges are few against `ε`
 (`hfold`, `hood`, `hquery`, `hlast`, `hfinal`). These conditions are stated of the table; they
-are not checked here against the table the Rust derives.
+are not checked here against the table the Rust derives. In floating point
+(`tools/params-estimate.py`, an estimate and no proof) the tables of the vectors meet them, and
+`ZkParams`' below, at about the level the Rust derives them for: 100 bits for the profiles'
+tables at 100, hidden or not, and 123 for the default table at 124.
 `WhirSound` is about the verifier's weights alone (`Statement.HoldsW`): that they mean what a
 statement says of the stacked polynomial is proved (`holdsW_iff_of_inRange`,
 `globalStatements_inRange`). For a masked proof the same holds (`verifier_zk`, `zk_root`,
