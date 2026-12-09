@@ -557,7 +557,7 @@ theorem tablesDen_eq_sum (tw : String → TableWitness) (offs : String → ℕ) 
           rw [termsDen_congr gamma betaEq gkrPoint gkrPoint.length x.2 _ _
             fun y hy c hc => valOf_true S
               (v := fun c => evalMultilinearByEvals ((tw x.1.name).cols c) (lastN gkrPoint x.2))
-              (hf y hy c hc) hk]
+              (hf.1 y hy c hc) hk]
 
 /-- **The values `logupClaims` returns are the fractions' extensions at the GKR's point**, the
 evaluations read being the witness's. -/

@@ -289,6 +289,13 @@ theorem length_candReal_le :
     (2 ^ ((wh3 he hx hp).map (·.2)).foldl max 0)
   exact le_trans (by omega) key
 
+theorem le_two_pow_log2Ceil (n : ℕ) : n ≤ 2 ^ log2Ceil n := by
+  unfold log2Ceil
+  split
+  · omega
+  · have := Nat.lt_log2_self (n := n - 1)
+    omega
+
 theorem log2Ceil_le {n k : ℕ} (h : n ≤ 2 ^ k) : log2Ceil n ≤ k := by
   unfold log2Ceil
   split

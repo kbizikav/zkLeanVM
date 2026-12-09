@@ -116,6 +116,29 @@ theorem SameChecks.refl (a : Ledger × State) : SameChecks a a := rfl
 theorem SameChecks.trans (a b c : Ledger × State) (h1 : SameChecks a b) (h2 : SameChecks b c) :
     SameChecks a c := Eq.trans h2 h1
 
+/-- **What the masked LogUp verifier's checks establish**, `τ` the masked GKR transcript it read
+and drew and `rels` the checks it added: on pads on which the checks hold, the top numerator of
+`τ` vanishes and the checks of `τ` hold with, as the two claims handed on, the closed forms of
+the values the forms read stand for. -/
+def LogupOkZk (gamma : EF) (beta betaEq : List EF) (logMemory : ℕ) (bytecode : List F)
+    (tables : List (Table × ℕ)) (claims : LogupClaims Affine) (τ : ZkGkrTranscript)
+    (rels : List Affine) : Prop :=
+  let lb := Nat.log2 bytecode.length - 4
+  let lbPad := max lb (((sortTablesByHeight tables).head?.map (·.2)).getD 0)
+  let sorted := sortTablesByHeight tables
+  claims.gkrPoint.length = logupNVars logMemory lb tables
+    ∧ claims.precompileNums.length = tables.length
+    ∧ claims.precompileDens.length = tables.length
+    ∧ List.Forall₂ Found tables claims.columnEvals
+    ∧ τ.point.length + τ.layers.length = logupNVars logMemory lb tables
+    ∧ ∀ pad : ℕ → EF, (∀ r ∈ rels, padEval pad r = 0) →
+      τ.top pad = 0 ∧ τ.Ok pad (claims.gkrPoint,
+        claimsNum (LinearSem.pads pad) claims.gkrPoint claims.gkrPoint.length logMemory lb
+          (offsets sorted (2 ^ logMemory + 2 ^ lbPad)) tables claims,
+        claimsDen (LinearSem.pads pad) gamma betaEq claims.gkrPoint claims.gkrPoint.length
+          logMemory lb lbPad (sectionsEnd sorted (2 ^ logMemory + 2 ^ lbPad),
+            offsets sorted (2 ^ logMemory + 2 ^ lbPad)) beta bytecode tables claims)
+
 variable {m : Type → Type} [Monad m] [MonadSupport m] (π : List F → m (List F))
 
 /-- **What the masked LogUp verifier's code does.** If `verifyLogupZk` returns, it read a masked
@@ -194,6 +217,18 @@ theorem retZ_verifyLogupZk (hπ : PermWF π) {gamma : EF} {beta betaEq : List EF
     dsimp only at hok
     rw [hn, hd, hn', hd'] at hok
     exact ⟨((hτ pad).1.symm.trans h1), hok⟩
+
+/-- The masked LogUp verifier's code establishes its checks. -/
+theorem logupOkZk_of_ret (hπ : PermWF π) {gamma : EF} {beta betaEq : List EF} {logMemory : ℕ}
+    {bytecode : List F} {tables : List (Table × ℕ)} {l l' : Ledger} {s s' : State}
+    {claims : LogupClaims Affine}
+    (h : RetZ (verifyLogupZk π gamma beta betaEq logMemory bytecode tables) l s claims l' s')
+    (hs : WF s) (hshape : ∀ x ∈ tables, TableShape x.1)
+    (h5 : 5 ≤ logupNVars logMemory (Nat.log2 bytecode.length - 4) tables) :
+    ∃ (τ : ZkGkrTranscript) (rels : List Affine), l'.relations = l.relations ++ rels
+      ∧ LogupOkZk gamma beta betaEq logMemory bytecode tables claims τ rels := by
+  obtain ⟨h1, h2, h3, h4, τ, rels, hrels, hvars, hτ⟩ := retZ_verifyLogupZk π hπ h hs hshape h5
+  exact ⟨τ, rels, hrels, h1, h2, h3, h4, hvars, hτ⟩
 
 /-! ## The masked AIR sumcheck -/
 
@@ -335,7 +370,8 @@ line's, `alpha`, one of the masked GKR's; then a coordinate of LogUp's point for
 the bus is balanced. `first` is the first pad of the sumcheck's mask, `direction` that of the
 line's direction, `eps` the mask's challenge, `last` the sumcheck's last value, `t` the line's
 challenge, `sent` the hidden polynomial and `w` the values the line sent. -/
-def PiopSoundZk (pad : ℕ → EF) (gamma alpha : EF) (beta : List EF) (logMemory : ℕ)
+def PiopSoundZk (pad : ℕ → EF) (τ : ZkGkrTranscript) (gamma alpha : EF) (beta : List EF)
+    (logMemory : ℕ)
     (bytecode : List F) (wh : List (Table × ℕ)) (claims : LogupClaims Affine)
     (rounds : List (List EF × EF)) (N D first direction : ℕ) (eps last t : EF)
     (sent w : List EF) (W : Witness) (ptup : Table × ℕ → ℕ → List EF) (order : List ℕ) : Prop :=
@@ -348,7 +384,7 @@ def PiopSoundZk (pad : ℕ → EF) (gamma alpha : EF) (beta : List EF) (logMemor
   let real : List (EF × List EF) :=
     (allCells W ptup logMemory lb lbPad z.length bytecode sorted).filterMap id
   let sc := rounds.map (·.2)
-  ∃ τ : ZkGkrTranscript, (τ.top pad = 0 ∧ ∃ num den, τ.Ok pad (z, num, den)) ∧
+  (τ.top pad = 0 ∧ ∃ num den, τ.Ok pad (z, num, den)) ∧
     (SumcheckAvoids D (fun pt => eps * summand W.table z (evalEq beta) (powers alpha N) wh 0
         pt.reverse + maskFn pad first D pt.reverse) [] rounds →
       t ∉ lineBad (lineImage pad direction (direction + w.length)
@@ -370,20 +406,20 @@ def PiopSoundZk (pad : ℕ → EF) (gamma alpha : EF) (beta : List EF) (logMemor
               beta →
             Balanced real))
 
-/-- **The masked argument on committed polynomials is sound.** If `verifyLogupZk` returns, the
-checks it left in the ledger hold on the pads, as do the two of the AIR's masked sumcheck and
-line, and the values the forms handed on to the opening stand for are the witness's
-(`WitnessOk`), then the checks of a masked GKR transcript hold, and, unless a challenge is bad
+/-- **The masked argument on committed polynomials is sound.** If the masked LogUp's checks are
+established (`LogupOkZk`), the checks it added hold on the pads, as do the two of the AIR's
+masked sumcheck and line, and the values the forms handed on to the opening stand for are the
+witness's (`WitnessOk`), then the checks of the masked GKR transcript hold, and, unless a
+challenge is bad
 (one of the masked sumcheck's, the line's, `alpha`, one of the masked GKR's; then a coordinate
 of LogUp's point for a constraint; `gamma` or one of `beta` for the bus), every constraint of
 every table vanishes on every row, and the bus is balanced. -/
-theorem piop_sound_zk (hπ : PermWF π) {gamma alpha : EF} {beta : List EF} {logMemory : ℕ}
-    {bytecode : List F} {wh : List (Table × ℕ)} {l l' : Ledger} {s s' : State}
-    {claims : LogupClaims Affine}
-    (h : RetZ (verifyLogupZk π gamma beta (evalEq beta) logMemory bytecode wh) l s claims l' s')
-    (hs : WF s)
+theorem piop_sound_zk {gamma alpha : EF} {beta : List EF} {logMemory : ℕ}
+    {bytecode : List F} {wh : List (Table × ℕ)} {claims : LogupClaims Affine}
+    {τ : ZkGkrTranscript} {rels : List Affine}
+    (hlogup : LogupOkZk gamma beta (evalEq beta) logMemory bytecode wh claims τ rels)
     -- the tables
-    (hts : wh.map (·.1) = tables) (hshape : ∀ x ∈ wh, TableShape x.1) {D : ℕ}
+    (hts : wh.map (·.1) = tables) {D : ℕ}
     (hair : ∀ x ∈ wh, AirDeg x.1 ∧ x.1.airDegree + 1 ≤ D ∧ 2 ≤ x.1.nConstraints)
     (hnodup : (wh.map (·.1.name)).Nodup)
     (hcols : ∀ x ∈ wh, ∀ b ∈ x.1.buses.tail, b.cols.length ≤ 15)
@@ -391,9 +427,8 @@ theorem piop_sound_zk (hπ : PermWF π) {gamma alpha : EF} {beta : List EF} {log
     (hbeta : beta.length = 4)
     (hbytecode : bytecode.length = 2 ^ (Nat.log2 bytecode.length - 4 + 4))
     (hpad : max ((wh.map (·.2)).foldl max 0) (Nat.log2 bytecode.length - 4) ≤ logMemory)
-    (h5 : 5 ≤ logupNVars logMemory (Nat.log2 bytecode.length - 4) wh)
     -- the pads, on which LogUp's checks hold
-    (pad : ℕ → EF) (hzero : ∀ r ∈ l'.relations, padEval pad r = 0)
+    (pad : ℕ → EF) (hzero : ∀ r ∈ rels, padEval pad r = 0)
     -- the AIR's masked sumcheck and line
     {N n first direction : ℕ} {eps value last t : EF} {rounds : List (List EF × EF)}
     {sent w : List EF}
@@ -411,16 +446,14 @@ theorem piop_sound_zk (hπ : PermWF π) {gamma alpha : EF} {beta : List EF} {log
       claims (rounds.map (·.2)) (w.zipIdx.map fun x => x.1 - t * pad (direction + x.2)) W ptup)
     -- the order the coordinates of LogUp's point are drawn in
     (order : List ℕ) (horder : ∀ i < claims.gkrPoint.length, i ∈ order) :
-    PiopSoundZk pad gamma alpha beta logMemory bytecode wh claims rounds N D first direction eps
-      last t sent w W ptup order := by
+    PiopSoundZk pad τ gamma alpha beta logMemory bytecode wh claims rounds N D first direction
+      eps last t sent w W ptup order := by
   unfold PiopSoundZk
   intro lb lbPad sorted z nums dens real sc
   obtain ⟨hmem, hacc, hbacc, hgood, hsized, hpnum, hpden, hptup, -, -, -, -, hcolEvals⟩ := id hW
-  obtain ⟨hlen, hpnl, hpdl, hfound, τ, rels, hrels, hvars, hτ⟩ :=
-    retZ_verifyLogupZk π hπ h hs hshape h5
-  obtain ⟨htop, hok⟩ := hτ pad fun r hr =>
-    hzero r (by rw [hrels]; exact List.mem_append_right _ hr)
-  refine ⟨τ, ⟨htop, _, _, hok⟩, fun hsc hline halpha hτav => ?_⟩
+  obtain ⟨hlen, hpnl, hpdl, hfound, hvars, hτ⟩ := id hlogup
+  obtain ⟨htop, hok⟩ := hτ pad hzero
+  refine ⟨⟨htop, _, _, hok⟩, fun hsc hline halpha hτav => ?_⟩
   have hheight : ∀ x ∈ wh, x.2 ≤ z.length := fun x hx => (hgood x hx).height
   have h2 : ∀ t ∈ tables, 2 ≤ t.nConstraints := by
     rw [← hts]
@@ -775,24 +808,24 @@ theorem stacked_witnessOk_sem {n logMemory lb : ℕ} {wh : List (Table × ℕ)}
 
 end Sem
 
-/-- **The masked argument on the stacked polynomial is sound.** If `verifyLogupZk` returns, the
-checks left in the ledger hold on the pads, as do the two of the AIR's masked sumcheck and line,
+/-- **The masked argument on the stacked polynomial is sound.** If the masked LogUp's checks are
+established, the checks it added hold on the pads, as do the two of the AIR's masked sumcheck and
+line,
 and every statement the verifier hands on to the opening holds of the polynomial `P`, read
 through what its forms stand for on the pads, then the conclusion of `piop_sound_zk` holds of
 the witness `P` holds, with no hypothesis left on the tables or the witness. `w` is what the
 AIR's line sent, the forms handed on being the line's. -/
-theorem piop_sound_stacked_zk (hπ : PermWF π) {gamma alpha : EF} {beta : List EF}
-    {logMemory : ℕ} {bytecode : List F} {wh : List (Table × ℕ)} {l l' : Ledger} {s s' : State}
-    {claims : LogupClaims Affine}
-    (h : RetZ (verifyLogupZk π gamma beta (evalEq beta) logMemory bytecode wh) l s claims l' s')
-    (hs : WF s) (hts : wh.map (·.1) = tables)
+theorem piop_sound_stacked_zk {gamma alpha : EF} {beta : List EF}
+    {logMemory : ℕ} {bytecode : List F} {wh : List (Table × ℕ)} {claims : LogupClaims Affine}
+    {τ : ZkGkrTranscript} {rels : List Affine}
+    (hlogup : LogupOkZk gamma beta (evalEq beta) logMemory bytecode wh claims τ rels)
+    (hts : wh.map (·.1) = tables)
     -- the sizes
     (hbeta : beta.length = 4)
     (hbytecode : bytecode.length = 2 ^ (Nat.log2 bytecode.length - 4 + 4))
     (hpad : max ((wh.map (·.2)).foldl max 0) (Nat.log2 bytecode.length - 4) ≤ logMemory)
-    (h5 : 5 ≤ logupNVars logMemory (Nat.log2 bytecode.length - 4) wh)
     -- the pads, on which LogUp's checks hold
-    (pad : ℕ → EF) (hzero : ∀ r ∈ l'.relations, padEval pad r = 0)
+    (pad : ℕ → EF) (hzero : ∀ r ∈ rels, padEval pad r = 0)
     -- the AIR's masked sumcheck and line
     {N n D first direction : ℕ} {eps value last t : EF} {rounds : List (List EF × EF)}
     {sent w : List EF} (hD : ∀ x ∈ wh, x.1.airDegree + 1 ≤ D)
@@ -815,14 +848,13 @@ theorem piop_sound_stacked_zk (hπ : PermWF π) {gamma alpha : EF} {beta : List 
     -- the order the coordinates of LogUp's point are drawn in
     (order : List ℕ) (horder : ∀ i < claims.gkrPoint.length, i ∈ order) :
     let W := stackedWitness P gamma (evalEq beta) logMemory (Nat.log2 bytecode.length - 4) wh
-    PiopSoundZk pad gamma alpha beta logMemory bytecode wh claims rounds N D first direction eps
-      last t sent w W (fun x r => busTuple x.1
+    PiopSoundZk pad τ gamma alpha beta logMemory bytecode wh claims rounds N D first direction
+      eps last t sent w W (fun x r => busTuple x.1
         ((List.range x.1.nColumns).map fun i => ((W.table x.1.name).cols i).getD r 0)
         ((List.range x.1.nShift).map fun i => ((W.table x.1.name).next i).getD r 0)) order := by
   intro W
   have htab : ∀ x ∈ wh, x.1 ∈ tables := fun x hx => hts ▸ List.mem_map_of_mem hx
-  have hshape : ∀ x ∈ wh, TableShape x.1 := fun x hx => (tables_shape _ (htab x hx)).1
-  obtain ⟨hz, _, _, hfound, _⟩ := retZ_verifyLogupZk π hπ h hs hshape h5
+  obtain ⟨hz, _, _, hfound, _⟩ := id hlogup
   obtain ⟨hmem, hlb, hh⟩ := le_logupNVars logMemory (Nat.log2 bytecode.length - 4) wh
   rw [← hz] at hmem hlb hh
   have hsc : (rounds.map (·.2)).length = n := by simp [hrounds]
@@ -837,9 +869,9 @@ theorem piop_sound_stacked_zk (hπ : PermWF π) {gamma alpha : EF} {beta : List 
       (airFinalValue wh claims.gkrPoint (rounds.map (·.2)) (evalEq beta) (powers alpha N))
       sent t w).1.map (LinearSem.pads pad).sem = _ from padEval_lineValues pad _ _ _ _ _ _ _]
     at hW
-  exact piop_sound_zk π hπ h hs hts hshape
+  exact piop_sound_zk hlogup hts
     (fun x hx => ⟨(tables_airDeg _ (htab x hx)).1, hD x hx, (tables_shape _ (htab x hx)).2.1⟩)
-    hnodup (fun x hx => (tables_shape _ (htab x hx)).2.2.1) hbeta hbytecode hpad h5 pad hzero hN
+    hnodup (fun x hx => (tables_shape _ (htab x hx)).2.2.1) hbeta hbytecode hpad pad hzero hN
     hn heps hrel hclaim hrounds hfinal W _ hW order horder
 
 end ZkLeanVM

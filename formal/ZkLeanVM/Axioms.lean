@@ -12,6 +12,8 @@ import ZkLeanVM.Sound
 import ZkLeanVM.Fs.Experiment
 import ZkLeanVM.Fs.Verify
 import ZkLeanVM.Fs.Plain
+import ZkLeanVM.Fs.Zk
+import ZkLeanVM.Fs.Size
 import ZkLeanVM.Weights
 
 /-!
@@ -422,5 +424,73 @@ info: 'ZkLeanVM.Fs.ret_merkleVerifyPath' depends on axioms: [propext, Classical.
 /-- info: 'ZkLeanVM.Fs.ks_plain' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms ZkLeanVM.Fs.ks_plain
 
+/-- info: 'ZkLeanVM.Fs.verifier_zk' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkLeanVM.Fs.verifier_zk
+
+/--
+info: 'ZkLeanVM.Fs.E_verifyLogupZkP' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkLeanVM.Fs.E_verifyLogupZkP
+
+/-- info: 'ZkLeanVM.Fs.gkrKeptZ_layer' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkLeanVM.Fs.gkrKeptZ_layer
+
+/--
+info: 'ZkLeanVM.Fs.good_of_kept_zk' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkLeanVM.Fs.good_of_kept_zk
+
+/-- info: 'ZkLeanVM.run_valid_zk_for' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkLeanVM.run_valid_zk_for
+
+/--
+info: 'ZkLeanVM.Fs.finish_sound_local' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkLeanVM.Fs.finish_sound_local
+
+/--
+info: 'ZkLeanVM.Fs.holds_of_zkHoldsW' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkLeanVM.Fs.holds_of_zkHoldsW
+
+/-- info: 'ZkLeanVM.Fs.E_zkTail' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkLeanVM.Fs.E_zkTail
+
+/-- info: 'ZkLeanVM.Fs.zk_root' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkLeanVM.Fs.zk_root
+
+/-- info: 'ZkLeanVM.Fs.ks_zk' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkLeanVM.Fs.ks_zk
+
+/--
+info: 'ZkLeanVM.Fs.ks_plain_hiding' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkLeanVM.Fs.ks_plain_hiding
+
+/--
+info: 'ZkLeanVM.Fs.knowledge_soundness_of_size' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkLeanVM.Fs.knowledge_soundness_of_size
+
+/--
+info: 'ZkLeanVM.Fs.verifier_size' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkLeanVM.Fs.verifier_size
+
+/--
+info: 'ZkLeanVM.Fs.knowledge_soundness' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkLeanVM.Fs.knowledge_soundness
+
 /-- info: 'ZkLeanVM.holdsW_iff' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms ZkLeanVM.holdsW_iff
+
+/--
+info: 'ZkLeanVM.globalStatements_inRange' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkLeanVM.globalStatements_inRange
+
+/--
+info: 'ZkLeanVM.holdsW_iff_of_inRange' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkLeanVM.holdsW_iff_of_inRange
