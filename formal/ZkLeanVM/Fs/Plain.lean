@@ -133,6 +133,7 @@ theorem E_plainTail (hε0 : 0 ≤ ε) {κ : ℚ} (hκ : 0 ≤ κ) {L Nc : ℕ}
     {γ : Type} (opening : List SparseStatement → VP γ)
     {K : Unit → List Ev → View → ℚ} (hK1 : ∀ a h v, K a h v ≤ 1) (h : List Ev)
     (hopen : ∀ statements h' v', h <+: h' → (∀ st ∈ statements, InRange nv st) →
+      valueCount statements ≤ maxValues →
       (∀ Pol ∈ cs, ¬ ∀ st ∈ statements, st.Holds Pol) →
       E ε (opening statements) (fun _ h v => K () h v) h' v' ≤ κ)
     (hwin : ∀ Pol ∈ cs, ∀ (τ : GkrTranscript) (gamma alpha : EF) (beta : List EF)
@@ -281,7 +282,8 @@ theorem E_plainTail (hε0 : 0 ≤ ε) {κ : ℚ} (hκ : 0 ≤ κ) {L Nc : ℕ}
       (Nat.log2 bytecode.length - 4) (wh3 he hx hp) claims (rounds.map (·.2)) colEvals pm
       (evalMultilinearByEvals (publicInput.map EF.ofBase) pm), st.Holds Pol
   · exact hopen _ _ _ (((((hp₁.trans hp₂).trans hp₄).trans hp₅).trans hp₆).trans hp₇)
-      (globalStatements_inRange hlogup.2.2.2.1 hnv (by omega)) hall
+      (globalStatements_inRange hlogup.2.2.2.1 hnv (by omega))
+      (globalStatements_valueCount hlogup.2.2.2.1) hall
   · push Not at hall
     obtain ⟨Pol, hP, hst⟩ := hall
     obtain ⟨hz, _, _, _, hv⟩ := id hlogup
@@ -328,6 +330,8 @@ structure WhirSound (whirConfigs : WhirConfigs) (ε κ : ℚ) (L : ℕ) where
     (statements : List SparseStatement) (K : Unit → List Ev → View → ℚ) (h : List Ev) (v : View),
     oodPoints.length = cfg.commitmentOodSamples → oodAnswers.length = cfg.commitmentOodSamples →
     wordOf h root = some w → (∀ a h v, K a h v ≤ 1) →
+    (∀ st ∈ statements, st.totalNumVariables = cfg.numVariables) →
+    valueCount statements ≤ maxValues →
     (∀ P ∈ near cfg w, ¬ ∀ st ∈ statements, st.HoldsW P) →
     E ε (verifyWhirP cfg ⟨cfg.numVariables, root, oodPoints, oodAnswers⟩ statements) K h v ≤ κ
 
@@ -386,6 +390,8 @@ theorem plain_root (hε0 : 0 ≤ ε) {κ : ℚ} (hκ : 0 ≤ κ) {L : ℕ}
         oodPoints.length = cfg.commitmentOodSamples →
         oodAnswers.length = cfg.commitmentOodSamples →
         wordOf h root = some w → (∀ a h v, K a h v ≤ 1) →
+        (∀ st ∈ statements, st.totalNumVariables = cfg.numVariables) →
+        valueCount statements ≤ maxValues →
         (∀ P ∈ near cfg w, ¬ ∀ st ∈ statements, st.HoldsW P) →
         E ε (verifyWhirP cfg ⟨cfg.numVariables, root, oodPoints, oodAnswers⟩ statements) K h v
           ≤ κ)
@@ -508,7 +514,7 @@ theorem plain_root (hε0 : 0 ≤ ε) {κ : ℚ} (hκ : 0 ≤ κ) {L : ℕ}
       (by rw [card_EF]; decide) hε₁ hε₂ hε₃ hε₄ hε₅ _ hsz
       (fun st => verifyZkWhirP cfg root st none)
       (fun _ _ _ => E_le_one _ (endK_le_one _) _ _) _
-      (fun st h' v' hp hrange hall => by
+      (fun st h' v' hp hrange _ hall => by
         rw [← hnv'] at hrange
         exact hZ hzk _ _ cfg hcfg root word st _ h' v'
           (wordOf_of_prefix hp (by simp [wordOf]))
@@ -537,12 +543,12 @@ theorem plain_root (hε0 : 0 ≤ ε) {κ : ℚ} (hκ : 0 ≤ κ) {L : ℕ}
       (by rw [card_EF]; decide) hε₁ hε₂ hε₃ hε₄ hε₅ _ hsz
       (fun st => verifyWhirP cfg ⟨_, root, ood, embedEF values⟩ st)
       (fun _ _ _ => E_le_one _ (endK_le_one _) _ _) _
-      (fun st h' v' hp hrange hall => by
+      (fun st h' v' hp hrange hcount hall => by
         rw [← hnv'] at hrange ⊢
         exact hopenP root ood (embedEF values) word st _ h' v'
           hood₁ (by rw [length_embedEF, hvl]; omega)
           (wordOf_of_prefix ((hp₂.trans (List.prefix_append _ _)).trans hp) (by simp [wordOf]))
-          (fun _ _ _ => E_le_one _ (endK_le_one _) _ _)
+          (fun _ _ _ => E_le_one _ (endK_le_one _) _ _) (fun s hs => (hrange s hs).1) hcount
           fun P hP hW => hall P hP fun s hs =>
             (holdsW_iff_of_inRange (near_size cfg word P hP) (hrange s hs)).mp (hW s hs))
       (hwin root word _ (((hp₂.trans (List.prefix_append _ _))).subset (by simp)))

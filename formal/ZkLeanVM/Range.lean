@@ -286,7 +286,75 @@ theorem globalStatements_inRange {n logMemory lb he hx hp : ℕ} {claims : Logup
       (fun p hp => ?_) hl hshift st hst
     rw [Nat.zero_add, List.getD_eq_getElem?_getD, List.getElem?_eq_getElem (hlen ▸ hi'),
       Option.getD_some] at hp
-    obtain ⟨y, hy, hc⟩ := hf.2 p hp
+    obtain ⟨y, hy, hc⟩ := hf.2.1 p hp
     exact hcols y hy p.1 hc
+
+/-! ## How many values the statements have -/
+
+/-- The values of a list of statements, counted. -/
+def valueCount (l : List SparseStatement) : ℕ := (l.map (·.values.length)).sum
+
+/-- A bound on the values of the statements the verifier opens: the memory's, the public input's
+and the bytecode's four, and of each table the two program counters, the columns its lookups read
+and the evaluations at the sumcheck's point. -/
+def maxValues : ℕ := 4 + (tables.map fun t => 2 + lookupCols t + (t.nColumns + t.nShift)).sum
+
+theorem length_valuesAt {V : Type} (evals : List (ℕ × V)) (b : ℕ) :
+    (valuesAt evals b).length = evals.length := by
+  simp [valuesAt]
+
+theorem valueCount_tableStatements (n lb : ℕ) (z sc : List EF) (off : ℕ) (x : Table × ℕ)
+    (known : List (ℕ × EF)) (evals : List EF) :
+    valueCount (tableStatements n lb z sc off x known evals) ≤ 2 + known.length + evals.length := by
+  have h : (evals.drop x.1.nColumns).length + (evals.take x.1.nColumns).length = evals.length := by
+    rw [List.length_drop, List.length_take]; omega
+  unfold tableStatements valueCount
+  split_ifs <;>
+    simp only [List.map_append, List.map_cons, List.map_nil, List.sum_append, List.sum_cons,
+      List.sum_nil, List.length_cons, List.length_nil, length_valuesAt, indexed, List.length_map,
+      List.length_zipIdx] <;> omega
+
+theorem valueCount_foldl_stackStep (n logMemory lb : ℕ) (wh : List (Table × ℕ))
+    (claims : LogupClaims EF) (sc colEvals : List EF) :
+    ∀ (l : List (Table × ℕ)) (s : List SparseStatement × ℕ × ℕ),
+    List.Forall₂ Found l (claims.columnEvals.drop s.2.1) →
+    valueCount (l.foldl (stackStep n logMemory lb wh claims sc colEvals) s).1
+      ≤ valueCount s.1 + (l.map fun x => 2 + lookupCols x.1 + width x).sum
+  | [], s, _ => by simp
+  | x :: l, s, hf => by
+    rw [List.foldl_cons]
+    obtain ⟨known, rest, hk, hrest, hd⟩ := List.forall₂_cons_left_iff.mp hf
+    have hlt : s.2.1 < claims.columnEvals.length := by
+      by_contra hc
+      rw [List.drop_eq_nil_of_le (by omega)] at hd
+      cases hd
+    rw [List.drop_eq_getElem_cons hlt] at hd
+    obtain ⟨rfl, rfl⟩ := List.cons.inj hd
+    refine le_trans (valueCount_foldl_stackStep n logMemory lb wh claims sc colEvals l _ hrest) ?_
+    have ht := valueCount_tableStatements n lb claims.gkrPoint sc
+      (tableOffset logMemory lb wh x.1.name) x (claims.columnEvals.getD s.2.1 [])
+      ((colEvals.drop s.2.2).take (x.1.nColumns + x.1.nShift))
+    have hkl := hk.2.2
+    have hw : ((colEvals.drop s.2.2).take (x.1.nColumns + x.1.nShift)).length ≤ width x := by
+      rw [List.length_take]; exact Nat.min_le_left _ _
+    have hg : claims.columnEvals.getD s.2.1 [] = claims.columnEvals[s.2.1] := by
+      rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hlt, Option.getD_some]
+    rw [hg] at ht
+    have hv : valueCount (stackStep n logMemory lb wh claims sc colEvals s x).1
+        = valueCount s.1 + valueCount (tableStatements n lb claims.gkrPoint sc
+          (tableOffset logMemory lb wh x.1.name) x (claims.columnEvals.getD s.2.1 [])
+          ((colEvals.drop s.2.2).take (x.1.nColumns + x.1.nShift))) := by
+      simp [stackStep, valueCount]
+    rw [hv, hg, List.map_cons, List.sum_cons]
+    omega
+
+/-- **The statements the verifier opens have at most `maxValues` values.** -/
+theorem globalStatements_valueCount {n logMemory lb he hx hp : ℕ} {claims : LogupClaims EF}
+    {sc colEvals pm : List EF} {pmEval : EF}
+    (hfound : List.Forall₂ Found (wh3 he hx hp) claims.columnEvals) :
+    valueCount (globalStatements n logMemory lb (wh3 he hx hp) claims sc colEvals pm pmEval)
+      ≤ maxValues := by
+  rw [globalStatements_eq]
+  exact valueCount_foldl_stackStep n logMemory lb _ claims sc colEvals _ _ hfound
 
 end ZkLeanVM

@@ -143,12 +143,12 @@ end Forms
 
 theorem found_map {V W : Type} {x : Table × ℕ} {known : List (ℕ × V)} (f : V → W)
     (h : Found x known) : Found x (known.map fun e => (e.1, f e.2)) := by
-  refine ⟨fun y hy c hc => ?_, fun p hp => ?_⟩
+  refine ⟨fun y hy c hc => ?_, fun p hp => ?_, by simpa using h.2.2⟩
   · have := h.1 y hy c hc
     rw [List.find?_map]
     simpa [Function.comp_def] using this
   · obtain ⟨q, hq, rfl⟩ := List.mem_map.mp hp
-    exact h.2 q hq
+    exact h.2.1 q hq
 
 /-- **The statements of a masked proof select blocks within the polynomial**, read on any pads. -/
 theorem globalStatements_inRange_zk {n logMemory lb he hx hp : ℕ} {claims : LogupClaims Affine}

@@ -250,7 +250,9 @@ and the columns read. -/
 def Lk (h : ℕ) (terms : List (Bus × ℕ)) (r r' : V × V × ℕ × List (ℕ × V)) : Prop :=
   r.2.2.2 <+: r'.2.2.2 ∧ r'.2.2.1 = r.2.2.1 + terms.length * 2 ^ h
     ∧ ((∀ x ∈ terms, ∀ c ∈ x.1.columnsAt x.2, (r'.2.2.2.find? (·.1 == c)).isSome)
-      ∧ ∀ p ∈ r'.2.2.2, p ∈ r.2.2.2 ∨ ∃ x ∈ terms, p.1 ∈ x.1.columnsAt x.2)
+      ∧ (∀ p ∈ r'.2.2.2, p ∈ r.2.2.2 ∨ ∃ x ∈ terms, p.1 ∈ x.1.columnsAt x.2)
+      ∧ r'.2.2.2.length
+        ≤ r.2.2.2.length + (terms.map fun x => (x.1.columnsAt x.2).length).sum)
     ∧ S.sem r'.1 = S.sem r.1 + termsNum gkrPoint nVars h terms r.2.2.1
     ∧ ∀ known, r'.2.2.2 <+: known →
       S.sem r'.2.1 = S.sem r.2.1
@@ -258,7 +260,7 @@ def Lk (h : ℕ) (terms : List (Bus × ℕ)) (r r' : V × V × ℕ × List (ℕ 
 
 theorem Lk.nil (h : ℕ) (r : V × V × ℕ × List (ℕ × V)) :
     Lk S gamma betaEq gkrPoint nVars h [] r r :=
-  ⟨List.prefix_refl _, by simp, ⟨by simp, fun _ hp => Or.inl hp⟩, by simp [termsNum],
+  ⟨List.prefix_refl _, by simp, ⟨by simp, fun _ hp => Or.inl hp, by simp⟩, by simp [termsNum],
     fun _ _ => by simp [termsDen]⟩
 
 theorem Lk.append {h : ℕ} {l₁ l₂ : List (Bus × ℕ)} {r r' r'' : V × V × ℕ × List (ℕ × V)}
@@ -269,16 +271,20 @@ theorem Lk.append {h : ℕ} {l₁ l₂ : List (Bus × ℕ)} {r r' r'' : V × V �
   obtain ⟨p₂, o₂, f₂, n₂, d₂⟩ := h₂
   refine ⟨p₁.trans p₂, ?_, ?_, ?_, ?_⟩
   · rw [o₂, o₁, List.length_append]; ring
-  · refine ⟨fun x hx c hc => ?_, fun p hp => ?_⟩
+  · refine ⟨fun x hx c hc => ?_, fun p hp => ?_, ?_⟩
     · rcases List.mem_append.mp hx with hx | hx
       · have := f₁.1 x hx c hc
         rw [find?_of_prefix p₂ this]; exact this
       · exact f₂.1 x hx c hc
-    · rcases f₂.2 p hp with h | ⟨x, hx, hc⟩
-      · rcases f₁.2 p h with h | ⟨x, hx, hc⟩
+    · rcases f₂.2.1 p hp with h | ⟨x, hx, hc⟩
+      · rcases f₁.2.1 p h with h | ⟨x, hx, hc⟩
         · exact Or.inl h
         · exact Or.inr ⟨x, List.mem_append_left _ hx, hc⟩
       · exact Or.inr ⟨x, List.mem_append_right _ hx, hc⟩
+    · have h1 := f₁.2.2
+      have h2 := f₂.2.2
+      rw [List.map_append, List.sum_append]
+      omega
   · rw [n₂, n₁, termsNum_append, o₁]; ring
   · intro known hk
     rw [d₂ known hk, d₁ known (p₂.trans hk), termsDen_append, o₁]; ring
@@ -289,7 +295,7 @@ theorem Lk.single (h : ℕ) (bus : Bus) (i : ℕ) (r : V × V × ℕ × List (�
       (termStep gamma betaEq gkrPoint nVars h bus i r read) := by
   have hfound := found_step r.2.2.2 (bus.columnsAt i) read hread
   refine ⟨List.prefix_append _ _, by simp [termStep], ?_, ?_, ?_⟩
-  · refine ⟨fun x hx c hc => ?_, fun p hp => ?_⟩
+  · refine ⟨fun x hx c hc => ?_, fun p hp => ?_, ?_⟩
     · obtain rfl : x = (bus, i) := by simpa using hx
       exact hfound c hc
     · have hp' : p ∈ r.2.2.2 ++ List.zip (missingCols bus i r.2.2.2) read := hp
@@ -297,6 +303,11 @@ theorem Lk.single (h : ℕ) (bus : Bus) (i : ℕ) (r : V × V × ℕ × List (�
       · exact Or.inl hp'
       · exact Or.inr ⟨(bus, i), by simp,
           (List.mem_filter.mp (List.of_mem_zip (a := p.1) (b := p.2) hp').1).1⟩
+    · show (r.2.2.2 ++ List.zip (missingCols bus i r.2.2.2) read).length ≤ _
+      have := List.length_filter_le (fun c => !(r.2.2.2.any (·.1 == c))) (bus.columnsAt i)
+      simp only [List.length_append, List.length_zip, List.map_cons, List.map_nil,
+        List.sum_cons, List.sum_nil, Nat.add_zero, missingCols]
+      omega
   · simp [termStep, termsNum, S.sem_addScaled, S.sem_const]
   · intro known hk
     simp only [termStep, termsDen, sem_addDen, termData_sem, add_zero]
@@ -389,10 +400,16 @@ def tablesDen (offs : String → ℕ) : List (Table × ℕ) → List EF → List
       + tablesDen offs rest ps ks
   | _, _, _ => 0
 
-/-- Every column of a table's lookups is among the columns read, and no other column is. -/
+/-- The columns of a table's lookups, each lookup's counted. -/
+def lookupCols (t : Table) : ℕ :=
+  ((busTerms t.buses.tail).map fun y => (y.1.columnsAt y.2).length).sum
+
+/-- Every column of a table's lookups is among the columns read, no other column is, and no more
+are read than the lookups have. -/
 def Found (x : Table × ℕ) (known : List (ℕ × V)) : Prop :=
   (∀ y ∈ busTerms x.1.buses.tail, ∀ c ∈ y.1.columnsAt y.2, (known.find? (·.1 == c)).isSome)
-    ∧ ∀ p ∈ known, ∃ y ∈ busTerms x.1.buses.tail, p.1 ∈ y.1.columnsAt y.2
+    ∧ (∀ p ∈ known, ∃ y ∈ busTerms x.1.buses.tail, p.1 ∈ y.1.columnsAt y.2)
+    ∧ known.length ≤ lookupCols x.1
 
 /-- What the pass over a table does: a precompile numerator and denominator and the table's
 column evaluations are read, and the table's fractions added. -/
@@ -530,7 +547,9 @@ theorem ret_logupClaims {n : Type → Type} [Monad n] [Alternative n] {σ : Type
       refine ⟨_, rfl, nmr, dnm, Q.2.2.2.2.2, hpn, hpd, rfl, ?_, ?_, ?_⟩
       · have htail : x.1.buses.tail = lookups := by rw [hbuses_eq]; rfl
         rw [Found, htail]
-        exact ⟨hfound.1, fun p hp => (hfound.2 p hp).resolve_left List.not_mem_nil⟩
+        exact ⟨hfound.1, fun p hp => (hfound.2.1 p hp).resolve_left List.not_mem_nil, by
+          have := hfound.2.2
+          simpa [lookupCols, htail, proj] using this⟩
       · have htail : x.1.buses.tail = lookups := by rw [hbuses_eq]; rfl
         rw [htail]
         have := hnum
