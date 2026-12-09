@@ -15,7 +15,7 @@ Application / Recursive Step        Lift                Terminal Node           
 ```
 
 - **Inner layers (Poseidon)** are fast to recurse and small enough for client-side proving in a browser tab.
-- **Terminal layer (Keccak)** switches to Keccak Merkle trees and grouped LogUp so Ethereum can verify the proof in ~6.5M–9M gas.
+- **Terminal layer (Keccak)** switches to Keccak Merkle trees and grouped LogUp so Ethereum can verify the proof in a transaction of ~8.0M–9.2M gas.
 - **Universal Solidity verifier (`LeanVmGroupedTerminalVerifier`)** takes the verifying key (`Program`) as an argument to `verify(program, proof)` and returns `programId = keccak256(abi.encode(program))`. One deployment verifies any program; callers must check `programId` and `proof.applicationRoot` against expected values.
 
 ## Repository Layout
@@ -79,9 +79,9 @@ Profiles (`prover/profiles/*.json`) set the WHIR parameters and padded table siz
 
 | Profile | Security | Calldata | Tx Gas | Browser-ready | Notes |
 |---|---|---|---|---|---|
-| `upstream_100` | 100-bit | ~101 KB | ~7.9M | No (~11 GiB) | Native proving |
-| `upstream_100_zk` | 100-bit | ~102 KB | — | App layer only | ZK app proof in tab; server wraps lift + terminal |
-| `demo_90_n3` | 90-bit | ~121 KB | ~8.9M | Yes (~3.2 GiB) | Full 3-layer proof in browser |
+| `upstream_100` | 100-bit | ~102 KB | ~8.0M | No (~9 GiB) | Native proving |
+| `upstream_100_zk` | 100-bit | ~100 KB | ~8.0M | App layer only (~0.6 GiB) | ZK app proof in tab; server wraps lift + terminal |
+| `demo_90_n3` | 90-bit | ~122 KB | ~9.0M | Yes (~3.3 GiB) | Full 3-layer proof in browser |
 | `demo_90_n3_g24` | 90-bit | ~128 KB | ~9.2M | Yes | Faster browser proving (24-bit PoW vs 28-bit) |
 
 Only `upstream_100_zk` enables zero-knowledge masking. See [`leanvm/SECURITY_ACCOUNTING.md`](leanvm/SECURITY_ACCOUNTING.md) for security parameter details.
@@ -89,7 +89,7 @@ Only `upstream_100_zk` enables zero-knowledge masking. See [`leanvm/SECURITY_ACC
 ## Zero-Knowledge & Recursive Proofs
 
 - **Zero-knowledge application layer (`zk_whir` + `zk_piop`):** Combines hiding WHIR ([`leanvm/crates/whir/src/zk.rs`](leanvm/crates/whir/src/zk.rs)) with random polynomial padding and Libra sumcheck masking ([`leanvm/crates/sub_protocols/src/zk_pads.rs`](leanvm/crates/sub_protocols/src/zk_pads.rs)). The Merkle leaves of the hiding opening are salted. Table heights and the memory size (pad the former with `min_table_logs`; a `StepProgram` pads both to its shape), public inputs, and the program remain public by design.
-- **Recursive chains (`rec_aggregation::StepProgram`):** Proves fixed-shape steps that verify child proofs of themselves with custom guest rules (including a SHA-256 guest for EVM compatibility). The last proofs of two chains, each of its own step program, that state the same thing wrap via one lift + a terminal node over both into Solidity calldata (`step_calldata` in `terminal/src/lib.rs`, ~102 KB / ~6.5M gas): the program a proof is checked against is of the two as a pair, so one of them is replaced while the proofs of the other stay readable. Built as the proving backend for `zerc20v3`.
+- **Recursive chains (`rec_aggregation::StepProgram`):** Proves fixed-shape steps that verify child proofs of themselves with custom guest rules (including a SHA-256 guest for EVM compatibility). The last proofs of two chains, each of its own step program, that state the same thing wrap via one lift + a terminal node over both into Solidity calldata (`step_calldata` in `terminal/src/lib.rs`, ~102 KB / ~8.0M tx gas, of which the verifier executes ~6.5M): the program a proof is checked against is of the two as a pair, so one of them is replaced while the proofs of the other stay readable. A step proves in a browser tab within ~1.5 GiB of wasm memory (`node run-node.mjs pcd 20,19,18,15 2 profiles/upstream_100_zk.json 2`). Built as the proving backend for `zerc20v3`.
 
 **Known limitations:**
 - Multi-threaded WASM PCD runs at 8 threads intermittently hit an out-of-bounds memory error (2 threads is stable).
