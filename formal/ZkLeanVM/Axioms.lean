@@ -9,6 +9,7 @@ import ZkLeanVM.Stacked
 import ZkLeanVM.Tables
 import ZkLeanVM.Vm.Link
 import ZkLeanVM.Sound
+import ZkLeanVM.Fs.Experiment
 
 /-!
 # The axioms the theorems depend on
@@ -335,3 +336,28 @@ info: 'ZkLeanVM.ret_verifyExecution_zk' depends on axioms: [propext, Classical.c
 
 /-- info: 'ZkLeanVM.verifier_valid_zk' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms ZkLeanVM.verifier_valid_zk
+
+/--
+info: 'ZkLeanVM.Fs.pr_le_of_potential' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkLeanVM.Fs.pr_le_of_potential
+
+/-- info: 'ZkLeanVM.Fs.pathIn_unique' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkLeanVM.Fs.pathIn_unique
+
+/-- info: 'ZkLeanVM.Fs.role_unique'' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkLeanVM.Fs.role_unique'
+
+/-- info: 'ZkLeanVM.Fs.fs_bound' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkLeanVM.Fs.fs_bound
+
+/--
+info: 'ZkLeanVM.Fs.ret_merkleVerifyPath' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkLeanVM.Fs.ret_merkleVerifyPath
+
+/-- info: 'ZkLeanVM.Fs.accepts_of_run' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkLeanVM.Fs.accepts_of_run
+
+/-- info: 'ZkLeanVM.Fs.ks_of_family' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkLeanVM.Fs.ks_of_family
