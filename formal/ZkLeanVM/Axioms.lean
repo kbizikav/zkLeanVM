@@ -18,7 +18,7 @@ import ZkLeanVM.Weights
 import ZkLeanVM.Whir.Open
 import ZkLeanVM.Whir.ZkOpen
 import ZkLeanVM.Guest.Tiny.Sound
-import ZkLeanVM.Terminal.Witness
+import ZkLeanVM.Terminal.Sound
 
 /-!
 # The axioms the theorems depend on
@@ -556,3 +556,8 @@ info: 'ZkLeanVM.Terminal.grouped_balanced' depends on axioms: [propext, Classica
 
 /-- info: 'ZkLeanVM.Terminal.grouped_air' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms ZkLeanVM.Terminal.grouped_air
+
+/--
+info: 'ZkLeanVM.Terminal.terminal_valid_for' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkLeanVM.Terminal.terminal_valid_for
