@@ -281,7 +281,7 @@ def GoodT (P Q H : List EF) (gamma alpha weight : EF) (beta eqPoint : List EF)
       (List.replicate (actual tw eqPoint (evalEq beta) (consTables gamma l)).length 0)
     ∧ (∀ s ∈ secs, ∀ k < s.nConstraints, DrawAvoids (fun z' => evalMultilinearByEvals
         (constraintTable (evalEq beta) (tw s.name) (s.consTable gamma, s.logRows) k)
-        (lastN z' s.logRows)) eqPoint [] (drawOrder eqPoint.length))
+        (lastN z' s.logRows)) eqPoint [] (List.range eqPoint.length))
     ∧ (¬ Balanced real →
       gamma ∉ busGammaBad (fun i : Fin real.length => real[i].1) (fun i => real[i].2) beta.length
         ∧ BusAvoids (fun i : Fin real.length => real[i].1) (fun i => real[i].2) gamma [] beta)
@@ -379,7 +379,7 @@ theorem terminal_valid_for {program : Program} (hwf : program.WellFormed)
   rw [consTables_congr gamma hmap] at g3
   obtain ⟨hrowsOK, hsum⟩ := grouped_sound
     (groupedWitness P Q H beta logMemory lb fixedOffset (wh3 he hx hp) secs) gamma (evalEq beta)
-    eqPoint weight (drawOrder eqPoint.length) (l := List.zip secs claims) (n := eqPoint.length)
+    eqPoint weight (List.range eqPoint.length) (l := List.zip secs claims) (n := eqPoint.length)
     (N := (secs.map (·.nConstraints)).foldl (· + ·) 0)
     (fun x hx' => by
       have hs := hs_of x hx'
@@ -393,7 +393,7 @@ theorem terminal_valid_for {program : Program} (hwf : program.WellFormed)
         rw [consTables, List.map_map, List.map_map, List.map_map]
         rfl
       rw [length_actual, h1, hz, List.sum_eq_foldl])
-    hclaim hrounds hfinal g1 g2 g3 (fun i hi => mem_drawOrder hi)
+    hclaim hrounds hfinal g1 g2 g3 (fun i hi => List.mem_range.mpr hi)
     (fun x hx' => g4 x.1 (hs_of x hx'))
   -- the tables' constraints
   have hair : ∀ x ∈ wh3 he hx hp, ∀ k, 2 ≤ k → k < x.1.nConstraints → ∀ r < 2 ^ x.2,
