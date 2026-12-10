@@ -406,9 +406,11 @@ theorem bcOf_eq {lb fixedOffset : ℕ} {Q : List EF} {bc : List F}
 
 /-! ## The sessions -/
 
-/-- **What a fixed polynomial gives**: a well-formed program it holds has a valid execution on
-the public input, with the region in its memory. -/
-def TConcl (publicInput : List F) (region : Region) (lb fixedOffset : ℕ) (Q : List EF) : Prop :=
+/-- **What a fixed polynomial gives**: the statements given on it hold, and a well-formed
+program it holds has a valid execution on the public input, with the region in its memory. -/
+def TConcl (publicInput : List F) (region : Region) (stmts : List SparseStatement)
+    (lb fixedOffset : ℕ) (Q : List EF) : Prop :=
+  (∀ st ∈ stmts, st.Holds Q) ∧
   ∀ program : Program, program.WellFormed → program.code.size = 2 ^ lb →
     blockAt Q (lb + 4) (fixedOffset >>> (lb + 4)) = program.bytecode.map EF.ofBase →
     ∃ e : Execution, e.Valid Poseidon.permute program publicInput
@@ -431,7 +433,7 @@ def terminalB (whirConfig : (logInvRate numVariables : ℕ) → Option WhirConfi
       ∀ w, KEv.commit s.2.2.root w ∈ h → ∀ Q,
         Close (2 ^ lh cfg 0) (nv cfg 1) (cfg.factorAt 0) (domPt (lh cfg 0))
           ((p cfg ⟨_, _, hc⟩).a 0) (tableOf w (lh cfg 0) true (cfg.factorAt 0)) Q →
-        ¬ TConcl s.1 s.2.1 bytecodeLog fixedOffset Q
+        ¬ TConcl s.1 s.2.1 s.2.2.statements bytecodeLog fixedOffset Q
 
 theorem mendK_of_not {B : List KEv → Prop} {h : List KEv} (hB : ¬ B h) (b : Bool) :
     mendK B b h ≤ 0 := by
@@ -621,7 +623,7 @@ theorem terminal_root_of (hε0 : 0 ≤ ε)
   generalize (kwordOf (h₃ ++ [KEv.commit helper wH₀]) helper).getD wH₀ = wH at hwH
   by_cases hgood : ∃ Q, Close (2 ^ lh cfg 0) (nv cfg 1) (cfg.factorAt 0) (domPt (lh cfg 0))
       (pc.a 0) (tableOf wQ (lh cfg 0) true (cfg.factorAt 0)) Q
-      ∧ TConcl publicInput region bytecodeLog fo Q
+      ∧ TConcl publicInput region fixed.statements bytecodeLog fo Q
   · -- a polynomial close to the fixed word gives what it should: no acceptance is bad
     obtain ⟨Q, hQ, hQc⟩ := hgood
     refine (mE_le_const le_rfl hε0 _ _ fun _ h' hp' => hKb _ _ fun hB => ?_).trans hε0
@@ -664,19 +666,27 @@ theorem terminal_root_of (hε0 : 0 ≤ ε)
   obtain ⟨Q, t2, hQc, ht2, rfl⟩ := List.forall₂_cons_left_iff.mp ht1
   obtain ⟨H, t3, hHc, ht3, rfl⟩ := List.forall₂_cons_left_iff.mp ht2
   obtain rfl := List.forall₂_nil_left_iff.mp ht3
-  -- the program the fixed polynomial holds
-  have hnc : ¬ TConcl publicInput region bytecodeLog fo Q := fun hc => hgood ⟨Q, hQc, hc⟩
-  unfold TConcl at hnc
-  obtain ⟨program, h1⟩ := Classical.not_forall.mp hnc
-  obtain ⟨hwf, h2⟩ := Classical.not_imp.mp h1
-  obtain ⟨hsize, h3⟩ := Classical.not_imp.mp h2
-  obtain ⟨hprog, hne⟩ := Classical.not_imp.mp h3
-  have hbc : bcOf bytecodeLog fo Q = program.bytecode := bcOf_eq hprog
   -- the statements
   obtain ⟨g0, r0, hg0, hr0, e0⟩ := List.forall₂_cons_right_iff.mp hst
   obtain ⟨g1, r1, hg1, hr1, rfl⟩ := List.forall₂_cons_right_iff.mp hr0
   obtain ⟨g2, r2, hg2, hr2, rfl⟩ := List.forall₂_cons_right_iff.mp hr1
   obtain rfl := List.forall₂_nil_right_iff.mp hr2
+  have hfix : ∀ st ∈ fixed.statements, st.Holds Q := fun st hs => hg1 st (by
+    have e1 : fixed.statements ++ _ = g1 := congrArg (fun l => l.getD 1 []) e0
+    rw [← e1]
+    exact List.mem_append_left _ hs)
+  -- the program the fixed polynomial holds
+  have hnc : ¬ ∀ program : Program, program.WellFormed → program.code.size = 2 ^ bytecodeLog →
+      blockAt Q (bytecodeLog + 4) (fo >>> (bytecodeLog + 4)) = program.bytecode.map EF.ofBase →
+      ∃ e : Execution, e.Valid Poseidon.permute program publicInput
+        ∧ ∀ i, (hi : i < region.values.length) →
+          e.memory.cell (region.start + i) = region.values[i] :=
+    fun hc => hgood ⟨Q, hQc, hfix, hc⟩
+  obtain ⟨program, h1⟩ := Classical.not_forall.mp hnc
+  obtain ⟨hwf, h2⟩ := Classical.not_imp.mp h1
+  obtain ⟨hsize, h3⟩ := Classical.not_imp.mp h2
+  obtain ⟨hprog, hne⟩ := Classical.not_imp.mp h3
+  have hbc : bcOf bytecodeLog fo Q = program.bytecode := bcOf_eq hprog
   have hpair := hpm [P, Q] (.cons hPc (.cons hQc .nil))
   have hγ' : GammaOk (tReal P program.bytecode d1.val bytecodeLog (wh3 a.val b.val c.val))
       gamma := hbc ▸ hγ gamma hγg fo hfo [P, Q] hpair
