@@ -259,21 +259,21 @@ variable {S : Type}
 /-- **Soundness from a family of sessions.** The verifier, its hashes answered from a log,
 accepts only by running the session's program on the proof, from the session's seed; an
 accepting verifier adds at most `QV` to the log's size and reads a proof of at most `T` chunks;
-and an acceptance is bad on a history whose words are not good. Then an adversary hashing at most
-`Q` is accepted, the words of its log not good, with probability at most
-`N (ε + 4N/256^30 + T/256^30)`, `N = Q + QV`. -/
-theorem ks_of_kfamily (fam : KFamily S) (QV T : ℕ) (verify : β → HComp Bool) (sess : β → S)
-    (tr : β → Array F) (good : β → (List F → Word) → Prop)
+and an acceptance is bad on a history whose words are those of a log that is not good, the log
+part of one without accidents. Then an adversary hashing at most `Q` is accepted, its log not
+good, with probability at most `N (ε + 4N/256^30 + T/256^30)`, `N = Q + QV`. -/
+theorem ks_of_kfamily_log (fam : KFamily S) (QV T : ℕ) (verify : β → HComp Bool) (sess : β → S)
+    (tr : β → Array F) (good : β → HLog → Prop)
     (hverif : ∀ (E : HLog) (b : β), HMayIn E (verify b) true →
       letI := hsupportIn E
       ∃ σ σ' : KState, σ.input = fam.seed (sess b) ∧ σ.remaining = 0 ∧ KReadsAt (tr b) σ ∧
         Ret ((fam.prog (sess b)).run queryHash) σ true σ')
     (hsize : ∀ (b : β) (E₁ E : HLog), HRuns (verify b) E₁ true E →
       logSize E ≤ logSize E₁ + QV ∧ (tr b).size ≤ 8 * T)
-    (hB : ∀ (b : β) (W : List F → Word) (h : List KEv), ¬ good b W →
-      (∀ r w, KEv.commit r w ∈ h → w = W r) → fam.B (sess b) h)
+    (hB : ∀ (b : β) (log E : HLog) (h : List KEv), NoAcc E → (∀ e ∈ log, e ∈ E) →
+      ¬ good b log → (∀ r w, KEv.commit r w ∈ h → w = wordIn log r) → fam.B (sess b) h)
     (A : HComp β) (Q : ℕ) (hQ : A.QueryCostAtMost hashCost Q) :
-    Pr (hrun (kexperiment A verify)) (fun o => o.2.2 = true ∧ ¬ good o.1 (wordIn o.2.1))
+    Pr (hrun (kexperiment A verify)) (fun o => o.2.2 = true ∧ ¬ good o.1 o.2.1)
       ≤ ((Q + QV : ℕ) : ℚ) * (kfsDelta fam.ε (Q + QV) + T / 256 ^ 30) := by
   unfold kexperiment
   refine kfs_bound_two fam (Q + QV) T _ _ (fun p => krootsOf (tr p.1) T)
@@ -295,7 +295,7 @@ theorem ks_of_kfamily (fam : KFamily S) (QV T : ℕ) (verify : β → HComp Bool
   let _ := hsupportIn E
   obtain ⟨σ, σ', hin, hrem, hat, hret⟩ := hverif E b (hruns_mayIn _ hver fun _ he => he)
   refine kaccepts_of_run hE (hashIn_queryHash E) hin hrem hat (fun h hh => ?_) hret
-  refine hB b (wordIn log) h hno fun r w hrw => ?_
+  refine hB b log E h hE (fun e he => hsub e ((hlog e).mpr he)) hno fun r w hrw => ?_
   obtain ⟨rfl, hroot⟩ := hh r w hrw
   -- the root holds after the verifier the word it held in the adversary's log
   have hw₁ : wordIn log r = wordIn E₁ r := wordIn_congr fun lh idx leaf =>
@@ -304,5 +304,23 @@ theorem ks_of_kfamily (fam : KFamily S) (QV T : ℕ) (verify : β → HComp Bool
   exact wordIn_congr fun lh idx leaf =>
     ⟨fun hp => Classical.byContradiction fun hn => hmv ⟨r, hroot.mem hT, lh, idx, leaf, hp, hn⟩,
       Opens.mono hsub⟩
+
+/-- **Soundness from a family of sessions**, for what the words of the adversary's log give
+(`ks_of_kfamily_log`). -/
+theorem ks_of_kfamily (fam : KFamily S) (QV T : ℕ) (verify : β → HComp Bool) (sess : β → S)
+    (tr : β → Array F) (good : β → (List F → Word) → Prop)
+    (hverif : ∀ (E : HLog) (b : β), HMayIn E (verify b) true →
+      letI := hsupportIn E
+      ∃ σ σ' : KState, σ.input = fam.seed (sess b) ∧ σ.remaining = 0 ∧ KReadsAt (tr b) σ ∧
+        Ret ((fam.prog (sess b)).run queryHash) σ true σ')
+    (hsize : ∀ (b : β) (E₁ E : HLog), HRuns (verify b) E₁ true E →
+      logSize E ≤ logSize E₁ + QV ∧ (tr b).size ≤ 8 * T)
+    (hB : ∀ (b : β) (W : List F → Word) (h : List KEv), ¬ good b W →
+      (∀ r w, KEv.commit r w ∈ h → w = W r) → fam.B (sess b) h)
+    (A : HComp β) (Q : ℕ) (hQ : A.QueryCostAtMost hashCost Q) :
+    Pr (hrun (kexperiment A verify)) (fun o => o.2.2 = true ∧ ¬ good o.1 (wordIn o.2.1))
+      ≤ ((Q + QV : ℕ) : ℚ) * (kfsDelta fam.ε (Q + QV) + T / 256 ^ 30) :=
+  ks_of_kfamily_log fam QV T verify sess tr (fun b log => good b (wordIn log)) hverif hsize
+    (fun b log _ h _ _ hno hW => hB b (wordIn log) h hno hW) A Q hQ
 
 end ZkLeanVM.Terminal
