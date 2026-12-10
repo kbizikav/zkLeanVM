@@ -322,7 +322,7 @@ the simp set `guest_code`. A computation and a dereference each leave three fact
 operands are in the memory (`aOk`, `cOk`, `In`) and an equation; a jump leaves three such facts,
 and what follows it. -/
 macro "sem_simp" " at " h:ident : tactic =>
-  `(tactic| simp only [guest_code, Sem, Holds, aVal, cVal, Operation.apply,
+  `(tactic| simp (maxSteps := 10000000) only [guest_code, Sem, Holds, aVal, cVal, Operation.apply,
     Nat.reduceAdd, Nat.reduceEqDiff, ↓reduceIte, Nat.add_assoc, add_zero, zero_add, one_ne_zero,
     true_and, and_true, false_and, false_or, or_true, true_or] at $h:ident)
 

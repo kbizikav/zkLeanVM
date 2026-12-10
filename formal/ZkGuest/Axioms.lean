@@ -2,6 +2,14 @@ module
 
 import ZkGuest.Node.Main
 import ZkGuest.Programs
+import ZkGuest.Node.GenGrinding
+import ZkGuest.Node.GenSample
+import ZkGuest.Lift.GenGrinding
+import ZkGuest.Lift.GenSample
+import ZkGuest.Step0.GenGrinding
+import ZkGuest.Step0.GenSample
+import ZkGuest.Step1.GenGrinding
+import ZkGuest.Step1.GenSample
 
 /-! What the theorems about the guest programs depend on. -/
 
@@ -39,3 +47,43 @@ info: 'ZkGuest.spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 info: 'ZkGuest.terminal_chain_programs' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs in #print axioms ZkGuest.terminal_chain_programs
+
+/--
+info: 'ZkGuest.Node.Sample.sample' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.Sample.sample
+
+/--
+info: 'ZkGuest.Node.Grinding.grinding' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.Grinding.grinding
+
+/--
+info: 'ZkGuest.Lift.Sample.sample' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Lift.Sample.sample
+
+/--
+info: 'ZkGuest.Lift.Grinding.grinding' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Lift.Grinding.grinding
+
+/--
+info: 'ZkGuest.Step0.Sample.sample' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Step0.Sample.sample
+
+/--
+info: 'ZkGuest.Step0.Grinding.grinding' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Step0.Grinding.grinding
+
+/--
+info: 'ZkGuest.Step1.Sample.sample' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Step1.Sample.sample
+
+/--
+info: 'ZkGuest.Step1.Grinding.grinding' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Step1.Grinding.grinding

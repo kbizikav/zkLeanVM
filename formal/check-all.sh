@@ -11,7 +11,8 @@
 #          with an element changed; the node's parameter table is the one the Lean has checked.
 # guest:   the node's, the lift's and the two steps' programs as the Rust compiled them
 #          (`vectors` writes them) become Lean code (ZkGuest/*/Code*.lean, not in the
-#          repository), and what is proved of their executions builds (ZkGuest/).
+#          repository), with the proofs of their families of functions (ZkGuest/*/Gen*.lean,
+#          tools/gen_guest.py), and what is proved of their executions builds (ZkGuest/).
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")"
 [ $# -gt 0 ] || set -- lean vectors
@@ -64,6 +65,9 @@ for target in "$@"; do
       python3 -I tools/gen_program.py \
         "$target_dir"/lean_node_vectors/0/"$(echo $name | tr A-Z a-z)"_program.json \
         ZkGuest.$name --chunks ZkGuest/$name
+      python3 -I tools/gen_guest.py \
+        "$target_dir"/lean_node_vectors/0/"$(echo $name | tr A-Z a-z)"_program.json \
+        ZkGuest.$name ZkGuest/$name
     done
     # the two step programs differ by a constant of their rule, which the proof does not use
     sed 's/Step0/Step1/g' ZkGuest/Step0/Main.lean > ZkGuest/Step1/Main.lean

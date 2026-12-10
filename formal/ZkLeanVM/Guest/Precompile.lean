@@ -361,6 +361,135 @@ theorem sliceHash_pos : ∀ (k : ℕ) (s L o : F),
     exact sliceHash_pos k (s + 8) (L + 8) o
       (fun j hj => by simpa only [e] using h (j + 1) (by omega)) (by simpa only [e] using hl)
 
+/-! ## The guest's sponge -/
+
+theorem add_natToF_mul (c : ℕ) (x : F) (j : ℕ) :
+    x + natToF c + natToF (c * j) = x + natToF (c * (j + 1)) := by
+  rw [add_assoc, show c * (j + 1) = c + c * j by ring, natToF_eq (c + c * j), Nat.cast_add,
+    ← natToF_eq, ← natToF_eq]
+
+/-- **The sponge's state after `k` chunks** of eight cells (`_absorb_chunks`): a chunk replaces
+the rate, and the state is permuted. -/
+def absorb : ℕ → List F → List F → List F
+  | 0, st, _ => st
+  | k + 1, st, cs => absorb k ((permute (st.take 8 ++ cs.take 8)).take 16) (cs.drop 8)
+
+/-- Chunks absorbed one by one, as the Poseidon calls say: the state at `s` and the chunk at
+`L` into the state at `c`, that one and the next chunk into the state at `c + 16`, and on. -/
+def Absorbs : ℕ → F → F → F → Prop
+  | 0, _, _, _ => True
+  | k + 1, s, L, c => Pos permute m s L c false none true ∧ Absorbs k c (L + 8) (c + 16)
+
+theorem Absorbs.state : ∀ {k : ℕ} {s L c : F}, Absorbs permute m (k + 1) s L c →
+    cells m (c + natToF (16 * k)) 16
+      = absorb permute (k + 1) (cells m s 16) (cells m L (8 * (k + 1)))
+  | 0, s, L, c, h => by
+    rw [show natToF (16 * 0) = (0 : F) from rfl, add_zero, pos_full permute m h.1, absorb, absorb,
+      cells_add m s 8 8, take_cells_append,
+      List.take_of_length_le (l := cells m L (8 * (0 + 1))) (by rw [length_cells])]
+  | k + 1, s, L, c, h => by
+    have e : c + 16 + natToF (16 * k) = c + natToF (16 * (k + 1)) := add_natToF_mul 16 c k
+    rw [← e, Absorbs.state h.2]
+    conv_rhs => rw [absorb]
+    rw [show 8 * (k + 1 + 1) = 8 + 8 * (k + 1) by ring, cells_add m L 8, take_cells_append,
+      drop_cells_append, cells_add m s 8 8, take_cells_append, ← pos_full permute m h.1]
+    rfl
+
+/-- **Chunks read from the transcript and absorbed** (`fs_receive_chunks`): `tp` is where the
+state at `fs` says the transcript is read from; the state at `new` is the sponge's after the
+`k` chunks there, and says the transcript is read from after them. -/
+def Received (k : ℕ) (fs new tp : F) : Prop :=
+  tp = cell m (fs + 16) ∧ cells m new 16 = absorb permute k (cells m fs 16) (cells m tp (8 * k))
+    ∧ cell m (new + 16) = tp + natToF (8 * k)
+
+theorem received_of {k : ℕ} {s new tp C : F} (h : Absorbs permute m (k + 1) s tp C)
+    (hn : new = C + natToF (16 * k))
+    (hl : cell m (C + natToF (16 * (k + 1))) = tp + natToF (8 * (k + 1)))
+    (ht : tp = cell m (s + 16)) : Received permute m (k + 1) s new tp := by
+  have e : C + 16 + natToF (16 * k) = C + natToF (16 * (k + 1)) := add_natToF_mul 16 C k
+  refine ⟨ht, by rw [hn]; exact Absorbs.state permute m h, ?_⟩
+  rw [hn, add_right_comm, e, hl]
+
+/-- **A duplex** (`fs_duplex`, `z` the zeros): the chunk `z` replaces the rate, and the state
+is permuted. -/
+def duplex (z st : List F) : List F := (permute (st.take 8 ++ z)).take 16
+
+/-- **The rates of `k` states**, a duplex between two (`fs_sample_chunks`). -/
+def rates (z : List F) : ℕ → List F → List F
+  | 0, _ => []
+  | k + 1, st => st.drop 8 ++ rates z k (duplex permute z st)
+
+/-- Rates sampled one by one, as the Poseidon calls and the copies say: the state at `s` is
+permuted with the zeros at `8` into the state at `c`, whose rate is copied at `S`; that one
+into the state at `c + 16`, its rate at `S + 8`; and on. -/
+def Samples : ℕ → F → F → F → Prop
+  | 0, _, _, _ => True
+  | k + 1, s, S, c => Pos permute m s 8 c false none true ∧ cells m S 8 = cells m (c + 8) 8
+      ∧ Samples k c (S + 8) (c + 16)
+
+theorem pos_duplex {s c : F} (h : Pos permute m s 8 c false none true) :
+    cells m c 16 = duplex permute (cells m 8 8) (cells m s 16) := by
+  rw [pos_full permute m h, duplex, cells_add m s 8 8, take_cells_append]
+
+theorem drop_cells (a : F) : (cells m a 16).drop 8 = cells m (a + 8) 8 := by
+  rw [cells_add m a 8 8, drop_cells_append]
+  rfl
+
+theorem Samples.rates : ∀ {k : ℕ} {s S c : F}, Samples permute m k s S c →
+    cells m S (8 * k)
+      = Guest.rates permute (cells m 8 8) k (duplex permute (cells m 8 8) (cells m s 16))
+  | 0, _, _, _, _ => rfl
+  | k + 1, s, S, c, h => by
+    rw [show 8 * (k + 1) = 8 + 8 * k by ring, cells_add m S 8, h.2.1, Guest.rates,
+      ← pos_duplex permute m h.1, drop_cells]
+    exact congrArg _ (Samples.rates h.2.2)
+
+theorem Samples.state : ∀ {k : ℕ} {s S c : F}, Samples permute m (k + 1) s S c →
+    cells m (c + natToF (16 * k)) 16 = (duplex permute (cells m 8 8))^[k + 1] (cells m s 16)
+  | 0, s, S, c, h => by
+    rw [show natToF (16 * 0) = (0 : F) from rfl, add_zero, pos_duplex permute m h.1]
+    rfl
+  | k + 1, s, S, c, h => by
+    have e : c + 16 + natToF (16 * k) = c + natToF (16 * (k + 1)) := add_natToF_mul 16 c k
+    rw [← e, Samples.state h.2.2, pos_duplex permute m h.1, ← Function.iterate_succ_apply]
+
+/-- **Rates sampled** (`fs_sample_chunks`): the `k` chunks at `S` are the rates of the state at
+`fs` and of the `k - 1` after it, a duplex between two; the state at `new` is the last of them,
+and reads the transcript where the first does. -/
+def Sampled (k : ℕ) (fs new S : F) : Prop :=
+  cells m S (8 * k) = rates permute (cells m 8 8) k (cells m fs 16)
+    ∧ cells m new 16 = (duplex permute (cells m 8 8))^[k - 1] (cells m fs 16)
+    ∧ cell m (new + 16) = cell m (fs + 16)
+
+theorem sampled_zero {fs new S : F} (h : new = fs) : Sampled permute m 0 fs new S := by
+  subst h
+  exact ⟨rfl, rfl, rfl⟩
+
+theorem sampled_one {fs new S : F} (h : new = fs) (hS : S = fs + 8) :
+    Sampled permute m 1 fs new S := by
+  subst h hS
+  exact ⟨by rw [rates, rates, List.append_nil, drop_cells], rfl, rfl⟩
+
+theorem sampled_of {k : ℕ} {fs new S C : F} (h0 : cells m S 8 = cells m (fs + 8) 8)
+    (h : Samples permute m (k + 1) fs (S + 8) C) (hn : new = C + natToF (16 * k))
+    (hl : cell m (C + natToF (16 * (k + 1))) = cell m (fs + 16)) :
+    Sampled permute m (k + 2) fs new S := by
+  have e : C + 16 + natToF (16 * k) = C + natToF (16 * (k + 1)) := add_natToF_mul 16 C k
+  refine ⟨?_, by rw [hn]; exact Samples.state permute m h, ?_⟩
+  · rw [show 8 * (k + 2) = 8 + 8 * (k + 1) by ring, cells_add m S 8, h0, rates, drop_cells]
+    exact congrArg _ (Samples.rates permute m h)
+  · rw [hn, add_right_comm, e, hl]
+
+/-- **Proof of work** (`fs_grinding`): with no bits asked, the state is as it was. If not, a
+chunk is read from the transcript and absorbed, into the state at `mid`; the first element of
+its rate has `b` low bits zero; and the state at `new` is the duplex of that one, reading the
+transcript where it does. -/
+def Ground (b : ℕ) (fs new : F) : Prop :=
+  (b = 0 → new = fs) ∧ (b ≠ 0 → ∃ mid, Received permute m 1 fs mid (cell m (fs + 16))
+    ∧ (cell m (mid + 8)).val % 2 ^ b = 0
+    ∧ cells m new 16 = duplex permute (cells m 8 8) (cells m mid 16)
+    ∧ cell m (new + 16) = cell m (mid + 16))
+
 /-! ## A call -/
 
 /-- **The function at `pc` returns to its caller, in a run**: wherever the run is at its first
@@ -377,10 +506,15 @@ open Lean Elab Tactic Meta
 meta instance : Inhabited RCases.RCasesPatt := ⟨.clear .missing⟩
 
 /-- The pattern for one instruction's facts: those that only say a cell is in the memory are
-cleared, the others named. -/
-meta partial def factPat (base : String) (ty : Expr) : StateM Nat RCases.RCasesPatt := do
+cleared, the others named. With `mem`, that the address an instruction reads through is in the
+memory is kept (the guest's range checks are made of it), with `m` after the name. -/
+meta partial def factPat (mem : Bool) (base : String) (ty : Expr) :
+    StateM Nat RCases.RCasesPatt := do
   if let some (a, b) := ty.and? then
-    return .tuple .missing [← factPat base a, ← factPat base b]
+    return .tuple .missing [← factPat mem base a, ← factPat mem base b]
+  else if mem && ty.isAppOfArity ``In 2 && !ty.appArg!.isFVar
+      && !(ty.appArg!.isAppOfArity ``HAdd.hAdd 6 && (ty.appArg!.getArg! 4).isFVar) then
+    return .one .missing (Name.mkSimple s!"{base}m")
   else if [``In, ``InN, ``In5, ``extOk].any ty.getAppFn.isConstOf then
     return .clear .missing
   else
@@ -388,18 +522,30 @@ meta partial def factPat (base : String) (ty : Expr) : StateM Nat RCases.RCasesP
     set (i + 1)
     return .one .missing (Name.mkSimple (if i = 0 then base else s!"{base}_{i}"))
 
-meta partial def semPat (h : Name) (ty : Expr) (i : Nat) : RCases.RCasesPatt :=
+meta partial def semPat (mem : Bool) (h : Name) (base : String) (ty : Expr) (i : Nat) :
+    RCases.RCasesPatt :=
   if let some (a, b) := ty.and? then
-    let (pa, k) := (factPat s!"e{i}" a).run 0
-    .tuple .missing [pa, semPat h b (if k = 0 then i else i + 1)]
+    let (pa, k) := (factPat mem s!"{base}{i}" a).run 0
+    .tuple .missing [pa, semPat mem h base b (if k = 0 then i else i + 1)]
   else
     .one .missing h
 
 /-- Takes what `sem_simp` left in `h` apart: the `i`-th instruction's equation is `ei` (an
-instruction that leaves none is not counted), what says a cell is in the memory is cleared,
-and `h` is what follows the last. -/
-elab "sem_split " h:ident : tactic => withMainContext do
+instruction that leaves none is not counted), or `xi` after `with x`; what says a cell is in
+the memory is cleared, and `h` is what follows the last. With `sem_split_mem`, that the address
+the `i`-th instruction reads through is in the memory is kept, as `xim`. -/
+elab "sem_split " h:ident " with " x:ident : tactic => withMainContext do
   let ty ← instantiateMVars (← inferType (← getLocalDeclFromUserName h.getId).toExpr)
-  replaceMainGoal (← RCases.rcases #[(none, h)] (semPat h.getId ty 0) (← getMainGoal))
+  replaceMainGoal (← RCases.rcases #[(none, h)]
+    (semPat false h.getId x.getId.eraseMacroScopes.toString ty 0) (← getMainGoal))
+
+@[inherit_doc tacticSem_split_With_]
+elab "sem_split_mem " h:ident " with " x:ident : tactic => withMainContext do
+  let ty ← instantiateMVars (← inferType (← getLocalDeclFromUserName h.getId).toExpr)
+  replaceMainGoal (← RCases.rcases #[(none, h)]
+    (semPat true h.getId x.getId.eraseMacroScopes.toString ty 0) (← getMainGoal))
+
+/-- `sem_split h with e`. -/
+macro "sem_split " h:ident : tactic => `(tactic| sem_split $h with $(mkIdent `e))
 
 end ZkLeanVM.Guest
