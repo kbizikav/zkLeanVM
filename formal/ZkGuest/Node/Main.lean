@@ -17,9 +17,8 @@ one, into its region, and states what both lifts state (`node_spec`). This is wh
 
 Of the functions `main` calls, those that are straight lines are read too
 (`info_address_spec`, `claim_of_half0_spec`, `claim_of_half1_spec`, `lifted_statement_spec`). Of
-the three others
-(`recursion` and the two reductions) only that they return to their caller is used, and it is a
-hypothesis (`Guest.Returns`): it is not proved here.
+the three others (`recursion` and the two reductions) only that they return to their caller is
+used, and it is a hypothesis (`Guest.Returns`): it is not proved here.
 
 The capacities are the ones this node was compiled with.
 -/
@@ -127,7 +126,7 @@ theorem seg1 (h8 : ef m 8 = 0) (h32 : ef m 32 = 1) {n d : ℕ} {fp : F}
       ∧ cell m (fp + 15) = fp + 16 ∧ cell m (fp + 18) = fp + 19
       ∧ cell m (fp + 11) = fp + 22 ∧ cell m (fp + 160) = fp + 161
       ∧ (cell m (fp + 140) = 0 → cell m (fp + 141) = 0 →
-        cells m (fp + 161) 8 = hashLeaf permute (leafAt m (fp + 22)))
+        cells m (fp + 161) 8 = hashLeaf permute (infoAt m (fp + 22)))
       ∧ cell m (cell m (fp + 324)) = 45352 ∧ cell m (cell m (fp + 324) + 1) = fp
       ∧ cell m (cell m (fp + 324) + 2) = fp + 22 := by
   have s := sem_of_after' permute program m size_le h 63
@@ -158,7 +157,7 @@ theorem seg1 (h8 : ef m 8 = 0) (h32 : ef m 32 = 1) {n d : ℕ} {fp : F}
     e55 e57
   rw [e20] at e58 e61
   refine ⟨s, e7', e9, hcap, e18, e19, e58, e27, fun h118 h119 => hcopy.trans ?_, e59, e60, e61⟩
-  simpa only [guest_code] using hashLeaf_leafAt permute m hhead
+  simpa only [guest_code, hashLeaf, leafHead] using hashInfo_infoAt permute m hhead
     (by simpa only [guest_code] using h118) (by simpa only [guest_code] using h119) hiv hpos hl
 
 set_option maxRecDepth 8192 in
@@ -168,7 +167,7 @@ theorem seg3 (h8 : ef m 8 = 0) (h32 : ef m 32 = 1) {n d : ℕ} {fp : F}
       ∧ cell m (fp + 16) = cell m (cell m (fp + 326) + 4)
       ∧ cell m (fp + 12) = fp + 329 ∧ cell m (fp + 467) = fp + 468
       ∧ (cell m (fp + 447) = 0 → cell m (fp + 448) = 0 →
-        cells m (fp + 468) 8 = hashLeaf permute (leafAt m (fp + 329)))
+        cells m (fp + 468) 8 = hashLeaf permute (infoAt m (fp + 329)))
       ∧ cell m (cell m (fp + 631)) = 45405 ∧ cell m (cell m (fp + 631) + 1) = fp
       ∧ cell m (cell m (fp + 631) + 2) = fp + 329 := by
   have s := sem_of_after' permute program m size_le h 45
@@ -192,7 +191,7 @@ theorem seg3 (h8 : ef m 8 = 0) (h32 : ef m 32 = 1) {n d : ℕ} {fp : F}
     e37 e39
   rw [e2] at e40 e43
   refine ⟨s, e1.trans e0.symm, e40, e9, fun h118 h119 => hcopy.trans ?_, e41, e42, e43⟩
-  simpa only [guest_code] using hashLeaf_leafAt permute m hhead
+  simpa only [guest_code, hashLeaf, leafHead] using hashInfo_infoAt permute m hhead
     (by simpa only [guest_code] using h118) (by simpa only [guest_code] using h119) hiv hpos hl
 
 theorem seg2 {n d : ℕ} {fp : F} (h : After permute program m n d ⟨45352, fp⟩) :
@@ -274,13 +273,7 @@ theorem node_spec (hrec : Returns permute program 40198) (hred : Returns permute
       ∧ Reduced permute e [c 0, c 1] (nodeLift e)
       ∧ Reduced permute e [halfClaim 0 (l 0).claim, halfClaim 1 (l 1).claim] (nodePair e) := by
   obtain ⟨⟨d0, s⟩, h4096, h8, h32⟩ := start permute h
-  have hst : cells e.memory 0 8 = st := by
-    obtain ⟨-, hlen, hpub, -⟩ := h
-    refine List.ext_getElem (by rw [length_cells, hlen]; rfl) fun i h1 h2 => ?_
-    rw [← hpub i h2]
-    simp only [cells, List.getElem_map, List.getElem_range, cell, zero_add]
-    rw [length_cells] at h1
-    exact congrArg _ (Nat.mod_eq_of_lt (by unfold P; omega))
+  have hst := cells_publicInput permute _ h
   -- the first lift
   obtain ⟨s, h7, h10, hcap, h15, h18, h11, h160, hh0, a0, a1, a2⟩ :=
     seg1 permute e.memory h8 h32 h4096 s
@@ -314,7 +307,7 @@ theorem node_spec (hrec : Returns permute program 40198) (hred : Returns permute
   have hroot := seg8 permute e.memory h32 s
   rw [t2, h11] at hl0
   rw [t3, h12] at hl1
-  refine ⟨![leafAt e.memory (e.fp + 22), leafAt e.memory (e.fp + 329)],
+  refine ⟨![infoAt e.memory (e.fp + 22), infoAt e.memory (e.fp + 329)],
     ![claimAt e.memory (cell e.memory (cell e.memory (e.fp + 326) + 4)) 21,
       claimAt e.memory (cell e.memory (cell e.memory (e.fp + 633) + 4)) 21], ?_, ?_, ?_⟩
   · rw [Fin.forall_fin_two]
@@ -336,7 +329,7 @@ theorem node_spec (hrec : Returns permute program 40198) (hred : Returns permute
       rfl
   · refine Or.inr ⟨_, _, s6, ?_, ?_⟩
     · simp only [q2, q3, h18, guest_code, List.range_succ, List.range_zero, List.nil_append,
-        List.cons_append, List.map_cons, List.map_nil, h19, h20, hp0, hp1, hk0, hk1, leafAt,
+        List.cons_append, List.map_cons, List.map_nil, h19, h20, hp0, hp1, hk0, hk1, infoAt,
         Matrix.cons_val_zero, Matrix.cons_val_one]
     · simp only [q4, h7, guest_code]
       rfl

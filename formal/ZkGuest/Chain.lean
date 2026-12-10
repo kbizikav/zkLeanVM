@@ -12,13 +12,13 @@ public import ZkLeanVM.Guest.Chunks
 The chain's hypotheses (`Chain.Programs.Spec`) speak of the proofs an execution read
 (`Verified`) and of the claims it reduced (`Reduced`). Here they are said of a run: it called
 the function that reads a proof, or the one that reduces claims, with these in its memory
-(`VerifiedAt`, `ReducedAt`); the claims are cells (`claimAt`), and so is what a lift hashes into
-its public input (`leafAt`, `hashLeaf`).
+(`VerifiedAt`, `ReducedAt`); the claims are cells (`claimAt`), and so is what a step or its
+lift hashes into its public input (`infoAt`, `hashStep`, `hashLeaf`).
 
 What the called functions do is not said here: with these, `Chain.Programs.Ideal` asks it.
 
-The programs are of `2^17` instructions: a claim of one is at a point of 21, and a lift's info is
-136 cells.
+The programs are of `2^17` instructions: a claim of one is at a point of 21, and an info is 136
+cells.
 -/
 
 namespace ZkGuest
@@ -61,7 +61,7 @@ theorem claimAt_half {H L : F} {k : ℕ} (i : Fin 2) (h0 : ef m H = if i = 0 the
   congr 2
   exact List.map_congr_left fun j hj => h j (List.mem_range.mp hj).le
 
-/-! ## A lift's info -/
+/-! ## A step's info, and its lift's -/
 
 /-- A domain and its kind, then six zeros (`set_to_6_zeros`): the head of an info. -/
 theorem cells_header {a x y : F} (h0 : cell m a = x) (h1 : cell m (a + 1) = y)
@@ -70,45 +70,67 @@ theorem cells_header {a x y : F} (h0 : cell m a = x) (h1 : cell m (a + 1) = y)
   simp only [ef, EF.mk.injEq, guest_code] at z
   rw [cells_eight, h0, h1, h7, z.1, z.2.1, z.2.2.1, z.2.2.2.1, z.2.2.2.2]
 
-/-- **What a lift hashes into its public input** (`lifted_info`): its domain, the claim it
-passes on, the capacity it read its chain under, and what it states. -/
-def leafCells (info : StepInfo BClaim) : List F :=
-  [1279677489, 1, 0, 0, 0, 0, 0, 0] ++ flatClaim info.claim ++ info.cap ++ info.statement
+/-- **What a step, or its lift, hashes into its public input**: a head with its domain, the
+claim it passes on, the capacity it read its proofs under, and what it states. -/
+def infoCells (head : List F) (info : StepInfo BClaim) : List F :=
+  head ++ flatClaim info.claim ++ info.cap ++ info.statement
+
+/-- The hash of an info: a public input. -/
+def hashInfo (head : List F) (info : StepInfo BClaim) : List F :=
+  sliceHash permute 16 [136, 0, 0, 0, 0, 0, 0, 0] (infoCells head info)
+
+/-- A step's head (`"PCD1"`). -/
+def stepHead : List F := [1346585649, 0, 0, 0, 0, 0, 0, 0]
+
+/-- A lift's head (`"LFT1"`). -/
+def leafHead : List F := [1279677489, 1, 0, 0, 0, 0, 0, 0]
+
+/-- **A step's public input.** -/
+def hashStep (info : StepInfo BClaim) : List F := hashInfo permute stepHead info
 
 /-- **A lift's public input.** -/
-def hashLeaf (info : StepInfo BClaim) : List F :=
-  sliceHash permute 16 [136, 0, 0, 0, 0, 0, 0, 0] (leafCells info)
+def hashLeaf (info : StepInfo BClaim) : List F := hashInfo permute leafHead info
 
-/-- The lift's info at `L`. -/
-def leafAt (L : F) : StepInfo BClaim :=
+/-- The info at `L`. -/
+def infoAt (L : F) : StepInfo BClaim :=
   ⟨claimAt m (L + 8) 21, cells m (L + 120) 8, cells m (L + 128) 8⟩
 
-theorem leafCells_leafAt {L : F} (h0 : cells m L 8 = [1279677489, 1, 0, 0, 0, 0, 0, 0])
+theorem infoCells_infoAt {L : F} {head : List F} (h0 : cells m L 8 = head)
     (h118 : cell m (L + 118) = 0) (h119 : cell m (L + 119) = 0) :
-    leafCells (leafAt m L) = cells m L 136 := by
+    infoCells head (infoAt m L) = cells m L 136 := by
   have h2 : cells m (L + 118) 2 = [0, 0] := by
     simp only [cells, List.range_succ, List.range_zero, List.nil_append, List.cons_append,
       List.map_cons, List.map_nil, guest_code, h118, h119]
-  rw [leafCells, leafAt, flatClaim_claimAt, ← h0,
+  rw [infoCells, infoAt, flatClaim_claimAt, ← h0,
     show (136 : ℕ) = 8 + (110 + (2 + (8 + 8))) from rfl, cells_add, cells_add, cells_add,
     cells_add]
   simp only [guest_code, h2, List.append_assoc]
   rfl
 
-/-- The hash of the lift's info at `L`, from the Poseidon calls a guest makes for it. -/
-theorem hashLeaf_leafAt {L s o : F} (h0 : cells m L 8 = [1279677489, 1, 0, 0, 0, 0, 0, 0])
+/-- The hash of the info at `L`, from the Poseidon calls a guest makes for it. -/
+theorem hashInfo_infoAt {L s o : F} {head : List F} (h0 : cells m L 8 = head)
     (h118 : cell m (L + 118) = 0) (h119 : cell m (L + 119) = 0)
     (hiv : cells m s 8 = [136, 0, 0, 0, 0, 0, 0, 0])
     (hpos : ∀ j < 16, Pos permute m (s + natToF (8 * j)) (L + natToF (8 * j))
       (s + natToF (8 * (j + 1))) true none true)
     (hl : Pos permute m (s + natToF (8 * 16)) (L + natToF (8 * 16)) o false none true) :
-    cells m (o + 8) 8 = hashLeaf permute (leafAt m L) := by
-  rw [hashLeaf, leafCells_leafAt m h0 h118 h119, ← hiv]
+    cells m (o + 8) 8 = hashInfo permute head (infoAt m L) := by
+  rw [hashInfo, infoCells_infoAt m h0 h118 h119, ← hiv]
   exact (sliceHash_pos permute m 16 s L o hpos hl).symm
 
 /-! ## A call -/
 
 variable (program : Program)
+
+/-- A valid execution's public input is its memory's first cells. -/
+theorem cells_publicInput {x : List F} {e : Execution} (h : e.Valid permute program x) :
+    cells e.memory 0 8 = x := by
+  obtain ⟨-, hlen, hpub, -⟩ := h
+  refine List.ext_getElem (by rw [length_cells, hlen]; rfl) fun i h1 h2 => ?_
+  rw [← hpub i h2]
+  simp only [cells, List.getElem_map, List.getElem_range, cell, zero_add]
+  rw [length_cells] at h1
+  exact congrArg _ (Nat.mod_eq_of_lt (by unfold P; omega))
 
 /-- **A proof was read**: the run called the function at `pc` (`recursion`) with a public input
 `x` and a capacity `cap`, and it left the claim `c`. -/
