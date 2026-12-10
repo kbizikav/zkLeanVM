@@ -31,6 +31,7 @@ import ZkLeanVM.Chain.Claims
 import ZkLeanVM.Chain.Tree
 import ZkLeanVM.Chain.Node
 import ZkLeanVM.Chain.Commit
+import ZkLeanVM.Chain.Tables
 
 /-!
 # The axioms the theorems depend on
@@ -716,3 +717,13 @@ info: 'ZkLeanVM.Chain.terminal_chain_sound' depends on axioms: [propext, Classic
 info: 'ZkLeanVM.Chain.terminal_chain_committed' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs in #print axioms ZkLeanVM.Chain.terminal_chain_committed
+
+/--
+info: 'ZkLeanVM.Chain.half_true' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkLeanVM.Chain.half_true
+
+/--
+info: 'ZkLeanVM.Chain.terminal_chain_tables' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkLeanVM.Chain.terminal_chain_tables
