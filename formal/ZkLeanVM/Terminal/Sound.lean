@@ -523,7 +523,7 @@ theorem terminal_valid {whirConfig : (logInvRate numVariables : Nat) → Option 
   obtain ⟨⟨u, s'⟩, rfl⟩ := Option.isSome_iff_exists.mp hpure.symm
   have h : Ret (verifyTerminalM hash whirConfig profile bytecodeLog publicInput region fixed)
       (KState.start capacity proof) u s' := hr
-  unfold verifyTerminalM at h
+  unfold verifyTerminalM terminalBody at h
   simp only [ret_bind, ret_need] at h
   obtain ⟨_, _, ⟨-, rfl⟩, _, _, ⟨hvalid, rfl⟩, _, _, ⟨hpub, rfl⟩, _, _, -, _, _, -, _, _, -, _, _, -,
     _, _, -, dims, s1, hdims, _, _, ⟨-, rfl⟩, _, _, ⟨hlm, rfl⟩, _, _, ⟨hlb, rfl⟩, _, _,

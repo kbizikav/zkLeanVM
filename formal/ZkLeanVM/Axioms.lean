@@ -21,6 +21,8 @@ import ZkLeanVM.Guest.Tiny.Sound
 import ZkLeanVM.Terminal.Sound
 import ZkLeanVM.Terminal.Batch
 import ZkLeanVM.Terminal.Experiment
+import ZkLeanVM.Terminal.Reify
+import ZkLeanVM.Terminal.Draws
 
 /-!
 # The axioms the theorems depend on
@@ -596,3 +598,18 @@ info: 'ZkLeanVM.Terminal.terminal_valid_for' depends on axioms: [propext, Classi
 
 /-- info: 'ZkLeanVM.Terminal.ks_of_kfamily' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms ZkLeanVM.Terminal.ks_of_kfamily
+
+/-- info: 'ZkLeanVM.Terminal.kdoomed_iff_mean' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkLeanVM.Terminal.kdoomed_iff_mean
+
+/-- info: 'ZkLeanVM.Terminal.KReified.terminalBody' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkLeanVM.Terminal.KReified.terminalBody
+
+/-- info: 'ZkLeanVM.Terminal.mE_drawEFsP_le' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkLeanVM.Terminal.mE_drawEFsP_le
+
+/-- info: 'ZkLeanVM.Terminal.mE_drawIndicesP_le' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkLeanVM.Terminal.mE_drawIndicesP_le
+
+/-- info: 'ZkLeanVM.Terminal.mE_checkPowP' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkLeanVM.Terminal.mE_checkPowP

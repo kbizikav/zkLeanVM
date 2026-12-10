@@ -296,18 +296,11 @@ def groupedStatements (nVars logMemory bytecodeLog fixedOffset : Nat) (sections 
 section
 variable {m : Type → Type} [Monad m] (hash : List UInt8 → m (List UInt8))
 
-/-- The verification, as a computation that fails on a rejection. -/
-def verifyTerminalM (whirConfig : (logInvRate numVariables : Nat) → Option WhirConfig)
+/-- The verification from the proof's first element on: what the transcript absorbed before is
+the statement's. -/
+def terminalBody (whirConfig : (logInvRate numVariables : Nat) → Option WhirConfig)
     (profile : Profile) (bytecodeLog : Nat) (publicInput : List F) (region : Region)
     (fixed : Fixed) : KM m Unit := do
-  need (profile.valid && !profile.zkWhir && profile.securityBits ≤ 120)
-  need (fixed.valid && region.valid && fixed.bound region.values)
-  need (publicInput.length == 8)
-  absorb modeObservation
-  absorb publicInput
-  absorb region.header
-  absorb region.values
-  absorb (statementObservation fixed.statements)
   let dims ← readBase (2 + tables.length)
   let logInvRate := (dims.getD 0 0).val
   let logMemory := (dims.getD 1 0).val
@@ -370,6 +363,20 @@ def verifyTerminalM (whirConfig : (logInvRate numVariables : Nat) → Option Whi
     (groupedStatements nVars logMemory bytecodeLog fixedOffset sections claims scPoint beta
       withHeights initial fixed.statements)
   consumed
+
+/-- The verification, as a computation that fails on a rejection. -/
+def verifyTerminalM (whirConfig : (logInvRate numVariables : Nat) → Option WhirConfig)
+    (profile : Profile) (bytecodeLog : Nat) (publicInput : List F) (region : Region)
+    (fixed : Fixed) : KM m Unit := do
+  need (profile.valid && !profile.zkWhir && profile.securityBits ≤ 120)
+  need (fixed.valid && region.valid && fixed.bound region.values)
+  need (publicInput.length == 8)
+  absorb modeObservation
+  absorb publicInput
+  absorb region.header
+  absorb region.values
+  absorb (statementObservation fixed.statements)
+  terminalBody hash whirConfig profile bytecodeLog publicInput region fixed
 
 /-- Whether `proof` is accepted: the program of `bytecodeLog` (its instructions in the fixed
 commitment), run on `publicInput`, ends with `region` in its memory. -/
