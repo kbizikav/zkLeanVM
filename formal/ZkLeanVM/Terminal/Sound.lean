@@ -1,6 +1,7 @@
 module
 
 public import ZkLeanVM.Terminal.Statements
+public import ZkLeanVM.Terminal.Run
 public import ZkLeanVM.Sound
 
 @[expose] public section
@@ -463,5 +464,127 @@ theorem terminal_valid_for {program : Program} (hwf : program.WellFormed)
   · show ((blockAt P logMemory 0).getD (region.start + i) 0).c0 = _
     rw [blockAt_getD, ite_eq_left (by omega), Nat.zero_mul, Nat.zero_add, hcell i hi]
     rfl
+
+/-! ## The verifier -/
+
+section
+variable {m : Type → Type} [Monad m] [MonadSupport m] (hash : List UInt8 → m (List UInt8))
+
+set_option maxHeartbeats 4000000 in
+/-- **An accepted terminal proof, polynomials the opening binds, and no bad challenge: a valid
+execution with the region in its memory.** If the terminal verifier accepts, then the opening's
+verifier returned on three groups of statements (`groupedStatements`), on the roots the proof
+gives for the execution and the helpers and on the fixed one; and of any three polynomials of
+which these statements hold, the execution's over the base field, and any well-formed program
+of `2^bytecodeLog` instructions that the fixed polynomial holds at its offset, no challenge
+being bad (`GoodT`), the program has a valid execution on the public input whose memory holds
+the region's values. The hash is any function. -/
+theorem terminal_valid {whirConfig : (logInvRate numVariables : Nat) → Option WhirConfig}
+    {profile : Profile} {capacity : List F} {bytecodeLog : ℕ} {publicInput : List F}
+    {region : Region} {fixed : Fixed} {proof : Proof}
+    (h : MonadSupport.mayReturn (verifyTerminal hash whirConfig profile capacity bytecodeLog
+      publicInput region fixed proof) true) :
+    ∃ (nVars logMemory he hx hp fixedOffset : ℕ) (gamma alpha weight : EF)
+      (beta eqPoint publicPoint regionPoint : List EF) (claims : List (List EF))
+      (rounds : List (List EF × EF)) (cfg : WhirConfig) (primary helper : List F)
+      (s₁ s₂ : KState),
+      fixedProgramOffset nVars bytecodeLog fixed.programPrefix = some fixedOffset
+      ∧ Ret (verifyWhirMany hash cfg batchingPowBits [primary, fixed.root, helper]
+        (groupedStatements nVars logMemory bytecodeLog fixedOffset
+          (layout logMemory bytecodeLog (wh3 he hx hp)).1 claims (rounds.map (·.2)) beta
+          (wh3 he hx hp) (initialStatements nVars publicInput region publicPoint regionPoint)
+          fixed.statements)) s₁ () s₂
+      ∧ ∀ P Q H : List EF, (∀ i, IsBase (P.getD i 0)) →
+        (∀ st ∈ (groupedStatements nVars logMemory bytecodeLog fixedOffset
+          (layout logMemory bytecodeLog (wh3 he hx hp)).1 claims (rounds.map (·.2)) beta
+          (wh3 he hx hp) (initialStatements nVars publicInput region publicPoint regionPoint)
+          fixed.statements).getD 0 [], st.Holds P) →
+        (∀ st ∈ (groupedStatements nVars logMemory bytecodeLog fixedOffset
+          (layout logMemory bytecodeLog (wh3 he hx hp)).1 claims (rounds.map (·.2)) beta
+          (wh3 he hx hp) (initialStatements nVars publicInput region publicPoint regionPoint)
+          fixed.statements).getD 1 [], st.Holds Q) →
+        (∀ st ∈ (groupedStatements nVars logMemory bytecodeLog fixedOffset
+          (layout logMemory bytecodeLog (wh3 he hx hp)).1 claims (rounds.map (·.2)) beta
+          (wh3 he hx hp) (initialStatements nVars publicInput region publicPoint regionPoint)
+          fixed.statements).getD 2 [], st.Holds H) →
+        ∀ program : Program, program.WellFormed → program.code.size = 2 ^ bytecodeLog →
+          blockAt Q (bytecodeLog + 4) (fixedOffset >>> (bytecodeLog + 4))
+            = program.bytecode.map EF.ofBase →
+          GoodT P Q H gamma alpha weight beta eqPoint logMemory bytecodeLog fixedOffset
+            program.bytecode (wh3 he hx hp) (layout logMemory bytecodeLog (wh3 he hx hp)).1
+            rounds publicPoint regionPoint publicInput region →
+          ∃ e : Execution, e.Valid Poseidon.permute program publicInput
+            ∧ ∀ i, (hi : i < region.values.length) →
+              e.memory.cell (region.start + i) = region.values[i] := by
+  unfold verifyTerminal at h
+  rw [MonadSupport.mayReturn_bind] at h
+  obtain ⟨r, hr, hpure⟩ := h
+  rw [MonadSupport.mayReturn_pure] at hpure
+  obtain ⟨⟨u, s'⟩, rfl⟩ := Option.isSome_iff_exists.mp hpure.symm
+  have h : Ret (verifyTerminalM hash whirConfig profile bytecodeLog publicInput region fixed)
+      (KState.start capacity proof) u s' := hr
+  unfold verifyTerminalM at h
+  simp only [ret_bind, ret_need] at h
+  obtain ⟨_, _, ⟨-, rfl⟩, _, _, ⟨hvalid, rfl⟩, _, _, ⟨hpub, rfl⟩, _, _, -, _, _, -, _, _, -, _, _, -,
+    _, _, -, dims, s1, hdims, _, _, ⟨-, rfl⟩, _, _, ⟨hlm, rfl⟩, _, _, ⟨hlb, rfl⟩, _, _,
+    ⟨hmax, rfl⟩, _, _, ⟨hheights, rfl⟩, _, _, ⟨hfit, rfl⟩, _, _, ⟨-, rfl⟩, hrest⟩ := h
+  have hdl := ret_readBase hdims
+  obtain ⟨d0, d1, he, hx, hp, rfl⟩ : ∃ a b c d e, dims = [a, b, c, d, e] := by
+    match dims, hdl with
+    | [a, b, c, d, e], _ => exact ⟨a, b, c, d, e, rfl⟩
+  split at hrest
+  · next cfg hcfg =>
+    simp only [ret_bind, ret_need] at hrest
+    obtain ⟨_, _, ⟨-, rfl⟩, _, _, ⟨-, rfl⟩, _, _, ⟨-, rfl⟩, primary, s2, -, _, _, ⟨-, rfl⟩,
+      fixedRoot, s3, -, _, _, ⟨hroot, rfl⟩, gamma, s4, -, _, s5, -, beta, s6, hbeta, hrest⟩ := hrest
+    split at hrest
+    · next fixedOffset hoffset =>
+      simp only [ret_bind, ret_need] at hrest
+      obtain ⟨_, _, ⟨-, rfl⟩, helper, s7, -, _, s8, -, eqPoint, s9, heq, alpha, s10, -, weight, s11,
+        -, ⟨scPoint, scValue⟩, s12, hsc, claims, s13, hclaims, _, _, ⟨hfinal, rfl⟩, publicPoint,
+        s14, hpp, regionPoint, s15, hrp, _, s16, hopen, -⟩ := hrest
+      have hroot' := eq_of_beq hroot
+      subst hroot'
+      obtain ⟨rounds, hrounds, hclaim, rfl⟩ := ret_sumcheck hash hsc
+      have hb4 := ret_drawEFs hash hbeta
+      have heq' := ret_drawEFs hash heq
+      have hpm := ret_drawEFs hash hpp
+      have hrp' := ret_drawEFs hash hrp
+      have hF := ret_mapM _ (fun (s : Section) (v : List EF) => v.length = s.claimCount)
+        (fun x s b s' hb => ret_readEFs hb) _ hclaims
+      -- the sizes
+      have e1 : executionTable.maxLogHeight = 26 := rfl
+      have e2 : extensionTable.maxLogHeight = 22 := rfl
+      have e3 : poseidonTable.maxLogHeight = 22 := rfl
+      have hh : ((decide (8 ≤ he.val) && decide (he.val ≤ executionTable.maxLogHeight))
+          && ((decide (8 ≤ hx.val) && decide (hx.val ≤ extensionTable.maxLogHeight))
+            && ((decide (8 ≤ hp.val) && decide (hp.val ≤ poseidonTable.maxLogHeight)) && true)))
+          = true := hheights
+      simp only [e1, e2, e3, Bool.and_eq_true, decide_eq_true_eq, and_true] at hh
+      simp only [Bool.and_eq_true, decide_eq_true_eq] at hlm hlb hvalid
+      have hmax' : max (((wh3 he.val hx.val hp.val).map (·.2)).foldl max 0) bytecodeLog ≤ d1.val :=
+        of_decide_eq_true hmax
+      have hoff : 2 ^ (bytecodeLog + 4) ∣ fixedOffset := by
+        unfold fixedProgramOffset at hoffset
+        split at hoffset
+        · exact (Option.some.inj hoffset) ▸ Dvd.intro_left _ rfl
+        · cases hoffset
+      refine ⟨_, d1.val, he.val, hx.val, hp.val, fixedOffset, gamma, alpha, weight, beta, eqPoint,
+        publicPoint, regionPoint, claims, rounds, cfg, primary, helper, s15, s16, hoffset, hopen,
+        fun P Q H hbase hP hQ hH program hwf hsize hprog hgood => ?_⟩
+      exact terminal_valid_for hwf hb4 hlm.1 hlm.2 (by omega) (le_trans (le_max_right _ _) hmax')
+        hh.1.2 hh.2.1.2 hh.2.2.2
+        (fun y hy => le_trans (le_trans (wh3_le_max _ _ _ y hy) (le_max_left _ _)) hmax')
+        hsize hoff hprog (layout_core _ _ _) hF.length_eq.symm
+        (fun x hx' => (List.forall₂_iff_zip.mp hF).2 hx')
+        (fun s hs => by
+          rw [heq']
+          exact (le_foldl_max _ 0).2 _ (List.mem_map_of_mem hs))
+        hclaim hrounds (eq_of_beq hfinal) hpm (eq_of_beq hpub) hvalid.1.2 hrp'
+        (of_decide_eq_true hfit) hbase hP hQ hH hgood
+    · exact absurd hrest (not_ret_failure _ _ _)
+  · exact absurd hrest (not_ret_failure _ _ _)
+
+end
 
 end ZkLeanVM.Terminal

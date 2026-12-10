@@ -40,15 +40,17 @@ section
 
 variable {m : Type → Type} [Monad m] [MonadSupport m] {α β : Type}
 
-/-- `x`, from the state `s`, may return `a` and leave the state `s'`. -/
-def Ret (x : VerifierM m α) (s : State) (a : α) (s' : State) : Prop :=
+/-- `x`, from the state `s`, may return `a` and leave the state `s'`. The state is the plain
+verifier's (`State`) or the terminal one's. -/
+def Ret {σ : Type} (x : StateT σ (OptionT m) α) (s : σ) (a : α) (s' : σ) : Prop :=
   MonadSupport.mayReturn (x.run s).run (some (a, s'))
 
-theorem ret_pure (a b : α) (s s' : State) :
-    Ret (pure a : VerifierM m α) s b s' ↔ b = a ∧ s' = s := by
+theorem ret_pure {σ : Type} (a b : α) (s s' : σ) :
+    Ret (pure a : StateT σ (OptionT m) α) s b s' ↔ b = a ∧ s' = s := by
   simp [Ret, MonadSupport.mayReturn_pure]
 
-theorem ret_bind (x : VerifierM m α) (f : α → VerifierM m β) (s : State) (b : β) (s' : State) :
+theorem ret_bind {σ : Type} (x : StateT σ (OptionT m) α) (f : α → StateT σ (OptionT m) β) (s : σ)
+    (b : β) (s' : σ) :
     Ret (x >>= f) s b s' ↔ ∃ a s₁, Ret x s a s₁ ∧ Ret (f a) s₁ b s' := by
   simp only [Ret, StateT.run_bind, OptionT.run_bind, Option.elimM, MonadSupport.mayReturn_bind]
   constructor
@@ -59,8 +61,8 @@ theorem ret_bind (x : VerifierM m α) (f : α → VerifierM m β) (s : State) (b
   · rintro ⟨a, s₁, hx, hf⟩
     exact ⟨some (a, s₁), hx, hf⟩
 
-theorem not_ret_failure (s : State) (a : α) (s' : State) :
-    ¬ Ret (failure : VerifierM m α) s a s' := by
+theorem not_ret_failure {σ : Type} (s : σ) (a : α) (s' : σ) :
+    ¬ Ret (failure : StateT σ (OptionT m) α) s a s' := by
   simp [Ret, StateT.run_failure, MonadSupport.mayReturn_pure]
 
 theorem ret_require (c : Bool) (s : State) (u : Unit) (s' : State) :
@@ -70,11 +72,12 @@ theorem ret_require (c : Bool) (s : State) (u : Unit) (s' : State) :
   · next h => simp [ret_pure, h]
   · next h => simp [not_ret_failure, h]
 
-theorem ret_get (s a s' : State) : Ret (get : VerifierM m State) s a s' ↔ a = s ∧ s' = s := by
+theorem ret_get {σ : Type} (s a s' : σ) :
+    Ret (get : StateT σ (OptionT m) σ) s a s' ↔ a = s ∧ s' = s := by
   simp [Ret, MonadSupport.mayReturn_pure]
 
-theorem ret_set (t s : State) (u : PUnit) (s' : State) :
-    Ret (set t : VerifierM m PUnit) s u s' ↔ s' = t := by
+theorem ret_set {σ : Type} (t s : σ) (u : PUnit) (s' : σ) :
+    Ret (set t : StateT σ (OptionT m) PUnit) s u s' ↔ s' = t := by
   simp [Ret, MonadSupport.mayReturn_pure]
 
 theorem ret_liftM (x : m α) (s : State) (a : α) (s' : State) :
@@ -100,11 +103,11 @@ inductive IterOn {γ : Type} (Step : γ → β → β → Prop) : List γ → β
 
 /-- A loop whose body always continues, each pass a step of `Step` that keeps the states'
 invariant `I`: the steps along the list, and the invariant. -/
-theorem ret_forIn_list {γ : Type} (f : γ → β → VerifierM m (ForInStep β)) (I : State → Prop)
-    (Step : γ → β → β → Prop)
+theorem ret_forIn_list {σ γ : Type} (f : γ → β → StateT σ (OptionT m) (ForInStep β))
+    (I : σ → Prop) (Step : γ → β → β → Prop)
     (hf : ∀ x r s r' s', I s → Ret (f x r) s r' s' →
       I s' ∧ ∃ r'', r' = ForInStep.yield r'' ∧ Step x r r'') :
-    ∀ (l : List γ) (init : β) (s : State) (b : β) (s' : State), I s →
+    ∀ (l : List γ) (init : β) (s : σ) (b : β) (s' : σ), I s →
       Ret (forIn l init f) s b s' → I s' ∧ IterOn Step l init b
   | [], init, s, b, s', hs, h => by
     rw [List.forIn_nil, ret_pure] at h
