@@ -586,10 +586,10 @@ theorem terminal_sound_of {ε : ℚ} (hε0 : 0 ≤ ε) (hε1 : ε < 1)
     (hε₃ : ((L ^ 3 * 11 : ℕ) : ℚ) / (Fintype.card EF : ℚ) ≤ ε)
     (hε₄ : ((L ^ 3 * (tValues Mf - 1) + (3 + 26) * L ^ 3 : ℕ) : ℚ) / (Fintype.card EF : ℚ) ≤ ε)
     (QV T : ℕ)
-    (hsize : ∀ (b : {b : TInput // b.Small}) (E₁ E : HLog),
+    (good : TInput → HLog → Prop)
+    (hsize : ∀ (b : {b : TInput // b.Small}) (log E₁ E : HLog), ¬ good b.1 log →
       (∀ e ∈ E₁, e.2.length = 32) → HRuns (tVerify whirConfig profile bytecodeLog b) E₁ true E →
       logSize E ≤ logSize E₁ + QV ∧ b.1.proof.transcript.size ≤ 8 * T)
-    (good : TInput → HLog → Prop)
     (hgood : ∀ (b : TInput) (log E : HLog), NoAcc E → (∀ e ∈ log, e ∈ E) →
       TGood whirConfig profile bytecodeLog p Mf b (wordIn log) → good b log)
     (A : HComp {b : TInput // b.Small}) (Q : ℕ) (hQ : A.QueryCostAtMost hashCost Q) :
@@ -634,7 +634,8 @@ theorem terminal_sound {ε : ℚ} (hε0 : 0 ≤ ε) (hε1 : ε < 1)
     (hε₃ : ((L ^ 3 * 11 : ℕ) : ℚ) / (Fintype.card EF : ℚ) ≤ ε)
     (hε₄ : ((L ^ 3 * (tValues Mf - 1) + (3 + 26) * L ^ 3 : ℕ) : ℚ) / (Fintype.card EF : ℚ) ≤ ε)
     (QV T : ℕ)
-    (hsize : ∀ (b : {b : TInput // b.Small}) (E₁ E : HLog),
+    (hsize : ∀ (b : {b : TInput // b.Small}) (log E₁ E : HLog), 
+      ¬ TGood whirConfig profile bytecodeLog p Mf b.1 (wordIn log) →
       (∀ e ∈ E₁, e.2.length = 32) → HRuns (tVerify whirConfig profile bytecodeLog b) E₁ true E →
       logSize E ≤ logSize E₁ + QV ∧ b.1.proof.transcript.size ≤ 8 * T)
     (A : HComp {b : TInput // b.Small}) (Q : ℕ) (hQ : A.QueryCostAtMost hashCost Q) :
@@ -642,8 +643,8 @@ theorem terminal_sound {ε : ℚ} (hε0 : 0 ≤ ε) (hε1 : ε < 1)
         (fun o => o.2.2 = true
           ∧ ¬ TGood whirConfig profile bytecodeLog p Mf o.1.1 (wordIn o.2.1))
       ≤ ((Q + QV : ℕ) : ℚ) * (kfsDelta ε (Q + QV) + T / 256 ^ 30) :=
-  terminal_sound_of hε0 hε1 whirConfig profile bytecodeLog p hL hagr hε₁ hε₂ hε₃ hε₄ QV T hsize
-    (fun b log => TGood whirConfig profile bytecodeLog p Mf b (wordIn log))
+  terminal_sound_of hε0 hε1 whirConfig profile bytecodeLog p hL hagr hε₁ hε₂ hε₃ hε₄ QV T
+    (fun b log => TGood whirConfig profile bytecodeLog p Mf b (wordIn log)) hsize
     (fun _ _ _ _ _ h => h) A Q hQ
 
 /-! ## The fixed polynomial given -/
@@ -700,7 +701,8 @@ commitment the adversary's log opens as the polynomial's, with at most `Mf` valu
 statements, while the polynomial does not give what it should (`TConcl`: the fixed commitment's
 statements hold of it, and each well-formed program it holds where the verifier looks has a
 valid execution on the public input, with the region in its memory), with probability at most
-`N (ε + 4N/256^30 + T/256^30)`. -/
+`N (ε + 4N/256^30 + T/256^30)`. The verifier's cost is asked on the inputs `ok` alone, and the
+bound is of the acceptances of such inputs. -/
 theorem terminal_sound_fixed {ε : ℚ} (hε0 : 0 ≤ ε) (hε1 : ε < 1)
     (whirConfig : (logInvRate numVariables : ℕ) → Option WhirConfig) (profile : Profile)
     (bytecodeLog : ℕ)
@@ -714,32 +716,35 @@ theorem terminal_sound_fixed {ε : ℚ} (hε0 : 0 ≤ ε) (hε1 : ε < 1)
     (hε₃ : ((L ^ 3 * 11 : ℕ) : ℚ) / (Fintype.card EF : ℚ) ≤ ε)
     (hε₄ : ((L ^ 3 * (tValues Mf - 1) + (3 + 26) * L ^ 3 : ℕ) : ℚ) / (Fintype.card EF : ℚ) ≤ ε)
     (QV T : ℕ)
-    (hsize : ∀ (b : {b : TInput // b.Small}) (E₁ E : HLog),
+    (ok : TInput → Prop)
+    (hsize : ∀ (b : {b : TInput // b.Small}) (E₁ E : HLog), ok b.1 →
       (∀ e ∈ E₁, e.2.length = 32) → HRuns (tVerify whirConfig profile bytecodeLog b) E₁ true E →
       logSize E ≤ logSize E₁ + QV ∧ b.1.proof.transcript.size ≤ 8 * T)
     (Q₀ : List EF)
     (A : HComp {b : TInput // b.Small}) (Q : ℕ) (hQ : A.QueryCostAtMost hashCost Q) :
     Pr (hrun (kexperiment A (tVerify whirConfig profile bytecodeLog)))
-        (fun o => o.2.2 = true ∧ (rhsVals o.1.1.fixed.statements).length ≤ Mf
+        (fun o => o.2.2 = true ∧ ok o.1.1 ∧ (rhsVals o.1.1.fixed.statements).length ≤ Mf
           ∧ FixedIn whirConfig profile o.1.1 o.2.1 Q₀
           ∧ ¬ ∃ fo, fixedProgramOffset o.1.1.fixed.numVariables bytecodeLog
               o.1.1.fixed.programPrefix = some fo
             ∧ TConcl o.1.1.publicInput o.1.1.region o.1.1.fixed.statements bytecodeLog fo Q₀)
       ≤ ((Q + QV : ℕ) : ℚ) * (kfsDelta ε (Q + QV) + T / 256 ^ 30) := by
   refine le_trans (pr_mono _ (q := fun o => o.2.2 = true
-      ∧ ¬ ((rhsVals o.1.1.fixed.statements).length ≤ Mf
+      ∧ ¬ (ok o.1.1 → (rhsVals o.1.1.fixed.statements).length ≤ Mf
         → FixedIn whirConfig profile o.1.1 o.2.1 Q₀
         → ∃ fo, fixedProgramOffset o.1.1.fixed.numVariables bytecodeLog
               o.1.1.fixed.programPrefix = some fo
             ∧ TConcl o.1.1.publicInput o.1.1.region o.1.1.fixed.statements bytecodeLog fo Q₀))
-      fun o ho => ⟨ho.1, fun hg => ho.2.2.2 (hg ho.2.1 ho.2.2.1)⟩)
+      fun o ho => ⟨ho.1, fun hg => ho.2.2.2.2 (hg ho.2.1 ho.2.2.1 ho.2.2.2.1)⟩)
     (terminal_sound_of hε0 hε1 whirConfig profile bytecodeLog p hL hagr hε₁ hε₂ hε₃ hε₄ QV T
-      hsize (fun b log => (rhsVals b.fixed.statements).length ≤ Mf
+      (fun b log => ok b → (rhsVals b.fixed.statements).length ≤ Mf
         → FixedIn whirConfig profile b log Q₀
         → ∃ fo, fixedProgramOffset b.fixed.numVariables bytecodeLog b.fixed.programPrefix
               = some fo
             ∧ TConcl b.publicInput b.region b.fixed.statements bytecodeLog fo Q₀)
-      (fun b log E hE hsub hg hMf hfix => ?_) A Q hQ)
+      (fun b log E₁ E hng => hsize b E₁ E (Classical.byContradiction fun hn =>
+        hng fun hk => absurd hk hn))
+      (fun b log E hE hsub hg _ hMf hfix => ?_) A Q hQ)
   rcases hg with hlt | ⟨cfg, fo, hc, hfo, Q', hQ', hcl⟩
   · omega
   · obtain ⟨hl, hu⟩ := hfix cfg hc

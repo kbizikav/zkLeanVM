@@ -176,11 +176,12 @@ theorem terminal_chain_tables {ε : ℚ} (hε0 : 0 ≤ ε) (hε1 : ε < 1)
     (hε₃ : ((L ^ 3 * 11 : ℕ) : ℚ) / (Fintype.card EF : ℚ) ≤ ε)
     (hε₄ : ((L ^ 3 * (tValues 2 - 1) + (3 + 26) * L ^ 3 : ℕ) : ℚ) / (Fintype.card EF : ℚ) ≤ ε)
     (QV T : ℕ)
-    (hsize : ∀ (b : {b : TInput // b.Small}) (E₁ E : HLog),
-      (∀ e ∈ E₁, e.2.length = 32) → HRuns (tVerify whirConfig profile bytecodeLog b) E₁ true E →
-      logSize E ≤ logSize E₁ + QV ∧ b.1.proof.transcript.size ≤ 8 * T)
     {N : ℕ} (hN : bytecodeLog + 6 ≤ N)
     (C : Programs BClaim) (cap : List F) {E : Execution → Prop} {rank : Execution → ℕ}
+    (hsize : ∀ (b : {b : TInput // b.Small}) (E₁ E : HLog),
+      (∃ spark lift, NodeInput N bytecodeLog cap b.1 spark lift) →
+      (∀ e ∈ E₁, e.2.length = 32) → HRuns (tVerify whirConfig profile bytecodeLog b) E₁ true E →
+      logSize E ≤ logSize E₁ + QV ∧ b.1.proof.transcript.size ≤ 8 * T)
     (hS : C.Spec) (hI : C.Ideal E rank)
     (hE : ∀ e st, Execution.Valid Poseidon.permute C.node st e → E e)
     (hwf : C.node.WellFormed) (hcode : C.node.code.size = 2 ^ bytecodeLog)
@@ -210,7 +211,7 @@ theorem terminal_chain_tables {ε : ℚ} (hε0 : 0 ≤ ε) (hε1 : ε < 1)
       ≤ ((Q + QV : ℕ) : ℚ) * (kfsDelta ε (Q + QV) + T / 256 ^ 30) := by
   have hlen := length_fixedTable hp hl hn hN
   refine terminal_chain_committed hε0 hε1 whirConfig profile bytecodeLog p hL hagr hlh hε₁ hε₂ hε₃
-    hε₄ QV T hsize hN hlen C cap hS hI hE hwf hcode ?_ (fun c hc hv => ?_) (fun c hc hv => ?_)
+    hε₄ QV T hN hlen C cap hsize hS hI hE hwf hcode ?_ (fun c hc hv => ?_) (fun c hc hv => ?_)
     hreg hcfg (by rw [hlen, hnv]) _ (fun j _ => baseLeaf_map (fixedTable_base _ _ _ N) _ j) A
     hroot Q hQ
   · exact blockAt_fixedTable_node hp hl hn hN

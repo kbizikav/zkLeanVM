@@ -205,11 +205,12 @@ theorem terminal_chain_sound {ε : ℚ} (hε0 : 0 ≤ ε) (hε1 : ε < 1)
     (hε₃ : ((L ^ 3 * 11 : ℕ) : ℚ) / (Fintype.card EF : ℚ) ≤ ε)
     (hε₄ : ((L ^ 3 * (tValues 2 - 1) + (3 + 26) * L ^ 3 : ℕ) : ℚ) / (Fintype.card EF : ℚ) ≤ ε)
     (QV T : ℕ)
-    (hsize : ∀ (b : {b : TInput // b.Small}) (E₁ E : HLog),
-      (∀ e ∈ E₁, e.2.length = 32) → HRuns (tVerify whirConfig profile bytecodeLog b) E₁ true E →
-      logSize E ≤ logSize E₁ + QV ∧ b.1.proof.transcript.size ≤ 8 * T)
     {N : ℕ} (hN : bytecodeLog + 6 ≤ N) {Q₀ : List EF} (hQ₀ : Q₀.length = 2 ^ N)
     (C : Programs BClaim) (cap : List F) {E : Execution → Prop} {rank : Execution → ℕ}
+    (hsize : ∀ (b : {b : TInput // b.Small}) (E₁ E : HLog),
+      (∃ spark lift, NodeInput N bytecodeLog cap b.1 spark lift) →
+      (∀ e ∈ E₁, e.2.length = 32) → HRuns (tVerify whirConfig profile bytecodeLog b) E₁ true E →
+      logSize E ≤ logSize E₁ + QV ∧ b.1.proof.transcript.size ≤ 8 * T)
     (hS : C.Spec) (hI : C.Ideal E rank)
     (hE : ∀ e st, Execution.Valid Poseidon.permute C.node st e → E e)
     (hwf : C.node.WellFormed) (hcode : C.node.code.size = 2 ^ bytecodeLog)
@@ -232,9 +233,10 @@ theorem terminal_chain_sound {ε : ℚ} (hε0 : 0 ≤ ε) (hε1 : ε < 1)
       ≤ ((Q + QV : ℕ) : ℚ) * (kfsDelta ε (Q + QV) + T / 256 ^ 30) := by
   refine le_trans (pr_mono _ fun o ho => ?_)
     (terminal_sound_fixed hε0 hε1 whirConfig profile bytecodeLog p hL hagr hlh hε₁ hε₂ hε₃ hε₄
-      QV T hsize Q₀ A Q hQ)
+      QV T (fun b => ∃ spark lift, NodeInput N bytecodeLog cap b spark lift) hsize Q₀ A Q hQ)
   obtain ⟨hok, hfix, ⟨spark, lift, hNv, hsl, hll, hst, hpre, hregion⟩, hno⟩ := ho
-  refine ⟨hok, ?_, hfix, fun hg => hno fun i => ?_⟩
+  refine ⟨hok, ⟨spark, lift, hNv, hsl, hll, hst, hpre, hregion⟩, ?_, hfix,
+    fun hg => hno fun i => ?_⟩
   · rw [hst]
     simp [nodeStatements, denseStatement, rhsVals]
   obtain ⟨fo, hfo, hstm, hprog⟩ := hg
