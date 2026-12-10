@@ -17,6 +17,7 @@ import ZkLeanVM.Fs.Size
 import ZkLeanVM.Weights
 import ZkLeanVM.Whir.Open
 import ZkLeanVM.Whir.ZkOpen
+import ZkLeanVM.Guest.Tiny.Sound
 
 /-!
 # The axioms the theorems depend on
@@ -532,3 +533,9 @@ info: 'ZkLeanVM.Whir.zk_opening_sound' depends on axioms: [propext, Classical.ch
 info: 'ZkLeanVM.Whir.knowledge_soundness_params' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs in #print axioms ZkLeanVM.Whir.knowledge_soundness_params
+
+/-- info: 'ZkLeanVM.Guest.sem_of_after' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkLeanVM.Guest.sem_of_after
+
+/-- info: 'ZkLeanVM.Guest.Tiny.sound' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkLeanVM.Guest.Tiny.sound

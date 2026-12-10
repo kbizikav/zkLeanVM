@@ -588,6 +588,33 @@ fn dump_execution_vectors_for_lean() {
     }
 }
 
+/// Writes to `LEAN_PROGRAM_OUT` the program at `LEAN_PROGRAM`: its instructions as `exec.json`'s
+/// `code`, and its labels with their program counters, for `formal/tools/gen_program.py`.
+#[test]
+#[ignore]
+fn dump_program_for_lean() {
+    let (Ok(path), Ok(out)) = (std::env::var("LEAN_PROGRAM"), std::env::var("LEAN_PROGRAM_OUT")) else {
+        return;
+    };
+    let bytecode = compile_program(&ProgramSource::Filepath(path));
+    let labels: Vec<_> = bytecode
+        .code()
+        .iter()
+        .enumerate()
+        .flat_map(|(pc, entry)| {
+            entry.hints.iter().filter_map(move |hint| match hint {
+                Hint::Label { label } => Some(serde_json::json!([label.to_string(), pc])),
+                _ => None,
+            })
+        })
+        .collect();
+    let json = serde_json::json!({
+        "code": bytecode.code().iter().map(|entry| lean_instruction(&entry.instruction)).collect::<Vec<_>>(),
+        "labels": labels,
+    });
+    std::fs::write(out, serde_json::to_string(&json).unwrap()).unwrap();
+}
+
 #[test]
 fn test_small_memory() {
     let program_str = r#"
