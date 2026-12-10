@@ -12,8 +12,8 @@ Here the polynomial is the three programs' tables one after another (`fixedTable
 step programs as one, the lift, the node, then zeros: `terminal_c1_fixed_programs`), and a
 claim of a program is true when its value is the table's multilinear extension at its point
 (`trueOf`). The hypotheses on the blocks hold (`blockAt_fixedTable_pair`, `_lift`, `_node`),
-so the theorem is of the tree computed over that polynomial's leaves
-(`terminal_chain_tables`). And a true claim of two programs as one (`pairProgram`:
+and the leaves of its code are of the base field (`baseLeaf`, `baseLeaf_map`), so the theorem
+is of the tree computed over them (`terminal_chain_tables`). And a true claim of two programs as one (`pairProgram`:
 `pair_bytecode`) is, at a half, a true claim of that one (`half_true`), which is what
 `Programs.Spec.half` asks.
 -/
@@ -127,6 +127,35 @@ theorem blockAt_fixedTable_node (hp : pair.bytecode.length = 2 ^ (lb + 5))
 
 end Blocks
 
+/-! ## The leaves, in the base field -/
+
+/-- The leaf of a polynomial's code at an index, each cell's base-field coordinate. -/
+def baseLeaf (m s : ℕ) (Q : List EF) (lh j : ℕ) : List F :=
+  (encLeaf m s Q (domPt lh j)).map (·.c0)
+
+/-- **The leaves of a polynomial of the base field are of the base field.** -/
+theorem baseLeaf_map {m s : ℕ} {Q : List EF} (hQ : Q.map frob = Q) (lh j : ℕ) :
+    (baseLeaf m s Q lh j).map EF.ofBase = encLeaf m s Q (domPt lh j) := by
+  have hl : (encLeaf m s Q (domPt lh j)).map frob = encLeaf m s Q (domPt lh j) := by
+    rw [← encLeaf_map, hQ, domPt, frob_ofBase]
+  have hfix : ∀ y ∈ encLeaf m s Q (domPt lh j), EF.ofBase y.c0 = y := by
+    intro y hy
+    obtain ⟨i, hi, rfl⟩ := List.getElem_of_mem hy
+    have e := congrArg (fun t => t[i]?) hl
+    simp only [List.getElem?_map, List.getElem?_eq_getElem hi, Option.map_some,
+      Option.some.injEq] at e
+    exact (isBase_of_frob e).symm
+  rw [baseLeaf, List.map_map]
+  conv_rhs => rw [← List.map_id (encLeaf m s Q (domPt lh j))]
+  exact List.map_congr_left fun y hy => hfix y hy
+
+theorem fixedTable_base (pair lift node : Program) (N : ℕ) :
+    (fixedTable pair lift node N).map frob = fixedTable pair lift node N := by
+  have h : ∀ P : Program, (progTable P).map frob = progTable P := fun P => by
+    rw [progTable, List.map_map]
+    exact List.map_congr_left fun a _ => frob_ofBase a
+  simp only [fixedTable, List.map_append, h, List.map_replicate, map_zero]
+
 /-- **The terminal verifier's acceptance gives the chains, the fixed commitment computed from
 the programs.** As `terminal_chain_committed`, the fixed polynomial being the three programs'
 tables and a claim true by its value (`trueOf`): an adversary given the root of the tree
@@ -167,15 +196,14 @@ theorem terminal_chain_tables {ε : ℚ} (hε0 : 0 ≤ ε) (hε1 : ε < 1)
       C.nodeLift e = lift ∧ C.nodePair e = spark)
     {cfg : WhirConfig} (hcfg : whirConfig profile.logInvRate N = some cfg)
     (hnv : cfg.factorAt 0 + nv cfg 1 = N)
-    (leaf : ℕ → List F)
-    (hleaf : ∀ j < 2 ^ lh cfg 0, (leaf j).map EF.ofBase
-      = encLeaf (nv cfg 1) (cfg.factorAt 0) (fixedTable C.pair C.lift C.node N)
-          (domPt (lh cfg 0) j))
     (A : List F → HComp {b : TInput // b.Small})
     (hroot : ∀ root E₀ b E₁, HRuns (A root) E₀ b E₁ → b.1.fixed.root = root)
-    (Q : ℕ) (hQ : (treeDigest leaf (lh cfg 0) 0 >>= fun D => A (encode240 D)).QueryCostAtMost
-      hashCost Q) :
-    Pr (hrun (kexperiment (treeDigest leaf (lh cfg 0) 0 >>= fun D => A (encode240 D))
+    (Q : ℕ) (hQ : (treeDigest (baseLeaf (nv cfg 1) (cfg.factorAt 0)
+        (fixedTable C.pair C.lift C.node N) (lh cfg 0)) (lh cfg 0) 0
+      >>= fun D => A (encode240 D)).QueryCostAtMost hashCost Q) :
+    Pr (hrun (kexperiment (treeDigest (baseLeaf (nv cfg 1) (cfg.factorAt 0)
+          (fixedTable C.pair C.lift C.node N) (lh cfg 0)) (lh cfg 0) 0
+          >>= fun D => A (encode240 D))
           (tVerify whirConfig profile bytecodeLog)))
         (fun o => o.2.2 = true ∧ (∃ spark lift, NodeInput N bytecodeLog cap o.1.1 spark lift)
           ∧ ¬ ∀ i, Derivable (C.rule i) (C.maxChildren i) o.1.1.publicInput)
@@ -183,7 +211,8 @@ theorem terminal_chain_tables {ε : ℚ} (hε0 : 0 ≤ ε) (hε1 : ε < 1)
   have hlen := length_fixedTable hp hl hn hN
   refine terminal_chain_committed hε0 hε1 whirConfig profile bytecodeLog p hL hagr hlh hε₁ hε₂ hε₃
     hε₄ QV T hsize hN hlen C cap hS hI hE hwf hcode ?_ (fun c hc hv => ?_) (fun c hc hv => ?_)
-    hreg hcfg (by rw [hlen, hnv]) leaf hleaf A hroot Q hQ
+    hreg hcfg (by rw [hlen, hnv]) _ (fun j _ => baseLeaf_map (fixedTable_base _ _ _ N) _ j) A
+    hroot Q hQ
   · exact blockAt_fixedTable_node hp hl hn hN
   · rw [blockAt_fixedTable_lift hp hl hn hN] at hv
     exact hT _ _ ⟨by rw [hl, hc], hv⟩
