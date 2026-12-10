@@ -89,15 +89,17 @@ def chunked(program, namespace, out):
                 f"namespace {namespace}\n\nopen ZkStatement ZkLeanVM.Guest\n\n"
                 f"def chunks : List (Array Instruction) := [{names}]\n\n"
                 "theorem sizes : chunks.all (·.size == 256) = true := by decide +kernel\n\n"
-                "def program : Program := ofChunks chunks\n\n"
+                "-- Opaque, to the kernel too: nothing but `program_eq` unfolds the program, or a\n"
+                "-- check by reduction would run through its instructions.\n"
+                "opaque programSpec : {p : Program // p = ofChunks chunks} := ⟨_, rfl⟩\n\n"
+                "def program : Program := programSpec.1\n\n"
+                "theorem program_eq : program = ofChunks chunks := programSpec.2\n\n"
                 "theorem code_at (n : ℕ) (x : Instruction) (h : look chunks n = some x) :\n"
-                "    program.code[n]? = some x := ofChunks_get sizes n x h\n\n"
+                "    program.code[n]? = some x := program_eq ▸ ofChunks_get sizes n x h\n\n"
                 f"theorem size_eq : program.code.size = {len(code)} :=\n"
-                "  (ofChunks_size sizes).trans (by decide +kernel)\n\n"
+                "  program_eq ▸ (ofChunks_size sizes).trans (by decide +kernel)\n\n"
                 f"@[guest_code] theorem endingPc_eq : program.endingPc = {len(code) - 1} := by\n"
-                "  rw [Program.endingPc, size_eq]\n\n"
-                "-- Nothing but `code_at` reads the instructions.\n"
-                f"attribute [irreducible] program\n\n{pcs}\n\nend {namespace}\n")
+                f"  rw [Program.endingPc, size_eq]\n\n{pcs}\n\nend {namespace}\n")
 
 
 def main():

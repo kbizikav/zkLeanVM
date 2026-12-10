@@ -1,6 +1,7 @@
 module
 
 public import ZkGuest.Node.Code
+public import ZkLeanVM.Guest.Precompile
 
 @[expose] public section
 
@@ -28,21 +29,27 @@ theorem info_address_spec {n d : ℕ} {fp : F} (h : After permute program m n d 
     After permute program m n (d + 2) ⟨cell m fp, cell m (fp + 1)⟩ ∧ cell m (fp + 2) = 4096 := by
   have s := sem_of_after' permute program m size_le h 2
   sem_simp at s
-  exact ⟨s.2.2, s.1.2.2.2.symm⟩
+  sem_split s
+  exact ⟨s, e0.symm⟩
 
-/-- **A valid execution's first frame**: `main` lays down its constants and calls for the address
-of the node's region, which is `4096`; the run goes on in `main`'s frame. -/
+/-- **`main`'s first frame**: it lays down the constants, of which zero and one as extension
+elements at `8` and `32`, and calls for the address of the node's region, `4096`. -/
 theorem start {publicInput : List F} {e : Execution} (h : e.Valid permute program publicInput) :
     (∃ d, After permute program e.memory e.steps d ⟨45289, e.fp⟩)
-      ∧ cell e.memory (cell e.memory (e.fp + 6) + 2) = 4096 := by
+      ∧ cell e.memory (cell e.memory (e.fp + 6) + 2) = 4096
+      ∧ ef e.memory 8 = 0 ∧ ef e.memory 32 = 1 := by
   have s := sem_of_after permute program e.memory size_le _ 69 _ _ _
     (after_of_valid permute program h)
   sem_simp at s
-  obtain ⟨-, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -,
-    -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -,
-    -, -, -, -, -, -, ⟨-, -, e66⟩, ⟨-, -, e67⟩, -, s⟩ := s
-  obtain ⟨s, e2⟩ := info_address_spec permute e.memory s
-  rw [e66.2, e67.2] at s
-  exact ⟨⟨_, s⟩, e2⟩
+  sem_split s
+  obtain ⟨s, e4096⟩ := info_address_spec permute e.memory s
+  rw [e66, e67] at s
+  rw [← e1] at e2 e3 e4 e5 e6
+  rw [← e27] at e28 e29 e30 e31 e32
+  refine ⟨⟨_, s⟩, e4096, ?_, ?_⟩
+  · simp only [ef, e2, e3, e4, e5, e6]
+    rfl
+  · simp only [ef, e28, e29, e30, e31, e32]
+    rfl
 
 end ZkGuest.Node

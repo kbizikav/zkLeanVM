@@ -1,0 +1,404 @@
+module
+
+public meta import Lean.Elab.Tactic.RCases
+public import ZkLeanVM.Guest.Logic
+
+@[expose] public section
+
+/-!
+# What a precompile asks of the memory
+
+`Guest.Holds` leaves a Poseidon call and an extension operation as the statement's step. Here
+they are read: a Poseidon call asks of the sixteen cells of its output what the permutation
+gives of its two inputs (`Pos`, `holds_poseidon`); an extension operation asks of the five cells
+of its result the operation's value over its operands (`extVal`, `holds_ext`).
+-/
+
+namespace ZkLeanVM.Guest
+
+open ZkStatement
+
+variable (permute : List F → List F) (m : Memory)
+
+/-! ## Cells in a row -/
+
+/-- The `n` cells from `a`. -/
+def cells (a : F) (n : ℕ) : List F := (List.range n).map fun i => cell m (a + natToF i)
+
+/-- The `n` cells from `a` are in the memory. -/
+def InN (a : F) (n : ℕ) : Prop := ∀ i < n, In m (a + natToF i)
+
+theorem cells_succ (a : F) (n : ℕ) : cells m a (n + 1) = cells m a n ++ [cell m (a + natToF n)] := by
+  simp [cells, List.range_succ]
+
+theorem inN_succ (a : F) (n : ℕ) : InN m a (n + 1) ↔ InN m a n ∧ In m (a + natToF n) :=
+  ⟨fun h => ⟨fun i hi => h i (by omega), h n (by omega)⟩, fun h i hi => by
+    rcases Nat.lt_succ_iff_lt_or_eq.mp hi with hi | rfl
+    · exact h.1 i hi
+    · exact h.2⟩
+
+theorem readSlice_eq_some (a : F) : ∀ (n : ℕ) (l : List F),
+    m.readSlice a n = some l ↔ InN m a n ∧ cells m a n = l
+  | 0, l => by simp [Memory.readSlice, InN, cells, eq_comm]
+  | n + 1, l => by
+    simp only [Memory.readSlice, Option.bind_eq_bind, Option.pure_def, Option.bind_eq_some_iff,
+      Option.some.injEq, readSlice_eq_some a n, read_eq_some, inN_succ, cells_succ]
+    constructor
+    · rintro ⟨r, ⟨h1, rfl⟩, x, ⟨h2, rfl⟩, rfl⟩
+      exact ⟨⟨h1, h2⟩, rfl⟩
+    · rintro ⟨⟨h1, h2⟩, rfl⟩
+      exact ⟨_, ⟨h1, rfl⟩, _, ⟨h2, rfl⟩, rfl⟩
+
+/-- The extension element at the five cells from `a`. -/
+def ef (a : F) : EF := ⟨cell m a, cell m (a + 1), cell m (a + 2), cell m (a + 3), cell m (a + 4)⟩
+
+/-- The five cells from `a` are in the memory. -/
+def In5 (a : F) : Prop := In m a ∧ In m (a + 1) ∧ In m (a + 2) ∧ In m (a + 3) ∧ In m (a + 4)
+
+theorem readEF_eq_some {a : F} {v : EF} : m.readEF a = some v ↔ In5 m a ∧ ef m a = v := by
+  simp only [Memory.readEF, Option.bind_eq_bind, Option.pure_def, Option.bind_eq_some_iff,
+    Option.some.injEq, read_eq_some, In5, ef]
+  constructor
+  · rintro ⟨_, ⟨h0, rfl⟩, _, ⟨h1, rfl⟩, _, ⟨h2, rfl⟩, _, ⟨h3, rfl⟩, _, ⟨h4, rfl⟩, rfl⟩
+    exact ⟨⟨h0, h1, h2, h3, h4⟩, rfl⟩
+  · rintro ⟨⟨h0, h1, h2, h3, h4⟩, rfl⟩
+    exact ⟨_, ⟨h0, rfl⟩, _, ⟨h1, rfl⟩, _, ⟨h2, rfl⟩, _, ⟨h3, rfl⟩, _, ⟨h4, rfl⟩, rfl⟩
+
+/-! ## A precompile's two arguments -/
+
+def pOk (fp : F) : PrecompileArgs → Prop
+  | .fpRelative _ _ => True
+  | .values a b => aOk m fp a ∧ aOk m fp b
+
+def pVal (fp : F) : PrecompileArgs → F × F
+  | .fpRelative x y => (fp + x, fp + y)
+  | .values a b => (aVal m fp a, aVal m fp b)
+
+theorem pValue_eq_some {fp : F} {v : F × F} (args : PrecompileArgs) :
+    args.value m fp = some v ↔ pOk m fp args ∧ pVal m fp args = v := by
+  cases args with
+  | fpRelative x y => simp [PrecompileArgs.value, pOk, pVal]
+  | values a b =>
+    simp only [PrecompileArgs.value, Option.bind_eq_bind, Option.pure_def,
+      Option.bind_eq_some_iff, Option.some.injEq, aValue_eq_some, pOk, pVal]
+    constructor
+    · rintro ⟨_, ⟨h1, rfl⟩, _, ⟨h2, rfl⟩, rfl⟩
+      exact ⟨⟨h1, h2⟩, rfl⟩
+    · rintro ⟨⟨h1, h2⟩, rfl⟩
+      exact ⟨_, ⟨h1, rfl⟩, _, ⟨h2, rfl⟩, rfl⟩
+
+/-! ## A Poseidon call -/
+
+/-- Where the two halves of a call's left input are. -/
+def leftOf (a : F) : Option F → F × F
+  | some offset => (offset, a)
+  | none => (a, a + 4)
+
+/-- A call's input: the left one's two halves, and the right one. -/
+def posInput (a b : F) (left : Option F) : List F :=
+  cells m (leftOf a left).1 4 ++ cells m (leftOf a left).2 4 ++ cells m b 8
+
+/-- **What a Poseidon call asks**, of inputs at `a` and `b` and an output at `c`: the cells are
+in the memory, and the output's first cells are the permutation's of the input, or its
+compression's. -/
+def Pos (a b c : F) (half : Bool) (left : Option F) (permuteOnly : Bool) : Prop :=
+  InN m (leftOf a left).1 4 ∧ InN m (leftOf a left).2 4 ∧ InN m b 8 ∧ InN m c 16
+    ∧ (if permuteOnly then
+        prefixEq (if half then 8 else 16) (cells m c 16) (permute (posInput m a b left))
+      else prefixEq (if half then 4 else 8) (cells m c 16)
+        (List.zipWith (· + ·) (permute (posInput m a b left)) (posInput m a b left))) = true
+
+theorem holds_poseidon (fp : F) (args : PrecompileArgs) (res : MemOrFpOrConstant)
+    (half : Bool) (left : Option F) (permuteOnly : Bool) :
+    Holds permute m fp (.poseidon16 args res half left permuteOnly)
+      ↔ pOk m fp args ∧ cOk m fp res
+        ∧ Pos permute m (pVal m fp args).1 (pVal m fp args).2 (cVal m fp res) half left
+          permuteOnly := by
+  simp only [Holds, step, Option.bind_eq_bind, Option.pure_def, Option.isSome_iff_exists,
+    Option.bind_eq_some_iff, pValue_eq_some, cValue_eq_some, readSlice_eq_some, Pos, posInput,
+    Option.ite_none_right_eq_some]
+  constructor
+  · rintro ⟨r, ab, ⟨hp, rfl⟩, c, ⟨hc, rfl⟩, h⟩
+    cases left <;> dsimp only [leftOf] at h ⊢ <;>
+      obtain ⟨_, ⟨h1, rfl⟩, _, ⟨h2, rfl⟩, _, ⟨h3, rfl⟩, _, ⟨h4, rfl⟩, h, -⟩ := h <;>
+      exact ⟨hp, hc, h1, h2, h3, h4, h⟩
+  · rintro ⟨hp, hc, h⟩
+    cases left <;> dsimp only [leftOf] at h ⊢ <;>
+      obtain ⟨h1, h2, h3, h4, h⟩ := h <;>
+      exact ⟨_, _, ⟨hp, rfl⟩, _, ⟨hc, rfl⟩, _, ⟨h1, rfl⟩, _, ⟨h2, rfl⟩, _, ⟨h3, rfl⟩,
+        _, ⟨h4, rfl⟩, h, rfl⟩
+
+/-! ## An extension operation -/
+
+/-- An operation's left operand at `i`: an extension element, or a base cell. -/
+def extA (baseA : Bool) (a : F) (i : ℕ) : EF :=
+  if baseA then EF.ofBase (cell m (a + natToF i)) else ef m (a + natToF (5 * i))
+
+def extAOk (baseA : Bool) (a : F) (i : ℕ) : Prop :=
+  if baseA then InN m (a + natToF i) 5 ∧ In m (a + natToF i) else In5 m (a + natToF (5 * i))
+
+/-- **The value of an extension operation** over `n` elements from `i`. -/
+def extVal (op : ExtensionOp) (baseA : Bool) (a b : F) : ℕ → ℕ → EF
+  | _, 0 => 0
+  | i, n + 1 =>
+    match n with
+    | 0 => op.term (extA m baseA a i) (ef m (b + natToF (5 * i)))
+    | k + 1 =>
+      match op with
+      | .eq => op.term (extA m baseA a i) (ef m (b + natToF (5 * i)))
+          * extVal op baseA a b (i + 1) (k + 1)
+      | _ => op.term (extA m baseA a i) (ef m (b + natToF (5 * i)))
+          + extVal op baseA a b (i + 1) (k + 1)
+
+/-- The operands of an extension operation are in the memory. -/
+def extOk (baseA : Bool) (a b : F) : ℕ → ℕ → Prop
+  | _, 0 => False
+  | i, n + 1 => extAOk m baseA a i ∧ In5 m (b + natToF (5 * i))
+      ∧ (n = 0 ∨ extOk baseA a b (i + 1) n)
+
+/-- An operation's left operand at `i`, read. -/
+def readA (baseA : Bool) (a : F) (i : ℕ) : Option EF :=
+  if baseA then (do
+    let _ ← m.readSlice (a + natToF i) 5
+    let v ← m.read (a + natToF i)
+    pure (EF.ofBase v))
+  else m.readEF (a + natToF (5 * i))
+
+theorem readA_eq_some {baseA : Bool} {a : F} {i : ℕ} {va : EF} :
+    readA m baseA a i = some va ↔ extAOk m baseA a i ∧ extA m baseA a i = va := by
+  cases baseA
+  · simp [readA, extAOk, extA, readEF_eq_some]
+  · simp only [readA, ↓reduceIte, Option.bind_eq_bind, Option.pure_def, Option.bind_eq_some_iff,
+      Option.some.injEq, readSlice_eq_some, read_eq_some, extAOk, extA]
+    constructor
+    · rintro ⟨_, ⟨h1, -⟩, _, ⟨h2, rfl⟩, rfl⟩
+      exact ⟨⟨h1, h2⟩, rfl⟩
+    · rintro ⟨⟨h1, h2⟩, rfl⟩
+      exact ⟨_, ⟨h1, rfl⟩, _, ⟨h2, rfl⟩, rfl⟩
+
+theorem extensionOpValue_succ (op : ExtensionOp) (baseA : Bool) (a b : F) (i n : ℕ) :
+    extensionOpValue m op baseA a b i (n + 1)
+      = (readA m baseA a i).bind fun va => (m.readEF (b + natToF (5 * i))).bind fun vb =>
+        match n with
+        | 0 => some (op.term va vb)
+        | k + 1 => (extensionOpValue m op baseA a b (i + 1) (k + 1)).bind fun tail =>
+          some (match op with
+            | .eq => op.term va vb * tail
+            | _ => op.term va vb + tail) := by
+  cases baseA <;> cases n <;> rfl
+
+theorem extensionOpValue_eq_some (op : ExtensionOp) (baseA : Bool) (a b : F) :
+    ∀ (n i : ℕ) (v : EF), extensionOpValue m op baseA a b i n = some v
+      ↔ extOk m baseA a b i n ∧ extVal m op baseA a b i n = v
+  | 0, i, v => by simp [extensionOpValue, extOk]
+  | n + 1, i, v => by
+    rw [extensionOpValue_succ]
+    simp only [Option.bind_eq_some_iff, readA_eq_some, readEF_eq_some]
+    cases n with
+    | zero =>
+      simp only [Option.some.injEq, extOk, extVal, true_or, and_true]
+      constructor
+      · rintro ⟨_, ⟨h1, rfl⟩, _, ⟨h2, rfl⟩, rfl⟩
+        exact ⟨⟨h1, h2⟩, rfl⟩
+      · rintro ⟨⟨h1, h2⟩, rfl⟩
+        exact ⟨_, ⟨h1, rfl⟩, _, ⟨h2, rfl⟩, rfl⟩
+    | succ k =>
+      simp only [Option.bind_eq_some_iff, Option.some.injEq,
+        extensionOpValue_eq_some op baseA a b (k + 1) (i + 1), extOk, extVal,
+        Nat.add_eq_zero_iff, one_ne_zero, and_false, false_or]
+      constructor
+      · rintro ⟨_, ⟨h1, rfl⟩, _, ⟨h2, rfl⟩, _, ⟨h3, rfl⟩, rfl⟩
+        exact ⟨⟨h1, h2, h3⟩, by cases op <;> rfl⟩
+      · rintro ⟨⟨h1, h2, h3⟩, rfl⟩
+        exact ⟨_, ⟨h1, rfl⟩, _, ⟨h2, rfl⟩, _, ⟨h3, rfl⟩, by cases op <;> rfl⟩
+
+theorem holds_ext (fp : F) (args : PrecompileArgs) (res : MemOrFpOrConstant) (size : ℕ)
+    (op : ExtensionOp) (baseA : Bool) :
+    Holds permute m fp (.extensionOp args res size op baseA)
+      ↔ pOk m fp args ∧ cOk m fp res
+        ∧ extOk m baseA (pVal m fp args).1 (pVal m fp args).2 0 size ∧ In5 m (cVal m fp res)
+        ∧ ef m (cVal m fp res)
+          = extVal m op baseA (pVal m fp args).1 (pVal m fp args).2 0 size := by
+  simp only [Holds, step, Option.bind_eq_bind, Option.pure_def, Option.isSome_iff_exists,
+    Option.bind_eq_some_iff, pValue_eq_some, cValue_eq_some, extensionOpValue_eq_some,
+    readEF_eq_some, Option.ite_none_right_eq_some]
+  constructor
+  · rintro ⟨r, ab, ⟨hp, rfl⟩, c, ⟨hc, rfl⟩, _, ⟨h1, rfl⟩, _, ⟨h2, rfl⟩, h, -⟩
+    exact ⟨hp, hc, h1, h2, h⟩
+  · rintro ⟨hp, hc, h1, h2, h⟩
+    exact ⟨_, _, ⟨hp, rfl⟩, _, ⟨hc, rfl⟩, _, ⟨h1, rfl⟩, _, ⟨h2, rfl⟩, h, rfl⟩
+
+/-! ## One element
+
+Most extension operations are of one element. -/
+
+theorem natToF_zero : natToF 0 = 0 := rfl
+
+theorem extVal_one (op : ExtensionOp) (baseA : Bool) (a b : F) :
+    extVal m op baseA a b 0 1 = op.term (extA m baseA a 0) (ef m b) := by
+  simp [extVal, natToF_zero]
+
+theorem extA_ef (a : F) : extA m false a 0 = ef m a := by simp [extA, natToF_zero]
+
+theorem extA_base (a : F) : extA m true a 0 = EF.ofBase (cell m a) := by
+  simp [extA, natToF_zero]
+
+/-- `sem_simp` unfolds `Holds` of a precompile to the statement's step: these read it. -/
+theorem step_poseidon_isSome (fp : F) (args : PrecompileArgs) (res : MemOrFpOrConstant)
+    (half : Bool) (left : Option F) (permuteOnly : Bool) :
+    (step permute m ⟨0, fp⟩ (.poseidon16 args res half left permuteOnly)).isSome = true
+      ↔ pOk m fp args ∧ cOk m fp res
+        ∧ Pos permute m (pVal m fp args).1 (pVal m fp args).2 (cVal m fp res) half left
+          permuteOnly :=
+  holds_poseidon permute m fp args res half left permuteOnly
+
+theorem step_ext_isSome (fp : F) (args : PrecompileArgs) (res : MemOrFpOrConstant) (size : ℕ)
+    (op : ExtensionOp) (baseA : Bool) :
+    (step permute m ⟨0, fp⟩ (.extensionOp args res size op baseA)).isSome = true
+      ↔ pOk m fp args ∧ cOk m fp res
+        ∧ extOk m baseA (pVal m fp args).1 (pVal m fp args).2 0 size ∧ In5 m (cVal m fp res)
+        ∧ ef m (cVal m fp res)
+          = extVal m op baseA (pVal m fp args).1 (pVal m fp args).2 0 size :=
+  holds_ext permute m fp args res size op baseA
+
+-- With this file, `sem_simp` also reads an operand's being in the memory (`aOk`, `cOk`), which
+-- leaves nothing of a constant's.
+attribute [guest_code] step_poseidon_isSome step_ext_isSome pOk pVal aOk cOk extVal_one extA_ef
+  extA_base ExtensionOp.term
+
+/-! ## Cells in a row, again -/
+
+theorem cells_add (a : F) (j k : ℕ) :
+    cells m a (j + k) = cells m a j ++ cells m (a + natToF j) k := by
+  simp only [cells, List.range_add, List.map_append, List.map_map]
+  congr 1
+  refine List.map_congr_left fun i _ => ?_
+  simp only [Function.comp_apply, natToF_eq, Nat.cast_add, add_assoc]
+
+theorem cells_eight (a : F) : cells m a 8 = [cell m a, cell m (a + 1), cell m (a + 2),
+    cell m (a + 3), cell m (a + 4), cell m (a + 5), cell m (a + 6), cell m (a + 7)] := by
+  simp only [cells, List.range_succ, List.range_zero, List.nil_append, List.cons_append,
+    List.map_cons, List.map_nil, show natToF 0 = 0 from rfl, show natToF 1 = 1 from rfl,
+    show natToF 2 = 2 from rfl, show natToF 3 = 3 from rfl, show natToF 4 = 4 from rfl,
+    show natToF 5 = 5 from rfl, show natToF 6 = 6 from rfl, show natToF 7 = 7 from rfl, add_zero]
+
+theorem length_cells (a : F) (n : ℕ) : (cells m a n).length = n := by simp [cells]
+
+theorem take_cells_append (a : F) (n : ℕ) (l : List F) : (cells m a n ++ l).take n = cells m a n :=
+  List.take_left' (length_cells m a n)
+
+theorem drop_cells_append (a : F) (n : ℕ) (l : List F) : (cells m a n ++ l).drop n = l :=
+  List.drop_left' (length_cells m a n)
+
+theorem cells_five (a : F) : cells m a 5 = (ef m a).toList := by
+  simp only [cells, List.range_succ, List.range_zero, List.nil_append, List.cons_append,
+    List.map_cons, List.map_nil, show natToF 0 = 0 from rfl, show natToF 1 = 1 from rfl,
+    show natToF 2 = 2 from rfl, show natToF 3 = 3 from rfl, show natToF 4 = 4 from rfl, add_zero,
+    ef, EF.toList]
+
+/-- Two copies of five cells, the second from the fourth, are one of eight. -/
+theorem cells_eight_of_ef {a c a' c' : F} (hc : c' = c + 3) (ha : a' = a + 3)
+    (h : ef m c = ef m a) (h' : ef m c' = ef m a') : cells m c 8 = cells m a 8 := by
+  subst hc ha
+  simp only [ef, EF.mk.injEq] at h h'
+  obtain ⟨h0, h1, h2, h3, h4⟩ := h
+  obtain ⟨-, -, h5, h6, h7⟩ := h'
+  have e : ∀ x : F, x + 3 + 2 = x + 5 ∧ x + 3 + 3 = x + 6 ∧ x + 3 + 4 = x + 7 := fun x =>
+    ⟨by rw [add_assoc]; rfl, by rw [add_assoc]; rfl, by rw [add_assoc]; rfl⟩
+  rw [(e c).1, (e a).1] at h5
+  rw [(e c).2.1, (e a).2.1] at h6
+  rw [(e c).2.2, (e a).2.2] at h7
+  rw [cells_eight, cells_eight, h0, h1, h2, h3, h4, h5, h6, h7]
+
+/-- A permutation's first half, as the sponge keeps it. -/
+theorem pos_half {a b c : F} (h : Pos permute m a b c true none true) :
+    cells m c 8 = (permute (cells m a 8 ++ cells m b 8)).take 8 := by
+  have h := h.2.2.2.2
+  simp only [↓reduceIte, prefixEq, beq_iff_eq, posInput, leftOf] at h
+  rw [cells_add m c 8 8, List.take_left' (by simp [cells])] at h
+  rw [h, cells_add m a 4 4]
+  rfl
+
+/-- A permutation, whole. -/
+theorem pos_full {a b c : F} (h : Pos permute m a b c false none true) :
+    cells m c 16 = (permute (cells m a 8 ++ cells m b 8)).take 16 := by
+  have h := h.2.2.2.2
+  simp only [↓reduceIte, Bool.false_eq_true, prefixEq, beq_iff_eq, posInput, leftOf] at h
+  rw [List.take_of_length_le (by simp [cells])] at h
+  rw [h, cells_add m a 4 4]
+  rfl
+
+/-! ## The guest's hash of a slice -/
+
+/-- **The hash of a slice** (`slice_hash`): the sponge over chunks of eight cells, `k` and a
+last, from a state; the digest is the second half of the last permutation. -/
+def sliceHash : ℕ → List F → List F → List F
+  | 0, s, cs => ((permute (s ++ cs)).take 16).drop 8
+  | k + 1, s, cs => sliceHash k ((permute (s ++ cs.take 8)).take 8) (cs.drop 8)
+
+/-- The hash of the cells at `L`, from the Poseidon calls a guest makes for it: the states are
+in a row from `s`, and the last permutation is at `o`. -/
+theorem sliceHash_pos : ∀ (k : ℕ) (s L o : F),
+    (∀ j < k, Pos permute m (s + natToF (8 * j)) (L + natToF (8 * j)) (s + natToF (8 * (j + 1)))
+      true none true) →
+    Pos permute m (s + natToF (8 * k)) (L + natToF (8 * k)) o false none true →
+    sliceHash permute k (cells m s 8) (cells m L (8 * k + 8)) = cells m (o + 8) 8
+  | 0, s, L, o, _, hl => by
+    simp only [Nat.mul_zero, show natToF 0 = 0 from rfl, add_zero] at hl
+    rw [sliceHash, Nat.mul_zero, Nat.zero_add, ← pos_full permute m hl, cells_add m o 8 8,
+      drop_cells_append]
+    rfl
+  | k + 1, s, L, o, h, hl => by
+    have h0 := h 0 (by omega)
+    simp only [Nat.mul_zero, show natToF 0 = 0 from rfl, add_zero, Nat.zero_add, Nat.mul_one,
+      show natToF 8 = 8 from rfl] at h0
+    have e : ∀ (x : F) (j : ℕ), x + 8 + natToF (8 * j) = x + natToF (8 * (j + 1)) := fun x j => by
+      rw [add_assoc, show 8 * (j + 1) = 8 + 8 * j by ring, natToF_eq (8 + 8 * j), Nat.cast_add,
+        ← natToF_eq, ← natToF_eq]
+      rfl
+    rw [sliceHash, show 8 * (k + 1) + 8 = 8 + (8 * k + 8) by ring, cells_add, take_cells_append,
+      drop_cells_append, ← pos_half permute m h0]
+    exact sliceHash_pos k (s + 8) (L + 8) o
+      (fun j hj => by simpa only [e] using h (j + 1) (by omega)) (by simpa only [e] using hl)
+
+/-! ## A call -/
+
+/-- **The function at `pc` returns to its caller**: a run at its first instruction is later
+where its frame says. -/
+def Returns (program : Program) (pc : F) : Prop := ∀ (m : Memory) (n d : ℕ) (fp : F),
+  After permute program m n d ⟨pc, fp⟩ →
+    ∃ d', After permute program m n d' ⟨cell m fp, cell m (fp + 1)⟩
+
+/-! ## The facts, one by one -/
+
+open Lean Elab Tactic Meta
+
+meta instance : Inhabited RCases.RCasesPatt := ⟨.clear .missing⟩
+
+/-- The pattern for one instruction's facts: those that only say a cell is in the memory are
+cleared, the others named. -/
+meta partial def factPat (base : String) (ty : Expr) : StateM Nat RCases.RCasesPatt := do
+  if let some (a, b) := ty.and? then
+    return .tuple .missing [← factPat base a, ← factPat base b]
+  else if [``In, ``InN, ``In5, ``extOk].any ty.getAppFn.isConstOf then
+    return .clear .missing
+  else
+    let i ← get
+    set (i + 1)
+    return .one .missing (Name.mkSimple (if i = 0 then base else s!"{base}_{i}"))
+
+meta partial def semPat (h : Name) (ty : Expr) (i : Nat) : RCases.RCasesPatt :=
+  if let some (a, b) := ty.and? then
+    let (pa, k) := (factPat s!"e{i}" a).run 0
+    .tuple .missing [pa, semPat h b (if k = 0 then i else i + 1)]
+  else
+    .one .missing h
+
+/-- Takes what `sem_simp` left in `h` apart: the `i`-th instruction's equation is `ei` (an
+instruction that leaves none is not counted), what says a cell is in the memory is cleared,
+and `h` is what follows the last. -/
+elab "sem_split " h:ident : tactic => withMainContext do
+  let ty ← instantiateMVars (← inferType (← getLocalDeclFromUserName h.getId).toExpr)
+  replaceMainGoal (← RCases.rcases #[(none, h)] (semPat h.getId ty 0) (← getMainGoal))
+
+end ZkLeanVM.Guest

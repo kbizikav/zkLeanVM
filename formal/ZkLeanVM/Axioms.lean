@@ -35,6 +35,7 @@ import ZkLeanVM.Chain.Tables
 import ZkLeanVM.Chain.Size
 import ZkLeanVM.Chain.Table
 import ZkLeanVM.Guest.Chunks
+import ZkLeanVM.Guest.Precompile
 
 /-!
 # The axioms the theorems depend on
@@ -770,3 +771,18 @@ info: 'ZkLeanVM.Chain.terminal_chain_node' depends on axioms: [propext, Classica
 info: 'ZkLeanVM.Guest.ofChunks_get' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs in #print axioms ZkLeanVM.Guest.ofChunks_get
+
+/--
+info: 'ZkLeanVM.Guest.holds_poseidon' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkLeanVM.Guest.holds_poseidon
+
+/--
+info: 'ZkLeanVM.Guest.holds_ext' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkLeanVM.Guest.holds_ext
+
+/--
+info: 'ZkLeanVM.Guest.sliceHash_pos' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkLeanVM.Guest.sliceHash_pos

@@ -1,6 +1,6 @@
 module
 
-import ZkGuest.Node.Start
+import ZkGuest.Node.Main
 
 /-! What the theorems about the guest programs depend on. -/
 
@@ -8,3 +8,8 @@ import ZkGuest.Node.Start
 info: 'ZkGuest.Node.start' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs in #print axioms ZkGuest.Node.start
+
+/--
+info: 'ZkGuest.Node.node_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.node_spec

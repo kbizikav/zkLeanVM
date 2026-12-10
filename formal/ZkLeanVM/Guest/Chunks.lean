@@ -105,4 +105,32 @@ simproc [guest_code] readVal (Fin.val (_ : ZkStatement.F)) := fun e => do
   let r := mkNatLit n
   return .done { expr := r, proof? := ← mkExpectedTypeHint (← mkEqRefl r) (← mkEq e r) }
 
+/-! ## Addresses
+
+An address is a cell's content or the frame, and a number: the sums of numbers are computed and
+a number is put last, so that an address has one form (with `add_assoc`). -/
+
+/-- **A sum of two field elements given by numbers, as one.** -/
+simproc [guest_code] addLit ((_ : ZkStatement.F) + _) := fun e => do
+  let_expr HAdd.hAdd _ _ _ _ a b := e | return .continue
+  let some x := a.nat? | return .continue
+  let some y := b.nat? | return .continue
+  let r ← mkNumeral (mkConst ``ZkStatement.F) ((x + y) % 2130706433)
+  return .done { expr := r, proof? := ← mkExpectedTypeHint (← mkEqRefl r) (← mkEq e r) }
+
+/-- **A number before what is not one goes after it.** -/
+simproc [guest_code] swapLit ((_ : ZkStatement.F) + _) := fun e => do
+  let_expr HAdd.hAdd _ _ _ _ a b := e | return .continue
+  if a.nat?.isNone || b.nat?.isSome then return .continue
+  return .visit { expr := ← mkAppM ``HAdd.hAdd #[b, a], proof? := ← mkAppM ``add_comm #[a, b] }
+
+/-- **A number in the field, as a field element given by a number.** -/
+simproc [guest_code] natToFLit (ZkStatement.natToF _) := fun e => do
+  let_expr ZkStatement.natToF x := e | return .continue
+  let some n := x.nat? | return .continue
+  let r ← mkNumeral (mkConst ``ZkStatement.F) (n % 2130706433)
+  return .done { expr := r, proof? := ← mkExpectedTypeHint (← mkEqRefl r) (← mkEq e r) }
+
+attribute [guest_code] add_assoc
+
 end ZkLeanVM.Guest
