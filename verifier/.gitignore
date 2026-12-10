@@ -3,3 +3,5 @@ cache/
 out-deploy/
 cache-deploy/
 broadcast/
+# written by terminal's dump_node_vector_for_lean (formal/check-all.sh vectors)
+testdata/lean_node/

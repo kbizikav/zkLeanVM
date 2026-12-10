@@ -1,18 +1,13 @@
-// Writes, for `formal`'s `terminal-check`, a terminal node's proof with what its verifier is
-// given, and the two claims and the capacity its input is built from (as statement_node.rs,
-// with one node). To `target/lean_node_vectors/0/proof.json`.
-//   cargo test --release -p rec_aggregation --test lean_node_vector -- --ignored --nocapture
+//! One terminal node's proof for both verifiers of it: for `formal`'s `terminal-check`, the
+//! proof with what its verifier is given and the two claims and the capacity its input is built
+//! from (`../leanvm/target/lean_node_vectors/0/proof.json`); for the Solidity verifier, the
+//! calldata (`../verifier/testdata/lean_node/calldata.bin`, read by LeanVector.t.sol). The node
+//! is as in rec_aggregation's statement_node.rs. `formal/check-all.sh vectors` runs all three.
+//!   cargo test --release --manifest-path terminal/Cargo.toml -- --ignored --nocapture
 use backend::{BasedVectorSpace, PrimeField32, WhirConfig};
 use lean_prover::{TWO_COMMITMENT_WHIR_BATCHING_POW_BITS, WhirExecutionProfile, two_commitment_fiat_shamir_domain_sep};
 use lean_vm::{EF, F};
-use rec_aggregation::{
-    RecursiveChildShape, RecursiveVerifierOptions, StepProgram,
-    compile_terminal_statement_node_bytecode_for_fixed_shape_with_options, pair_bytecode,
-    prove_terminal_statement_node_grouped_logup_with_preprocessing, terminal_binary_node_public_memory,
-    terminal_c1_execution_program_prefix, terminal_c1_fixed_programs,
-    terminal_c1_statement_public_memory_bindings_for_dimension, verify_lifted_execution_proof_with_profiles,
-    verify_terminal_binary_node_grouped_logup_with_preprocessing,
-};
+use rec_aggregation::*;
 
 const RULE: &str = "
 SALT = SALT_PLACEHOLDER
@@ -208,13 +203,19 @@ fn dump_node_vector_for_lean() {
                 claim(&root.info.child_bytecode_claim),
                 fe(&lift.fiat_shamir_domain_sep(&lift_code)),
             );
-            let dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-                .join("../..")
-                .join(std::env::var("CARGO_TARGET_DIR").unwrap_or_else(|_| "target".into()))
-                .join("lean_node_vectors/0");
-            std::fs::create_dir_all(&dir).unwrap();
-            std::fs::write(dir.join("proof.json"), json).unwrap();
-            println!("wrote {}", dir.join("proof.json").display());
+            let variables = super::report("node", &node_code, &root.proof, &verified.raw_proof, 0.0, &node, &|_| ());
+            let config = WhirConfig::<EF>::new(&node.whir_config(), variables);
+            let calldata =
+                super::export::calldata([&pair, &lift_code, &node_code], &node, &preprocessing, &root, &verified, &config);
+            let repo = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+            for (dir, name, data) in [
+                ("leanvm/target/lean_node_vectors/0", "proof.json", json.as_bytes()),
+                ("verifier/testdata/lean_node", "calldata.bin", &calldata[..]),
+            ] {
+                std::fs::create_dir_all(repo.join(dir)).unwrap();
+                std::fs::write(repo.join(dir).join(name), data).unwrap();
+                println!("wrote {dir}/{name}");
+            }
         })
         .unwrap()
         .join()

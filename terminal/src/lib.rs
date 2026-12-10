@@ -2,6 +2,8 @@
 //! (Keccak, grouped LogUp) over the lift, with native verification of every layer, and the
 //! export the Solidity verifier takes. On wasm, the provers' allocator and thread pool.
 mod export;
+#[cfg(test)]
+mod lean_vector;
 #[cfg(target_arch = "wasm32")]
 mod thread_cache;
 
