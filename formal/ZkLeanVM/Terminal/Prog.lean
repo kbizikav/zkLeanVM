@@ -107,6 +107,48 @@ theorem bind_assoc (p : KP α) (f : α → KP β) (g : β → KP γ) :
     (p.bind f).bind g = p.bind fun a => (f a).bind g := by
   induction p <;> simp [bind, *]
 
+/-- The roots committed so far. -/
+abbrev _root_.ZkLeanVM.Terminal.KRoots : Type := List F → Prop
+
+/-- **A program opens committed roots alone**, and `Q` holds of what it returns and the roots
+committed then: from the roots `R` committed, a commitment adds its root, an opening needs its
+root. -/
+def wp : KP α → (α → KRoots → Prop) → KRoots → Prop
+  | ret a, Q, R => Q a R
+  | fail, _, _ => True
+  | absorb _ k, Q, R => k.wp Q R
+  | draw k, Q, R => ∀ b, (k b).wp Q R
+  | read _ k, Q, R => ∀ v, (k v).wp Q R
+  | commit k, Q, R => ∀ v, (k v).wp Q fun r => R r ∨ r = v
+  | opening root _ _ _ k, Q, R => R root ∧ ∀ leaf, (k leaf).wp Q R
+  | consumed k, Q, R => k.wp Q R
+
+theorem wp_mono {Q Q' : α → KRoots → Prop} (h : ∀ a R, Q a R → Q' a R) :
+    ∀ (p : KP α) (R : KRoots), p.wp Q R → p.wp Q' R := by
+  intro p
+  induction p with
+  | ret a => exact fun R hp => h a R hp
+  | fail => exact fun _ _ => trivial
+  | absorb c k ih => exact fun R hp => ih R hp
+  | draw k ih => exact fun R hp b => ih b R (hp b)
+  | read n k ih => exact fun R hp v => ih v R (hp v)
+  | commit k ih => exact fun R hp v => ih v _ (hp v)
+  | opening root lh i pre k ih => exact fun R hp => ⟨hp.1, fun leaf => ih leaf R (hp.2 leaf)⟩
+  | consumed k ih => exact fun R hp => ih R hp
+
+theorem wp_bind (p : KP α) (f : α → KP β) (Q : β → KRoots → Prop) :
+    ∀ R : KRoots, (p.bind f).wp Q R ↔ p.wp (fun a R' => (f a).wp Q R') R := by
+  induction p with
+  | ret a => exact fun R => Iff.rfl
+  | fail => exact fun R => Iff.rfl
+  | absorb c k ih => exact fun R => ih R
+  | draw k ih => exact fun R => forall_congr' fun b => ih b R
+  | read n k ih => exact fun R => forall_congr' fun v => ih v R
+  | commit k ih => exact fun R => forall_congr' fun v => ih v _
+  | opening root lh i pre k ih =>
+    exact fun R => and_congr Iff.rfl (forall_congr' fun leaf => ih leaf R)
+  | consumed k ih => exact fun R => ih R
+
 instance : LawfulMonad KP := LawfulMonad.mk'
   (id_map := fun x => bind_ret x)
   (pure_bind := fun _ _ => rfl)
@@ -212,5 +254,44 @@ doomed from the empty history is what a round-by-round argument certifies: from 
 move of the prover, every message is followed by doomed challenges. -/
 def KDoomed (ε : ℚ) (B : List KEv → Prop) (h : List KEv) (p : KP Bool) : Prop :=
   kesc ε B h p Buf.empty ≤ ε
+
+/-- The roots a history commits. -/
+def kcommitted (h : List KEv) : KRoots := fun r => (kwordOf h r).isSome
+
+theorem kcommitted_nil : kcommitted [] = fun _ => False := by
+  funext r
+  simp [kcommitted, kwordOf]
+
+theorem kcommitted_read (h : List KEv) (values : List F) :
+    kcommitted (h ++ [KEv.read values]) = kcommitted h := by
+  funext r
+  simp [kcommitted, kwordOf, List.findSome?_append]
+
+theorem kcommitted_digest (h : List KEv) (bytes : List UInt8) :
+    kcommitted (h ++ [KEv.digest bytes]) = kcommitted h := by
+  funext r
+  simp [kcommitted, kwordOf, List.findSome?_append]
+
+theorem kcommitted_commit (h : List KEv) (root : List F) (word : Word) :
+    kcommitted (h ++ [KEv.commit root word]) = fun r => kcommitted h r ∨ r = root := by
+  funext r
+  by_cases hr : root = r
+  · subst hr
+    simp [kcommitted, kwordOf, List.findSome?_append]
+  · simp [kcommitted, kwordOf, List.findSome?_append, hr, Ne.symm hr]
+
+/-- The word a history holds under a root was committed under it. -/
+theorem kwordOf_mem {h : List KEv} {root : List F} {w : Word} (hw : kwordOf h root = some w) :
+    KEv.commit root w ∈ h := by
+  obtain ⟨ev, hev, hsome⟩ := List.exists_of_findSome?_eq_some hw
+  cases ev with
+  | read values => simp at hsome
+  | digest bytes => simp at hsome
+  | commit r w' =>
+    by_cases hr : r = root
+    · simp only [hr, ↓reduceIte, Option.some.injEq] at hsome
+      rw [← hsome, ← hr]
+      exact hev
+    · simp [hr] at hsome
 
 end ZkLeanVM.Terminal

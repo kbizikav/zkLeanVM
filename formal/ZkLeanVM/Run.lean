@@ -80,8 +80,8 @@ theorem ret_set {σ : Type} (t s : σ) (u : PUnit) (s' : σ) :
     Ret (set t : StateT σ (OptionT m) PUnit) s u s' ↔ s' = t := by
   simp [Ret, MonadSupport.mayReturn_pure]
 
-theorem ret_liftM (x : m α) (s : State) (a : α) (s' : State) :
-    Ret (liftM x : VerifierM m α) s a s' ↔ MonadSupport.mayReturn x a ∧ s' = s := by
+theorem ret_liftM {σ : Type} (x : m α) (s : σ) (a : α) (s' : σ) :
+    Ret (liftM x : StateT σ (OptionT m) α) s a s' ↔ MonadSupport.mayReturn x a ∧ s' = s := by
   show MonadSupport.mayReturn (OptionT.run (OptionT.lift x >>= fun a => pure (a, s)))
     (some (a, s')) ↔ _
   simp only [OptionT.run_bind, OptionT.run_lift, OptionT.run_pure, Option.elimM,

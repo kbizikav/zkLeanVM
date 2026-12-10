@@ -37,7 +37,7 @@ def landK (dm : Prop) (h : List KEv) (k : UInt8 → KP Bool) (d : List UInt8) : 
   ⟨dm, h ++ [KEv.digest d], k (d.getD 31 0), ⟨d, 31⟩⟩
 
 /-- **A family of sessions.** The seeds are strings of the chain's first form (three bytes more
-than field elements'), and no seed begins another session's string. -/
+than field elements'), and a first string is that of one session. -/
 structure KFamily (S : Type) where
   /-- The verifier's program, after the seed. -/
   prog : S → KP Bool
@@ -52,8 +52,15 @@ structure KFamily (S : Type) where
   /-- The program's first group of challenges is doomed: the argument is sound round by
   round. -/
   root : ∀ s, KDoomed ε (B s) [] (prog s)
+  /-- The program opens roots that it has committed. -/
+  opens : ∀ s, (prog s).wp (fun _ _ => True) fun _ => False
   seed_len : ∀ s, (seed s).length % 4 = 3
-  sep : ∀ s s' (x x' : List UInt8), seed s ++ x = seed s' ++ x' → s = s'
+  /-- A string is the first of one session: its seed, and what its program reads up to the
+  first digest. -/
+  sep : ∀ {W : List F → Word} {s s' : S} {x x' : List UInt8} {h h' : List KEv}
+    {k k' : UInt8 → KP Bool} {g g' : Option Prop}, seed s ++ x = seed s' ++ x' →
+    Feed W (KDoomed ε (B s)) [] (prog s) Buf.empty x none h (.draw k) g →
+    Feed W (KDoomed ε (B s')) [] (prog s') Buf.empty x' none h' (.draw k') g' → s = s'
 
 variable {S : Type} (fam : KFamily S)
 
@@ -214,7 +221,7 @@ theorem krole_unique (hE : NoAcc E) (h₁ : KRole fam E e s st) :
     cases h₂ with
     | @seed s₂ x₂ d₂ h₂' k₂ g₂ hm₂ hf₂ =>
       obtain ⟨e1, rfl⟩ := Prod.mk.inj he
-      obtain rfl := fam.sep _ _ _ _ e1
+      obtain rfl := fam.sep e1 hf hf₂
       obtain rfl := List.append_cancel_left e1
       obtain ⟨rfl, hp, rfl⟩ := hf.det hf₂
       cases hp
