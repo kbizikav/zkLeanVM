@@ -1,6 +1,7 @@
 module
 
 public import ZkLeanVM.Terminal.Root
+public import ZkLeanVM.Terminal.Values
 public import ZkLeanVM.Terminal.Experiment
 public import ZkLeanVM.Terminal.Reify
 
@@ -576,28 +577,18 @@ def TGood {ε : ℚ} (whirConfig : (logInvRate numVariables : ℕ) → Option Wh
 more and reads at most `8 T` elements when it accepts (`hsize`), accepts while the input is not
 good on the words the adversary's log holds with probability at most
 `N (ε + 4N/256^30 + T/256^30)`, `N = Q + QV`. Each configuration has parameters of its rounds'
-codes (`p`), each group's bad challenges are few against `ε` (`hε₁` to `hε₄`), and the
-statements of each group have at most `M` values (`hM`). -/
+codes (`p`), and each group's bad challenges are few against `ε` (`hε₁` to `hε₄`). -/
 theorem terminal_sound {ε : ℚ} (hε0 : 0 ≤ ε) (hε1 : ε < 1)
     (whirConfig : (logInvRate numVariables : ℕ) → Option WhirConfig) (profile : Profile)
     (bytecodeLog : ℕ)
     (p : ∀ cfg, (∃ a b, whirConfig a b = some cfg) → MParams cfg ε 3 batchingPowBits)
-    {L Mf M : ℕ} (hL : ∀ cfg h, (p cfg h).ℓ 0 ≤ L)
+    {L Mf : ℕ} (hL : ∀ cfg h, (p cfg h).ℓ 0 ≤ L)
     (hagr : ∀ cfg h, 2 ^ nv cfg 1 ≤ (p cfg h).a 0)
-    (hM : ∀ (publicInput : List F) (region : Region) (fixed : Fixed)
-      (logMemory fixedOffset he hx hp : ℕ) (claims : List (List EF))
-      (sc beta pp rp : List EF), (rhsVals fixed.statements).length ≤ Mf →
-      List.Forall₂ (fun (s : Section) (v : List EF) => v.length = s.claimCount)
-        (layout logMemory bytecodeLog (wh3 he hx hp)).1 claims →
-      ∀ g ∈ groupedStatements fixed.numVariables logMemory bytecodeLog fixedOffset
-        (layout logMemory bytecodeLog (wh3 he hx hp)).1 claims sc beta (wh3 he hx hp)
-        (initialStatements fixed.numVariables publicInput region pp rp) fixed.statements,
-        (rhsVals g).length ≤ M)
     (hε₁ : ((5 * (L ^ 2 * 2 ^ 30) : ℕ) : ℚ) / (Fintype.card EF : ℚ) ≤ ε)
     (hε₂ : ((26 * (L ^ 3 * tNcons) + L ^ 3 * tNcons + L ^ 3 * 1 : ℕ) : ℚ)
       / (Fintype.card EF : ℚ) ≤ ε)
     (hε₃ : ((L ^ 3 * 11 : ℕ) : ℚ) / (Fintype.card EF : ℚ) ≤ ε)
-    (hε₄ : ((L ^ 3 * (M - 1) + (3 + 26) * L ^ 3 : ℕ) : ℚ) / (Fintype.card EF : ℚ) ≤ ε)
+    (hε₄ : ((L ^ 3 * (tValues Mf - 1) + (3 + 26) * L ^ 3 : ℕ) : ℚ) / (Fintype.card EF : ℚ) ≤ ε)
     (QV T : ℕ)
     (hsize : ∀ (b : {b : TInput // b.Small}) (E₁ E : HLog),
       HRuns (tVerify whirConfig profile bytecodeLog b) E₁ true E →
@@ -609,7 +600,8 @@ theorem terminal_sound {ε : ℚ} (hε0 : 0 ≤ ε) (hε1 : ε < 1)
       ≤ ((Q + QV : ℕ) : ℚ) * (kfsDelta ε (Q + QV) + T / 256 ^ 30) := by
   refine ks_of_kfamily (terminalFamily hε0 hε1 whirConfig profile bytecodeLog p Mf fun s hs =>
       terminal_root_of hε0 whirConfig profile bytecodeLog p hL hagr hs.2.1 hs.2.2.1
-        (hM s.2.1 s.2.2.1 s.2.2.2) hε₁ hε₂ hε₃ hε₄ (fun _ _ => mendK_nonneg _ _ _)
+        (fun _ _ _ _ _ _ _ _ _ _ hMf hcl =>
+          grouped_values (by simp [initialStatements, rhsVals]) hMf hcl) hε₁ hε₂ hε₃ hε₄ (fun _ _ => mendK_nonneg _ _ _)
         (fun _ _ => mendK_le_one _ _ _) (fun _ _ hB => mendK_of_not hB _))
     QV T (tVerify whirConfig profile bytecodeLog) tSess (fun b => b.1.proof.transcript)
     (fun b W => TGood whirConfig profile bytecodeLog p Mf b.1 W)

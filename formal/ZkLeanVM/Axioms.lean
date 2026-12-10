@@ -668,6 +668,11 @@ info: 'ZkLeanVM.Terminal.tVerify_run' depends on axioms: [propext, Classical.cho
 #guard_msgs in #print axioms ZkLeanVM.Terminal.tVerify_run
 
 /--
+info: 'ZkLeanVM.Terminal.grouped_values' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkLeanVM.Terminal.grouped_values
+
+/--
 info: 'ZkLeanVM.Terminal.terminal_sound' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs in #print axioms ZkLeanVM.Terminal.terminal_sound
