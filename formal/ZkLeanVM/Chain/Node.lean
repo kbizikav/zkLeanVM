@@ -187,10 +187,11 @@ theorem node_offset {N bytecodeLog fo : ℕ}
 `2^(bytecodeLog + 4)` cells is the node's instructions and whose first and third tables are
 what the claims of the two step programs and of the lift are claims of (`hpair`, `hlift`); the
 programs doing what they should (`Programs.Spec`), the layers composing (`Programs.Ideal`, of
-executions that include the node's), and the node's two claims being the ones its region has
-(`hreg`): the verifier accepts an input that is the node's for some claims, its fixed commitment
-opened by the adversary's log as the polynomial's, while what it states is not derived by steps
-of each of the two step programs' rules, with probability at most
+executions that include the node's), and the node's two claims being the ones its region has,
+if they are of the tables' sizes (`hreg`): the verifier accepts an input that is the node's for
+some claims, its fixed commitment opened by the adversary's log as the polynomial's, while what
+it states is not derived by steps of each of the two step programs' rules, with probability at
+most
 `N (ε + 4N/256^30 + T/256^30)`. -/
 theorem terminal_chain_sound {ε : ℚ} (hε0 : 0 ≤ ε) (hε1 : ε < 1)
     (whirConfig : (logInvRate numVariables : ℕ) → Option WhirConfig) (profile : Profile)
@@ -221,6 +222,7 @@ theorem terminal_chain_sound {ε : ℚ} (hε0 : 0 ≤ ε) (hε1 : ε < 1)
       evalMultilinearByEvals (blockAt Q₀ (bytecodeLog + 5) 0) c.1 = c.2 → C.TrueOf C.pair c)
     (hreg : ∀ (e : Execution) (st : List F) (lift spark : BClaim),
       Execution.Valid Poseidon.permute C.node st e →
+      lift.1.length = bytecodeLog + 4 → spark.1.length = bytecodeLog + 5 →
       (∀ i, (hi : i < (nodeRegion lift spark cap st).values.length) →
         e.memory.cell ((nodeRegion lift spark cap st).start + i)
           = (nodeRegion lift spark cap st).values[i]) →
@@ -243,7 +245,7 @@ theorem terminal_chain_sound {ε : ℚ} (hε0 : 0 ≤ ε) (hε1 : ε < 1)
   rw [hNv, hpre] at hfo
   obtain ⟨e, hval, hcells⟩ := hprog C.node hwf hcode (by rw [node_offset hfo]; exact hnode)
   rw [hregion] at hcells
-  obtain ⟨hnl, hnp⟩ := hreg e _ lift spark hval hcells
+  obtain ⟨hnl, hnp⟩ := hreg e _ lift spark hval hll hsl hcells
   rw [hst] at hstm
   obtain ⟨hsv, hlv⟩ := nodeStatements_hold hQ₀ (by omega) (by omega) hstm
   exact chain_sound C hS hI (hE e _ hval) hval

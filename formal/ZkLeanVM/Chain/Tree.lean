@@ -117,8 +117,10 @@ structure Programs.Spec (C : Programs Claim) : Prop where
 
 /-- **What is assumed** of the executions `E`. -/
 structure Programs.Ideal (C : Programs Claim) (E : Execution → Prop) (rank : Execution → ℕ) : Prop where
-  /-- The layers compose. -/
-  layer : ∀ e, E e → ∀ P x c, C.Verified e (C.capOf P) x c → C.TrueOf P c →
+  /-- The layers compose: a proof read under the capacity of the lift or of a step program, that
+  left a true claim of it, is of a valid execution of it. -/
+  layer : ∀ e, E e → ∀ P x c, (P = C.lift ∨ ∃ i, P = C.step i) →
+    C.Verified e (C.capOf P) x c → C.TrueOf P c →
     ∃ e', E e' ∧ rank e' < rank e ∧ Execution.Valid Poseidon.permute P x e'
   /-- A reduction passes on a wrong claim if one it met was wrong. -/
   reduced : ∀ e, E e → ∀ cs out, C.Reduced e cs out → ∀ P, C.TrueOf P out →
@@ -134,10 +136,11 @@ theorem derivable_of_verified (C : Programs Claim) {E : Execution → Prop} {ran
     C.Verified e info.cap (C.hashStep info) c → C.TrueOf (C.step i) c →
     C.TrueOf (C.step i) info.claim → Derivable (C.rule i) (C.maxChildren i) info.statement
   | 0, e, hE, hr, info, c, hcap, hver, hc, _ => by
-    obtain ⟨e', -, hlt, -⟩ := hI.layer e hE (C.step i) _ c (hcap ▸ hver) hc
+    obtain ⟨e', -, hlt, -⟩ := hI.layer e hE (C.step i) _ c (.inr ⟨i, rfl⟩) (hcap ▸ hver) hc
     exact absurd hlt (by omega)
   | n + 1, e, hE, hr, info, c, hcap, hver, hc, hinfo => by
-    obtain ⟨e', hE', hlt, hval⟩ := hI.layer e hE (C.step i) _ c (hcap ▸ hver) hc
+    obtain ⟨e', hE', hlt, hval⟩ :=
+      hI.layer e hE (C.step i) _ c (.inr ⟨i, rfl⟩) (hcap ▸ hver) hc
     obtain ⟨info', children, hh, hlen, hch, hrule, hred⟩ := hS.step i e' _ hval
     obtain rfl : info' = info := hI.hashStep_inj hh
     refine .step (by rw [List.length_map]; exact hlen) (fun s hs => ?_) hrule
@@ -164,7 +167,7 @@ theorem chain_sound (C : Programs Claim) {E : Execution → Prop} {rank : Execut
   have hli : C.TrueOf (C.step i) (l i).claim :=
     hS.half i _ (hI.reduced e hE _ _ hredP C.pair hpair _ (by fin_cases i <;> simp))
   obtain ⟨hcap, hst, hver⟩ := hl i
-  obtain ⟨e₁, hE₁, -, hval₁⟩ := hI.layer e hE C.lift _ (c i) hver hc
+  obtain ⟨e₁, hE₁, -, hval₁⟩ := hI.layer e hE C.lift _ (c i) (.inl rfl) hver hc
   obtain ⟨leaf, step, c', hh, hscap, hsst, hver', hred'⟩ := hS.lift e₁ _ hval₁
   obtain rfl : leaf = l i := hI.hashLeaf_inj hh
   have ht := hI.reduced e₁ hE₁ _ _ hred' (C.step i) hli

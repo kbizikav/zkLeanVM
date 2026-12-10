@@ -1,0 +1,214 @@
+module
+
+public import ZkGuest.Node.Main
+public import ZkGuest.Lift.Main
+public import ZkGuest.Step0.Main
+public import ZkGuest.Step1.Main
+public import ZkLeanVM.Chain.Table
+public import ZkLeanVM.Sound
+
+@[expose] public section
+
+/-!
+# The four programs, as the chain's
+
+The node, the lift and the two step programs of the vectors are a chain's programs
+(`programs`): a proof is read, claims are reduced and a rule is asked where a run of one of them
+calls the function that does it. What `Chain.Programs.Spec` asks of them is what their `main`s
+do (`spec`), the functions the `main`s call returning (`Calls`, a hypothesis). The node's two
+claims are the ones its region has (`Node.region`), its instructions are well formed
+(`node_wellFormed`), and the tables are of the sizes the fixed polynomial has.
+
+So `terminal_chain_programs`: `Chain.terminal_chain_node` of these programs. What it leaves
+assumed is that the called functions return (`Calls`), that the layers compose and a reduction
+keeps a wrong claim wrong (`Programs.Ideal`), and of the hash (a random oracle). What a step
+states is derived by the rule being asked in runs of the step programs: what the rule's function
+asks is the application's, and for these programs it is nothing.
+-/
+
+namespace ZkGuest
+
+open ZkStatement ZkStatement.Verifier ZkLeanVM ZkLeanVM.Guest ZkLeanVM.Chain ZkLeanVM.Whir
+open ZkLeanVM.Terminal ZkLeanVM.Fs ZkStatement.Rpm
+
+/-- **The functions the `main`s call return to their callers**: the readers of a proof and the
+reductions. Not proved. -/
+structure Calls : Prop where
+  nodeRecursion : Returns Poseidon.permute Node.program 40198
+  nodeReduce : Returns Poseidon.permute Node.program 40216
+  nodeReducePair : Returns Poseidon.permute Node.program 40254
+  liftRecursion : Returns Poseidon.permute Lift.program 41421
+  liftReduce : Returns Poseidon.permute Lift.program 40862
+  step0Recursion : Returns Poseidon.permute Step0.program 41382
+  step0Reduce : Returns Poseidon.permute Step0.program 40819
+  step1Recursion : Returns Poseidon.permute Step1.program 41382
+  step1Reduce : Returns Poseidon.permute Step1.program 40819
+
+/-! ## The programs differ -/
+
+theorem step0_ne_lift : Step0.program ≠ Lift.program := fun h => by
+  have h66 : Step0.program.code[66]? = Lift.program.code[66]? := by rw [h]
+  simp only [guest_code] at h66
+  exact absurd h66 (by decide)
+
+theorem step1_ne_lift : Step1.program ≠ Lift.program := fun h => by
+  have h66 : Step1.program.code[66]? = Lift.program.code[66]? := by rw [h]
+  simp only [guest_code] at h66
+  exact absurd h66 (by decide)
+
+theorem step1_ne_step0 : Step1.program ≠ Step0.program := fun h => by
+  have h' : Step1.program.code[40902]? = Step0.program.code[40902]? := by rw [h]
+  simp only [guest_code] at h'
+  exact absurd h' (by decide)
+
+/-! ## The chain's programs -/
+
+open Classical in
+/-- **The chain's programs.** A step's rule is its rule's function being asked in a run; the
+capacities are the ones the node holds. -/
+noncomputable def programs : Programs BClaim where
+  node := Node.program
+  lift := Lift.program
+  pair := pairProgram Step0.program Step1.program
+  step := ![Step0.program, Step1.program]
+  rule := ![fun cs s => ∃ e, StatedAt Poseidon.permute Step0.program 40902 2 e cs s,
+    fun cs s => ∃ e, StatedAt Poseidon.permute Step1.program 40902 2 e cs s]
+  maxChildren := fun _ => 2
+  capOf := fun P => if P = Lift.program then Node.liftCap
+    else if P = Step0.program then Node.halfCap 0 else Node.halfCap 1
+  TrueOf := trueOf
+  half := halfClaim
+  hashStep := hashStep Poseidon.permute
+  hashLeaf := hashLeaf Poseidon.permute
+  Verified := fun e cap x c => Node.Verified Poseidon.permute e cap x c
+    ∨ Lift.Verified Poseidon.permute e cap x c ∨ Step0.Verified Poseidon.permute e cap x c
+    ∨ Step1.Verified Poseidon.permute e cap x c
+  Reduced := fun e cs out => Node.Reduced Poseidon.permute e cs out
+    ∨ Lift.Reduced Poseidon.permute e cs out ∨ Step0.Reduced Poseidon.permute e cs out
+    ∨ Step1.Reduced Poseidon.permute e cs out
+  nodeLift := Node.nodeLift
+  nodePair := Node.nodePair
+
+theorem capOf_lift : programs.capOf programs.lift = Node.liftCap := ite_eq_left rfl
+
+theorem capOf_step (i : Fin 2) : programs.capOf (programs.step i) = Node.halfCap i := by
+  fin_cases i
+  · exact (ite_eq_right step0_ne_lift).trans (ite_eq_left rfl)
+  · exact (ite_eq_right step1_ne_lift).trans (ite_eq_right step1_ne_step0)
+
+/-- **The programs do what the chain asks of them**, the functions their `main`s call
+returning. -/
+theorem spec (hc : Calls) : programs.Spec where
+  step := fun i e x h => by
+    fin_cases i
+    · obtain ⟨info, ch, h1, h2, h3, h4, h5⟩ :=
+        Step0.step_spec Poseidon.permute hc.step0Recursion hc.step0Reduce h
+      exact ⟨info, ch, h1, h2, fun c hc' => ⟨(h3 c hc').1, .inr (.inr (.inl (h3 c hc').2))⟩,
+        ⟨e, h4⟩, fun hne => .inr (.inr (.inl (h5 hne)))⟩
+    · obtain ⟨info, ch, h1, h2, h3, h4, h5⟩ :=
+        Step1.step_spec Poseidon.permute hc.step1Recursion hc.step1Reduce h
+      exact ⟨info, ch, h1, h2, fun c hc' => ⟨(h3 c hc').1, .inr (.inr (.inr (h3 c hc').2))⟩,
+        ⟨e, h4⟩, fun hne => .inr (.inr (.inr (h5 hne)))⟩
+  lift := fun e x h => by
+    obtain ⟨leaf, step, c, h1, h2, h3, h4, h5⟩ :=
+      Lift.lift_spec Poseidon.permute hc.liftRecursion hc.liftReduce h
+    exact ⟨leaf, step, c, h1, h2, h3, .inr (.inl h4), .inr (.inl h5)⟩
+  node := fun e st h => by
+    obtain ⟨l, c, h1, h2, h3⟩ :=
+      Node.node_spec Poseidon.permute hc.nodeRecursion hc.nodeReduce hc.nodeReducePair h
+    refine ⟨l, c, fun i => ⟨(h1 i).1.trans (capOf_step i).symm, (h1 i).2.1, ?_⟩, .inl h2,
+      .inl h3⟩
+    rw [capOf_lift]
+    exact .inl (h1 i).2.2
+  half := fun i c h => by
+    have h' := half_true (a := Step0.program) (b := Step1.program)
+      (by rw [length_bytecode, length_bytecode, Step0.size_eq, Step1.size_eq]) i h
+    fin_cases i
+    · exact h'
+    · exact h'
+
+/-! ## The node -/
+
+/-- **The node's two claims are the ones its region has**, if they are of the tables' sizes. -/
+theorem Node.region {e : Execution} {st cap : List F} {lift spark : BClaim}
+    (hcap : cap.length = 8) (hl : lift.1.length = 21) (hs : spark.1.length = 22)
+    (h : ∀ i, (hi : i < (nodeRegion lift spark cap st).values.length) →
+      e.memory.cell ((nodeRegion lift spark cap st).start + i)
+        = (nodeRegion lift spark cap st).values[i]) :
+    Node.nodeLift e = lift ∧ Node.nodePair e = spark := by
+  have hA : ((lift.1 ++ [lift.2]).flatMap EF.toList).length = 110 := by
+    rw [length_flatMap_toList, List.length_append, hl]
+    rfl
+  have hB : ((spark.1 ++ [spark.2]).flatMap EF.toList).length = 115 := by
+    rw [length_flatMap_toList, List.length_append, hs]
+    rfl
+  have hv : (nodeRegion lift spark cap st).values
+      = [0x4e4f4431, 2, 0, 0, 0, 0, 0, 0].map natToF
+        ++ ((lift.1 ++ [lift.2]).flatMap EF.toList ++ ([0, 0] ++ (cap
+        ++ ((spark.1 ++ [spark.2]).flatMap EF.toList ++ ([0, 0, 0, 0, 0] ++ st))))) := by
+    simp only [nodeRegion, flatClaim, hA, hB, List.append_assoc]
+    rfl
+  have hlen : (nodeRegion lift spark cap st).values.length = 248 + st.length := by
+    rw [hv]
+    simp only [List.length_append, List.length_map, List.length_cons, List.length_nil, hA, hB,
+      hcap]
+    omega
+  constructor
+  · have hc := cells_of_region e.memory (start := 4096) h 8 110 (by omega) (by decide)
+    rw [hv, List.drop_left' (by rfl), List.take_left' hA] at hc
+    rw [Node.nodeLift, ← hl]
+    exact claimAt_eq e.memory lift (by rw [hl]; exact hc)
+  · have hc := cells_of_region e.memory (start := 4096) h 128 115 (by omega) (by decide)
+    rw [hv, ← List.append_assoc, ← List.append_assoc, ← List.append_assoc,
+      List.drop_left' (by
+        simp only [List.length_append, List.length_map, List.length_cons, List.length_nil, hA,
+          hcap]),
+      List.take_left' hB] at hc
+    rw [Node.nodePair, ← hs]
+    exact claimAt_eq e.memory spark (by rw [hs]; exact hc)
+
+/-- The node's instructions are well formed, each checked by the kernel. -/
+theorem node_wellFormed : Node.program.WellFormed :=
+  Node.program_eq ▸ ofChunks_wellFormed (by decide +kernel)
+
+/-! ## The chain -/
+
+/-- **The terminal verifier's acceptance gives the chains, of these programs.** As
+`Chain.terminal_chain_node`, of the node, the lift and the two step programs the Rust compiled:
+an adversary given the root of the tree computed over the leaves of their tables' code and
+returning inputs with that root is accepted on an input that is the node's for some claims,
+while what it states is not derived by steps each of which a run of a step program asks its rule
+of, with at most two children, with probability at most the bound there. What is left assumed
+is that the functions the `main`s call return (`Calls`), of the layers and the reductions
+(`Programs.Ideal`), and of the hash (a random oracle). -/
+theorem terminal_chain_programs (hc : Calls) (profile : Profile) {N : ℕ} (hN : 23 ≤ N)
+    {E : Execution → Prop} {rank : Execution → ℕ} (hI : programs.Ideal E rank)
+    (hE : ∀ e st, Execution.Valid Poseidon.permute Node.program st e → E e)
+    {cfg : WhirConfig} (hcfg : nodeTable profile.logInvRate N = some cfg)
+    (hnv : cfg.factorAt 0 + nv cfg 1 = N)
+    (A : List F → HComp {b : TInput // b.Small})
+    (hroot : ∀ root E₀ b E₁, HRuns (A root) E₀ b E₁ → b.1.fixed.root = root)
+    (Q : ℕ) (hQ : (treeDigest (baseLeaf (nv cfg 1) (cfg.factorAt 0)
+        (fixedTable programs.pair programs.lift programs.node N) (lh cfg 0)) (lh cfg 0) 0
+      >>= fun D => A (encode240 D)).QueryCostAtMost hashCost Q) :
+    Pr (hrun (kexperiment (treeDigest (baseLeaf (nv cfg 1) (cfg.factorAt 0)
+          (fixedTable programs.pair programs.lift programs.node N) (lh cfg 0)) (lh cfg 0) 0
+          >>= fun D => A (encode240 D))
+          (tVerify nodeTable profile 17)))
+        (fun o => o.2.2 = true ∧ (∃ spark lift, NodeInput N 17 Node.liftCap o.1.1 spark lift)
+          ∧ ¬ ∀ i, Derivable (programs.rule i) 2 o.1.1.publicInput)
+      ≤ ((Q + nodeQV N 17 8 nodeCW : ℕ) : ℚ)
+        * (kfsDelta (1 / 2 ^ nodeBits) (Q + nodeQV N 17 8 nodeCW)
+          + nodeT N 17 8 nodeCW / 256 ^ 30) :=
+  terminal_chain_node profile 17 hN programs Node.liftCap (spec hc) hI hE node_wellFormed
+    Node.size_eq (fun _ _ h => h)
+    (by
+      rw [length_bytecode]
+      show 16 * (Step0.program.code ++ Step1.program.code).size = _
+      rw [Array.size_append, Step0.size_eq, Step1.size_eq]
+      rfl)
+    (by rw [length_bytecode]; exact congrArg (16 * ·) Lift.size_eq)
+    (by rw [length_bytecode]; exact congrArg (16 * ·) Node.size_eq)
+    (fun _ _ _ _ _ hl hs h => Node.region rfl hl hs h) hcfg hnv A hroot Q hQ
+
+end ZkGuest

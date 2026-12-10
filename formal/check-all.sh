@@ -9,9 +9,9 @@
 #          the VM semantics accepts each execution and rejects it with a cell changed, the
 #          verifiers (the statement's, and the terminal form's) accept each proof and reject it
 #          with an element changed; the node's parameter table is the one the Lean has checked.
-# guest:   the node's and the lift's programs as the Rust compiled them (`vectors` writes them)
-#          become Lean code (ZkGuest/*/Code*.lean, not in the repository), and what is proved of
-#          their executions builds (ZkGuest/).
+# guest:   the node's, the lift's and the two steps' programs as the Rust compiled them
+#          (`vectors` writes them) become Lean code (ZkGuest/*/Code*.lean, not in the
+#          repository), and what is proved of their executions builds (ZkGuest/).
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")"
 [ $# -gt 0 ] || set -- lean vectors
@@ -58,12 +58,15 @@ for target in "$@"; do
     (cd ../verifier && forge test --offline --match-test testLeanVector)
     ;;
   guest)
-    step "the node's and the lift's programs, as the Rust compiled them"
-    for name in Node Lift; do
+    step "the node's, the lift's and the two steps' programs, as the Rust compiled them"
+    for name in Node Lift Step0 Step1; do
+      mkdir -p ZkGuest/$name
       python3 -I tools/gen_program.py \
         "$target_dir"/lean_node_vectors/0/"$(echo $name | tr A-Z a-z)"_program.json \
         ZkGuest.$name --chunks ZkGuest/$name
     done
+    # the two step programs differ by a constant of their rule, which the proof does not use
+    sed 's/Step0/Step1/g' ZkGuest/Step0/Main.lean > ZkGuest/Step1/Main.lean
     step "no proof escape"
     python3 -I tools/escape-scan.py ZkGuest
     step "what the guest programs' executions do"

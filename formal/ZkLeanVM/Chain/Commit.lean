@@ -155,6 +155,7 @@ theorem terminal_chain_committed {ε : ℚ} (hε0 : 0 ≤ ε) (hε1 : ε < 1)
       evalMultilinearByEvals (blockAt Q₀ (bytecodeLog + 5) 0) c.1 = c.2 → C.TrueOf C.pair c)
     (hreg : ∀ (e : Execution) (st : List F) (lift spark : BClaim),
       Execution.Valid Poseidon.permute C.node st e →
+      lift.1.length = bytecodeLog + 4 → spark.1.length = bytecodeLog + 5 →
       (∀ i, (hi : i < (nodeRegion lift spark cap st).values.length) →
         e.memory.cell ((nodeRegion lift spark cap st).start + i)
           = (nodeRegion lift spark cap st).values[i]) →
