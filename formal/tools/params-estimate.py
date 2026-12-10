@@ -6,6 +6,10 @@
   python3 tools/params-estimate.py TABLE.json            # a list of configurations, not hidden
   python3 tools/params-estimate.py PROOF.json            # a profile vector: `whir_configs`, and
                                                          # `profile.zk_whir` says which conditions
+  python3 tools/params-estimate.py TERMINAL_PROOF.json   # a terminal vector (it has `fixed`): the
+                                                         # conditions of `MParams` for three trees
+                                                         # (Terminal/Opening.lean) and those on
+                                                         # the first list in `terminal_sound`
 
 An estimate, not a proof: nothing in the Lean depends on it. The tables are those
 `./check-all.sh vectors` writes (zkvm_test_vectors/whir_configs.json, lean_profile_vectors/*).
@@ -94,6 +98,52 @@ def plain_bits(cfg, etas, _=None):
     return out
 
 
+N_TREES, BATCH_POW, T_NCONS, T_VALUES = 3, 4, 149, 898  # batchingPowBits, tNcons, tValues 2
+
+
+def terminal_bits(cfg, etas, _=None):
+    """`MParams cfg eps 3 batchingPowBits`, the proof of work a plain `2^-bits` and an index's
+    chance `(a - 1) / 2^lh`; then `terminal_sound`'s four conditions with `L` the first list."""
+    R, rounds = n_rounds(cfg), cfg["rounds"]
+    if len(rounds) != R + 1:
+        return None
+    cs = []
+    for i in range(R + 1):
+        m = nv(cfg, i + 1)
+        if m < 1 or lh(cfg, i) > 24 or 2**m + 1 > 2 ** lh(cfg, i):
+            return None
+        cs.append(code(2 ** lh(cfg, i), 2**m - 1, etas[i]))
+        if cs[-1] is None:
+            return None
+    L, e0 = cs[0][1], cs[0][2]
+    out = {
+        "t0_lambda": BATCH_POW + LQ - math.log2(L**N_TREES * (N_TREES - 1) + (N_TREES - 1) * e0),
+        "t0_theta": LQ - math.log2(L * (cfg["commitment_ood_samples"] + N_TREES - 1)),
+        "t0_e1": LQ - math.log2(5 * L**2 * 2**30),
+        "t0_e2": LQ - math.log2(27 * L**3 * T_NCONS + L**3),
+        "t0_e3": LQ - math.log2(11 * L**3),
+        "t0_e4": LQ - math.log2(L**3 * (T_VALUES - 1 + 29)),
+    }
+    for i in range(R + 1):
+        a, ell, e = cs[i]
+        r = rounds[i]
+        miss = math.log2(a - 1) - lh(cfg, i)
+        out[f"fold{i}"] = r["folding_pow_bits"] + LQ - math.log2(2 * ell + e)
+        if i < R:
+            if r["ood_samples"] == 0:
+                return None
+            l1 = cs[i + 1][1]
+            pairs = l1 * (l1 - 1) / 2
+            out[f"ood{i}"] = (-math.log2(pairs) if pairs else 999) + r["ood_samples"] * (
+                LQ - math.log2(max(2 ** nv(cfg, i + 1) - 1, 1))
+            )
+            x = l1 * (r["ood_samples"] + r["num_queries"]) / 2**LQ + 2 ** (r["num_queries"] * miss)
+            out[f"query{i}"] = r["query_pow_bits"] - math.log2(x)
+        else:
+            out["last"] = r["query_pow_bits"] - r["num_queries"] * miss
+    return out
+
+
 def oracle(cfg, i):
     rate = cfg["log_inv_rate"] + sum(
         factor(cfg, r) - (cfg["rs_domain_initial_reduction_factor"] if r == 0 else 1) for r in range(i)
@@ -165,6 +215,7 @@ def best(cfg, bits, eta_m=None):
                 continue
             mine = [f"fold{i}", f"eps{i}", f"ood{i}", f"query{i}", f"ood{i - 1}", f"query{i - 1}"]
             mine += ["last", "gamma", "base"] if i == R else []
+            mine += [k for k in o if k.startswith("t0_")] if i == 0 else []
             b = min(o[k] for k in mine if k in o)
             if b > b1:
                 b1, e1 = b, eta
@@ -181,9 +232,10 @@ def best_zk(cfg):
 
 if __name__ == "__main__":
     d = json.load(open(sys.argv[1]))
-    zk = isinstance(d, dict) and d["profile"]["zk_whir"]
+    terminal = isinstance(d, dict) and "fixed" in d
+    zk = isinstance(d, dict) and d["profile"].get("zk_whir")
     for cfg in d["whir_configs"] if isinstance(d, dict) else d:
-        o = best_zk(cfg) if zk else best(cfg, plain_bits)
+        o = best(cfg, terminal_bits) if terminal else best_zk(cfg) if zk else best(cfg, plain_bits)
         tag = f"rate {cfg['log_inv_rate']} vars {cfg['num_variables']:2d}"
         if o is None:
             print(tag, "n/a")  # a shape the codes' lemmas do not cover, or no slack found
