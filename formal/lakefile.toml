@@ -49,3 +49,10 @@ rev = "7f64d8b21a0e52d5f84b1a9477e9e65e44edf429"
 [[lean_lib]]
 name = "ZkLeanVM"
 globs = ["ZkLeanVM.+"]
+
+# The terminal verifier run on a proof the Rust wrote; not a default target.
+[[lean_exe]]
+name = "terminal-check"
+root = "TerminalCheck"
+srcDir = "cli"
+supportInterpreter = true

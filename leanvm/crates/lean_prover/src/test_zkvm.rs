@@ -588,6 +588,165 @@ fn dump_execution_vectors_for_lean() {
     }
 }
 
+// Lean grouped vectors (`formal/`): proofs in the terminal form (Keccak transcript, three
+// commitments, grouped LogUp), without and with grinding, each with what its verifier is given,
+// for `formal`'s reference verifier (`ZkLeanVM.Terminal`). The program and the parameters are
+// those of `tests/grouped_execution.rs`, with a region and a public input that are not zero.
+#[test]
+#[ignore]
+fn dump_grouped_vectors_for_lean() {
+    use crate::prove_execution::*;
+    use crate::verify_execution::verify_execution_with_grouped_logup;
+    use crate::*;
+
+    let bytecode = compile_program(&ProgramSource::Raw(
+        r#"
+def main():
+    data = Array(3000)
+    for i in unroll(0, 3000):
+        data[i] = i
+    public_region = fixed_address()
+    public_region[0] = 7
+    for i in unroll(1, 5):
+        public_region[i] = 0
+    for i in unroll(5, 32):
+        public_region[i] = i
+    return
+
+def fixed_address():
+    return 4096
+"#
+        .to_owned(),
+    ));
+    let public: [F; PUBLIC_INPUT_LEN] = std::array::from_fn(|i| F::from_usize(i + 1));
+    let witness = ExecutionWitness {
+        preamble_memory_len: 4128,
+        ..Default::default()
+    };
+    let region = PublicMemoryRegion {
+        start: 4096,
+        values: (0..32).map(|i| F::from_usize(if i == 0 { 7 } else if i < 5 { 0 } else { i })).collect(),
+    };
+    let n_vars = bytecode.cumulated_n_vars() + 2;
+    let mut fixed_values = vec![F::ZERO; 1 << n_vars];
+    fixed_values[0] = F::from_usize(7);
+    fixed_values[3 << bytecode.cumulated_n_vars()..].copy_from_slice(bytecode.instructions_multilinear());
+    let no_grinding = WhirExecutionProfile {
+        security_bits: 40,
+        grinding_bits: 0,
+        first_folding_factor: 3,
+        subsequent_folding_factor: 3,
+        rs_domain_initial_reduction_factor: 3,
+        max_num_variables_to_send_coeffs: 4,
+        log_inv_rate: 1,
+        zk_whir: false,
+        zk_piop: false,
+    };
+    let grinding = WhirExecutionProfile { security_bits: 60, grinding_bits: 12, ..no_grinding };
+    let out_dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .join(std::env::var("CARGO_TARGET_DIR").unwrap_or_else(|_| "target".into()))
+        .join("lean_grouped_vectors");
+    let _ = std::fs::remove_dir_all(&out_dir);
+    for (index, profile) in [no_grinding, grinding].into_iter().enumerate() {
+        let fixed = MleOwned::<EF>::Base(ArenaVec::from_iter(fixed_values.clone()));
+        let preprocessed =
+            preprocess_two_commitment_whir_secondary(&fixed, 1 << n_vars, &profile, ProofHashProfile::Keccak240).unwrap();
+        let statements = vec![SparseStatement::unique_value(n_vars, 0, EF::from_usize(7))];
+        let bindings = vec![TwoCommitmentWhirStatementBinding {
+            public_memory_offset: 0,
+            point_prefix: vec![],
+        }];
+        let prefix = vec![EF::ONE, EF::ONE];
+        let prover_input = TwoCommitmentWhirProverInput {
+            secondary_polynomial: fixed,
+            secondary_actual_data_len: 1 << n_vars,
+            secondary_commitment: preprocessed.clone(),
+            secondary_statements: statements.clone(),
+            secondary_statement_public_memory_bindings: bindings.clone(),
+            execution_bytecode_point_prefix: prefix.clone(),
+            two_commitment_batching_pow_bits: TWO_COMMITMENT_WHIR_BATCHING_POW_BITS,
+        };
+        let verifier_input = TwoCommitmentWhirVerifierInput {
+            secondary_num_variables: n_vars,
+            secondary_actual_data_len: 1 << n_vars,
+            expected_secondary_root: preprocessed.root,
+            secondary_statements: statements.clone(),
+            secondary_statement_public_memory_bindings: bindings.clone(),
+            execution_bytecode_point_prefix: prefix.clone(),
+            two_commitment_batching_pow_bits: TWO_COMMITMENT_WHIR_BATCHING_POW_BITS,
+        };
+        let capacity = crate::profile::two_commitment_fiat_shamir_domain_sep(
+            &profile,
+            &bytecode,
+            n_vars,
+            1 << n_vars,
+            &statements,
+            &bindings,
+            &prefix,
+            TWO_COMMITMENT_WHIR_BATCHING_POW_BITS,
+        );
+        let proof = prove_execution_with_grouped_logup(
+            &bytecode,
+            &public,
+            &witness,
+            &profile,
+            ProofHashProfile::Keccak240,
+            Some(&region),
+            prover_input,
+            false,
+        )
+        .unwrap();
+        let (_details, raw) = verify_execution_with_grouped_logup(
+            &bytecode,
+            &public,
+            proof.proof,
+            &profile,
+            ProofHashProfile::Keccak240,
+            Some(&region),
+            verifier_input,
+        )
+        .unwrap();
+
+        let f = |x: F| x.as_canonical_u32();
+        let fe = |xs: &[F]| xs.iter().map(|&x| f(x)).collect::<Vec<_>>();
+        let ef = |x: &EF| fe(x.as_basis_coefficients_slice());
+        let max_send = profile.max_num_variables_to_send_coeffs;
+        let configs: Vec<_> = (10..=30)
+            .filter(|&n_vars| profile.validate_for_n_vars(n_vars).is_ok())
+            .map(|n_vars| lean_whir_config(&WhirConfig::new(&profile.whir_config(), n_vars), max_send, 0))
+            .collect();
+        let opening = |o: &MerkleOpening<F>| serde_json::json!({ "leaf_data": fe(&o.leaf_data), "path": o.path.iter().map(|d| d.map(f)).collect::<Vec<_>>() });
+        let json = serde_json::json!({
+            "capacity": fe(&capacity),
+            "profile": profile,
+            "bytecode_log_size": bytecode.log_size(),
+            "public_input": fe(&public),
+            "region": { "start": region.start, "values": fe(&region.values) },
+            "fixed": {
+                "num_variables": n_vars,
+                "root": fe(&preprocessed.root),
+                "statements": statements.iter().map(|s| serde_json::json!({
+                    "total_num_variables": s.total_num_variables,
+                    "point": s.point.0.iter().map(ef).collect::<Vec<_>>(),
+                    "values": s.values.iter().map(|v| serde_json::json!([v.selector, ef(&v.value)])).collect::<Vec<_>>(),
+                    "is_next": s.is_next,
+                })).collect::<Vec<_>>(),
+                "bindings": bindings.iter().map(|b| serde_json::json!({
+                    "offset": b.public_memory_offset,
+                    "prefix": b.point_prefix.iter().map(ef).collect::<Vec<_>>(),
+                })).collect::<Vec<_>>(),
+                "program_prefix": prefix.iter().map(ef).collect::<Vec<_>>(),
+            },
+            "whir_configs": configs,
+            "proof": { "transcript": fe(&raw.transcript), "merkle_openings": raw.merkle_openings.iter().map(opening).collect::<Vec<_>>() },
+        });
+        let dir = out_dir.join(index.to_string());
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("proof.json"), serde_json::to_string(&json).unwrap()).unwrap();
+    }
+}
+
 /// Writes to `LEAN_PROGRAM_OUT` the program at `LEAN_PROGRAM`: its instructions as `exec.json`'s
 /// `code`, and its labels with their program counters, for `formal/tools/gen_program.py`.
 #[test]

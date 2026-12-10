@@ -86,6 +86,7 @@ binary field, and its generic parts are what can be reused):
 | `Whir/ZkOpen.lean` | **H2 from the configurations' parameters** (`zkWhirSound`: a `ZkWhirSound`, the polynomials a word is close to being the tables of the columns close to its tree at the first oracle), and **knowledge soundness under every profile with H1 and H2 proved** (`knowledge_soundness_params`) |
 | `Guest/Logic.lean`, `Guest/Attr.lean` | **what a valid execution's run asks of the memory, read from the bytecode** (`Sem`, `sem_of_after`): the memory is never written, so each instruction a run to the end passes asks a fact of it (`Holds`, `step_eq_some`); `Sem` follows the code through jumps to a constant and stops at a call or a return with the steps left (`After`), which a function's contract and an induction on a loop's rounds read; `sem_simp` unfolds it by the simp set `guest_code` |
 | `Guest/Tiny/` | a small compiled program read this way (`Tiny.sound`: a valid execution has an array of four cells whose sum is ten, none of them five): a call, a return, a loop as a function calling itself, a test for zero by a hinted inverse, a panic. `Code.lean` is written by `tools/gen_program.py` from what the Rust test `dump_program_for_lean` writes of a compiled program |
+| `Terminal/` | **the verifier of a proof in the terminal form, as definitions only** (`verifyTerminal`, no theorem yet): Keccak-256 (`Keccak.lean`), the transcript as a chain of hashes and the Merkle trees of 240-bit digests (`Transcript.lean`), the opening of several commitments by one WHIR (`Whir.lean`: `verifyWhirMany`), and grouped LogUp over the memory, the bytecode and the tables with the public region and the fixed commitment (`Grouped.lean`). `cli/TerminalCheck.lean` runs it on the proofs the Rust test `dump_grouped_vectors_for_lean` writes: accepted, and rejected with an element changed |
 
 The soundness theorems are about the verifier's checks as functions of what is read and drawn
 (`sumcheckClaim`, `gkrVerify`); `Run.lean` ties the verifier's code to them. A challenge is bad
@@ -223,8 +224,10 @@ The plain proof's are these without the lines and `eta`, and with a condition th
 denominator is zero in place of the numerator's check. That the masks hide the witness (zero
 knowledge) is not in scope.
 
-Not covered yet: the terminal proof's modes (grouped LogUp, the second commitment, the Keccak
-challenger) and a public memory region.
+The terminal proof's form (a Keccak transcript, grouped LogUp, three commitments opened together,
+a public memory region) is not in the statement yet. Its verifier is written in
+`ZkLeanVM/Terminal/` and accepts the Rust's proofs (`./check-all.sh vectors`); no theorem is
+about it so far.
 
 The WHIR parameters (queries, out-of-domain samples, grinding bits, mask spot checks) are a table
 the verifier is given; the Rust derives them in floating point. The vectors come with the table
