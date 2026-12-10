@@ -1,2 +1,4 @@
 .DS_Store
 .deployer-key
+target
+.claude
