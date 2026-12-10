@@ -25,6 +25,7 @@ import ZkLeanVM.Terminal.Reify
 import ZkLeanVM.Terminal.Draws
 import ZkLeanVM.Terminal.Opening
 import ZkLeanVM.Terminal.Root
+import ZkLeanVM.Terminal.Final
 
 /-!
 # The axioms the theorems depend on
@@ -650,3 +651,23 @@ info: 'ZkLeanVM.Terminal.mE_tMidP' depends on axioms: [propext, Classical.choice
 info: 'ZkLeanVM.Terminal.terminal_root_of' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs in #print axioms ZkLeanVM.Terminal.terminal_root_of
+
+/--
+info: 'ZkLeanVM.Terminal.tSeed_inj' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkLeanVM.Terminal.tSeed_inj
+
+/--
+info: 'ZkLeanVM.Terminal.feed_head' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkLeanVM.Terminal.feed_head
+
+/--
+info: 'ZkLeanVM.Terminal.tVerify_run' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkLeanVM.Terminal.tVerify_run
+
+/--
+info: 'ZkLeanVM.Terminal.terminal_sound' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkLeanVM.Terminal.terminal_sound
