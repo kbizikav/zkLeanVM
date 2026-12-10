@@ -2,6 +2,8 @@ module
 
 import ZkGuest.Node.Main
 import ZkGuest.Programs
+import ZkGuest.Node.GenSumcheck
+import ZkGuest.Node.GenCommit
 import ZkGuest.Node.GenGrinding
 import ZkGuest.Node.GenSample
 import ZkGuest.Lift.GenGrinding
@@ -87,3 +89,18 @@ info: 'ZkGuest.Step1.Sample.sample' depends on axioms: [propext, Classical.choic
 info: 'ZkGuest.Step1.Grinding.grinding' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs in #print axioms ZkGuest.Step1.Grinding.grinding
+
+/--
+info: 'ZkGuest.Node.Sumcheck.rounds_3' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.Sumcheck.rounds_3
+
+/--
+info: 'ZkGuest.Node.Sumcheck.rounds_11' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.Sumcheck.rounds_11
+
+/--
+info: 'ZkGuest.Node.Commit.commit_4' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.Commit.commit_4

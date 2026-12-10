@@ -16,9 +16,11 @@ RETURN = {"op": "jump", "cond": {"c": 1}, "dest": {"m": 0}, "fp": {"m": 1}}
 PANIC = {"op": "mul", "a": {"c": 0}, "c": {"fp": 0}, "res": {"c": 1}}
 
 
-def header(namespace, family, doc, uses=()):
-    """A family's file, to its first theorem; `uses` are the families its proofs call."""
+def header(namespace, family, doc, uses=(), more=()):
+    """A family's file, to its first theorem; `uses` are the families its proofs call, `more`
+    the modules that state what it proves."""
     imports = "".join(f"public import {namespace}.Gen{u}\n" for u in uses)
+    imports += "".join(f"public import {module}\n" for module in more)
     return f"""module
 
 public import {namespace}.Code
@@ -40,6 +42,7 @@ open ZkStatement ZkLeanVM ZkLeanVM.Guest
 variable (permute : List F → List F) (m : Memory)
 
 set_option maxRecDepth 65536
+set_option maxHeartbeats 0
 
 theorem size_le : program.code.size ≤ P := by
   rw [size_eq]
@@ -61,13 +64,15 @@ def goto(code, pc):
         return c["dest"]["c"]
 
 
-def run(code, pc):
+def run(code, pc, until=None):
     """The run of a function whose branches are tests that fail on one side, up to its return:
     the instructions executed, each a `fact` (it leaves one), a `goto`, a `test` (it passes by
     its jump, the other side being an `assert False` after so many jumps) or the `ret`: the
-    jump to an address read from the memory, which ends it."""
+    jump to an address read from the memory, which ends it. Or up to `until`."""
     out = []
     while True:
+        if pc == until:
+            return out
         c = code[pc]
         if c["op"] == "jump" and "m" in c["dest"]:  # the return, or a call from a table
             return out + [("ret", c)]
@@ -93,13 +98,15 @@ def run(code, pc):
             pc += 1
 
 
-def read(path, callees=None, said=None, chunk=48):
+def read(path, callees=None, said=None, pieces=None, chunk=12):
     """The Lean that reads a run from `h : After ..`, some steps at a time, down to
     `s : After ..` at the return, and the names it gives the facts, in order. A call is read
     by its function's theorem (`callees`: by address, the term and whether it gives a count of
     steps to take apart), and what that says is named in `said`: (the call's place in the run,
-    the name)."""
+    the name). `pieces` are the same Lean by where in the run each part ends, for a proof that
+    goes on between two."""
     out, names, where, hyp, i, j = "", [], {}, "h", 0, 0
+    pieces = [] if pieces is None else pieces
 
     def name(lo, hi, prefix):
         facts = [t for t in range(lo, hi) if path[t][0] == "fact"]
@@ -117,7 +124,10 @@ def read(path, callees=None, said=None, chunk=48):
             assert all(kind in ("fact", "goto") for kind, _ in path[stop + 1:end]), stop
         elif stop is not None:
             end = stop + 1
-        out += f"  have s := sem_of_after' permute program m size_le {hyp} {end - i}\n"
+        done = len(out)
+        # (`s` is replaced, not shadowed: what is left behind is gone through again and again)
+        have = "have" if hyp == "h" else "replace"
+        out += f"  {have} s := sem_of_after' permute program m size_le {hyp} {end - i}\n"
         out += f"  sem_simp at s\n  sem_split s with c{j}x\n"
         # (a test leaves a fact too, after these: its condition is zero or one)
         name(i, end if stop is None else stop, f"c{j}x")
@@ -134,9 +144,11 @@ def read(path, callees=None, said=None, chunk=48):
                           and path[t][1]["op"] == "deref"
                           and (path[t][1]["s0"], path[t][1]["s1"]) == (call["frame"], s1))
                      for s1 in (0, 1)]
-            out += f"  obtain ⟨{'_, ' if counted else ''}s, k{j}⟩ := {term} s\n"
+            out += f"  replace s := {term} s\n"
+            out += f"  obtain ⟨{'_, ' if counted else ''}s, k{j}⟩ := s\n"
             out += f"  rw [{wrote[0]}, {wrote[1]}] at s\n"
             said.append((stop, f"k{j}"))
+        pieces.append((end, out[done:]))
         hyp, i, j = "s", end, j + 1
     return out, names
 
@@ -531,7 +543,281 @@ theorem grinding (hm : m.size ≤ 2 ^ 26) (b : ℕ) (hb : b < {len(callees)}) {{
     return out + f"\nend {namespace}.Grinding\n"
 
 
-FAMILIES = {"Receive": receive, "Sample": sample, "Trailing": trailing, "Grinding": grinding}
+def operand(facts, o):
+    """An operand's value, as the additions that define its cell give it: the Lean that `simp`
+    with them (`closure`) leaves."""
+    if "c" in o:
+        return str(o["c"])
+    if "fp" in o:
+        return f"fp + {o['fp']}"
+    by = {c["res"]["m"]: c for c in facts if c["op"] == "add" and "m" in c["res"]}
+    base, off = o["m"], 0
+    while base in by:
+        c = by[base]
+        off += c["a"]["c"]
+        if c["c"] == {"fp": 0}:
+            return f"fp + {off}"
+        base = c["c"]["m"]
+    return f"cell m (fp + {base})" + (f" + {off}" if off else "")
+
+
+class Cells(dict):
+    """The cells of a frame by offset, which of them were asked for being kept."""
+
+    def __init__(self, cells):
+        super().__init__(cells)
+        self.used = []
+
+    def __getitem__(self, i):
+        if i not in self.used:
+            self.used.append(i)
+        return super().__getitem__(i)
+
+
+def entries(code, name, base, stride, callees, spec, hyps=lambda k: ""):
+    """The entries of a table of calls (`match_range` over calls of a family's functions, the
+    `k`-th at `base + stride * k`), each a theorem `name_k`: the function is called, by its
+    theorem (`callees`), and what that says (`spec`, of `k` and the frame's cells) holds of
+    the caller's cells when the run is where the entries all go. Returns the Lean, that
+    address, and the caller's cells for the function's."""
+    # where they go: after the first's call returns
+    pc = base
+    while code[pc]["op"] != "jump":
+        pc += 1
+    pc = next(c["res"]["c"] for c in reversed(code[base:pc])
+              if c["op"] == "deref" and c["s1"] == 0 and c["s0"] == code[pc]["fp"]["m"])
+    while goto(code, pc) is None:
+        pc += 1
+    join, out, mapped = goto(code, pc), "", None
+    for k in range(len(callees)):
+        e = base + stride * k
+        path = run(code, e, until=join)
+        facts = [c for kind, c in path if kind == "fact"]
+        said = []
+        script, x = read(path, {call["to"]: callees[k] for kind, call in path if kind == "call"},
+                         said)
+        (t, hyp), = said
+        frame = path[t][1]["frame"]
+        cells_ = Cells({c["s1"]: operand([], c["res"]) for c in facts
+                        if c["op"] == "deref" and c["s0"] == frame and c["s1"] >= 2})
+        wrote = {c["s1"]: x[j] for j, c in enumerate(facts)
+                 if c["op"] == "deref" and c["s0"] == frame}
+        statement = spec(k, cells_)
+        assert mapped in (None, dict(cells_)), (name, k)
+        mapped = dict(cells_)
+        out += f"""theorem {name}_{k} {hyps(k)}{{n d : ℕ}} {{fp : F}}
+    (h : After permute program m n d ⟨{stride} * natToF {k} + {base}, fp⟩) :
+    ∃ d', After permute program m n d' ⟨{join}, fp⟩
+      ∧ {statement} := by
+  rw [show ({stride} * natToF {k} + {base} : F) = {e} from by decide] at h
+{script}  rw [{lines([wrote[i] for i in cells_.used], 4)}] at {hyp}
+  exact ⟨_, s, {hyp}⟩
+
+"""
+    return out, join, mapped
+
+
+def sumcheck(code, labels, namespace):
+    """`sumcheck_verify_reversed_helper_const(fs, n_steps, claimed_sum, degree, challenges)`
+    (whir.py): the rounds of a sumcheck, unrolled."""
+    prefix = "@function_sumcheck_verify_reversed_helper_const_n_steps="
+    fam = sorted((int(deg), int(k), pc) for name, pc in labels if name.startswith(prefix)
+                 for k, deg in [name[len(prefix):].split("_degree=")])
+    callees = {pc: (f"Receive.receive_{c} permute m", False)
+               for c, pc in members(labels, "@function_fs_receive_chunks_n_chunks=")}
+    out = header(namespace, "Sumcheck", "`sumcheck_verify_reversed_helper_const`: the rounds of "
+                 "a sumcheck, a function by count and degree", ["Receive"], ["ZkGuest.Sumcheck"])
+    for deg, k, pc in fam:
+        path = run(code, pc)
+        facts = [c for kind, c in path if kind == "fact"]
+        at = {t: i for i, t in enumerate(t for t, (kind, _) in enumerate(path) if kind == "fact")}
+        said, pieces = [], []
+        script, x = read(path, callees, said, pieces)
+        ones = "(hones : Ones m) (h32 : ef m 32 = 1) " if k else ""
+        out += f"""theorem sumcheck_{deg}_{k} {ones}{{n d : ℕ}} {{fp : F}}
+    (h : After permute program m n d ⟨{pc}, fp⟩) :
+    ∃ d', After permute program m n d' ⟨cell m fp, cell m (fp + 1)⟩
+      ∧ Rounds permute m {deg} {k} (cell m (fp + 2)) (cell m (fp + 3)) (cell m (fp + 5))
+        (cell m (fp + 6)) (cell m (fp + 4)) := by
+"""
+        if k == 0:
+            out += script
+            assert facts == [{"op": "add", "a": {"c": 0}, "c": m_(5), "res": m_(2)},
+                             {"op": "add", "a": {"c": 0}, "c": m_(6), "res": m_(3)}], pc
+            out += f"  exact ⟨_, s, {x[0]}.symm, {x[1]}.symm⟩\n\n"
+            continue
+        assert len(said) == k, (deg, k)
+        chunks = (5 * (deg + 1) + 7) // 8
+        fs, target = "cell m (fp + 2)", "cell m (fp + 3)"
+        rounds = []  # of each: the facts it ends at, its proof, the facts its proof rewrites by
+        for i, (t, hyp) in enumerate(said):
+            frame = path[t][1]["frame"]
+            assert callees[path[t][1]["to"]][0] == f"Receive.receive_{chunks} permute m"
+            # the state passed, the one after the chunks, and where the chunks are
+            lo = at[next(u for u in range(t + 1, len(path)) if path[u][0] == "fact")]
+            hi = at[max(u for u in at if u < said[i + 1][0])] + 1 if i + 1 < k else len(facts)
+            arg = max(j for j in range(lo) if facts[j]["op"] == "deref"
+                      and (facts[j]["s0"], facts[j]["s1"]) == (frame, 2))
+            assert operand(facts, facts[arg]["res"]) == fs, (deg, k, i)
+            for j, s1 in ((lo, 3), (lo + 1, 4)):
+                assert facts[j]["op"] == "deref" and (facts[j]["s0"], facts[j]["s1"]) == (frame, s1)
+            new, c = facts[lo]["res"]["m"], facts[lo + 1]["res"]["m"]
+            pad = list(range(5 * (deg + 1), 8 * chunks))
+            assert facts[lo + 2:lo + 2 + len(pad)] == [
+                {"op": "deref", "s0": c, "s1": off, "res": {"c": 0}} for off in pad], (deg, k, i)
+            ext = [j for j in range(lo, hi) if facts[j]["op"] == "ext"]
+            assert len(ext) == 2 * deg + 3, (deg, k, i)
+            val = [{o: operand(facts, facts[j][o]) for o in ("a", "b", "res")} for j in ext]
+            shape = [(facts[j]["kind"], facts[j]["size"], facts[j]["be"]) for j in ext]
+            coeffs, rate = f"cell m (fp + {c})", f"cell m (fp + {new}) + 8"
+            # the values at zero and one, Horner's rule from the highest, the challenge
+            assert shape == [("dot", deg + 1, True), ("add", 1, False)] \
+                + [("dot", 1, False), ("add", 1, False)] * deg + [("dot", 1, False)], (deg, k, i)
+            assert (val[0]["a"], val[0]["b"]) == ("37", coeffs) and "fp" in facts[ext[0]]["res"]
+            assert val[1] == {"a": val[0]["res"], "b": coeffs, "res": target}, (deg, k, i)
+            acc = f"{coeffs} + {5 * deg}"
+            for j in range(deg - 1, -1, -1):
+                dot, add = val[2 + 2 * (deg - 1 - j)], val[3 + 2 * (deg - 1 - j)]
+                assert (dot["a"], dot["b"]) == (acc, rate), (deg, k, i, j)
+                assert (add["a"], add["b"]) == (dot["res"], coeffs + (f" + {5 * j}" if j else ""))
+                acc = add["res"]
+            left = 5 * (k - 1 - i)
+            written = "cell m (fp + 4)" + (f" + {left}" if left else "")
+            assert val[-1] == {"a": rate, "b": "32", "res": written}, (deg, k, i)
+            proof, by = f"  rw [{x[arg]}, {x[lo]}, {x[lo + 1]}] at {hyp}\n", {arg}
+            for j in ext[1:]:
+                eqs = closure(facts, cells(facts[j]))
+                by.update(eqs)
+                if eqs:
+                    rules = lines([x[e] for e in eqs] + ["guest_code"], 4)
+                    proof += f"  simp only [{rules}] at {x[j]}\n"
+            zeros = ", ".join(x[lo + 2 + j] for j in range(len(pad)))
+            horner = ".zero m"
+            for j in range(deg):
+                dot, add = x[ext[2 + 2 * (deg - 1 - j)]], x[ext[3 + 2 * (deg - 1 - j)]]
+                if j == 0:
+                    add = f"(by simpa only [guest_code, Nat.reduceMul, add_zero] using {add})"
+                horner = f".succ m {dot} {add}\n        ({horner})"
+            proof += f"""  have r{i} : Round permute m {deg} ({fs}) ({target}) (cell m (fp + {new})) ({acc})
+      ({written}) :=
+    round_of permute m hones h32 (by decide) {hyp} rfl
+      (by intro i h1 h2; interval_cases i; exacts [{zeros}]) {x[ext[0]]} {x[ext[1]]}
+      ({horner}) {x[ext[-1]]}
+"""
+            rounds.append((hi, proof, by, hyp))
+            fs, target = f"cell m (fp + {new})", acc
+        assert (fs, operand(facts, m_(6))) == ("cell m (fp + 5)", target), (deg, k)
+        last = closure(facts, [6])
+        seen, cut = 0, 0
+        for i, (hi, proof, _, hyp) in enumerate(rounds):
+            # read as far as the round goes, prove it, and forget what no later proof uses
+            while seen < len(pieces) and (seen == 0 or pieces[seen - 1][0] <= max(
+                    u for u in at if at[u] < hi)):
+                out += pieces[seen][1]
+                seen += 1
+            later = set(last).union(*[by for _, _, by, _ in rounds[i + 1:]])
+            gone = [x[j] for j in range(cut, hi) if j not in later] + [hyp]
+            out += proof + f"  clear {lines(gone, 4, sep='')}\n"
+            cut = hi
+        out += "".join(text for _, text in pieces[seen:])
+        rules = lines([x[e] for e in last] + ["guest_code"], 4)
+        rounds = lines([f"_, _, r{i}" for i in range(k)] + ["rfl", "rfl"], 4)
+        out += f"""  refine ⟨_, s, ?_⟩
+  simp only [Rounds, Nat.reduceMul, add_zero, {rules}]
+  exact ⟨{rounds}⟩
+
+"""
+    # by degree, the function that calls them from a table, by the count of rounds
+    for deg in sorted({deg for deg, _, _ in fam}):
+        pc = dict(map(tuple, labels))[f"@function_sumcheck_verify_reversed_helper_degree={deg}"]
+        stride, base = code[pc]["a"]["c"], code[pc + 1]["a"]["c"]
+        assert code[pc:pc + 3] == [
+            {"op": "mul", "a": {"c": stride}, "c": m_(3), "res": m_(9)},
+            {"op": "add", "a": {"c": base}, "c": m_(9), "res": m_(10)},
+            {"op": "jump", "cond": {"c": 1}, "dest": m_(10), "fp": {"fp": 0}}], pc
+        ks = [k for d, k, _ in fam if d == deg]
+        assert ks == list(range(len(ks)))
+
+        def spec(k, c):
+            return (f"Rounds permute m {deg} {k} ({c[2]}) ({c[3]})\n"
+                    f"        ({c[5]}) ({c[6]}) ({c[4]})")
+
+        text, join, cells_ = entries(
+            code, f"entry_{deg}", base, stride,
+            [(f"sumcheck_{deg}_{k} permute m{' hones h32' if k else ''}", True) for k in ks],
+            spec, lambda k: "(hones : Ones m) (h32 : ef m 32 = 1) " if k else "")
+        assert code[join] == RETURN, (deg, join)
+        cases = "".join(f"    · exact entry_{deg}_{k} permute m{' hones h32' if k else ''} s\n"
+                        for k in ks)
+        out += text + f"""/-- **`sumcheck_verify_reversed_helper`, of degree {deg}**: it returns to its caller, the
+rounds checked. Their count is the caller's: one the table has. -/
+theorem rounds_{deg} (hones : Ones m) (h32 : ef m 32 = 1) (k : ℕ) (hk : k < {len(ks)}) {{n d : ℕ}}
+    {{fp : F}} (h : After permute program m n d ⟨{pc}, fp⟩)
+    (hsteps : cell m (fp + 3) = natToF k) :
+    ∃ d', After permute program m n d' ⟨cell m fp, cell m (fp + 1)⟩
+      ∧ {spec("k", cells_)} := by
+  have s := sem_of_after' permute program m size_le h 3
+  sem_simp at s
+  sem_split s with a
+  rw [a1, a0, hsteps] at s
+  obtain ⟨d', s, hr⟩ : ∃ d', After permute program m n d' ⟨{join}, fp⟩
+      ∧ {spec("k", cells_)} := by
+    interval_cases k
+{cases}  replace s := sem_of_after' permute program m size_le s 1
+  sem_simp at s
+  sem_split s with r
+  exact ⟨_, s, hr⟩
+
+"""
+    return out + f"end {namespace}.Sumcheck\n"
+
+
+def commit(code, labels, namespace):
+    """`parse_whir_commitment_const(fs, num_ood)` (whir.py): a root read, points sampled out
+    of the domain, and the answers at them read."""
+    receive_ = dict(members(labels, "@function_fs_receive_chunks_n_chunks="))
+    sample_ = dict(members(labels, "@function_fs_sample_chunks_n_chunks="))
+    out = header(namespace, "Commit", "`parse_whir_commitment_const`: a commitment read, a "
+                 "function by count of points out of the domain", ["Receive", "Sample"])
+    for k, pc in members(labels, "@function_parse_whir_commitment_const_num_ood="):
+        chunks = (5 * k + 7) // 8
+        one = "h32 " if chunks >= 2 else ""
+        callees = {receive_[1]: ("Receive.receive_1 permute m", False),
+                   receive_[chunks]: (f"Receive.receive_{chunks} permute m", False),
+                   sample_[chunks]: (f"Sample.sample_{chunks} permute m {one}".strip(), False)}
+        path = run(code, pc)
+        facts = [c for kind, c in path if kind == "fact"]
+        said = []
+        script, x = read(path, callees, said)
+        assert [path[t][1]["to"] for t, _ in said] == [receive_[1], sample_[chunks], receive_[chunks]]
+        # the calls' frames: what each is given and gives, in the caller's cells
+        frames = [path[t][1]["frame"] for t, _ in said]
+        cell = {(c["s0"], c["s1"]): (operand([], c["res"]), x[j]) for j, c in enumerate(facts)
+                if c["op"] == "deref" and c["s0"] in frames and c["s1"] >= 2}
+        a, b, c = frames
+        assert [cell[f, 2][0] for f in frames] == ["cell m (fp + 2)", cell[a, 3][0], cell[b, 3][0]]
+        assert [cell[c, 3][0], cell[a, 4][0], cell[b, 4][0], cell[c, 4][0]] == [
+            f"cell m (fp + {i})" for i in (3, 4, 5, 6)], (k, pc)
+        pad = [j for j, f in enumerate(facts) if f["op"] == "deref" and f["s0"] == 6]
+        assert [facts[j] for j in pad] == [{"op": "deref", "s0": 6, "s1": off, "res": {"c": 0}}
+                                           for off in range(5 * k, 8 * chunks)], (k, pc)
+        for f, (_, hyp) in zip(frames, said):
+            script += f"  rw [{cell[f, 2][1]}, {cell[f, 3][1]}, {cell[f, 4][1]}] at {hyp}\n"
+        zeros = ", ".join(x[j] for j in pad)
+        out += f"""theorem commit_{k} {'(h32 : ef m 32 = 1) ' if one else ''}{{n d : ℕ}} {{fp : F}}
+    (h : After permute program m n d ⟨{pc}, fp⟩) :
+    ∃ d', After permute program m n d' ⟨cell m fp, cell m (fp + 1)⟩
+      ∧ Committed permute m {k} (cell m (fp + 2)) (cell m (fp + 3)) (cell m (fp + 4))
+        (cell m (fp + 5)) (cell m (fp + 6)) := by
+{script}  exact ⟨_, s, _, _, {said[0][1]}, {said[1][1]}, {said[2][1]},
+    fun i h1 h2 => by interval_cases i; exacts [{zeros}]⟩
+
+"""
+    return out + f"end {namespace}.Commit\n"
+
+
+FAMILIES = {"Receive": receive, "Sample": sample, "Trailing": trailing, "Grinding": grinding,
+            "Sumcheck": sumcheck, "Commit": commit}
 
 if __name__ == "__main__":
     program, namespace, directory = sys.argv[1:4]  # then, to write some only: their names

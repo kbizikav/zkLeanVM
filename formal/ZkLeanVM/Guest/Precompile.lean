@@ -490,6 +490,15 @@ def Ground (b : ℕ) (fs new : F) : Prop :=
     ∧ cells m new 16 = duplex permute (cells m 8 8) (cells m mid 16)
     ∧ cell m (new + 16) = cell m (mid + 16))
 
+/-- **A commitment read** (`parse_whir_commitment_const`): its root, one chunk at `root`; the
+points out of the domain, `nOod` extension elements sampled, at `points`; and the answers at
+them, read at `evals`, what pads their last chunk being zero. -/
+def Committed (nOod : ℕ) (fs new root points evals : F) : Prop :=
+  ∃ s1 s2, Received permute m 1 fs s1 root
+    ∧ Sampled permute m ((5 * nOod + 7) / 8) s1 s2 points
+    ∧ Received permute m ((5 * nOod + 7) / 8) s2 new evals
+    ∧ ∀ i, 5 * nOod ≤ i → i < 8 * ((5 * nOod + 7) / 8) → cell m (evals + natToF i) = 0
+
 /-! ## A call -/
 
 /-- **The function at `pc` returns to its caller, in a run**: wherever the run is at its first
