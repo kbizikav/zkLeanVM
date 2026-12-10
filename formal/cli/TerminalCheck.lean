@@ -3,6 +3,7 @@ module
 public import Lean.Data.Json
 public import ZkLeanVM.Terminal.Keccak
 public import ZkLeanVM.Terminal.Grouped
+public import ZkLeanVM.Chain.Input
 
 @[expose] public section
 
@@ -15,10 +16,13 @@ Each directory holds `proof.json`, a proof in the terminal form with what its ve
 (`dump_grouped_vector_for_lean`, `leanvm/crates/lean_prover/src/test_zkvm.rs`). Checks that
 `verifyTerminal`, run with Keccak-256, accepts it, and rejects it with one element changed: of
 the transcript, of a Merkle opening, of the public input, the region, the capacity, the fixed
-commitment's root and statement.
+commitment's root and statement. A proof of a terminal node (`dump_node_vector_for_lean`,
+`leanvm/crates/rec_aggregation/tests/lean_node_vector.rs`) comes with the two claims and the
+capacity its input is built from: the statements, the region and the program's place are
+compared with `Chain.nodeStatements` and `Chain.nodeRegion`.
 -/
 
-open Lean ZkStatement ZkStatement.Verifier ZkLeanVM.Terminal
+open Lean ZkStatement ZkStatement.Verifier ZkLeanVM.Terminal ZkLeanVM.Chain
 
 def fieldOf (j : Json) : Except String F := do
   pure (natToF (← j.getNat?))
@@ -87,6 +91,22 @@ structure Instance where
   region : Region
   fixed : Fixed
   proof : Proof
+  /-- For a terminal node: the claim of the two step programs, the lift's, and the capacity. -/
+  node : Option (BClaim × BClaim × List F) := none
+
+def claimOf (j : Json) : Except String BClaim := do
+  pure (← listAt j "point" efOf, ← efOf (← j.getObjVal? "value"))
+
+/-- The input is the node's, as `Chain.NodeInput` has it. -/
+def Instance.nodeOk (i : Instance) (spark lift : BClaim) (cap : List F) : Bool :=
+  let N := i.fixed.numVariables
+  spark.1.length == i.bytecodeLog + 5 && lift.1.length == i.bytecodeLog + 4
+    && statementObservation i.fixed.statements
+      == statementObservation (nodeStatements N spark lift)
+    && i.fixed.statements.map (·.totalNumVariables) == [N, N]
+    && i.fixed.programPrefix == List.replicate (N - i.bytecodeLog - 6) 0 ++ [1, 1]
+    && i.region.start == (nodeRegion lift spark cap i.publicInput).start
+    && i.region.values == (nodeRegion lift spark cap i.publicInput).values
 
 def instanceOf (json : Json) : Except String Instance := do
   let proofJson ← json.getObjVal? "proof"
@@ -100,7 +120,12 @@ def instanceOf (json : Json) : Except String Instance := do
                      values := ← fieldsOf (← regionJson.getObjVal? "values") },
          fixed := ← fixedOf (← json.getObjVal? "fixed"),
          proof := { transcript := (← listAt proofJson "transcript" fieldOf).toArray,
-                    openings := ← listAt proofJson "merkle_openings" openingOf } }
+                    openings := ← listAt proofJson "merkle_openings" openingOf },
+         node := ← match json.getObjVal? "node" with
+           | .ok n => do
+             pure (some (← claimOf (← n.getObjVal? "spark"), ← claimOf (← n.getObjVal? "lift"),
+               ← fieldsOf (← n.getObjVal? "cap")))
+           | .error _ => pure none }
 
 def Instance.accepted (i : Instance) : Bool :=
   let lookup (logInvRate numVariables : Nat) :=
@@ -118,6 +143,12 @@ def check (dir : System.FilePath) : IO Bool := do
   IO.println s!"{dir}: {i.proof.transcript.size} transcript elements, \
     {i.proof.openings.length} openings: {if ok then "accepted" else "REJECTED"}"
   if !ok then return false
+  let nodeOk := match i.node with
+    | some (spark, lift, cap) => i.nodeOk spark lift cap
+    | none => true
+  if i.node.isSome then
+    IO.println s!"  a node's input: {if nodeOk then "as Chain.NodeInput" else "NOT as Chain.NodeInput"}"
+  if !nodeOk then return false
   -- One element changed.
   let n := i.proof.transcript.size
   let positions := (List.range 12).map fun k => (k * (n - 1)) / 11

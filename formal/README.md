@@ -227,10 +227,11 @@ knowledge) is not in scope.
 
 The terminal proof's form (a Keccak transcript, grouped LogUp, three commitments opened together,
 a public memory region) is not in the statement yet. Its verifier is written in
-`ZkLeanVM/Terminal/` and accepts the Rust's proofs (`./check-all.sh vectors`); of it only the
-argument's soundness is proved, of the verifier's code (`terminal_valid`: accepted, polynomials
-the opening's statements hold of, no bad challenge, so a valid execution with the region in its
-memory): not yet the transcript's soundness nor the openings'.
+`ZkLeanVM/Terminal/` and accepts the Rust's proofs (`./check-all.sh vectors`): two small ones,
+and a terminal node's over the chains of two step programs, whose input is compared with
+`Chain.NodeInput`. It is sound in the random-oracle model (`terminal_sound`,
+`terminal_sound_fixed`), and its acceptance gives the chains under what is assumed of the layers
+(`terminal_chain_sound`); the rows of `Terminal/` and `Chain/` above have the hypotheses.
 
 The WHIR parameters (queries, out-of-domain samples, grinding bits, mask spot checks) are a table
 the verifier is given; the Rust derives them in floating point. The vectors come with the table

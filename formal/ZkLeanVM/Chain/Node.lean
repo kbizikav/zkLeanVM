@@ -2,6 +2,7 @@ module
 
 public import ZkLeanVM.Terminal.Final
 public import ZkLeanVM.Chain.Tree
+public import ZkLeanVM.Chain.Input
 
 @[expose] public section
 
@@ -102,19 +103,6 @@ theorem evalML_bits (pt : List EF) : ∀ pre : List EF, (∀ b ∈ pre, b = 0 �
 
 /-! ## The node's input -/
 
-/-- A claim of a program: a point, and the value there of its bytecode's polynomial. -/
-abbrev BClaim : Type := List EF × EF
-
-/-- `SparseStatement::dense`. -/
-def denseStatement (point : List EF) (value : EF) : SparseStatement :=
-  { totalNumVariables := point.length, point := point, values := [(0, value)] }
-
-/-- **The statements on the fixed commitment** (`terminal_c1_public_statements`): the claim of
-the two step programs as one, at the first table, and the claim of the lift, at the second. -/
-def nodeStatements (N : ℕ) (spark lift : BClaim) : List SparseStatement :=
-  [denseStatement (List.replicate (N - spark.1.length - 1) 0 ++ 0 :: spark.1) spark.2,
-   denseStatement (List.replicate (N - lift.1.length - 2) 0 ++ 1 :: 0 :: lift.1) lift.2]
-
 /-- **The statements are evaluations of the two tables**: of the first block of twice the
 lift's size, and of the third block of the lift's size. -/
 theorem nodeStatements_hold {N : ℕ} {Q₀ : List EF} (hQ : Q₀.length = 2 ^ N) {spark lift : BClaim}
@@ -158,18 +146,6 @@ theorem nodeStatements_hold {N : ℕ} {Q₀ : List EF} (hQ : Q₀.length = 2 ^ N
       simp [bitsIndex]
     rw [e] at h1
     exact h1.symm
-
-/-- A claim as cells (`flatten_bytecode_claim`), to a multiple of 8. -/
-def flatClaim (c : BClaim) : List F :=
-  let l := (c.1 ++ [c.2]).flatMap EF.toList
-  l ++ List.replicate ((8 - l.length % 8) % 8) 0
-
-/-- **The public region** (`terminal_binary_node_public_memory`): the node's domain, the
-lift's claim, the capacity the lifts are read under, the claim of the two step programs, and
-what the node states. -/
-def nodeRegion (lift spark : BClaim) (cap root : List F) : Region :=
-  ⟨4096, [0x4e4f4431, 2, 0, 0, 0, 0, 0, 0].map natToF ++ flatClaim lift ++ cap ++ flatClaim spark
-    ++ root⟩
 
 /-- **The input is the node's**, for two claims: the statements on the fixed commitment, the
 selector of the node's instructions (the last of four tables of its size, after zeros), and
