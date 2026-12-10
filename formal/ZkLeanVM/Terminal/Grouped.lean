@@ -108,6 +108,19 @@ structure Section where
   /-- Where its helpers start in the helper polynomial. -/
   helperOffset : Nat := 0
 
+/-- A section's name: its table's, or the memory's or the bytecode's. -/
+def Section.name (s : Section) : String :=
+  match s.table with
+  | some t => t.name
+  | none => if s.kind = 0 then "memory" else "bytecode"
+
+/-- The number of constraints of a section: a table's own less the two that were its precompile
+bus, and one for each group. -/
+def Section.nConstraints (s : Section) : Nat :=
+  (match s.table with
+    | some t => t.nConstraints - 2
+    | none => 0) + s.groups.length
+
 /-- The columns the fractions are built from: a table's, or 8 pairs (value, multiplicity) and the
 row's index, or 8 times an instruction's 12 fields and a multiplicity and the row's index. -/
 def Section.sourceColumns (s : Section) : Nat :=
@@ -184,16 +197,20 @@ def combineFractions (fractions : List (EF × EF)) : EF × EF :=
 def basis : List EF :=
   [⟨1, 0, 0, 0, 0⟩, ⟨0, 1, 0, 0, 0⟩, ⟨0, 0, 1, 0, 0⟩, ⟨0, 0, 0, 1, 0⟩, ⟨0, 0, 0, 0, 1⟩]
 
+/-- Group `g` of a section at a row: its helper times its denominator less one, which must
+vanish, and its helper times its numerator, the group's part of the balance. -/
+def Section.group (s : Section) (flat shift : List EF) (gamma : EF) (betaEq : List EF) (g : Nat) :
+    EF × EF :=
+  let fraction := combineFractions (((s.fractions flat shift gamma betaEq).drop (8 * g)).take 8)
+  let inverse := dotProduct basis ((flat.drop (s.sourceColumns + 5 * g)).take 5)
+  (inverse * fraction.2 - 1, inverse * fraction.1)
+
 /-- What must vanish at every row of a section (a table's own constraints less the two that
-were its precompile bus, and for each group, its helper times its denominator less one), and the
-section's balance: the helpers times the numerators. -/
+were its precompile bus, and each group's), and the section's balance: the helpers times the
+numerators. -/
 def Section.relation (s : Section) (flat shift : List EF) (gamma : EF) (betaEq : List EF) :
     List EF × EF :=
-  let fractions := s.fractions flat shift gamma betaEq
-  let groups := (List.range s.groups.length).map fun g =>
-    let (numerator, denominator) := combineFractions ((fractions.drop (8 * g)).take 8)
-    let inverse := dotProduct basis ((flat.drop (s.sourceColumns + 5 * g)).take 5)
-    (inverse * denominator - 1, inverse * numerator)
+  let groups := (List.range s.groups.length).map (s.group flat shift gamma betaEq)
   let own := match s.table with
     | some t => (t.constraints (flat.take t.nColumns) shift betaEq).drop 2
     | none => []
@@ -203,23 +220,22 @@ def Section.relation (s : Section) (flat shift : List EF) (gamma : EF) (betaEq :
 def naturalPoint (scPoint : List EF) (logRows : Nat) : List EF := (lastN scPoint logRows).reverse
 
 /-- The sumcheck's summand at its last point, from the evaluations the proof gives: over the
-sections, the constraints batched with powers of `alpha` (running through the sections) and
-weighted by `eq(eqPoint, ·)`, and the balance weighted by `balanceWeight`
+sections, the constraints batched with `alphas` (running through the sections, from `offset`)
+and weighted by `eq(eqPoint, ·)`, and the balance weighted by `balanceWeight`
 (`grouped_final_evaluation`). -/
-def finalEvaluation (sections : List Section) (claims : List (List EF)) (gamma : EF)
-    (betaEq eqPoint : List EF) (alpha balanceWeight : EF) (scPoint : List EF) : EF :=
-  ((List.zip sections claims).foldl
-    (fun (acc : EF × EF) (s, values) =>
-      let (total, alphaPower) := acc
-      let point := naturalPoint scPoint s.logRows
-      let (flat, shift) := s.expand values point
-      let (constraints, balance) := s.relation flat shift gamma betaEq
-      let padding := prod (scPoint.take (scPoint.length - s.logRows))
-      let constraint := dotProduct (geometric alphaPower alpha constraints.length) constraints
-      (total + padding * (eqPoly (eqPoint.drop (scPoint.length - s.logRows)) point * constraint
-          + balanceWeight * balance),
-        alphaPower * alpha.pow constraints.length))
-    (0, 1)).1
+def finalEvaluation (gamma : EF) (betaEq eqPoint alphas : List EF) (balanceWeight : EF)
+    (scPoint : List EF) : List (Section × List EF) → Nat → EF
+  | [], _ => 0
+  | (s, values) :: rest, offset =>
+    let point := naturalPoint scPoint s.logRows
+    let expanded := s.expand values point
+    let relation := s.relation expanded.1 expanded.2 gamma betaEq
+    prod (scPoint.take (scPoint.length - s.logRows))
+        * (eqPoly (lastN eqPoint s.logRows) point
+            * dotProduct ((alphas.drop offset).take s.nConstraints) relation.1
+          + balanceWeight * relation.2)
+      + finalEvaluation gamma betaEq eqPoint alphas balanceWeight scPoint rest
+          (offset + s.nConstraints)
 
 /-- The statements on the three polynomials (`grouped_pcs_statements`). On the execution's:
 `initial` (the public input and the region), the memory's and the bytecode multiplicities'
@@ -337,7 +353,9 @@ def verifyTerminalM (whirConfig : (logInvRate numVariables : Nat) → Option Whi
   -- 3. The buses and the AIR constraints, all sections in one sumcheck.
   let (scPoint, scValue) ← sumcheck hash 0 eqPoint.length 11 0
   let claims ← sections.mapM fun s => readEFs s.claimCount
-  need (finalEvaluation sections claims gamma betaEq eqPoint alpha balanceWeight scPoint == scValue)
+  let alphas := powers alpha ((sections.map (·.nConstraints)).foldl (· + ·) 0)
+  need (finalEvaluation gamma betaEq eqPoint alphas balanceWeight scPoint (List.zip sections claims) 0
+    == scValue)
   -- 4. Every claim, as a statement on one of the three polynomials.
   let publicPoint ← drawEFs hash 3
   let regionPoint ← drawEFs hash (Nat.log2 region.values.length)

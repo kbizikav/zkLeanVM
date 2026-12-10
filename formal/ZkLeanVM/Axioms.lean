@@ -18,6 +18,7 @@ import ZkLeanVM.Weights
 import ZkLeanVM.Whir.Open
 import ZkLeanVM.Whir.ZkOpen
 import ZkLeanVM.Guest.Tiny.Sound
+import ZkLeanVM.Terminal.Piop
 
 /-!
 # The axioms the theorems depend on
@@ -539,3 +540,11 @@ info: 'ZkLeanVM.Whir.knowledge_soundness_params' depends on axioms: [propext, Cl
 
 /-- info: 'ZkLeanVM.Guest.Tiny.sound' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms ZkLeanVM.Guest.Tiny.sound
+
+/--
+info: 'ZkLeanVM.Terminal.grouped_sound' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkLeanVM.Terminal.grouped_sound
+
+/-- info: 'ZkLeanVM.Terminal.tables_deg' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkLeanVM.Terminal.tables_deg
