@@ -33,6 +33,7 @@ import ZkLeanVM.Chain.Node
 import ZkLeanVM.Chain.Commit
 import ZkLeanVM.Chain.Tables
 import ZkLeanVM.Chain.Size
+import ZkLeanVM.Chain.Table
 
 /-!
 # The axioms the theorems depend on
@@ -748,3 +749,18 @@ info: 'ZkLeanVM.Chain.node_size' depends on axioms: [propext, Classical.choice, 
 info: 'ZkLeanVM.Chain.terminal_chain' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs in #print axioms ZkLeanVM.Chain.terminal_chain
+
+/--
+info: 'ZkLeanVM.Terminal.MParams.ofOk' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkLeanVM.Terminal.MParams.ofOk
+
+/--
+info: 'ZkLeanVM.Chain.nodeEntries_ok' depends on axioms: [propext]
+-/
+#guard_msgs in #print axioms ZkLeanVM.Chain.nodeEntries_ok
+
+/--
+info: 'ZkLeanVM.Chain.terminal_chain_node' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkLeanVM.Chain.terminal_chain_node

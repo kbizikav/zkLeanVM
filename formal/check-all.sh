@@ -8,7 +8,7 @@
 # vectors: the Rust writes executions and proofs (needs cargo), and the compiled Lean checks them:
 #          the VM semantics accepts each execution and rejects it with a cell changed, the
 #          verifiers (the statement's, and the terminal form's) accept each proof and reject it
-#          with an element changed.
+#          with an element changed; the node's parameter table is the one the Lean has checked.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")"
 [ $# -gt 0 ] || set -- lean vectors
@@ -47,6 +47,10 @@ for target in "$@"; do
     step "the terminal verifier on the Rust's proofs"
     lake exe terminal-check "$target_dir"/lean_grouped_vectors/[0-9]*/ \
       "$target_dir"/lean_node_vectors/[0-9]*/
+    step "the node's parameter table is the one checked (Chain/TableData.lean)"
+    python3 -I tools/params-cert.py "$target_dir"/lean_node_vectors/0/proof.json \
+      > "$target_dir"/lean_node_vectors/TableData.lean
+    diff "$target_dir"/lean_node_vectors/TableData.lean ZkLeanVM/Chain/TableData.lean
     step "the Solidity verifier on the node's proof"
     (cd ../verifier && forge test --offline --match-test testLeanVector)
     ;;
