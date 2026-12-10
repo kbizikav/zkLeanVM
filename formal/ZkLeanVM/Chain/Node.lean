@@ -206,7 +206,7 @@ theorem terminal_chain_sound {ε : ℚ} (hε0 : 0 ≤ ε) (hε1 : ε < 1)
     (hε₄ : ((L ^ 3 * (tValues 2 - 1) + (3 + 26) * L ^ 3 : ℕ) : ℚ) / (Fintype.card EF : ℚ) ≤ ε)
     (QV T : ℕ)
     (hsize : ∀ (b : {b : TInput // b.Small}) (E₁ E : HLog),
-      HRuns (tVerify whirConfig profile bytecodeLog b) E₁ true E →
+      (∀ e ∈ E₁, e.2.length = 32) → HRuns (tVerify whirConfig profile bytecodeLog b) E₁ true E →
       logSize E ≤ logSize E₁ + QV ∧ b.1.proof.transcript.size ≤ 8 * T)
     {N : ℕ} (hN : bytecodeLog + 6 ≤ N) {Q₀ : List EF} (hQ₀ : Q₀.length = 2 ^ N)
     (C : Programs BClaim) (cap : List F) {E : Execution → Prop} {rank : Execution → ℕ}

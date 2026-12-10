@@ -114,6 +114,28 @@ theorem hruns_sub (x : HComp α) : ∀ {E₀ : HLog} {a : α} {E₁ : HLog}, HRu
     obtain ⟨r, E', hs, hk⟩ := (hruns_query _ _ _ _ _).mp h
     exact ih r hk e ((hstep_facts hs).2.2.1 e he)
 
+/-- The oracle's digests are of 32 bytes. -/
+theorem hruns_digest (x : HComp α) : ∀ {E₀ : HLog} {a : α} {E₁ : HLog}, HRuns x E₀ a E₁ →
+    (∀ e ∈ E₀, e.2.length = 32) → ∀ e ∈ E₁, e.2.length = 32 := by
+  induction x with
+  | pure a₀ =>
+    intro E₀ a E₁ h h0
+    rw [((hruns_pure _ _ _ _).mp h).2]
+    exact h0
+  | query q k ih =>
+    intro E₀ a E₁ h h0
+    obtain ⟨r, E', hs, hk⟩ := (hruns_query _ _ _ _ _).mp h
+    refine ih r hk ?_
+    cases q with
+    | coin n => rw [hstep_coin hs]; exact h0
+    | hash x =>
+      rcases hstep_hash hs with ⟨-, rfl⟩ | ⟨-, hd, rfl⟩
+      · exact h0
+      · intro e he
+        rcases List.mem_cons.mp he with rfl | he
+        · exact hd
+        · exact h0 e he
+
 /-- A computation of cost at most `n` adds at most `n` to the log's size. -/
 theorem hruns_logSize (x : HComp α) : ∀ {n : ℕ} {E₀ : HLog} {a : α} {E₁ : HLog},
     x.QueryCostAtMost hashCost n → HRuns x E₀ a E₁ → logSize E₁ ≤ logSize E₀ + n := by
@@ -258,7 +280,8 @@ variable {S : Type}
 
 /-- **Soundness from a family of sessions.** The verifier, its hashes answered from a log,
 accepts only by running the session's program on the proof, from the session's seed; an
-accepting verifier adds at most `QV` to the log's size and reads a proof of at most `T` chunks;
+accepting verifier adds at most `QV` to the size of a log of the oracle's (its digests of 32
+bytes) and reads a proof of at most `T` chunks;
 and an acceptance is bad on a history whose words are those of a log that is not good, the log
 part of one without accidents. Then an adversary hashing at most `Q` is accepted, its log not
 good, with probability at most `N (ε + 4N/256^30 + T/256^30)`, `N = Q + QV`. -/
@@ -268,7 +291,7 @@ theorem ks_of_kfamily_log (fam : KFamily S) (QV T : ℕ) (verify : β → HComp 
       letI := hsupportIn E
       ∃ σ σ' : KState, σ.input = fam.seed (sess b) ∧ σ.remaining = 0 ∧ KReadsAt (tr b) σ ∧
         Ret ((fam.prog (sess b)).run queryHash) σ true σ')
-    (hsize : ∀ (b : β) (E₁ E : HLog), HRuns (verify b) E₁ true E →
+    (hsize : ∀ (b : β) (E₁ E : HLog), (∀ e ∈ E₁, e.2.length = 32) → HRuns (verify b) E₁ true E →
       logSize E ≤ logSize E₁ + QV ∧ (tr b).size ≤ 8 * T)
     (hB : ∀ (b : β) (log E : HLog) (h : List KEv), NoAcc E → (∀ e ∈ log, e ∈ E) →
       ¬ good b log → (∀ r w, KEv.commit r w ∈ h → w = wordIn log r) → fam.B (sess b) h)
@@ -287,7 +310,7 @@ theorem ks_of_kfamily_log (fam : KFamily S) (QV T : ℕ) (verify : β → HComp 
   simp only at hok hno hver
   subst hok
   have hlen₁ := hruns_logSize _ (hcost_record A Q [] hQ) hadv
-  obtain ⟨hlen₂, hT⟩ := hsize b E₁ E hver
+  obtain ⟨hlen₂, hT⟩ := hsize b E₁ E (hruns_digest _ hadv (by simp)) hver
   have h0 : logSize ([] : HLog) = 0 := rfl
   refine ⟨by omega, fun hE hmv => ?_⟩
   have hsub : ∀ e ∈ E₁, e ∈ E := hruns_sub _ hver
@@ -313,7 +336,7 @@ theorem ks_of_kfamily (fam : KFamily S) (QV T : ℕ) (verify : β → HComp Bool
       letI := hsupportIn E
       ∃ σ σ' : KState, σ.input = fam.seed (sess b) ∧ σ.remaining = 0 ∧ KReadsAt (tr b) σ ∧
         Ret ((fam.prog (sess b)).run queryHash) σ true σ')
-    (hsize : ∀ (b : β) (E₁ E : HLog), HRuns (verify b) E₁ true E →
+    (hsize : ∀ (b : β) (E₁ E : HLog), (∀ e ∈ E₁, e.2.length = 32) → HRuns (verify b) E₁ true E →
       logSize E ≤ logSize E₁ + QV ∧ (tr b).size ≤ 8 * T)
     (hB : ∀ (b : β) (W : List F → Word) (h : List KEv), ¬ good b W →
       (∀ r w, KEv.commit r w ∈ h → w = W r) → fam.B (sess b) h)

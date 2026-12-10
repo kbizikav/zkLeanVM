@@ -587,7 +587,7 @@ theorem terminal_sound_of {ε : ℚ} (hε0 : 0 ≤ ε) (hε1 : ε < 1)
     (hε₄ : ((L ^ 3 * (tValues Mf - 1) + (3 + 26) * L ^ 3 : ℕ) : ℚ) / (Fintype.card EF : ℚ) ≤ ε)
     (QV T : ℕ)
     (hsize : ∀ (b : {b : TInput // b.Small}) (E₁ E : HLog),
-      HRuns (tVerify whirConfig profile bytecodeLog b) E₁ true E →
+      (∀ e ∈ E₁, e.2.length = 32) → HRuns (tVerify whirConfig profile bytecodeLog b) E₁ true E →
       logSize E ≤ logSize E₁ + QV ∧ b.1.proof.transcript.size ≤ 8 * T)
     (good : TInput → HLog → Prop)
     (hgood : ∀ (b : TInput) (log E : HLog), NoAcc E → (∀ e ∈ log, e ∈ E) →
@@ -635,7 +635,7 @@ theorem terminal_sound {ε : ℚ} (hε0 : 0 ≤ ε) (hε1 : ε < 1)
     (hε₄ : ((L ^ 3 * (tValues Mf - 1) + (3 + 26) * L ^ 3 : ℕ) : ℚ) / (Fintype.card EF : ℚ) ≤ ε)
     (QV T : ℕ)
     (hsize : ∀ (b : {b : TInput // b.Small}) (E₁ E : HLog),
-      HRuns (tVerify whirConfig profile bytecodeLog b) E₁ true E →
+      (∀ e ∈ E₁, e.2.length = 32) → HRuns (tVerify whirConfig profile bytecodeLog b) E₁ true E →
       logSize E ≤ logSize E₁ + QV ∧ b.1.proof.transcript.size ≤ 8 * T)
     (A : HComp {b : TInput // b.Small}) (Q : ℕ) (hQ : A.QueryCostAtMost hashCost Q) :
     Pr (hrun (kexperiment A (tVerify whirConfig profile bytecodeLog)))
@@ -715,7 +715,7 @@ theorem terminal_sound_fixed {ε : ℚ} (hε0 : 0 ≤ ε) (hε1 : ε < 1)
     (hε₄ : ((L ^ 3 * (tValues Mf - 1) + (3 + 26) * L ^ 3 : ℕ) : ℚ) / (Fintype.card EF : ℚ) ≤ ε)
     (QV T : ℕ)
     (hsize : ∀ (b : {b : TInput // b.Small}) (E₁ E : HLog),
-      HRuns (tVerify whirConfig profile bytecodeLog b) E₁ true E →
+      (∀ e ∈ E₁, e.2.length = 32) → HRuns (tVerify whirConfig profile bytecodeLog b) E₁ true E →
       logSize E ≤ logSize E₁ + QV ∧ b.1.proof.transcript.size ≤ 8 * T)
     (Q₀ : List EF)
     (A : HComp {b : TInput // b.Small}) (Q : ℕ) (hQ : A.QueryCostAtMost hashCost Q) :
