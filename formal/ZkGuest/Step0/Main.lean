@@ -223,7 +223,7 @@ theorem children (e : Execution) (hrec : Returns permute program 41382)
     ∃ (d' : ℕ) (ch : List (StepInfo BClaim × BClaim)),
       After permute program e.memory e.steps d' ⟨cell e.memory fp, cell e.memory (fp + 1)⟩
       ∧ ch.length = k
-      ∧ (∀ c ∈ ch, c.1.cap = cells e.memory (cell e.memory (fp + 4)) 8
+      ∧ (∀ c ∈ ch, c.1.cap = cells e.memory (cell e.memory (fp + 4)) 8 ∧ ReadsInfo e c.1
         ∧ Verified permute e (cells e.memory (cell e.memory (fp + 4)) 8)
           (hashStep permute c.1) c.2)
       ∧ ∀ i (hi : i < ch.length),
@@ -260,7 +260,7 @@ theorem children (e : Execution) (hrec : Returns permute program 41382)
       by rw [List.length_cons, hlen], ?_, ?_⟩
     · intro c hmem
       rcases List.mem_cons.mp hmem with rfl | hmem
-      · refine ⟨?_, _, _, s1, ?_, ?_, rfl⟩
+      · refine ⟨?_, ⟨_, rfl⟩, _, _, s1, ?_, ?_, rfl⟩
         · simpa only [infoAt, guest_code] using hcap
         · rw [a2]
           exact hhash
@@ -448,8 +448,8 @@ theorem step_spec (hrec : Returns permute program 41382)
     (hred : ReturnsOn permute program 40819 2) (hred' : ReturnsOn permute program 40819 4)
     {x : List F} {e : Execution} (h : e.Valid permute program x) :
     ∃ (info : StepInfo BClaim) (children : List (StepInfo BClaim × BClaim)),
-      hashStep permute info = x ∧ children.length ≤ 2
-      ∧ (∀ c ∈ children, c.1.cap = info.cap
+      hashStep permute info = x ∧ ReadsInfo e info ∧ children.length ≤ 2
+      ∧ (∀ c ∈ children, c.1.cap = info.cap ∧ ReadsInfo e c.1
         ∧ Verified permute e info.cap (hashStep permute c.1) c.2)
       ∧ StatedAt permute program 40902 2 e (children.map (·.1.statement)) info.statement
       ∧ (children ≠ [] →
@@ -474,7 +474,8 @@ theorem step_spec (hrec : Returns permute program 41382)
   have hcapeq : (infoAt e.memory (e.fp + 18)).cap = cells e.memory (e.fp + 138) 8 := by
     simp only [infoAt, guest_code]
   refine ⟨infoAt e.memory (e.fp + 18), ch, hpub.symm.trans (cells_publicInput permute _ h),
-    by omega, fun c hc => ?_, ⟨dG, G, sG, ?_, fun i hi => ?_, fun i h1 h2 => ?_, ?_⟩,
+    ⟨_, rfl⟩, by omega, fun c hc => ?_,
+    ⟨dG, G, sG, ?_, fun i hi => ?_, fun i h1 h2 => ?_, ?_⟩,
     fun hne => ?_⟩
   · rw [hcapeq]
     exact hch c hc

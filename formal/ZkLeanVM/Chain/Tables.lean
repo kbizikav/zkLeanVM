@@ -160,8 +160,8 @@ theorem fixedTable_base (pair lift node : Program) (N : ℕ) :
 the programs.** As `terminal_chain_committed`, the fixed polynomial being the three programs'
 tables and a claim true by its value (`trueOf`): an adversary given the root of the tree
 computed over the leaves of that polynomial's code and returning inputs with that root is
-accepted on an input that is the node's for some claims, while what it states is not derived by
-steps of each of the two step programs' rules, with probability at most
+accepted on an input that is the node's for some claims, while the node has no valid execution
+on what it states that gives the chains, with probability at most
 `N (ε + 4N/256^30 + T/256^30)`. -/
 theorem terminal_chain_tables {ε : ℚ} (hε0 : 0 ≤ ε) (hε1 : ε < 1)
     (whirConfig : (logInvRate numVariables : ℕ) → Option WhirConfig) (profile : Profile)
@@ -177,13 +177,12 @@ theorem terminal_chain_tables {ε : ℚ} (hε0 : 0 ≤ ε) (hε1 : ε < 1)
     (hε₄ : ((L ^ 3 * (tValues 2 - 1) + (3 + 26) * L ^ 3 : ℕ) : ℚ) / (Fintype.card EF : ℚ) ≤ ε)
     (QV T : ℕ)
     {N : ℕ} (hN : bytecodeLog + 6 ≤ N)
-    (C : Programs BClaim) (cap : List F) {E : Execution → Prop} {rank : Execution → ℕ}
+    (C : Programs BClaim) (cap : List F)
     (hsize : ∀ (b : {b : TInput // b.Small}) (E₁ E : HLog),
       (∃ spark lift, NodeInput N bytecodeLog cap b.1 spark lift) →
       (∀ e ∈ E₁, e.2.length = 32) → HRuns (tVerify whirConfig profile bytecodeLog b) E₁ true E →
       logSize E ≤ logSize E₁ + QV ∧ b.1.proof.transcript.size ≤ 8 * T)
-    (hS : C.Spec) (hI : C.Ideal E rank)
-    (hE : ∀ e st, Execution.Valid Poseidon.permute C.node st e → E e)
+    (hS : C.Spec)
     (hwf : C.node.WellFormed) (hcode : C.node.code.size = 2 ^ bytecodeLog)
     (hT : ∀ P c, trueOf P c → C.TrueOf P c)
     (hp : C.pair.bytecode.length = 2 ^ (bytecodeLog + 5))
@@ -208,11 +207,12 @@ theorem terminal_chain_tables {ε : ℚ} (hε0 : 0 ≤ ε) (hε1 : ε < 1)
           >>= fun D => A (encode240 D))
           (tVerify whirConfig profile bytecodeLog)))
         (fun o => o.2.2 = true ∧ (∃ spark lift, NodeInput N bytecodeLog cap o.1.1 spark lift)
-          ∧ ¬ ∀ i, Derivable (C.rule i) (C.maxChildren i) o.1.1.publicInput)
+          ∧ ¬ ∃ e, Execution.Valid Poseidon.permute C.node o.1.1.publicInput e
+            ∧ Chained C e o.1.1.publicInput)
       ≤ ((Q + QV : ℕ) : ℚ) * (kfsDelta ε (Q + QV) + T / 256 ^ 30) := by
   have hlen := length_fixedTable hp hl hn hN
   refine terminal_chain_committed hε0 hε1 whirConfig profile bytecodeLog p hL hagr hlh hε₁ hε₂ hε₃
-    hε₄ QV T hN hlen C cap hsize hS hI hE hwf hcode ?_ (fun c hc hv => ?_) (fun c hc hv => ?_)
+    hε₄ QV T hN hlen C cap hsize hS hwf hcode ?_ (fun c hc hv => ?_) (fun c hc hv => ?_)
     hreg hcfg (by rw [hlen, hnv]) _ (fun j _ => baseLeaf_map (fixedTable_base _ _ _ N) _ j) A
     hroot Q hQ
   · exact blockAt_fixedTable_node hp hl hn hN

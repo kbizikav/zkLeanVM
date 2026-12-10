@@ -34,9 +34,11 @@ Two kinds of hypotheses, apart:
   and of lower rank (**the layers compose**: the knowledge soundness of the verifier a program
   runs, applied through the layers, the rank making the tree finite); a reduction one of them
   made passes on a wrong claim if one it met was wrong (`Chain/Claims.lean` gives it outside
-  bad challenges, the program's transcript apart); the hashes of the public inputs have no
-  collision. They hold of what an adversary can make only with high probability: `E` is for the
-  executions an extractor finds.
+  bad challenges, the program's transcript apart); the infos they hash into public inputs do
+  not collide. They hold of what an adversary can make only with high probability, and not of
+  every valid execution: `E` is for the executions an extractor finds, and each hypothesis is
+  of them and of the chain's programs only, so that it is not one that no `E` meets (a hash
+  has collisions; a claim wrong of one table is true of another).
 -/
 
 namespace ZkLeanVM.Chain
@@ -82,6 +84,8 @@ structure Programs (Claim : Type) where
   /-- The two claims a node's execution has: of the lift, and of the two step programs. -/
   nodeLift : Execution → Claim
   nodePair : Execution → Claim
+  /-- An info the execution hashes. -/
+  Reads : Execution → StepInfo Claim → Prop
 
 variable {Claim : Type}
 
@@ -92,14 +96,16 @@ structure Programs.Spec (C : Programs Claim) : Prop where
   the child passes on and the claim its proof leaves. -/
   step : ∀ i e x, Execution.Valid Poseidon.permute (C.step i) x e →
     ∃ (info : StepInfo Claim) (children : List (StepInfo Claim × Claim)),
-      C.hashStep info = x ∧ children.length ≤ C.maxChildren i
-      ∧ (∀ c ∈ children, c.1.cap = info.cap ∧ C.Verified e info.cap (C.hashStep c.1) c.2)
+      C.hashStep info = x ∧ C.Reads e info ∧ children.length ≤ C.maxChildren i
+      ∧ (∀ c ∈ children, c.1.cap = info.cap ∧ C.Reads e c.1
+        ∧ C.Verified e info.cap (C.hashStep c.1) c.2)
       ∧ C.rule i (children.map (·.1.statement)) info.statement
       ∧ (children ≠ [] → C.Reduced e (children.flatMap fun c => [c.1.claim, c.2]) info.claim)
   /-- The lift: it reads a step under its own capacity, states what the step states, and passes
   on the reduction of the step's two claims. -/
   lift : ∀ e x, Execution.Valid Poseidon.permute C.lift x e →
-    ∃ (leaf step : StepInfo Claim) (c : Claim), C.hashLeaf leaf = x ∧ step.cap = leaf.cap
+    ∃ (leaf step : StepInfo Claim) (c : Claim), C.hashLeaf leaf = x ∧ C.Reads e leaf
+      ∧ C.Reads e step ∧ step.cap = leaf.cap
       ∧ step.statement = leaf.statement ∧ C.Verified e leaf.cap (C.hashStep step) c
       ∧ C.Reduced e [step.claim, c] leaf.claim
   /-- The node: it reads two lifts under the lift's capacity, the `i`-th of a chain read under
@@ -108,7 +114,7 @@ structure Programs.Spec (C : Programs Claim) : Prop where
   step programs as one. -/
   node : ∀ e st, Execution.Valid Poseidon.permute C.node st e →
     ∃ (l : Fin 2 → StepInfo Claim) (c : Fin 2 → Claim),
-      (∀ i, (l i).cap = C.capOf (C.step i) ∧ (l i).statement = st
+      (∀ i, (l i).cap = C.capOf (C.step i) ∧ (l i).statement = st ∧ C.Reads e (l i)
         ∧ C.Verified e (C.capOf C.lift) (C.hashLeaf (l i)) (c i))
       ∧ C.Reduced e [c 0, c 1] (C.nodeLift e)
       ∧ C.Reduced e [C.half 0 (l 0).claim, C.half 1 (l 1).claim] (C.nodePair e)
@@ -122,35 +128,42 @@ structure Programs.Ideal (C : Programs Claim) (E : Execution → Prop) (rank : E
   layer : ∀ e, E e → ∀ P x c, (P = C.lift ∨ ∃ i, P = C.step i) →
     C.Verified e (C.capOf P) x c → C.TrueOf P c →
     ∃ e', E e' ∧ rank e' < rank e ∧ Execution.Valid Poseidon.permute P x e'
-  /-- A reduction passes on a wrong claim if one it met was wrong. -/
-  reduced : ∀ e, E e → ∀ cs out, C.Reduced e cs out → ∀ P, C.TrueOf P out →
+  /-- A reduction passes on a wrong claim if one it met was wrong, of the lift, of a step
+  program or of the two as one. -/
+  reduced : ∀ e, E e → ∀ cs out, C.Reduced e cs out →
+    ∀ P, (P = C.lift ∨ P = C.pair ∨ ∃ i, P = C.step i) → C.TrueOf P out →
     ∀ c ∈ cs, C.TrueOf P c
-  hashStep_inj : Function.Injective C.hashStep
-  hashLeaf_inj : Function.Injective C.hashLeaf
+  /-- Two infos the executions hash do not collide. -/
+  hashStep_inj : ∀ e e' a b, E e → E e' → C.Reads e a → C.Reads e' b →
+    C.hashStep a = C.hashStep b → a = b
+  hashLeaf_inj : ∀ e e' a b, E e → E e' → C.Reads e a → C.Reads e' b →
+    C.hashLeaf a = C.hashLeaf b → a = b
 
 /-- What a proof of a step states is derived, the proof read by an execution of `E` under the
 step program's capacity, its claim and the one the step passes on true. -/
 theorem derivable_of_verified (C : Programs Claim) {E : Execution → Prop} {rank : Execution → ℕ}
     (hS : C.Spec) (hI : C.Ideal E rank) (i : Fin 2) : ∀ (n : ℕ) (e : Execution), E e →
-    rank e ≤ n → ∀ (info : StepInfo Claim) (c : Claim), info.cap = C.capOf (C.step i) →
+    rank e ≤ n → ∀ (info : StepInfo Claim) (c : Claim), C.Reads e info →
+    info.cap = C.capOf (C.step i) →
     C.Verified e info.cap (C.hashStep info) c → C.TrueOf (C.step i) c →
     C.TrueOf (C.step i) info.claim → Derivable (C.rule i) (C.maxChildren i) info.statement
-  | 0, e, hE, hr, info, c, hcap, hver, hc, _ => by
+  | 0, e, hE, hr, info, c, _, hcap, hver, hc, _ => by
     obtain ⟨e', -, hlt, -⟩ := hI.layer e hE (C.step i) _ c (.inr ⟨i, rfl⟩) (hcap ▸ hver) hc
     exact absurd hlt (by omega)
-  | n + 1, e, hE, hr, info, c, hcap, hver, hc, hinfo => by
+  | n + 1, e, hE, hr, info, c, hread, hcap, hver, hc, hinfo => by
     obtain ⟨e', hE', hlt, hval⟩ :=
       hI.layer e hE (C.step i) _ c (.inr ⟨i, rfl⟩) (hcap ▸ hver) hc
-    obtain ⟨info', children, hh, hlen, hch, hrule, hred⟩ := hS.step i e' _ hval
-    obtain rfl : info' = info := hI.hashStep_inj hh
+    obtain ⟨info', children, hh, hread', hlen, hch, hrule, hred⟩ := hS.step i e' _ hval
+    obtain rfl : info' = info := hI.hashStep_inj e' e _ _ hE' hE hread' hread hh
     refine .step (by rw [List.length_map]; exact hlen) (fun s hs => ?_) hrule
     obtain ⟨ch, hmem, rfl⟩ := List.mem_map.mp hs
-    have htrue := hI.reduced e' hE' _ _ (hred (List.ne_nil_of_mem hmem)) (C.step i) hinfo
+    have htrue := hI.reduced e' hE' _ _ (hred (List.ne_nil_of_mem hmem)) (C.step i)
+      (.inr (.inr ⟨i, rfl⟩)) hinfo
     have hin : ∀ x ∈ [ch.1.claim, ch.2],
         x ∈ children.flatMap fun c => [c.1.claim, c.2] := fun x hx =>
       List.mem_flatMap.mpr ⟨ch, hmem, hx⟩
-    exact derivable_of_verified C hS hI i n e' hE' (by omega) ch.1 ch.2
-      ((hch ch hmem).1.trans hcap) (by rw [(hch ch hmem).1]; exact (hch ch hmem).2)
+    exact derivable_of_verified C hS hI i n e' hE' (by omega) ch.1 ch.2 (hch ch hmem).2.1
+      ((hch ch hmem).1.trans hcap) (by rw [(hch ch hmem).1]; exact (hch ch hmem).2.2)
       (htrue _ (hin _ (by simp))) (htrue _ (hin _ (by simp)))
 
 /-- **A chain is sound, down from the terminal node.** If the node has a valid execution, of
@@ -163,16 +176,24 @@ theorem chain_sound (C : Programs Claim) {E : Execution → Prop} {rank : Execut
     Derivable (C.rule i) (C.maxChildren i) st := by
   obtain ⟨l, c, hl, hredL, hredP⟩ := hS.node e st hv
   have hc : C.TrueOf C.lift (c i) :=
-    hI.reduced e hE _ _ hredL C.lift hlift _ (by fin_cases i <;> simp)
+    hI.reduced e hE _ _ hredL C.lift (.inl rfl) hlift _ (by fin_cases i <;> simp)
   have hli : C.TrueOf (C.step i) (l i).claim :=
-    hS.half i _ (hI.reduced e hE _ _ hredP C.pair hpair _ (by fin_cases i <;> simp))
-  obtain ⟨hcap, hst, hver⟩ := hl i
+    hS.half i _ (hI.reduced e hE _ _ hredP C.pair (.inr (.inl rfl)) hpair _
+      (by fin_cases i <;> simp))
+  obtain ⟨hcap, hst, hread, hver⟩ := hl i
   obtain ⟨e₁, hE₁, -, hval₁⟩ := hI.layer e hE C.lift _ (c i) (.inl rfl) hver hc
-  obtain ⟨leaf, step, c', hh, hscap, hsst, hver', hred'⟩ := hS.lift e₁ _ hval₁
-  obtain rfl : leaf = l i := hI.hashLeaf_inj hh
-  have ht := hI.reduced e₁ hE₁ _ _ hred' (C.step i) hli
-  have h := derivable_of_verified C hS hI i (rank e₁) e₁ hE₁ le_rfl step c' (hscap.trans hcap)
-    (by rw [hscap]; exact hver') (ht _ (by simp)) (ht _ (by simp))
+  obtain ⟨leaf, step, c', hh, hrl, hrs, hscap, hsst, hver', hred'⟩ := hS.lift e₁ _ hval₁
+  obtain rfl : leaf = l i := hI.hashLeaf_inj e₁ e _ _ hE₁ hE hrl hread hh
+  have ht := hI.reduced e₁ hE₁ _ _ hred' (C.step i) (.inr (.inr ⟨i, rfl⟩)) hli
+  have h := derivable_of_verified C hS hI i (rank e₁) e₁ hE₁ le_rfl step c' hrs
+    (hscap.trans hcap) (by rw [hscap]; exact hver') (ht _ (by simp)) (ht _ (by simp))
   rwa [hsst, hst] at h
+
+/-- **What a valid execution of the node gives**: in a set of executions of which
+`Programs.Ideal` holds, what it states is derived by steps of each of the two step programs'
+rules. Of an execution in no such set it says nothing: that is what is not proved. -/
+def Chained (C : Programs Claim) (e : Execution) (st : List F) : Prop :=
+  ∀ (E : Execution → Prop) (rank : Execution → ℕ), C.Ideal E rank → E e →
+    ∀ i, Derivable (C.rule i) (C.maxChildren i) st
 
 end ZkLeanVM.Chain

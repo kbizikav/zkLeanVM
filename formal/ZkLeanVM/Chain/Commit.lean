@@ -123,9 +123,9 @@ theorem pr_mono_may (c : ZkStatement.Rpm.Coins α) {p q : α → Prop}
 /-- **The terminal verifier's acceptance gives the chains, the fixed commitment computed.** As
 `terminal_chain_sound`, of an adversary given the root of the tree computed over the fixed
 polynomial's leaves and returning inputs with that root: the verifier accepts an input that is
-the node's for some claims, while what it states is not derived by steps of each of the two step
-programs' rules, with probability at most `N (ε + 4N/256^30 + T/256^30)`, the tree's hashes
-counted in `Q`. -/
+the node's for some claims, while the node has no valid execution on what it states that gives
+the chains, with probability at most `N (ε + 4N/256^30 + T/256^30)`, the tree's hashes counted
+in `Q`. -/
 theorem terminal_chain_committed {ε : ℚ} (hε0 : 0 ≤ ε) (hε1 : ε < 1)
     (whirConfig : (logInvRate numVariables : ℕ) → Option WhirConfig) (profile : Profile)
     (bytecodeLog : ℕ)
@@ -140,13 +140,12 @@ theorem terminal_chain_committed {ε : ℚ} (hε0 : 0 ≤ ε) (hε1 : ε < 1)
     (hε₄ : ((L ^ 3 * (tValues 2 - 1) + (3 + 26) * L ^ 3 : ℕ) : ℚ) / (Fintype.card EF : ℚ) ≤ ε)
     (QV T : ℕ)
     {N : ℕ} (hN : bytecodeLog + 6 ≤ N) {Q₀ : List EF} (hQ₀ : Q₀.length = 2 ^ N)
-    (C : Programs BClaim) (cap : List F) {E : Execution → Prop} {rank : Execution → ℕ}
+    (C : Programs BClaim) (cap : List F)
     (hsize : ∀ (b : {b : TInput // b.Small}) (E₁ E : HLog),
       (∃ spark lift, NodeInput N bytecodeLog cap b.1 spark lift) →
       (∀ e ∈ E₁, e.2.length = 32) → HRuns (tVerify whirConfig profile bytecodeLog b) E₁ true E →
       logSize E ≤ logSize E₁ + QV ∧ b.1.proof.transcript.size ≤ 8 * T)
-    (hS : C.Spec) (hI : C.Ideal E rank)
-    (hE : ∀ e st, Execution.Valid Poseidon.permute C.node st e → E e)
+    (hS : C.Spec)
     (hwf : C.node.WellFormed) (hcode : C.node.code.size = 2 ^ bytecodeLog)
     (hnode : blockAt Q₀ (bytecodeLog + 4) 3 = C.node.bytecode.map EF.ofBase)
     (hlift : ∀ c : BClaim, c.1.length = bytecodeLog + 4 →
@@ -172,11 +171,12 @@ theorem terminal_chain_committed {ε : ℚ} (hε0 : 0 ≤ ε) (hε1 : ε < 1)
     Pr (hrun (kexperiment (treeDigest leaf (lh cfg 0) 0 >>= fun D => A (encode240 D))
           (tVerify whirConfig profile bytecodeLog)))
         (fun o => o.2.2 = true ∧ (∃ spark lift, NodeInput N bytecodeLog cap o.1.1 spark lift)
-          ∧ ¬ ∀ i, Derivable (C.rule i) (C.maxChildren i) o.1.1.publicInput)
+          ∧ ¬ ∃ e, Execution.Valid Poseidon.permute C.node o.1.1.publicInput e
+            ∧ Chained C e o.1.1.publicInput)
       ≤ ((Q + QV : ℕ) : ℚ) * (kfsDelta ε (Q + QV) + T / 256 ^ 30) := by
   refine le_trans (pr_mono_may _ fun o ho hev => ?_)
     (terminal_chain_sound hε0 hε1 whirConfig profile bytecodeLog p hL hagr hlh hε₁ hε₂ hε₃ hε₄
-      QV T hN hQ₀ C cap hsize hS hI hE hwf hcode hnode hlift hpair hreg _ Q hQ)
+      QV T hN hQ₀ C cap hsize hS hwf hcode hnode hlift hpair hreg _ Q hQ)
   obtain ⟨hok, ⟨spark, lift, hin⟩, hno⟩ := hev
   refine ⟨hok, fun cfg' hc' => ?_, ⟨spark, lift, hin⟩, hno⟩
   rw [hin.1, hcfg] at hc'

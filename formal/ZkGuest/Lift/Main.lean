@@ -155,7 +155,7 @@ theorem lift_spec (hrec : Returns permute program 41421)
     (hred : ReturnsOn permute program 40862 2)
     {x : List F} {e : Execution} (h : e.Valid permute program x) :
     ∃ (leaf step : StepInfo BClaim) (c : BClaim), hashLeaf permute leaf = x
-      ∧ step.cap = leaf.cap ∧ step.statement = leaf.statement
+      ∧ ReadsInfo e leaf ∧ ReadsInfo e step ∧ step.cap = leaf.cap ∧ step.statement = leaf.statement
       ∧ Verified permute e leaf.cap (hashStep permute step) c
       ∧ Reduced permute e [step.claim, c] leaf.claim := by
   obtain ⟨s, h8, h32⟩ := start permute h
@@ -169,7 +169,8 @@ theorem lift_spec (hrec : Returns permute program 41421)
   obtain ⟨hst, hpub⟩ := seg3 permute e.memory h32 hhead z125 z126 h429 s
   refine ⟨infoAt e.memory (e.fp + 7), infoAt e.memory (e.fp + 147),
     claimAt e.memory (cell e.memory (cell e.memory (e.fp + 452) + 4)) 21,
-    hpub.symm.trans (cells_publicInput permute _ h), ?_, ?_, ⟨_, _, s1, ?_, ?_, rfl⟩,
+    hpub.symm.trans (cells_publicInput permute _ h), ⟨_, rfl⟩, ⟨_, rfl⟩, ?_, ?_,
+    ⟨_, _, s1, ?_, ?_, rfl⟩,
     ⟨_, _, s2, ?_, ?_⟩⟩
   · simpa only [infoAt, guest_code] using hcap
   · simpa only [infoAt, guest_code] using hst.symm

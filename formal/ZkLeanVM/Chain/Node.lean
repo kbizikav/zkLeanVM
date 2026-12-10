@@ -186,13 +186,14 @@ theorem node_offset {N bytecodeLog fo : ℕ}
 `Terminal.terminal_sound_fixed`, for a fixed polynomial of `2^N` cells whose fourth table of
 `2^(bytecodeLog + 4)` cells is the node's instructions and whose first and third tables are
 what the claims of the two step programs and of the lift are claims of (`hpair`, `hlift`); the
-programs doing what they should (`Programs.Spec`), the layers composing (`Programs.Ideal`, of
-executions that include the node's), and the node's two claims being the ones its region has,
-if they are of the tables' sizes (`hreg`): the verifier accepts an input that is the node's for
-some claims, its fixed commitment opened by the adversary's log as the polynomial's, while what
-it states is not derived by steps of each of the two step programs' rules, with probability at
-most
-`N (ε + 4N/256^30 + T/256^30)`. -/
+programs doing what they should (`Programs.Spec`), and the node's two claims being the ones its
+region has, if they are of the tables' sizes (`hreg`): the verifier accepts an input that is the
+node's for some claims, its fixed commitment opened by the adversary's log as the polynomial's,
+while the node has no valid execution on what the input states that gives the chains
+(`Chained`: in a set of executions where the layers compose, `Programs.Ideal`, what it states
+is derived by steps of each of the two step programs' rules), with probability at most
+`N (ε + 4N/256^30 + T/256^30)`. That the layers compose is not a hypothesis here: of every
+valid execution of the node it would be false. -/
 theorem terminal_chain_sound {ε : ℚ} (hε0 : 0 ≤ ε) (hε1 : ε < 1)
     (whirConfig : (logInvRate numVariables : ℕ) → Option WhirConfig) (profile : Profile)
     (bytecodeLog : ℕ)
@@ -207,13 +208,12 @@ theorem terminal_chain_sound {ε : ℚ} (hε0 : 0 ≤ ε) (hε1 : ε < 1)
     (hε₄ : ((L ^ 3 * (tValues 2 - 1) + (3 + 26) * L ^ 3 : ℕ) : ℚ) / (Fintype.card EF : ℚ) ≤ ε)
     (QV T : ℕ)
     {N : ℕ} (hN : bytecodeLog + 6 ≤ N) {Q₀ : List EF} (hQ₀ : Q₀.length = 2 ^ N)
-    (C : Programs BClaim) (cap : List F) {E : Execution → Prop} {rank : Execution → ℕ}
+    (C : Programs BClaim) (cap : List F)
     (hsize : ∀ (b : {b : TInput // b.Small}) (E₁ E : HLog),
       (∃ spark lift, NodeInput N bytecodeLog cap b.1 spark lift) →
       (∀ e ∈ E₁, e.2.length = 32) → HRuns (tVerify whirConfig profile bytecodeLog b) E₁ true E →
       logSize E ≤ logSize E₁ + QV ∧ b.1.proof.transcript.size ≤ 8 * T)
-    (hS : C.Spec) (hI : C.Ideal E rank)
-    (hE : ∀ e st, Execution.Valid Poseidon.permute C.node st e → E e)
+    (hS : C.Spec)
     (hwf : C.node.WellFormed) (hcode : C.node.code.size = 2 ^ bytecodeLog)
     (hnode : blockAt Q₀ (bytecodeLog + 4) 3 = C.node.bytecode.map EF.ofBase)
     (hlift : ∀ c : BClaim, c.1.length = bytecodeLog + 4 →
@@ -231,14 +231,15 @@ theorem terminal_chain_sound {ε : ℚ} (hε0 : 0 ≤ ε) (hε1 : ε < 1)
     Pr (hrun (kexperiment A (tVerify whirConfig profile bytecodeLog)))
         (fun o => o.2.2 = true ∧ FixedIn whirConfig profile o.1.1 o.2.1 Q₀
           ∧ (∃ spark lift, NodeInput N bytecodeLog cap o.1.1 spark lift)
-          ∧ ¬ ∀ i, Derivable (C.rule i) (C.maxChildren i) o.1.1.publicInput)
+          ∧ ¬ ∃ e, Execution.Valid Poseidon.permute C.node o.1.1.publicInput e
+            ∧ Chained C e o.1.1.publicInput)
       ≤ ((Q + QV : ℕ) : ℚ) * (kfsDelta ε (Q + QV) + T / 256 ^ 30) := by
   refine le_trans (pr_mono _ fun o ho => ?_)
     (terminal_sound_fixed hε0 hε1 whirConfig profile bytecodeLog p hL hagr hlh hε₁ hε₂ hε₃ hε₄
       QV T (fun b => ∃ spark lift, NodeInput N bytecodeLog cap b spark lift) hsize Q₀ A Q hQ)
   obtain ⟨hok, hfix, ⟨spark, lift, hNv, hsl, hll, hst, hpre, hregion⟩, hno⟩ := ho
   refine ⟨hok, ⟨spark, lift, hNv, hsl, hll, hst, hpre, hregion⟩, ?_, hfix,
-    fun hg => hno fun i => ?_⟩
+    fun hg => hno ?_⟩
   · rw [hst]
     simp [nodeStatements, denseStatement, rhsVals]
   obtain ⟨fo, hfo, hstm, hprog⟩ := hg
@@ -248,8 +249,8 @@ theorem terminal_chain_sound {ε : ℚ} (hε0 : 0 ≤ ε) (hε1 : ε < 1)
   obtain ⟨hnl, hnp⟩ := hreg e _ lift spark hval hll hsl hcells
   rw [hst] at hstm
   obtain ⟨hsv, hlv⟩ := nodeStatements_hold hQ₀ (by omega) (by omega) hstm
-  exact chain_sound C hS hI (hE e _ hval) hval
+  exact ⟨e, hval, fun E rank hI hE i => chain_sound C hS hI hE hval
     (hnl ▸ hlift lift hll (by rw [← hll]; exact hlv))
-    (hnp ▸ hpair spark hsl (by rw [← hsl]; exact hsv)) i
+    (hnp ▸ hpair spark hsl (by rw [← hsl]; exact hsv)) i⟩
 
 end ZkLeanVM.Chain

@@ -45,13 +45,13 @@ theorem nodeTable_mem {a b : ℕ} {cfg : WhirConfig} (h : nodeTable a b = some c
 /-- **The terminal verifier's acceptance gives the chains, on the node's table.** As
 `terminal_chain`, with the parameters, the conditions on the first lists and the cost of an
 opening checked on the table: `ε = 1 / 2 ^ nodeBits`. What is left assumed is of the programs
-(`Programs.Spec`, `Programs.Ideal`, their tables' sizes, the node's region) and of the hash (a
-random oracle). -/
+(`Programs.Spec`, their tables' sizes, the node's region) and of the hash (a random oracle);
+the chains below the node's execution are given in a set where the layers compose
+(`Chained`, `Programs.Ideal`). -/
 theorem terminal_chain_node (profile : Profile) (bytecodeLog : ℕ)
     {N : ℕ} (hN : bytecodeLog + 6 ≤ N)
-    (C : Programs BClaim) (cap : List F) {E : Execution → Prop} {rank : Execution → ℕ}
-    (hS : C.Spec) (hI : C.Ideal E rank)
-    (hE : ∀ e st, Execution.Valid Poseidon.permute C.node st e → E e)
+    (C : Programs BClaim) (cap : List F)
+    (hS : C.Spec)
     (hwf : C.node.WellFormed) (hcode : C.node.code.size = 2 ^ bytecodeLog)
     (hT : ∀ P c, trueOf P c → C.TrueOf P c)
     (hp : C.pair.bytecode.length = 2 ^ (bytecodeLog + 5))
@@ -76,7 +76,8 @@ theorem terminal_chain_node (profile : Profile) (bytecodeLog : ℕ)
           >>= fun D => A (encode240 D))
           (tVerify nodeTable profile bytecodeLog)))
         (fun o => o.2.2 = true ∧ (∃ spark lift, NodeInput N bytecodeLog cap o.1.1 spark lift)
-          ∧ ¬ ∀ i, Derivable (C.rule i) (C.maxChildren i) o.1.1.publicInput)
+          ∧ ¬ ∃ e, Execution.Valid Poseidon.permute C.node o.1.1.publicInput e
+            ∧ Chained C e o.1.1.publicInput)
       ≤ ((Q + nodeQV N bytecodeLog cap.length nodeCW : ℕ) : ℚ)
         * (kfsDelta (1 / 2 ^ nodeBits) (Q + nodeQV N bytecodeLog cap.length nodeCW)
           + nodeT N bytecodeLog cap.length nodeCW / 256 ^ 30) := by
@@ -94,6 +95,6 @@ theorem terminal_chain_node (profile : Profile) (bytecodeLog : ℕ)
     (fun a b cfg h => by
       obtain ⟨e, he, rfl⟩ := nodeTable_mem h
       exact of_decide_eq_true (List.all_eq_true.mp nodeEntries_cost e he))
-    hN C cap hS hI hE hwf hcode hT hp hl hn hreg hcfg hnv A hroot Q hQ
+    hN C cap hS hwf hcode hT hp hl hn hreg hcfg hnv A hroot Q hQ
 
 end ZkLeanVM.Chain

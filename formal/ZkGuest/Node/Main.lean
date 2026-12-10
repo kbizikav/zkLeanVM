@@ -270,7 +270,7 @@ theorem node_spec (hrec : Returns permute program 40198)
     {st : List F} {e : Execution}
     (h : e.Valid permute program st) :
     ∃ (l : Fin 2 → StepInfo BClaim) (c : Fin 2 → BClaim),
-      (∀ i, (l i).cap = halfCap i ∧ (l i).statement = st
+      (∀ i, (l i).cap = halfCap i ∧ (l i).statement = st ∧ ReadsInfo e (l i)
         ∧ Verified permute e liftCap (hashLeaf permute (l i)) (c i))
       ∧ Reduced permute e [c 0, c 1] (nodeLift e)
       ∧ Reduced permute e [halfClaim 0 (l 0).claim, halfClaim 1 (l 1).claim] (nodePair e) := by
@@ -313,8 +313,10 @@ theorem node_spec (hrec : Returns permute program 40198)
     ![claimAt e.memory (cell e.memory (cell e.memory (e.fp + 326) + 4)) 21,
       claimAt e.memory (cell e.memory (cell e.memory (e.fp + 633) + 4)) 21], ?_, ?_, ?_⟩
   · rw [Fin.forall_fin_two]
-    refine ⟨⟨hc0, hl0.symm.trans (hroot.symm.trans hst), _, _, s2, ?_, ?_, rfl⟩,
-      ⟨hc1, hl1.symm.trans (hroot.symm.trans hst), _, _, s4, ?_, ?_, rfl⟩⟩
+    refine ⟨⟨hc0, hl0.symm.trans (hroot.symm.trans hst), ⟨e.fp + 22, rfl⟩, _, _, s2, ?_, ?_,
+        rfl⟩,
+      ⟨hc1, hl1.symm.trans (hroot.symm.trans hst), ⟨e.fp + 329, rfl⟩, _, _, s4, ?_, ?_,
+        rfl⟩⟩
     · rw [b2, h160]
       exact hh0 (by simpa only [guest_code] using z0) (by simpa only [guest_code] using z0')
     · rw [b3, h10]

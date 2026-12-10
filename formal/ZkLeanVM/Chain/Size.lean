@@ -103,9 +103,8 @@ theorem terminal_chain {ε : ℚ} (hε0 : 0 ≤ ε) (hε1 : ε < 1)
     (hε₄ : ((L ^ 3 * (tValues 2 - 1) + (3 + 26) * L ^ 3 : ℕ) : ℚ) / (Fintype.card EF : ℚ) ≤ ε)
     (CW : ℕ) (hW : ∀ a b cfg, whirConfig a b = some cfg → kwhirCost cfg ≤ CW)
     {N : ℕ} (hN : bytecodeLog + 6 ≤ N)
-    (C : Programs BClaim) (cap : List F) {E : Execution → Prop} {rank : Execution → ℕ}
-    (hS : C.Spec) (hI : C.Ideal E rank)
-    (hE : ∀ e st, Execution.Valid Poseidon.permute C.node st e → E e)
+    (C : Programs BClaim) (cap : List F)
+    (hS : C.Spec)
     (hwf : C.node.WellFormed) (hcode : C.node.code.size = 2 ^ bytecodeLog)
     (hT : ∀ P c, trueOf P c → C.TrueOf P c)
     (hp : C.pair.bytecode.length = 2 ^ (bytecodeLog + 5))
@@ -130,12 +129,13 @@ theorem terminal_chain {ε : ℚ} (hε0 : 0 ≤ ε) (hε1 : ε < 1)
           >>= fun D => A (encode240 D))
           (tVerify whirConfig profile bytecodeLog)))
         (fun o => o.2.2 = true ∧ (∃ spark lift, NodeInput N bytecodeLog cap o.1.1 spark lift)
-          ∧ ¬ ∀ i, Derivable (C.rule i) (C.maxChildren i) o.1.1.publicInput)
+          ∧ ¬ ∃ e, Execution.Valid Poseidon.permute C.node o.1.1.publicInput e
+            ∧ Chained C e o.1.1.publicInput)
       ≤ ((Q + nodeQV N bytecodeLog cap.length CW : ℕ) : ℚ)
         * (kfsDelta ε (Q + nodeQV N bytecodeLog cap.length CW)
           + nodeT N bytecodeLog cap.length CW / 256 ^ 30) :=
   terminal_chain_tables hε0 hε1 whirConfig profile bytecodeLog p hL hagr hlh hε₁ hε₂ hε₃ hε₄ _ _
-    hN C cap (node_size whirConfig profile bytecodeLog CW hW hN cap) hS hI hE hwf hcode hT hp hl hn
+    hN C cap (node_size whirConfig profile bytecodeLog CW hW hN cap) hS hwf hcode hT hp hl hn
     hreg hcfg hnv A hroot Q hQ
 
 end ZkLeanVM.Chain

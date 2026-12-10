@@ -20,10 +20,12 @@ claims are the ones its region has (`Node.region`), its instructions are well fo
 (`node_wellFormed`), and the tables are of the sizes the fixed polynomial has.
 
 So `terminal_chain_programs`: `Chain.terminal_chain_node` of these programs. What it leaves
-assumed is that the called functions return (`Calls`), that the layers compose and a reduction
-keeps a wrong claim wrong (`Programs.Ideal`), and of the hash (a random oracle). What a step
-states is derived by the rule being asked in runs of the step programs: what the rule's function
-asks is the application's, and for these programs it is nothing.
+assumed is that the called functions return (`Calls`), and of the hash (a random oracle); it
+gives a valid execution of the node, and the chains below it only if that execution is in a set
+where the layers compose and a reduction keeps a wrong claim wrong (`Programs.Ideal`), which
+is not proved. What a step states is derived by the rule being asked in runs of the step
+programs: what the rule's function asks is the application's, and for these programs it is
+nothing.
 -/
 
 namespace ZkGuest
@@ -91,6 +93,7 @@ noncomputable def programs : Programs BClaim where
     ∨ Step1.Reduced Poseidon.permute e cs out
   nodeLift := Node.nodeLift
   nodePair := Node.nodePair
+  Reads := ReadsInfo
 
 theorem capOf_lift : programs.capOf programs.lift = Node.liftCap := ite_eq_left rfl
 
@@ -104,25 +107,27 @@ returning. -/
 theorem spec (hc : Calls) : programs.Spec where
   step := fun i e x h => by
     fin_cases i
-    · obtain ⟨info, ch, h1, h2, h3, h4, h5⟩ :=
+    · obtain ⟨info, ch, h1, hr, h2, h3, h4, h5⟩ :=
         Step0.step_spec Poseidon.permute hc.step0Recursion hc.step0Reduce hc.step0Reduce' h
-      exact ⟨info, ch, h1, h2, fun c hc' => ⟨(h3 c hc').1, .inr (.inr (.inl (h3 c hc').2))⟩,
+      exact ⟨info, ch, h1, hr, h2,
+        fun c hc' => ⟨(h3 c hc').1, (h3 c hc').2.1, .inr (.inr (.inl (h3 c hc').2.2))⟩,
         ⟨e, h4⟩, fun hne => .inr (.inr (.inl (h5 hne)))⟩
-    · obtain ⟨info, ch, h1, h2, h3, h4, h5⟩ :=
+    · obtain ⟨info, ch, h1, hr, h2, h3, h4, h5⟩ :=
         Step1.step_spec Poseidon.permute hc.step1Recursion hc.step1Reduce hc.step1Reduce' h
-      exact ⟨info, ch, h1, h2, fun c hc' => ⟨(h3 c hc').1, .inr (.inr (.inr (h3 c hc').2))⟩,
+      exact ⟨info, ch, h1, hr, h2,
+        fun c hc' => ⟨(h3 c hc').1, (h3 c hc').2.1, .inr (.inr (.inr (h3 c hc').2.2))⟩,
         ⟨e, h4⟩, fun hne => .inr (.inr (.inr (h5 hne)))⟩
   lift := fun e x h => by
-    obtain ⟨leaf, step, c, h1, h2, h3, h4, h5⟩ :=
+    obtain ⟨leaf, step, c, h1, hr, hr', h2, h3, h4, h5⟩ :=
       Lift.lift_spec Poseidon.permute hc.liftRecursion hc.liftReduce h
-    exact ⟨leaf, step, c, h1, h2, h3, .inr (.inl h4), .inr (.inl h5)⟩
+    exact ⟨leaf, step, c, h1, hr, hr', h2, h3, .inr (.inl h4), .inr (.inl h5)⟩
   node := fun e st h => by
     obtain ⟨l, c, h1, h2, h3⟩ :=
       Node.node_spec Poseidon.permute hc.nodeRecursion hc.nodeReduce hc.nodeReducePair h
-    refine ⟨l, c, fun i => ⟨(h1 i).1.trans (capOf_step i).symm, (h1 i).2.1, ?_⟩, .inl h2,
-      .inl h3⟩
+    refine ⟨l, c, fun i => ⟨(h1 i).1.trans (capOf_step i).symm, (h1 i).2.1, (h1 i).2.2.1, ?_⟩,
+      .inl h2, .inl h3⟩
     rw [capOf_lift]
-    exact .inl (h1 i).2.2
+    exact .inl (h1 i).2.2.2
   half := fun i c h => by
     have h' := half_true (a := Step0.program) (b := Step1.program)
       (by rw [length_bytecode, length_bytecode, Step0.size_eq, Step1.size_eq]) i h
@@ -180,13 +185,13 @@ theorem node_wellFormed : Node.program.WellFormed :=
 `Chain.terminal_chain_node`, of the node, the lift and the two step programs the Rust compiled:
 an adversary given the root of the tree computed over the leaves of their tables' code and
 returning inputs with that root is accepted on an input that is the node's for some claims,
-while what it states is not derived by steps each of which a run of a step program asks its rule
-of, with at most two children, with probability at most the bound there. What is left assumed
-is that the functions the `main`s call return (`Calls`), of the layers and the reductions
-(`Programs.Ideal`), and of the hash (a random oracle). -/
+while the node has no valid execution on what the input states that gives the chains
+(`Chained`: in a set of executions where the layers compose, what it states is derived by steps
+each of which a run of a step program asks its rule of, with at most two children), with
+probability at most the bound there. What is left assumed is that the functions the `main`s
+call return (`Calls`), and of the hash (a random oracle); what is not proved is that the
+execution found is in a set where the layers compose (`Programs.Ideal`). -/
 theorem terminal_chain_programs (hc : Calls) (profile : Profile) {N : ℕ} (hN : 23 ≤ N)
-    {E : Execution → Prop} {rank : Execution → ℕ} (hI : programs.Ideal E rank)
-    (hE : ∀ e st, Execution.Valid Poseidon.permute Node.program st e → E e)
     {cfg : WhirConfig} (hcfg : nodeTable profile.logInvRate N = some cfg)
     (hnv : cfg.factorAt 0 + nv cfg 1 = N)
     (A : List F → HComp {b : TInput // b.Small})
@@ -199,11 +204,12 @@ theorem terminal_chain_programs (hc : Calls) (profile : Profile) {N : ℕ} (hN :
           >>= fun D => A (encode240 D))
           (tVerify nodeTable profile 17)))
         (fun o => o.2.2 = true ∧ (∃ spark lift, NodeInput N 17 Node.liftCap o.1.1 spark lift)
-          ∧ ¬ ∀ i, Derivable (programs.rule i) 2 o.1.1.publicInput)
+          ∧ ¬ ∃ e, Execution.Valid Poseidon.permute Node.program o.1.1.publicInput e
+            ∧ Chained programs e o.1.1.publicInput)
       ≤ ((Q + nodeQV N 17 8 nodeCW : ℕ) : ℚ)
         * (kfsDelta (1 / 2 ^ nodeBits) (Q + nodeQV N 17 8 nodeCW)
           + nodeT N 17 8 nodeCW / 256 ^ 30) :=
-  terminal_chain_node profile 17 hN programs Node.liftCap (spec hc) hI hE node_wellFormed
+  terminal_chain_node profile 17 hN programs Node.liftCap (spec hc) node_wellFormed
     Node.size_eq (fun _ _ h => h)
     (by
       rw [length_bytecode]

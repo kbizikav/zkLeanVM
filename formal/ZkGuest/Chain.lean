@@ -139,6 +139,9 @@ def hashLeaf (info : StepInfo BClaim) : List F := hashInfo permute leafHead info
 def infoAt (L : F) : StepInfo BClaim :=
   ⟨claimAt m (L + 8) 21, cells m (L + 120) 8, cells m (L + 128) 8⟩
 
+/-- An info the execution has in its memory: one it can hash. -/
+def ReadsInfo (e : Execution) (info : StepInfo BClaim) : Prop := ∃ L, info = infoAt e.memory L
+
 theorem infoCells_infoAt {L : F} {head : List F} (h0 : cells m L 8 = head)
     (h118 : cell m (L + 118) = 0) (h119 : cell m (L + 119) = 0) :
     infoCells head (infoAt m L) = cells m L 136 := by
