@@ -23,6 +23,7 @@ import ZkLeanVM.Terminal.Batch
 import ZkLeanVM.Terminal.Experiment
 import ZkLeanVM.Terminal.Reify
 import ZkLeanVM.Terminal.Draws
+import ZkLeanVM.Terminal.Opening
 
 /-!
 # The axioms the theorems depend on
@@ -613,3 +614,18 @@ info: 'ZkLeanVM.Terminal.terminal_valid_for' depends on axioms: [propext, Classi
 
 /-- info: 'ZkLeanVM.Terminal.mE_checkPowP' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms ZkLeanVM.Terminal.mE_checkPowP
+
+/--
+info: 'ZkLeanVM.Terminal.mE_sumcheckP' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkLeanVM.Terminal.mE_sumcheckP
+
+/--
+info: 'ZkLeanVM.Terminal.mE_queryIndicesP_le' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkLeanVM.Terminal.mE_queryIndicesP_le
+
+/--
+info: 'ZkLeanVM.Terminal.opening_many_sound' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkLeanVM.Terminal.opening_many_sound
