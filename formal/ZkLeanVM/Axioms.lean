@@ -19,6 +19,7 @@ import ZkLeanVM.Whir.Open
 import ZkLeanVM.Whir.ZkOpen
 import ZkLeanVM.Guest.Tiny.Sound
 import ZkLeanVM.Terminal.Sound
+import ZkLeanVM.Terminal.Batch
 
 /-!
 # The axioms the theorems depend on
@@ -564,3 +565,9 @@ info: 'ZkLeanVM.Terminal.terminal_valid_for' depends on axioms: [propext, Classi
 
 /-- info: 'ZkLeanVM.Terminal.terminal_valid' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms ZkLeanVM.Terminal.terminal_valid
+
+/-- info: 'ZkLeanVM.Terminal.batch_johnson' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkLeanVM.Terminal.batch_johnson
+
+/-- info: 'ZkLeanVM.Terminal.batch_theta' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkLeanVM.Terminal.batch_theta
