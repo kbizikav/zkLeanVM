@@ -216,4 +216,71 @@ theorem pr_le_of_hpotential (Ψ : HLog → ℚ) (hΨ : ∀ E, 0 ≤ Ψ E) (h0 : 
   rw [pr_eq_ex, ex_map]
   rfl
 
+/-! ## Two phases -/
+
+/-- A game in two phases runs the first, then the second from the log the first leaves. -/
+theorem hrun_bind_eq (A : HComp β) (V : β → HComp α) (E : HLog) :
+    ((A >>= V).interp lazyOracle).run E
+      = (A.interp lazyOracle).run E >>= fun p => ((V p.1).interp lazyOracle).run p.2 := by
+  show ((Free.bind A V).interp lazyOracle).run E = _
+  induction A generalizing E with
+  | pure b => rfl
+  | query q k ih =>
+    show (lazyOracle q E >>= fun p => ((Free.bind (k p.1) V).interp lazyOracle).run p.2)
+      = (lazyOracle q E >>= fun p => ((k p.1).interp lazyOracle).run p.2) >>= _
+    rw [bind_assoc]
+    congr 1
+    funext p
+    exact ih p.1 p.2
+
+/-- **A potential for each phase bounds an event's probability.** A game runs `A`, then `V` on
+its value. `Ψ` is a potential of the whole game, rising by at most `δ₁`; `Φ`, of `A`'s value and
+log, is a potential of the second phase, zero when it starts and rising by at most `δ₂`. If,
+wherever the event holds, the log's size is at most `N` and the two add up to at least one, the
+event's probability is at most `N (δ₁ + δ₂)`. -/
+theorem pr_two_phase_h (Ψ : HLog → ℚ) (hΨ : ∀ E, 0 ≤ Ψ E) (h0 : Ψ [] = 0) (N : ℕ) (δ₁ δ₂ : ℚ)
+    (hδ₁ : 0 ≤ δ₁) (hδ₂ : 0 ≤ δ₂)
+    (hstep : ∀ E x, x.length + 1 + logSize E ≤ N → List.lookup x E = none →
+      Ex (uniformBytes 32) (fun d => Ψ ((x, d) :: E)) ≤ Ψ E + δ₁)
+    (Φ : β → HLog → HLog → ℚ) (hΦ : ∀ b E₁ E, 0 ≤ Φ b E₁ E) (hΦ0 : ∀ b E₁, Φ b E₁ E₁ = 0)
+    (hΦstep : ∀ b E₁ E x, x.length + 1 + logSize E ≤ N → List.lookup x E = none →
+      Ex (uniformBytes 32) (fun d => Φ b E₁ ((x, d) :: E)) ≤ Φ b E₁ E + δ₂)
+    (A : HComp β) (V : β → HComp α) (bad : α → Prop)
+    (hbad : ∀ b E₁ a E, HRuns A [] b E₁ → HRuns (V b) E₁ a E → bad a →
+      logSize E ≤ N ∧ 1 ≤ Ψ E + Φ b E₁ E) :
+    Pr (hrun (A >>= V)) bad ≤ N * (δ₁ + δ₂) := by
+  have hδ : 0 ≤ δ₁ + δ₂ := add_nonneg hδ₁ hδ₂
+  -- the second phase, from where the first ends
+  have hsecond : ∀ b E₁, HRuns A [] b E₁ →
+      Ex (((V b).interp lazyOracle).run E₁)
+          (fun r => open Classical in if bad r.1 then (1 : ℚ) else 0)
+        ≤ hcapped Ψ N E₁ + hbudget N (δ₁ + δ₂) E₁ := by
+    intro b E₁ hrun₁
+    have hΨΦ : ∀ E, 0 ≤ Ψ E + Φ b E₁ E := fun E => add_nonneg (hΨ E) (hΦ b E₁ E)
+    have h2 := ex_hrun_le_of (fun E => Ψ E + Φ b E₁ E) hΨΦ N (δ₁ + δ₂) hδ
+      (fun E x hE hx => by
+        show Ex _ (fun d => Ψ ((x, d) :: E) + Φ b E₁ ((x, d) :: E)) ≤ Ψ E + Φ b E₁ E + (δ₁ + δ₂)
+        rw [ex_add]
+        linarith [hstep E x hE hx, hΦstep b E₁ E x hE hx])
+      (V b) E₁ (fun r => open Classical in if bad r.1 then (1 : ℚ) else 0) (fun a E hr => by
+        by_cases hb : bad a
+        · obtain ⟨hlen, h1⟩ := hbad b E₁ a E hrun₁ hr hb
+          simp only [ite_eq_left hb, hcapped, ite_eq_left hlen]
+          exact le_add_of_le_of_nonneg h1 (mul_nonneg (Nat.cast_nonneg _) hδ)
+        · simp only [ite_eq_right hb]
+          exact add_nonneg (hcapped_nonneg hΨΦ N E) (mul_nonneg (Nat.cast_nonneg _) hδ))
+    refine h2.trans ?_
+    simp only [hcapped, hΦ0, add_zero, le_refl]
+  have h := ex_hrun_le_of Ψ hΨ N (δ₁ + δ₂) hδ
+    (fun E x hE hx => (hstep E x hE hx).trans (by linarith)) A []
+    (fun p => Ex (((V p.1).interp lazyOracle).run p.2)
+      (fun r => open Classical in if bad r.1 then (1 : ℚ) else 0))
+    hsecond
+  have hsz : logSize ([] : HLog) = 0 := rfl
+  simp only [hcapped, hbudget, hsz, Nat.zero_le, ↓reduceIte, h0, zero_add, Nat.sub_zero] at h
+  refine le_trans (le_of_eq ?_) h
+  show Pr (Prod.fst <$> ((A >>= V).interp lazyOracle).run []) bad = _
+  rw [pr_eq_ex, ex_map, hrun_bind_eq, ex_bind]
+  rfl
+
 end ZkLeanVM.Terminal

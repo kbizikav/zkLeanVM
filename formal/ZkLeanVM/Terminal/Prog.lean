@@ -170,7 +170,7 @@ structure Buf where
   rem : ℕ
 
 /-- No byte left: the next one drawn is of a new digest. -/
-def Buf.spent (b : Buf) : Buf := ⟨b.out, 0⟩
+def Buf.empty : Buf := ⟨[], 0⟩
 
 /-- A digest, as its 32 bytes' values. -/
 abbrev Digest : Type := Fin 32 → Fin 256
@@ -188,19 +188,19 @@ noncomputable def kesc (ε : ℚ) (B : List KEv → Prop) : List KEv → KP Bool
   | h, .ret true, _ => open Classical in if B h then 1 else 0
   | _, .ret false, _ => 0
   | _, .fail, _ => 0
-  | h, .absorb s k, b => kesc ε B h k (if s.isEmpty then b else b.spent)
+  | h, .absorb s k, b => kesc ε B h k (if s.isEmpty then b else Buf.empty)
   | h, .draw k, b =>
     if b.rem = 0 then
       (∑ D : Digest, kesc ε B (h ++ [KEv.digest D.bytes]) (k (D.bytes.getD 31 0)) ⟨D.bytes, 31⟩)
         / (256 : ℚ) ^ 32
     else kesc ε B h (k (b.out.getD (b.rem - 1) 0)) ⟨b.out, b.rem - 1⟩
   | h, .read 0 k, b => kesc ε B h (k []) b
-  | h, .read (n + 1) k, b => open Classical in
+  | h, .read (n + 1) k, _ => open Classical in
     if ∀ values : List F, values.length = n + 1 →
-      kesc ε B (h ++ [KEv.read values]) (k values) b.spent ≤ ε then 0 else 1
-  | h, .commit k, b => open Classical in
+      kesc ε B (h ++ [KEv.read values]) (k values) Buf.empty ≤ ε then 0 else 1
+  | h, .commit k, _ => open Classical in
     if ∀ (root : List F) (word : Word), root.length = 8 → (decode240 root).isSome →
-      kesc ε B (h ++ [KEv.commit root word]) (k root) b.spent ≤ ε then 0 else 1
+      kesc ε B (h ++ [KEv.commit root word]) (k root) Buf.empty ≤ ε then 0 else 1
   | h, .opening root lh i pre k, b =>
     match kanswer h root lh i with
     | some leaf => if pre leaf then kesc ε B h (k leaf) b else 0
@@ -211,6 +211,6 @@ noncomputable def kesc (ε : ℚ) (B : List KEv → Prop) : List KEv → KP Bool
 doomed from the empty history is what a round-by-round argument certifies: from every doomed
 move of the prover, every message is followed by doomed challenges. -/
 def KDoomed (ε : ℚ) (B : List KEv → Prop) (h : List KEv) (p : KP Bool) : Prop :=
-  kesc ε B h p ⟨[], 0⟩ ≤ ε
+  kesc ε B h p Buf.empty ≤ ε
 
 end ZkLeanVM.Terminal

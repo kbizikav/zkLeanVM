@@ -20,6 +20,7 @@ import ZkLeanVM.Whir.ZkOpen
 import ZkLeanVM.Guest.Tiny.Sound
 import ZkLeanVM.Terminal.Sound
 import ZkLeanVM.Terminal.Batch
+import ZkLeanVM.Terminal.Potential
 
 /-!
 # The axioms the theorems depend on
@@ -571,3 +572,18 @@ info: 'ZkLeanVM.Terminal.terminal_valid_for' depends on axioms: [propext, Classi
 
 /-- info: 'ZkLeanVM.Terminal.batch_theta' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms ZkLeanVM.Terminal.batch_theta
+
+/-- info: 'ZkLeanVM.Terminal.ex_not_fresh' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkLeanVM.Terminal.ex_not_fresh
+
+/-- info: 'ZkLeanVM.Terminal.opens_unique' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkLeanVM.Terminal.opens_unique
+
+/-- info: 'ZkLeanVM.Terminal.krole_unique' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkLeanVM.Terminal.krole_unique
+
+/-- info: 'ZkLeanVM.Terminal.kfs_bound' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkLeanVM.Terminal.kfs_bound
+
+/-- info: 'ZkLeanVM.Terminal.kfs_bound_two' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkLeanVM.Terminal.kfs_bound_two
