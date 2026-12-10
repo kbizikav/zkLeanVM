@@ -21,7 +21,8 @@ program's (`terminal/src/lean_vector.rs`) lets a step state anything.
 The loop over the children is a function that calls itself (`children`), and that there are at
 most two is a check that the count and what it lacks of two are both addresses of the memory
 (`info`). Of `zk_recursion` and of the reduction only that they return to their caller is used,
-and it is a hypothesis (`Guest.Returns`): it is not proved here.
+the reduction on two claims or four, and it is a hypothesis (`Guest.Returns`,
+`Guest.ReturnsOn`): it is not proved here.
 
 The second step program differs from this one by a constant its rule keeps, at one instruction:
 `check-all.sh` copies this file for it.
@@ -371,8 +372,9 @@ theorem stated (h8 : ef m 8 = 0) (h32 : ef m 32 = 1) {n d : ℕ} {fp : F}
   exact ⟨_, _, _, s3, s2, e3, e4, g4, hz⟩
 
 /-- With a child, the claims are reduced into the step's info. -/
-theorem reduce (hred : Returns permute program 40819) {n d : ℕ} {fp : F}
-    (h : After permute program m n d ⟨49024, fp⟩) :
+theorem reduce (hred : ReturnsOn permute program 40819 2)
+    (hred' : ReturnsOn permute program 40819 4) {n d : ℕ} {fp : F}
+    (hk : (cell m (fp + 155)).val ≤ 2) (h : After permute program m n d ⟨49024, fp⟩) :
     ∃ d', After permute program m n d' ⟨45844, fp⟩ ∧ (cell m (fp + 155) ≠ 0 →
       ∃ d'' R, After permute program m n d'' ⟨40819, R⟩
         ∧ cell m (R + 2) = cell m (fp + 177) ∧ cell m (R + 3) = 2 * cell m (fp + 155)
@@ -387,10 +389,22 @@ theorem reduce (hred : Returns permute program 40819) {n d : ℕ} {fp : F}
     refine ⟨_, s2, fun hne => ?_⟩
     rw [hnz (by rwa [← e0])] at h0
     exact absurd h0 one_ne_zero
-  · have s2 := sem_of_after' permute program m size_le s 9
+  · have hn0 : cell m (fp + 155) ≠ 0 := fun h0 => by
+      rw [hz (by rw [← e0, h0])] at h1
+      exact zero_ne_one h1
+    have s2 := sem_of_after' permute program m size_le s 9
     sem_simp at s2
     sem_split s2
-    obtain ⟨d1, s3⟩ := hred _ _ _ _ s2
+    have hcount : cell m (cell m (fp + 188) + 3) = 2 ∨ cell m (cell m (fp + 188) + 3) = 4 := by
+      rw [e5, e0, ← natToF_val_self (cell m (fp + 155))]
+      have h0 : (cell m (fp + 155)).val ≠ 0 := fun h0 => hn0 (Fin.ext h0)
+      have hv : (cell m (fp + 155)).val = 1 ∨ (cell m (fp + 155)).val = 2 := by omega
+      rcases hv with hv | hv <;> rw [hv]
+      · exact .inl rfl
+      · exact .inr rfl
+    obtain ⟨d1, s3⟩ : ∃ d', After permute program m n d'
+        ⟨cell m (cell m (fp + 188)), cell m (cell m (fp + 188) + 1)⟩ :=
+      hcount.elim (hred _ _ _ _ s2) (hred' _ _ _ _ s2)
     rw [e2, e3] at s3
     have s4 := sem_of_after' permute program m size_le s3 1
     sem_simp at s4
@@ -429,8 +443,9 @@ public input is the hash of its info; it reads at most two proofs under its info
 the hashes of infos with that capacity; it asks its rule what it states, of what the children
 state; and with a child, it reduces the claims the children pass on and the ones their proofs
 leave to the one its info has. The two functions that are not read here return to their
-caller (`hrec`, `hred`). -/
-theorem step_spec (hrec : Returns permute program 41382) (hred : Returns permute program 40819)
+caller, the reduction on two claims and on four (`hrec`, `hred`, `hred'`). -/
+theorem step_spec (hrec : Returns permute program 41382)
+    (hred : ReturnsOn permute program 40819 2) (hred' : ReturnsOn permute program 40819 4)
     {x : List F} {e : Execution} (h : e.Valid permute program x) :
     ∃ (info : StepInfo BClaim) (children : List (StepInfo BClaim × BClaim)),
       hashStep permute info = x ∧ children.length ≤ 2
@@ -454,7 +469,7 @@ theorem step_spec (hrec : Returns permute program 41382) (hred : Returns permute
   rw [a4] at hch
   rw [a3, a5] at hcl
   obtain ⟨d3, dG, G, s3, sG, g2, g3, g4, hz⟩ := stated permute e.memory h8 h32 hk s2
-  obtain ⟨d4, s4, hr⟩ := reduce permute e.memory hred s3
+  obtain ⟨d4, s4, hr⟩ := reduce permute e.memory hred hred' hk s3
   have hpub := publish permute e.memory h32 hhead z136 z137 s4
   have hcapeq : (infoAt e.memory (e.fp + 18)).cap = cells e.memory (e.fp + 138) 8 := by
     simp only [infoAt, guest_code]

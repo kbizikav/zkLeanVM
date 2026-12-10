@@ -149,8 +149,10 @@ theorem seg3 (h32 : ef m 32 = 1) {n d : ℕ} {fp : F} (hhead : cells m (fp + 7) 
 its public input is the hash of its info; it reads a proof of a step under its info's capacity,
 the step's info having that capacity and stating what the lift's states; and it reduces the
 claim the step passes on and the one the proof leaves to the one its info has. The two
-functions that are not read here return to their caller (`hrec`, `hred`). -/
-theorem lift_spec (hrec : Returns permute program 41421) (hred : Returns permute program 40862)
+functions that are not read here return to their caller, the reduction on two claims (`hrec`,
+`hred`). -/
+theorem lift_spec (hrec : Returns permute program 41421)
+    (hred : ReturnsOn permute program 40862 2)
     {x : List F} {e : Execution} (h : e.Valid permute program x) :
     ∃ (leaf step : StepInfo BClaim) (c : BClaim), hashLeaf permute leaf = x
       ∧ step.cap = leaf.cap ∧ step.statement = leaf.statement
@@ -162,7 +164,7 @@ theorem lift_spec (hrec : Returns permute program 41421) (hred : Returns permute
   obtain ⟨d1, s⟩ := hrec _ _ _ _ s1
   rw [a0, a1] at s
   obtain ⟨s2, h451, b0, b1, b2, b3, b4⟩ := seg2 permute e.memory s
-  obtain ⟨d2, s⟩ := hred _ _ _ _ s2
+  obtain ⟨d2, s⟩ := hred _ _ _ _ s2 b3
   rw [b0, b1] at s
   obtain ⟨hst, hpub⟩ := seg3 permute e.memory h32 hhead z125 z126 h429 s
   refine ⟨infoAt e.memory (e.fp + 7), infoAt e.memory (e.fp + 147),

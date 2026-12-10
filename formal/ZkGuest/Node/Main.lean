@@ -263,9 +263,11 @@ theorem seg8 (h32 : ef m 32 = 1) {n d : ℕ} {fp : F}
 it reads proofs of two lifts under the lift's capacity, the `i`-th of a chain read under the
 `i`-th step program's, both stating the node's public input; and it reduces the claims the
 proofs leave, and the claims the lifts pass on at their halves, to the two in its region. The
-three functions that are not read here return to their caller (`hrec`, `hred`, `hredo`). -/
-theorem node_spec (hrec : Returns permute program 40198) (hred : Returns permute program 40216)
-    (hredo : Returns permute program 40254) {st : List F} {e : Execution}
+three functions that are not read here return to their caller, the reductions on two claims
+(`hrec`, `hred`, `hredo`). -/
+theorem node_spec (hrec : Returns permute program 40198)
+    (hred : ReturnsOn permute program 40216 2) (hredo : ReturnsOn permute program 40254 2)
+    {st : List F} {e : Execution}
     (h : e.Valid permute program st) :
     ∃ (l : Fin 2 → StepInfo BClaim) (c : Fin 2 → BClaim),
       (∀ i, (l i).cap = halfCap i ∧ (l i).statement = st
@@ -295,10 +297,10 @@ theorem node_spec (hrec : Returns permute program 40198) (hred : Returns permute
   rw [c0, c1] at s
   -- the reductions
   obtain ⟨s5, h17, r0, r1, r2, r3, r4⟩ := seg5 permute e.memory s
-  obtain ⟨d5, s⟩ := hred _ _ _ _ s5
+  obtain ⟨d5, s⟩ := hred _ _ _ _ s5 r3
   rw [r0, r1] at s
   obtain ⟨s6, q0, q1, q2, q3, q4⟩ := seg6 permute e.memory s
-  obtain ⟨d6, s⟩ := hredo _ _ _ _ s6
+  obtain ⟨d6, s⟩ := hredo _ _ _ _ s6 q3
   rw [q0, q1] at s
   -- what the lifts state
   obtain ⟨s, t0, t1, t2, t3⟩ := seg7 permute e.memory s

@@ -369,6 +369,12 @@ def Returns (program : Program) (pc : F) : Prop := ∀ (m : Memory) (n d : ℕ) 
   After permute program m n d ⟨pc, fp⟩ →
     ∃ d', After permute program m n d' ⟨cell m fp, cell m (fp + 1)⟩
 
+/-- The same, of a call whose second argument is `k`: a count the function goes by, and jumps
+by, so that it need not return on another. -/
+def ReturnsOn (program : Program) (pc k : F) : Prop := ∀ (m : Memory) (n d : ℕ) (fp : F),
+  After permute program m n d ⟨pc, fp⟩ → cell m (fp + 3) = k →
+    ∃ d', After permute program m n d' ⟨cell m fp, cell m (fp + 1)⟩
+
 /-! ## The facts, one by one -/
 
 open Lean Elab Tactic Meta

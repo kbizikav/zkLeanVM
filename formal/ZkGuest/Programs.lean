@@ -31,18 +31,21 @@ namespace ZkGuest
 open ZkStatement ZkStatement.Verifier ZkLeanVM ZkLeanVM.Guest ZkLeanVM.Chain ZkLeanVM.Whir
 open ZkLeanVM.Terminal ZkLeanVM.Fs ZkStatement.Rpm
 
-/-- **The functions the `main`s call return to their callers**: the readers of a proof and the
-reductions. Not proved. -/
+/-- **The functions the `main`s call return to their callers**: the readers of a proof, and the
+reductions on as many claims as the `main`s give them (a reduction jumps by that count: on
+another it need not return). Not proved. -/
 structure Calls : Prop where
   nodeRecursion : Returns Poseidon.permute Node.program 40198
-  nodeReduce : Returns Poseidon.permute Node.program 40216
-  nodeReducePair : Returns Poseidon.permute Node.program 40254
+  nodeReduce : ReturnsOn Poseidon.permute Node.program 40216 2
+  nodeReducePair : ReturnsOn Poseidon.permute Node.program 40254 2
   liftRecursion : Returns Poseidon.permute Lift.program 41421
-  liftReduce : Returns Poseidon.permute Lift.program 40862
+  liftReduce : ReturnsOn Poseidon.permute Lift.program 40862 2
   step0Recursion : Returns Poseidon.permute Step0.program 41382
-  step0Reduce : Returns Poseidon.permute Step0.program 40819
+  step0Reduce : ReturnsOn Poseidon.permute Step0.program 40819 2
+  step0Reduce' : ReturnsOn Poseidon.permute Step0.program 40819 4
   step1Recursion : Returns Poseidon.permute Step1.program 41382
-  step1Reduce : Returns Poseidon.permute Step1.program 40819
+  step1Reduce : ReturnsOn Poseidon.permute Step1.program 40819 2
+  step1Reduce' : ReturnsOn Poseidon.permute Step1.program 40819 4
 
 /-! ## The programs differ -/
 
@@ -102,11 +105,11 @@ theorem spec (hc : Calls) : programs.Spec where
   step := fun i e x h => by
     fin_cases i
     · obtain ⟨info, ch, h1, h2, h3, h4, h5⟩ :=
-        Step0.step_spec Poseidon.permute hc.step0Recursion hc.step0Reduce h
+        Step0.step_spec Poseidon.permute hc.step0Recursion hc.step0Reduce hc.step0Reduce' h
       exact ⟨info, ch, h1, h2, fun c hc' => ⟨(h3 c hc').1, .inr (.inr (.inl (h3 c hc').2))⟩,
         ⟨e, h4⟩, fun hne => .inr (.inr (.inl (h5 hne)))⟩
     · obtain ⟨info, ch, h1, h2, h3, h4, h5⟩ :=
-        Step1.step_spec Poseidon.permute hc.step1Recursion hc.step1Reduce h
+        Step1.step_spec Poseidon.permute hc.step1Recursion hc.step1Reduce hc.step1Reduce' h
       exact ⟨info, ch, h1, h2, fun c hc' => ⟨(h3 c hc').1, .inr (.inr (.inr (h3 c hc').2))⟩,
         ⟨e, h4⟩, fun hne => .inr (.inr (.inr (h5 hne)))⟩
   lift := fun e x h => by
