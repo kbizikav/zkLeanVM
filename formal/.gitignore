@@ -1,2 +1,4 @@
 /.lake
 /ZkStatement/.lake
+# compiled guest programs, written by `./check-all.sh guest`
+/ZkGuest/*/Code*.lean

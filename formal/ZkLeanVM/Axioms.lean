@@ -34,6 +34,7 @@ import ZkLeanVM.Chain.Commit
 import ZkLeanVM.Chain.Tables
 import ZkLeanVM.Chain.Size
 import ZkLeanVM.Chain.Table
+import ZkLeanVM.Guest.Chunks
 
 /-!
 # The axioms the theorems depend on
@@ -764,3 +765,8 @@ info: 'ZkLeanVM.Chain.nodeEntries_ok' depends on axioms: [propext]
 info: 'ZkLeanVM.Chain.terminal_chain_node' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs in #print axioms ZkLeanVM.Chain.terminal_chain_node
+
+/--
+info: 'ZkLeanVM.Guest.ofChunks_get' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkLeanVM.Guest.ofChunks_get

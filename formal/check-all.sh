@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Builds and checks the Lean, then compares it with this repository's Rust.
 #
-#   ./check-all.sh [lean] [vectors]      (default: both)
+#   ./check-all.sh [lean] [vectors] [guest]      (default: lean vectors)
 #
 # lean:    no proof escape (tools/escape-scan.py), the statement imports nothing but itself, and
 #          every package builds with warnings as errors.
@@ -9,10 +9,14 @@
 #          the VM semantics accepts each execution and rejects it with a cell changed, the
 #          verifiers (the statement's, and the terminal form's) accept each proof and reject it
 #          with an element changed; the node's parameter table is the one the Lean has checked.
+# guest:   the node's program as the Rust compiled it (`vectors` writes it) becomes Lean code
+#          (ZkGuest/Node/Code*.lean, not in the repository), and what is proved of its
+#          executions builds (ZkGuest/).
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")"
 [ $# -gt 0 ] || set -- lean vectors
 step() { printf '\n==> %s\n' "$*"; }
+target_dir=../leanvm/target
 
 for target in "$@"; do
   case $target in
@@ -37,7 +41,6 @@ for target in "$@"; do
       dump_execution_vectors_for_lean dump_test_vectors_for_python_verifier \
       dump_profile_vectors_for_lean dump_grouped_vectors_for_lean)
     cargo test --release --manifest-path ../terminal/Cargo.toml -- --ignored dump_node_vector_for_lean
-    target_dir=../leanvm/target
     python3 tools/dump_python_whir_configs.py "$target_dir/zkvm_test_vectors/whir_configs.json"
     step "the VM semantics on the Rust's executions"
     (cd ZkStatement && lake exe vm-check ../"$target_dir"/lean_execution_vectors/*/)
@@ -54,8 +57,17 @@ for target in "$@"; do
     step "the Solidity verifier on the node's proof"
     (cd ../verifier && forge test --offline --match-test testLeanVector)
     ;;
+  guest)
+    step "the node's program, as the Rust compiled it"
+    python3 -I tools/gen_program.py "$target_dir"/lean_node_vectors/0/node_program.json \
+      ZkGuest.Node --chunks ZkGuest/Node
+    step "no proof escape"
+    python3 -I tools/escape-scan.py ZkGuest
+    step "what the guest programs' executions do"
+    lake build ZkGuest
+    ;;
   *)
-    echo "usage: ./check-all.sh [lean] [vectors]" >&2
+    echo "usage: ./check-all.sh [lean] [vectors] [guest]" >&2
     exit 2
     ;;
   esac

@@ -1,6 +1,7 @@
 //! One terminal node's proof for both verifiers of it: for `formal`'s `terminal-check`, the
 //! proof with what its verifier is given and the two claims and the capacity its input is built
-//! from (`../leanvm/target/lean_node_vectors/0/proof.json`); for the Solidity verifier, the
+//! from (`../leanvm/target/lean_node_vectors/0/proof.json`, and beside it the node's, the lift's
+//! and the two steps' programs, `*_program.json`); for the Solidity verifier, the
 //! calldata (`../verifier/testdata/lean_node/calldata.bin`, read by LeanVector.t.sol). The node
 //! is as in rec_aggregation's statement_node.rs. `formal/check-all.sh vectors` runs all three.
 //!   cargo test --release --manifest-path terminal/Cargo.toml -- --ignored --nocapture
@@ -59,6 +60,84 @@ fn whir_config(config: &WhirConfig<EF>, max_send: usize) -> String {
         config.folding_factor.at_round(1),
         config.rs_domain_initial_reduction_factor,
     )
+}
+
+/// A program's instructions and labels, as `formal/tools/gen_program.py` reads them (the form of
+/// lean_prover's `dump_program_for_lean`).
+fn program_json(bytecode: &lean_vm::Bytecode) -> String {
+    use lean_vm::{ExtensionOp, Hint, Instruction, MemOrConstant, MemOrFpOrConstant, Operation, PrecompileCompTimeArgs};
+    let moc = |o: &MemOrConstant| match o {
+        MemOrConstant::MemoryAfterFp { offset } => format!("{{\"m\":{offset}}}"),
+        MemOrConstant::Constant(c) => format!("{{\"c\":{}}}", c.as_canonical_u32()),
+    };
+    let op = |o: &MemOrFpOrConstant| match o {
+        MemOrFpOrConstant::MemoryAfterFp { offset } => format!("{{\"m\":{offset}}}"),
+        MemOrFpOrConstant::FpRelative { offset } => format!("{{\"fp\":{offset}}}"),
+        MemOrFpOrConstant::Constant(c) => format!("{{\"c\":{}}}", c.as_canonical_u32()),
+    };
+    let code = list(bytecode.code(), |entry| match &entry.instruction {
+        Instruction::Computation {
+            operation,
+            arg_a,
+            arg_c,
+            res,
+        } => format!(
+            "{{\"op\":\"{}\",\"a\":{},\"c\":{},\"res\":{}}}",
+            match operation {
+                Operation::Add => "add",
+                Operation::Mul => "mul",
+            },
+            moc(arg_a),
+            op(arg_c),
+            moc(res)
+        ),
+        Instruction::Deref { shift_0, shift_1, res } => {
+            format!("{{\"op\":\"deref\",\"s0\":{shift_0},\"s1\":{shift_1},\"res\":{}}}", op(res))
+        }
+        Instruction::Jump {
+            condition,
+            dest,
+            updated_fp,
+            ..
+        } => format!(
+            "{{\"op\":\"jump\",\"cond\":{},\"dest\":{},\"fp\":{}}}",
+            moc(condition),
+            moc(dest),
+            op(updated_fp)
+        ),
+        Instruction::Precompile(p) => {
+            let head = match p.data {
+                PrecompileCompTimeArgs::Poseidon16 {
+                    half_output,
+                    hardcoded_offset_left,
+                    permute,
+                } => format!(
+                    "\"op\":\"poseidon\",\"half\":{half_output},\"left\":{},\"permute\":{permute}",
+                    hardcoded_offset_left.map_or("null".to_string(), |o| o.to_string())
+                ),
+                PrecompileCompTimeArgs::ExtensionOp { size, mode } => format!(
+                    "\"op\":\"ext\",\"size\":{size},\"be\":{},\"kind\":\"{}\"",
+                    mode.flag_be,
+                    match mode.op {
+                        ExtensionOp::Add => "add",
+                        ExtensionOp::DotProduct => "dot",
+                        ExtensionOp::Eq => "eq",
+                    }
+                ),
+            };
+            format!("{{{head},\"a\":{},\"b\":{},\"res\":{}}}", op(&p.arg_0), op(&p.arg_1), op(&p.res))
+        }
+    });
+    let labels = list(
+        bytecode.code().iter().enumerate().flat_map(|(pc, entry)| {
+            entry.hints.iter().filter_map(move |hint| match hint {
+                Hint::Label { label } => Some(format!("[\"{label}\",{pc}]")),
+                _ => None,
+            })
+        }),
+        |label| label,
+    );
+    format!("{{\"code\":{code},\"labels\":{labels}}}")
 }
 
 #[test]
@@ -208,8 +287,13 @@ fn dump_node_vector_for_lean() {
             let calldata =
                 super::export::calldata([&pair, &lift_code, &node_code], &node, &preprocessing, &root, &verified, &config);
             let repo = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+            let listings = [&node_code, &lift_code, &programs[0].bytecode, &programs[1].bytecode].map(program_json);
             for (dir, name, data) in [
                 ("leanvm/target/lean_node_vectors/0", "proof.json", json.as_bytes()),
+                ("leanvm/target/lean_node_vectors/0", "node_program.json", listings[0].as_bytes()),
+                ("leanvm/target/lean_node_vectors/0", "lift_program.json", listings[1].as_bytes()),
+                ("leanvm/target/lean_node_vectors/0", "step0_program.json", listings[2].as_bytes()),
+                ("leanvm/target/lean_node_vectors/0", "step1_program.json", listings[3].as_bytes()),
                 ("verifier/testdata/lean_node", "calldata.bin", &calldata[..]),
             ] {
                 std::fs::create_dir_all(repo.join(dir)).unwrap();
