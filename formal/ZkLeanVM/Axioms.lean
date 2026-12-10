@@ -26,6 +26,7 @@ import ZkLeanVM.Terminal.Draws
 import ZkLeanVM.Terminal.Opening
 import ZkLeanVM.Terminal.Root
 import ZkLeanVM.Terminal.Final
+import ZkLeanVM.Terminal.Params
 
 /-!
 # The axioms the theorems depend on
@@ -671,6 +672,11 @@ info: 'ZkLeanVM.Terminal.tVerify_run' depends on axioms: [propext, Classical.cho
 info: 'ZkLeanVM.Terminal.grouped_values' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs in #print axioms ZkLeanVM.Terminal.grouped_values
+
+/--
+info: 'ZkLeanVM.Terminal.batch_domPt' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkLeanVM.Terminal.batch_domPt
 
 /--
 info: 'ZkLeanVM.Terminal.terminal_sound' depends on axioms: [propext, Classical.choice, Quot.sound]
