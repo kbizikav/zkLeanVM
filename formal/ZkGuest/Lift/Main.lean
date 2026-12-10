@@ -15,8 +15,8 @@ proof leaves into its own info, takes what the step states, and hashes its info 
 input (`lift_spec`). This is what `Chain.Programs.Spec.lift` asks, of a run's calls
 (`ZkGuest/Chain.lean`).
 
-Of the two functions `main` calls only that they return to their caller is used, and it is a
-hypothesis (`Guest.Returns`): it is not proved here.
+Of the two functions `main` calls only that they return to their caller in the run is used,
+and it is a hypothesis (`Guest.Returns`): it is not proved here.
 -/
 
 namespace ZkGuest.Lift
@@ -149,11 +149,11 @@ theorem seg3 (h32 : ef m 32 = 1) {n d : ℕ} {fp : F} (hhead : cells m (fp + 7) 
 its public input is the hash of its info; it reads a proof of a step under its info's capacity,
 the step's info having that capacity and stating what the lift's states; and it reduces the
 claim the step passes on and the one the proof leaves to the one its info has. The two
-functions that are not read here return to their caller, the reduction on two claims (`hrec`,
-`hred`). -/
-theorem lift_spec (hrec : Returns permute program 41421)
-    (hred : ReturnsOn permute program 40862 2)
-    {x : List F} {e : Execution} (h : e.Valid permute program x) :
+functions that are not read here return to their caller in the run (`hrec`, `hred`). -/
+theorem lift_spec {x : List F} {e : Execution}
+    (hrec : Returns permute program e.memory e.steps 41421)
+    (hred : Returns permute program e.memory e.steps 40862)
+    (h : e.Valid permute program x) :
     ∃ (leaf step : StepInfo BClaim) (c : BClaim), hashLeaf permute leaf = x
       ∧ ReadsInfo e leaf ∧ ReadsInfo e step ∧ step.cap = leaf.cap ∧ step.statement = leaf.statement
       ∧ Verified permute e leaf.cap (hashStep permute step) c
@@ -161,10 +161,10 @@ theorem lift_spec (hrec : Returns permute program 41421)
   obtain ⟨s, h8, h32⟩ := start permute h
   obtain ⟨s1, hhead, z125, z126, hcap, hhash, h6, h145, h429, h449, h450, a0, a1, a2, a3⟩ :=
     seg1 permute e.memory h8 h32 s
-  obtain ⟨d1, s⟩ := hrec _ _ _ _ s1
+  obtain ⟨d1, s⟩ := hrec _ _ s1
   rw [a0, a1] at s
   obtain ⟨s2, h451, b0, b1, b2, b3, b4⟩ := seg2 permute e.memory s
-  obtain ⟨d2, s⟩ := hred _ _ _ _ s2 b3
+  obtain ⟨d2, s⟩ := hred _ _ s2
   rw [b0, b1] at s
   obtain ⟨hst, hpub⟩ := seg3 permute e.memory h32 hhead z125 z126 h429 s
   refine ⟨infoAt e.memory (e.fp + 7), infoAt e.memory (e.fp + 147),

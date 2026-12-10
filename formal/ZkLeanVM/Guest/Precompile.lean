@@ -363,16 +363,11 @@ theorem sliceHash_pos : ∀ (k : ℕ) (s L o : F),
 
 /-! ## A call -/
 
-/-- **The function at `pc` returns to its caller**: a run at its first instruction is later
-where its frame says. -/
-def Returns (program : Program) (pc : F) : Prop := ∀ (m : Memory) (n d : ℕ) (fp : F),
+/-- **The function at `pc` returns to its caller, in a run**: wherever the run is at its first
+instruction, it is later where its frame says. Of one run, and not of all: a function that jumps
+by a value it is given need not return on every value. -/
+def Returns (program : Program) (m : Memory) (n : ℕ) (pc : F) : Prop := ∀ (d : ℕ) (fp : F),
   After permute program m n d ⟨pc, fp⟩ →
-    ∃ d', After permute program m n d' ⟨cell m fp, cell m (fp + 1)⟩
-
-/-- The same, of a call whose second argument is `k`: a count the function goes by, and jumps
-by, so that it need not return on another. -/
-def ReturnsOn (program : Program) (pc k : F) : Prop := ∀ (m : Memory) (n d : ℕ) (fp : F),
-  After permute program m n d ⟨pc, fp⟩ → cell m (fp + 3) = k →
     ∃ d', After permute program m n d' ⟨cell m fp, cell m (fp + 1)⟩
 
 /-! ## The facts, one by one -/

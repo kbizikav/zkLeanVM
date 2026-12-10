@@ -20,9 +20,8 @@ program's (`terminal/src/lean_vector.rs`) lets a step state anything.
 
 The loop over the children is a function that calls itself (`children`), and that there are at
 most two is a check that the count and what it lacks of two are both addresses of the memory
-(`info`). Of `zk_recursion` and of the reduction only that they return to their caller is used,
-the reduction on two claims or four, and it is a hypothesis (`Guest.Returns`,
-`Guest.ReturnsOn`): it is not proved here.
+(`info`). Of `zk_recursion` and of the reduction only that they return to their caller in the
+run is used, and it is a hypothesis (`Guest.Returns`): it is not proved here.
 
 The second step program differs from this one by a constant its rule keeps, at one instruction:
 `check-all.sh` copies this file for it.
@@ -216,7 +215,7 @@ theorem child_done (h32 : ef m 32 = 1) {n d : ℕ} {fp : F}
 proofs under the step's capacity, of the hashes of infos with that capacity; the claims they
 pass on and the ones their proofs leave are, two by child, the claims to reduce, and what they
 state is, one by one, what the children state. -/
-theorem children (e : Execution) (hrec : Returns permute program 41382)
+theorem children (e : Execution) (hrec : Returns permute program e.memory e.steps 41382)
     (h32 : ef e.memory 32 = 1) : ∀ (k j : ℕ) {d : ℕ} {fp : F},
     After permute program e.memory e.steps d ⟨120, fp⟩ → cell e.memory (fp + 2) = natToF j →
     cell e.memory (fp + 6) = natToF (j + k) → j + k < P →
@@ -245,7 +244,7 @@ theorem children (e : Execution) (hrec : Returns permute program 41382)
       exact fun h => absurd (natToF_inj (by omega) hlt h) (by omega)
     obtain ⟨s1, hcap, hhash, h316, hptr, a0, a1, a2, a3, h294⟩ :=
       child permute e.memory h32 (hin hne)
-    obtain ⟨d1, s⟩ := hrec _ _ _ _ s1
+    obtain ⟨d1, s⟩ := hrec _ _ s1
     rw [a0, a1] at s
     obtain ⟨s2, hres, b0, b1, b2, b3, b4, b5, b6, hst⟩ := child_done permute e.memory h32 s
     obtain ⟨d', ch, s3, hlen, hch, hcl⟩ := children e hrec h32 k (j + 1) s2
@@ -372,9 +371,8 @@ theorem stated (h8 : ef m 8 = 0) (h32 : ef m 32 = 1) {n d : ℕ} {fp : F}
   exact ⟨_, _, _, s3, s2, e3, e4, g4, hz⟩
 
 /-- With a child, the claims are reduced into the step's info. -/
-theorem reduce (hred : ReturnsOn permute program 40819 2)
-    (hred' : ReturnsOn permute program 40819 4) {n d : ℕ} {fp : F}
-    (hk : (cell m (fp + 155)).val ≤ 2) (h : After permute program m n d ⟨49024, fp⟩) :
+theorem reduce {n : ℕ} (hred : Returns permute program m n 40819) {d : ℕ} {fp : F}
+    (h : After permute program m n d ⟨49024, fp⟩) :
     ∃ d', After permute program m n d' ⟨45844, fp⟩ ∧ (cell m (fp + 155) ≠ 0 →
       ∃ d'' R, After permute program m n d'' ⟨40819, R⟩
         ∧ cell m (R + 2) = cell m (fp + 177) ∧ cell m (R + 3) = 2 * cell m (fp + 155)
@@ -382,29 +380,17 @@ theorem reduce (hred : ReturnsOn permute program 40819 2)
   have s := sem_of_after' permute program m size_le h 5
   sem_simp at s
   sem_split s
-  obtain ⟨hz, hnz⟩ := nonzero_test e1 e2 e3
-  rcases s with ⟨h0, s⟩ | ⟨h1, s⟩
+  obtain ⟨-, hnz⟩ := nonzero_test e1 e2 e3
+  rcases s with ⟨h0, s⟩ | ⟨-, s⟩
   · have s2 := sem_of_after' permute program m size_le s 2
     sem_simp at s2
     refine ⟨_, s2, fun hne => ?_⟩
     rw [hnz (by rwa [← e0])] at h0
     exact absurd h0 one_ne_zero
-  · have hn0 : cell m (fp + 155) ≠ 0 := fun h0 => by
-      rw [hz (by rw [← e0, h0])] at h1
-      exact zero_ne_one h1
-    have s2 := sem_of_after' permute program m size_le s 9
+  · have s2 := sem_of_after' permute program m size_le s 9
     sem_simp at s2
     sem_split s2
-    have hcount : cell m (cell m (fp + 188) + 3) = 2 ∨ cell m (cell m (fp + 188) + 3) = 4 := by
-      rw [e5, e0, ← natToF_val_self (cell m (fp + 155))]
-      have h0 : (cell m (fp + 155)).val ≠ 0 := fun h0 => hn0 (Fin.ext h0)
-      have hv : (cell m (fp + 155)).val = 1 ∨ (cell m (fp + 155)).val = 2 := by omega
-      rcases hv with hv | hv <;> rw [hv]
-      · exact .inl rfl
-      · exact .inr rfl
-    obtain ⟨d1, s3⟩ : ∃ d', After permute program m n d'
-        ⟨cell m (cell m (fp + 188)), cell m (cell m (fp + 188) + 1)⟩ :=
-      hcount.elim (hred _ _ _ _ s2) (hred' _ _ _ _ s2)
+    obtain ⟨d1, s3⟩ := hred _ _ s2
     rw [e2, e3] at s3
     have s4 := sem_of_after' permute program m size_le s3 1
     sem_simp at s4
@@ -443,10 +429,11 @@ public input is the hash of its info; it reads at most two proofs under its info
 the hashes of infos with that capacity; it asks its rule what it states, of what the children
 state; and with a child, it reduces the claims the children pass on and the ones their proofs
 leave to the one its info has. The two functions that are not read here return to their
-caller, the reduction on two claims and on four (`hrec`, `hred`, `hred'`). -/
-theorem step_spec (hrec : Returns permute program 41382)
-    (hred : ReturnsOn permute program 40819 2) (hred' : ReturnsOn permute program 40819 4)
-    {x : List F} {e : Execution} (h : e.Valid permute program x) :
+caller in the run (`hrec`, `hred`). -/
+theorem step_spec {x : List F} {e : Execution}
+    (hrec : Returns permute program e.memory e.steps 41382)
+    (hred : Returns permute program e.memory e.steps 40819)
+    (h : e.Valid permute program x) :
     ∃ (info : StepInfo BClaim) (children : List (StepInfo BClaim × BClaim)),
       hashStep permute info = x ∧ ReadsInfo e info ∧ children.length ≤ 2
       ∧ (∀ c ∈ children, c.1.cap = info.cap ∧ ReadsInfo e c.1
@@ -469,7 +456,7 @@ theorem step_spec (hrec : Returns permute program 41382)
   rw [a4] at hch
   rw [a3, a5] at hcl
   obtain ⟨d3, dG, G, s3, sG, g2, g3, g4, hz⟩ := stated permute e.memory h8 h32 hk s2
-  obtain ⟨d4, s4, hr⟩ := reduce permute e.memory hred hred' hk s3
+  obtain ⟨d4, s4, hr⟩ := reduce permute e.memory hred s3
   have hpub := publish permute e.memory h32 hhead z136 z137 s4
   have hcapeq : (infoAt e.memory (e.fp + 18)).cap = cells e.memory (e.fp + 138) 8 := by
     simp only [infoAt, guest_code]

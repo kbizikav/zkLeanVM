@@ -17,8 +17,8 @@ one, into its region, and states what both lifts state (`node_spec`). This is wh
 
 Of the functions `main` calls, those that are straight lines are read too
 (`info_address_spec`, `claim_of_half0_spec`, `claim_of_half1_spec`, `lifted_statement_spec`). Of
-the three others (`recursion` and the two reductions) only that they return to their caller is
-used, and it is a hypothesis (`Guest.Returns`): it is not proved here.
+the three others (`recursion` and the two reductions) only that they return to their caller in
+the run is used, and it is a hypothesis (`Guest.Returns`): it is not proved here.
 
 The capacities are the ones this node was compiled with.
 -/
@@ -263,11 +263,12 @@ theorem seg8 (h32 : ef m 32 = 1) {n d : ℕ} {fp : F}
 it reads proofs of two lifts under the lift's capacity, the `i`-th of a chain read under the
 `i`-th step program's, both stating the node's public input; and it reduces the claims the
 proofs leave, and the claims the lifts pass on at their halves, to the two in its region. The
-three functions that are not read here return to their caller, the reductions on two claims
-(`hrec`, `hred`, `hredo`). -/
-theorem node_spec (hrec : Returns permute program 40198)
-    (hred : ReturnsOn permute program 40216 2) (hredo : ReturnsOn permute program 40254 2)
-    {st : List F} {e : Execution}
+three functions that are not read here return to their caller in the run (`hrec`, `hred`,
+`hredo`). -/
+theorem node_spec {st : List F} {e : Execution}
+    (hrec : Returns permute program e.memory e.steps 40198)
+    (hred : Returns permute program e.memory e.steps 40216)
+    (hredo : Returns permute program e.memory e.steps 40254)
     (h : e.Valid permute program st) :
     ∃ (l : Fin 2 → StepInfo BClaim) (c : Fin 2 → BClaim),
       (∀ i, (l i).cap = halfCap i ∧ (l i).statement = st ∧ ReadsInfo e (l i)
@@ -284,7 +285,7 @@ theorem node_spec (hrec : Returns permute program 40198)
   rw [HalfSpec, a2] at H0
   obtain ⟨hc0, z0, z0', hp0, hk0⟩ := H0
   obtain ⟨s2, h19, b0, b1, b2, b3⟩ := seg2 permute e.memory s
-  obtain ⟨d2, s⟩ := hrec _ _ _ _ s2
+  obtain ⟨d2, s⟩ := hrec _ _ s2
   rw [b0, b1] at s
   -- the second lift
   obtain ⟨s, h16, h12, h467, hh1, a0, a1, a2⟩ := seg3 permute e.memory h8 h32 s
@@ -293,14 +294,14 @@ theorem node_spec (hrec : Returns permute program 40198)
   rw [HalfSpec, a2] at H1
   obtain ⟨hc1, z1, z1', hp1, hk1⟩ := H1
   obtain ⟨s4, h20, c0, c1, c2, c3⟩ := seg4 permute e.memory s
-  obtain ⟨d4, s⟩ := hrec _ _ _ _ s4
+  obtain ⟨d4, s⟩ := hrec _ _ s4
   rw [c0, c1] at s
   -- the reductions
   obtain ⟨s5, h17, r0, r1, r2, r3, r4⟩ := seg5 permute e.memory s
-  obtain ⟨d5, s⟩ := hred _ _ _ _ s5 r3
+  obtain ⟨d5, s⟩ := hred _ _ s5
   rw [r0, r1] at s
   obtain ⟨s6, q0, q1, q2, q3, q4⟩ := seg6 permute e.memory s
-  obtain ⟨d6, s⟩ := hredo _ _ _ _ s6 q3
+  obtain ⟨d6, s⟩ := hredo _ _ s6
   rw [q0, q1] at s
   -- what the lifts state
   obtain ⟨s, t0, t1, t2, t3⟩ := seg7 permute e.memory s

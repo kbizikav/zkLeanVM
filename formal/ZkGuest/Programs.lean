@@ -15,15 +15,16 @@ public import ZkLeanVM.Sound
 The node, the lift and the two step programs of the vectors are a chain's programs
 (`programs`): a proof is read, claims are reduced and a rule is asked where a run of one of them
 calls the function that does it. What `Chain.Programs.Spec` asks of them is what their `main`s
-do (`spec`), the functions the `main`s call returning (`Calls`, a hypothesis). The node's two
+do (`spec`), in an execution where the functions the `main`s call return (`calls`). The node's
+two
 claims are the ones its region has (`Node.region`), its instructions are well formed
 (`node_wellFormed`), and the tables are of the sizes the fixed polynomial has.
 
 So `terminal_chain_programs`: `Chain.terminal_chain_node` of these programs. What it leaves
-assumed is that the called functions return (`Calls`), and of the hash (a random oracle); it
-gives a valid execution of the node, and the chains below it only if that execution is in a set
-where the layers compose and a reduction keeps a wrong claim wrong (`Programs.Ideal`), which
-is not proved. What a step states is derived by the rule being asked in runs of the step
+assumed is of the hash (a random oracle); it gives a valid execution of the node, and the
+chains below it only if that execution is in a set where the layers compose, the called
+functions return and a reduction keeps a wrong claim wrong (`Programs.Ideal`), which is not
+proved. What a step states is derived by the rule being asked in runs of the step
 programs: what the rule's function asks is the application's, and for these programs it is
 nothing.
 -/
@@ -33,21 +34,19 @@ namespace ZkGuest
 open ZkStatement ZkStatement.Verifier ZkLeanVM ZkLeanVM.Guest ZkLeanVM.Chain ZkLeanVM.Whir
 open ZkLeanVM.Terminal ZkLeanVM.Fs ZkStatement.Rpm
 
-/-- **The functions the `main`s call return to their callers**: the readers of a proof, and the
-reductions on as many claims as the `main`s give them (a reduction jumps by that count: on
-another it need not return). Not proved. -/
-structure Calls : Prop where
-  nodeRecursion : Returns Poseidon.permute Node.program 40198
-  nodeReduce : ReturnsOn Poseidon.permute Node.program 40216 2
-  nodeReducePair : ReturnsOn Poseidon.permute Node.program 40254 2
-  liftRecursion : Returns Poseidon.permute Lift.program 41421
-  liftReduce : ReturnsOn Poseidon.permute Lift.program 40862 2
-  step0Recursion : Returns Poseidon.permute Step0.program 41382
-  step0Reduce : ReturnsOn Poseidon.permute Step0.program 40819 2
-  step0Reduce' : ReturnsOn Poseidon.permute Step0.program 40819 4
-  step1Recursion : Returns Poseidon.permute Step1.program 41382
-  step1Reduce : ReturnsOn Poseidon.permute Step1.program 40819 2
-  step1Reduce' : ReturnsOn Poseidon.permute Step1.program 40819 4
+/-- **The functions a program's `main` calls return to it, in an execution**: the reader of a
+proof and the reductions. Of an execution: of all it could be false, a reduction jumping by
+the count of the claims it is given. Not proved of any. -/
+def calls (P : Program) (e : Execution) : Prop :=
+  (P = Node.program → Returns Poseidon.permute Node.program e.memory e.steps 40198
+    ∧ Returns Poseidon.permute Node.program e.memory e.steps 40216
+    ∧ Returns Poseidon.permute Node.program e.memory e.steps 40254)
+  ∧ (P = Lift.program → Returns Poseidon.permute Lift.program e.memory e.steps 41421
+    ∧ Returns Poseidon.permute Lift.program e.memory e.steps 40862)
+  ∧ (P = Step0.program → Returns Poseidon.permute Step0.program e.memory e.steps 41382
+    ∧ Returns Poseidon.permute Step0.program e.memory e.steps 40819)
+  ∧ (P = Step1.program → Returns Poseidon.permute Step1.program e.memory e.steps 41382
+    ∧ Returns Poseidon.permute Step1.program e.memory e.steps 40819)
 
 /-! ## The programs differ -/
 
@@ -94,6 +93,7 @@ noncomputable def programs : Programs BClaim where
   nodeLift := Node.nodeLift
   nodePair := Node.nodePair
   Reads := ReadsInfo
+  Calls := calls
 
 theorem capOf_lift : programs.capOf programs.lift = Node.liftCap := ite_eq_left rfl
 
@@ -104,26 +104,26 @@ theorem capOf_step (i : Fin 2) : programs.capOf (programs.step i) = Node.halfCap
 
 /-- **The programs do what the chain asks of them**, the functions their `main`s call
 returning. -/
-theorem spec (hc : Calls) : programs.Spec where
-  step := fun i e x h => by
+theorem spec : programs.Spec where
+  step := fun i e x h hc => by
     fin_cases i
     · obtain ⟨info, ch, h1, hr, h2, h3, h4, h5⟩ :=
-        Step0.step_spec Poseidon.permute hc.step0Recursion hc.step0Reduce hc.step0Reduce' h
+        Step0.step_spec Poseidon.permute (hc.2.2.1 rfl).1 (hc.2.2.1 rfl).2 h
       exact ⟨info, ch, h1, hr, h2,
         fun c hc' => ⟨(h3 c hc').1, (h3 c hc').2.1, .inr (.inr (.inl (h3 c hc').2.2))⟩,
         ⟨e, h4⟩, fun hne => .inr (.inr (.inl (h5 hne)))⟩
     · obtain ⟨info, ch, h1, hr, h2, h3, h4, h5⟩ :=
-        Step1.step_spec Poseidon.permute hc.step1Recursion hc.step1Reduce hc.step1Reduce' h
+        Step1.step_spec Poseidon.permute (hc.2.2.2 rfl).1 (hc.2.2.2 rfl).2 h
       exact ⟨info, ch, h1, hr, h2,
         fun c hc' => ⟨(h3 c hc').1, (h3 c hc').2.1, .inr (.inr (.inr (h3 c hc').2.2))⟩,
         ⟨e, h4⟩, fun hne => .inr (.inr (.inr (h5 hne)))⟩
-  lift := fun e x h => by
+  lift := fun e x h hc => by
     obtain ⟨leaf, step, c, h1, hr, hr', h2, h3, h4, h5⟩ :=
-      Lift.lift_spec Poseidon.permute hc.liftRecursion hc.liftReduce h
+      Lift.lift_spec Poseidon.permute (hc.2.1 rfl).1 (hc.2.1 rfl).2 h
     exact ⟨leaf, step, c, h1, hr, hr', h2, h3, .inr (.inl h4), .inr (.inl h5)⟩
-  node := fun e st h => by
+  node := fun e st h hc => by
     obtain ⟨l, c, h1, h2, h3⟩ :=
-      Node.node_spec Poseidon.permute hc.nodeRecursion hc.nodeReduce hc.nodeReducePair h
+      Node.node_spec Poseidon.permute (hc.1 rfl).1 (hc.1 rfl).2.1 (hc.1 rfl).2.2 h
     refine ⟨l, c, fun i => ⟨(h1 i).1.trans (capOf_step i).symm, (h1 i).2.1, (h1 i).2.2.1, ?_⟩,
       .inl h2, .inl h3⟩
     rw [capOf_lift]
@@ -188,10 +188,10 @@ returning inputs with that root is accepted on an input that is the node's for s
 while the node has no valid execution on what the input states that gives the chains
 (`Chained`: in a set of executions where the layers compose, what it states is derived by steps
 each of which a run of a step program asks its rule of, with at most two children), with
-probability at most the bound there. What is left assumed is that the functions the `main`s
-call return (`Calls`), and of the hash (a random oracle); what is not proved is that the
-execution found is in a set where the layers compose (`Programs.Ideal`). -/
-theorem terminal_chain_programs (hc : Calls) (profile : Profile) {N : ℕ} (hN : 23 ≤ N)
+probability at most the bound there. What is left assumed is of the hash (a random oracle);
+what is not proved is that the execution found is in a set where the layers compose
+(`Programs.Ideal`: there the functions the `main`s call return, too). -/
+theorem terminal_chain_programs (profile : Profile) {N : ℕ} (hN : 23 ≤ N)
     {cfg : WhirConfig} (hcfg : nodeTable profile.logInvRate N = some cfg)
     (hnv : cfg.factorAt 0 + nv cfg 1 = N)
     (A : List F → HComp {b : TInput // b.Small})
@@ -209,7 +209,7 @@ theorem terminal_chain_programs (hc : Calls) (profile : Profile) {N : ℕ} (hN :
       ≤ ((Q + nodeQV N 17 8 nodeCW : ℕ) : ℚ)
         * (kfsDelta (1 / 2 ^ nodeBits) (Q + nodeQV N 17 8 nodeCW)
           + nodeT N 17 8 nodeCW / 256 ^ 30) :=
-  terminal_chain_node profile 17 hN programs Node.liftCap (spec hc) node_wellFormed
+  terminal_chain_node profile 17 hN programs Node.liftCap spec node_wellFormed
     Node.size_eq (fun _ _ h => h)
     (by
       rw [length_bytecode]
@@ -219,5 +219,13 @@ theorem terminal_chain_programs (hc : Calls) (profile : Profile) {N : ℕ} (hN :
     (by rw [length_bytecode]; exact congrArg (16 * ·) Lift.size_eq)
     (by rw [length_bytecode]; exact congrArg (16 * ·) Node.size_eq)
     (fun _ _ _ _ _ hl hs h => Node.region rfl hl hs h) hcfg hnv A hroot Q hQ
+
+/-- The table has the configuration of the vectors' node, whose fixed polynomial is of `2^23`
+cells at rate `1/2^6`: the theorem's `hcfg` and `hnv` hold of it. -/
+theorem node_config : ∃ cfg, nodeTable 6 23 = some cfg ∧ cfg.factorAt 0 + nv cfg 1 = 23 := by
+  have h : ((nodeTable 6 23).map fun cfg => decide (cfg.factorAt 0 + nv cfg 1 = 23))
+      = some true := by decide +kernel
+  obtain ⟨cfg, hcfg, hd⟩ := Option.map_eq_some_iff.mp h
+  exact ⟨cfg, hcfg, of_decide_eq_true hd⟩
 
 end ZkGuest
