@@ -26,6 +26,14 @@ import ZkGuest.Node.GenStir
 import ZkGuest.Lift.GenStir
 import ZkGuest.Step0.GenStir
 import ZkGuest.Step1.GenStir
+import ZkGuest.Node.GenSumloop
+import ZkGuest.Lift.GenSumloop
+import ZkGuest.Step0.GenSumloop
+import ZkGuest.Step1.GenSumloop
+import ZkGuest.Node.GenWhir
+import ZkGuest.Lift.GenWhir
+import ZkGuest.Step0.GenWhir
+import ZkGuest.Step1.GenWhir
 import ZkGuest.Node.GenGrinding
 import ZkGuest.Node.GenSample
 import ZkGuest.Lift.GenGrinding
@@ -291,3 +299,83 @@ info: 'ZkGuest.Step0.Stir.stir' depends on axioms: [propext, Classical.choice, Q
 info: 'ZkGuest.Step1.Stir.stir' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs in #print axioms ZkGuest.Step1.Stir.stir
+
+/--
+info: 'ZkGuest.Node.Sumloop.ground' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.Sumloop.ground
+
+/--
+info: 'ZkGuest.Node.Sumloop.sumcheck' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.Sumloop.sumcheck
+
+/--
+info: 'ZkGuest.Lift.Sumloop.ground' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Lift.Sumloop.ground
+
+/--
+info: 'ZkGuest.Lift.Sumloop.sumcheck' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Lift.Sumloop.sumcheck
+
+/--
+info: 'ZkGuest.Step0.Sumloop.ground' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Step0.Sumloop.ground
+
+/--
+info: 'ZkGuest.Step0.Sumloop.sumcheck' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Step0.Sumloop.sumcheck
+
+/--
+info: 'ZkGuest.Step1.Sumloop.ground' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Step1.Sumloop.ground
+
+/--
+info: 'ZkGuest.Step1.Sumloop.sumcheck' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Step1.Sumloop.sumcheck
+
+/--
+info: 'ZkGuest.Node.Commit.parse' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.Commit.parse
+
+/--
+info: 'ZkGuest.Node.Whir.round' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.Whir.round
+
+/--
+info: 'ZkGuest.Lift.Commit.parse' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Lift.Commit.parse
+
+/--
+info: 'ZkGuest.Lift.Whir.round' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Lift.Whir.round
+
+/--
+info: 'ZkGuest.Step0.Commit.parse' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Step0.Commit.parse
+
+/--
+info: 'ZkGuest.Step0.Whir.round' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Step0.Whir.round
+
+/--
+info: 'ZkGuest.Step1.Commit.parse' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Step1.Commit.parse
+
+/--
+info: 'ZkGuest.Step1.Whir.round' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Step1.Whir.round

@@ -49,11 +49,11 @@ def skeletons(probe, out, only):
     uses = open(probe).read().split("  trace_state\n")[1:]
     for use, types in zip(uses, states(open(out).read())):
         m = re.search(r"([A-Z][\w.]*\.(?:of\w*|exit_\w+|body_\w+|met_\w+|index\w*))\s"
-                      r"((?:\s*(?:[\w']+|\([^()]*\)))+)", use)
+                      r"((?:\s*(?:[\w'.]+|\([^()]*\)))+)", use)
         if m is None or only not in m.group(1):  # (not a lemma's use: a table's own index)
             continue
         print(f"theorem {m.group(1)}")
-        for a in re.findall(r"[\w']+|\([^()]*\)", m.group(2)):
+        for a in re.findall(r"[\w'.]+|\([^()]*\)", m.group(2)):
             if a in types and a not in ("permute", "m"):
                 print(f"    ({a} : {types[a]})")
             elif a.startswith("("):

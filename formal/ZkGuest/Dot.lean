@@ -53,7 +53,7 @@ namespace DotEE
 /-- **What `dot_product_ee_dynamic` leaves**: where the cell at 4 says, the dot product of the
 rows at the cells at 2 and 3, as many elements as the cell at 5 says. -/
 def Spec (m : Memory) (fp : F) : Prop :=
-  ∃ n, cell m (fp + 5) = natToF n
+  ∃ n, n ≤ 512 ∧ cell m (fp + 5) = natToF n
     ∧ ef m (cell m (fp + 4)) = dotSum m false (cell m (fp + 2)) (cell m (fp + 3)) n
 
 variable {fp : F}
@@ -67,7 +67,7 @@ theorem of_z
     (z : cell m (fp + 8) = 0)
     (e : ef m (cell m (fp + 4))
       = extVal m .dotProduct false (cell m (fp + 2)) (cell m (fp + 3)) 0 512) : Spec m fp :=
-  ⟨512, by rw [x0, zero_of_test x1 x2 x3 z, zero_add]; rfl, dotSum_of m (by decide) e⟩
+  ⟨512, le_rfl, by rw [x0, zero_of_test x1 x2 x3 z, zero_add]; rfl, dotSum_of m (by decide) e⟩
 
 /-- The count is one the table has, when it is not 512: the caller's to show (the guest only
 asserts it where it is debugged). -/
@@ -94,10 +94,10 @@ theorem of_o
     (_ : 0 = cell m (fp + 9) * cell m (fp + 6))
     (_ : cell m (fp + 8) = 1)
     (_ : cell m (fp + 10) = 2 * cell m (fp + 5))
-    (k : ℕ) (_ : 1 ≤ k) (_ : k < 400) (a : cell m (fp + 5) = natToF k)
+    (k : ℕ) (_ : 1 ≤ k) (lt : k < 400) (a : cell m (fp + 5) = natToF k)
     (t : ef m (cell m (fp + 4)) = dotSum m false (cell m (fp + 2)) (cell m (fp + 3)) k) :
     Spec m fp :=
-  ⟨k, a, t⟩
+  ⟨k, by omega, a, t⟩
 
 end DotEE
 
@@ -117,9 +117,9 @@ def Inv (m : Memory) (_ : Bool) (_ : F) (fp : F) : Prop :=
 def Exit (m : Memory) (_ : Bool) (_ : F) (fp : F) : Prop := cell m (fp + 2) = cell m (fp + 5)
 
 /-- **A leaf folded**: the fold of query `i` is the dot product of its leaf, of base or of
-extension elements, and the row `row`, over `count` elements. -/
+extension elements, and the row `row`, over `count` elements, 512 at most. -/
 def Folded (m : Memory) (be : Bool) (folds leaves row count i : F) : Prop :=
-  ∃ n, count = natToF n ∧ ef m (folds + 5 * i) = dotSum m be (cell m (leaves + i)) row n
+  ∃ n, n ≤ 512 ∧ count = natToF n ∧ ef m (folds + 5 * i) = dotSum m be (cell m (leaves + i)) row n
 
 /-- **A turn**: the query's leaf is folded, and the next turn has the frame's values, one query
 on. -/
@@ -186,10 +186,10 @@ theorem body_o {f p17 : F}
     (n7 : cell m (cell m (fp + K) + 7) = cell m (fp + 7))
     (_ : In m (cell m (fp + K) + 7)) :
     Body m false K fp ∧ Inv m false K (cell m (fp + K)) := by
-  obtain ⟨n, hn, hd⟩ := dot
+  obtain ⟨n, le, hn, hd⟩ := dot
   rw [a5] at hn
   rw [a4, a2, a3, o1, o0, ← l1, l0] at hd
-  exact ⟨⟨⟨n, hn, hd⟩, n2.trans i1, n3, n4, n5, n6, n7⟩, by rw [Inv, n7]; exact inv⟩
+  exact ⟨⟨⟨n, le, hn, hd⟩, n2.trans i1, n3, n4, n5, n6, n7⟩, by rw [Inv, n7]; exact inv⟩
 
 /-- A turn of the loop over leaves of base elements, of 512. -/
 theorem body_oz {p22 : F}
@@ -227,8 +227,8 @@ theorem body_oz {p22 : F}
     Body m true K fp ∧ Inv m true K (cell m (fp + K)) := by
   have hd := dotSum_of m (by decide) e
   rw [o1, o0, ← l1, l0] at hd
-  exact ⟨⟨⟨512, by rw [t0, zero_of_test t1 t2 t3 z, zero_add]; rfl, hd⟩, n2.trans i1, n3, n4, n5,
-    n6, n7⟩, by rw [Inv, n7]; exact inv⟩
+  exact ⟨⟨⟨512, le_rfl, by rw [t0, zero_of_test t1 t2 t3 z, zero_add]; rfl, hd⟩, n2.trans i1, n3,
+    n4, n5, n6, n7⟩, by rw [Inv, n7]; exact inv⟩
 
 /-- The count is one the table has, when it is not 512. -/
 theorem index
@@ -275,7 +275,7 @@ theorem body_oo {p22 : F}
     (_ : 0 = cell m (fp + 19) * cell m (fp + 16))
     (_ : cell m (fp + 18) = 1)
     (_ : cell m (fp + 20) = 2 * cell m (fp + 7))
-    (k : ℕ) (_ : 1 ≤ k) (_ : k < 400) (a : cell m (fp + 7) = natToF k)
+    (k : ℕ) (_ : 1 ≤ k) (lt : k < 400) (a : cell m (fp + 7) = natToF k)
     (t : ef m (cell m (fp + 14)) = dotSum m true (cell m (fp + 12)) (cell m (fp + 6)) k)
     (i1 : cell m p22 = cell m (fp + 2) + 1)
     (n2 : cell m (cell m (fp + K) + 2) = cell m p22)
@@ -292,7 +292,7 @@ theorem body_oo {p22 : F}
     (_ : In m (cell m (fp + K) + 7)) :
     Body m true K fp ∧ Inv m true K (cell m (fp + K)) := by
   rw [o1, o0, ← l1, l0] at t
-  exact ⟨⟨⟨k, a, t⟩, n2.trans i1, n3, n4, n5, n6, n7⟩, by rw [Inv, n7]; exact inv⟩
+  exact ⟨⟨⟨k, by omega, a, t⟩, n2.trans i1, n3, n4, n5, n6, n7⟩, by rw [Inv, n7]; exact inv⟩
 
 theorem spec (h : ∃ k, (∀ j < k, Body m be K ((fun fp => cell m (fp + K))^[j] fp))
     ∧ Exit m be K ((fun fp => cell m (fp + K))^[k] fp)) : Spec m be K fp := by

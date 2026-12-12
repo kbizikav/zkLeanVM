@@ -1594,6 +1594,14 @@ def commit(code, labels, namespace):
     fun i h1 h2 => by interval_cases i; exacts [{zeros}]⟩
 
 """
+    one = lambda k: [("h32", "ef m 32 = 1")] if (5 * k + 7) // 8 >= 2 else []
+    out += table(
+        code, dict(map(tuple, labels))["@function_parse_commitment"], "parse",
+        "**`parse_commitment`**: it returns to its caller, a commitment read. The count of "
+        "points out of\nthe domain is the caller's: one the table has.",
+        {k: (f"commit_{k} permute m{''.join(' ' + n for n, _ in one(k))}", True)
+         for k, _ in members(labels, "@function_parse_whir_commitment_const_num_ood=")},
+        lambda k, c: f"Committed permute m {k} ({c[2]}) ({c[3]}) ({c[4]}) ({c[5]}) ({c[6]})", one)
     return out + f"end {namespace}.Commit\n"
 
 
@@ -2012,11 +2020,78 @@ def stir(code, labels, namespace):
     return out + f"end {namespace}.Stir\n"
 
 
+def sumloop(code, labels, namespace):
+    """The sumchecks whose count of rounds is the caller's (whir.py): `sumcheck_verify` with its
+    helper, and `sumcheck_verify_with_grinding`, each a loop of rounds."""
+    out = header(namespace, "Sumloop", "`sumcheck_verify` and `sumcheck_verify_with_grinding`: "
+                 "the rounds of a sumcheck, a loop", ["Receive", "Grinding"], ["ZkGuest.Sumloop"])
+    at, turns = dict(map(tuple, labels)), loops(labels)
+    receive = {dict(members(labels, "@function_fs_receive_chunks_n_chunks="))[2]: (
+        "Receive.receive_2 permute m", False)}
+    hyps = [("hones", "Ones m"), ("h32", "ef m 32 = 1")]
+    ground = [("hm", "m.size ≤ 2 ^ 26")] + hyps + [("b", "ℕ"), ("hb", "b < 31")]
+    grinding = {at["@function_fs_grinding"]: (
+        "(fun s => Grinding.grinding permute m hm b hb s (by rw [⟪3⟫]; exact inv))", True)}
+    turn = turns[3, 275, 0]
+    out += loop(code, turn, "ground_loop", "GroundRounds", {**receive, **grinding}, ground,
+                " permute m b FRAME", True, inv=True)
+    out += fn(code, at["@function_sumcheck_verify_with_grinding_degree=2"], "ground",
+              "GroundSumcheck", {turn: (
+                  "ground_loop permute m hm hones h32 b hb (by rw [GroundRounds.Inv, ⟪5⟫]; "
+                  "exact hbits)", True)},
+              ground + [("hbits", "cell m (fp + 5) = natToF b")], " permute m b", mem=True)
+    turn, helper = turns[3, 224, 0], at["@function_sumcheck_verify_helper_degree=2"]
+    out += loop(code, turn, "rounds_loop", "PlainRounds", receive, hyps, " permute m FRAME", True)
+    out += fn(code, helper, "helper", "PlainHelper",
+              {turn: ("rounds_loop permute m hones h32", True)}, hyps, " permute m", mem=True)
+    out += fn(code, at["@function_sumcheck_verify_degree=2"], "sumcheck", "PlainSumcheck",
+              {helper: ("helper permute m hones h32", True)}, hyps, " permute m", mem=True)
+    return out + f"end {namespace}.Sumloop\n"
+
+
+def whir(code, labels, namespace):
+    """`whir_round` (whir.py): a round of the opening, its sumcheck, the next commitment, the
+    queries and the claim they leave."""
+    out = header(namespace, "Whir", "`whir_round`: a round of the opening",
+                 ["Sumloop", "Commit", "Stir", "Powers", "Dot"], ["ZkGuest.Whir"])
+    at = dict(map(tuple, labels))
+    hm, hones, h32 = ("hm", "m.size ≤ 2 ^ 26"), ("hones", "Ones m"), ("h32", "ef m 32 = 1")
+    hyps = [hm, hones, h32,
+            ("bf", "ℕ"), ("hbf", "bf < 31"), ("hbitsf", "cell m (fp + 12) = natToF bf"),
+            ("ko", "ℕ"), ("hko1", "1 ≤ ko"), ("hko", "ko < 5"), ("hood", "cell m (fp + 11) = natToF ko"),
+            ("bq", "ℕ"), ("hbq", "bq < 31"), ("hbitsq", "cell m (fp + 10) = natToF bq"),
+            ("kf", "ℕ"), ("hkf", "kf < 10"), ("hf", "cell m (fp + 4) = natToF kf"),
+            ("hn", "cell m (fp + 5) = 512 ∨ ∃ k, 1 ≤ k ∧ k < 400 ∧ cell m (fp + 5) = natToF k"),
+            ("nq", "ℕ"), ("hq1", "1 ≤ nq"), ("hq", "nq < 400"), ("hnq", "cell m (fp + 7) = natToF nq")]
+    callees = {
+        at["@function_sumcheck_verify_with_grinding_degree=2"]: (
+            "Sumloop.ground permute m hm hones h32 bf hbf (by rw [⟪5⟫]; exact hbitsf)", True),
+        at["@function_parse_commitment"]: (
+            "(fun s => Commit.parse permute m h32 ko hko1 hko s (by rw [⟪3⟫]; exact hood))", True),
+        at["@function_sample_stir_indexes_and_fold"]: (
+            "Stir.stir permute m hm h32 bq hbq (by rw [⟪10⟫]; exact hbitsq) kf hkf "
+            "(by rw [⟪5⟫]; exact hf) (by rw [⟪6⟫]; exact hn)", True),
+        at["@function_dot_product_ee_dynamic"]: (
+            "Dot.dot_ee permute m (by refine WhirRound.count hko1 hko hood hq1 hq hnq ?_; "
+            "rw [⟪5⟫]; simp)", True)}
+    sizes = sorted(n for n, _ in members(labels, "@function_powers_const_n=") if n & (n - 1) == 0)
+    size = lambda k: next(n for n in sizes if n >= k)
+    powers = dict(
+        name="round_powers", spec=lambda k, c: f"Powers m {k} ({c[2]}) ({c[3]})",
+        hyps=lambda k: [h32],
+        callees={k: (f"(fun s => (Powers.powers_{size(k)} permute m h32 s).imp fun _ => "
+                     f"And.imp_right (And.imp_right (powers_le m {k} (by decide))))", True)
+                 for k in range(1, 401)})
+    out += fn(code, at["@function_whir_round"], "round", "WhirRound", callees, hyps,
+              " permute m Merkle.heights bf ko nq", [powers], True)
+    return out + f"end {namespace}.Whir\n"
+
+
 FAMILIES = {"Receive": receive, "Sample": sample, "Trailing": trailing, "Grinding": grinding,
             "Sumcheck": sumcheck, "Commit": commit, "Powers": powers, "Expand": expand,
             "Decompose": decompose, "Log2": log2, "EqMle": eqmle,
             "NextMle": nextmle, "Absorb": absorb, "Eq": eqs, "Hashing": hashing,
-            "Merkle": merkle, "Dot": dots, "Stir": stir}
+            "Merkle": merkle, "Dot": dots, "Stir": stir, "Sumloop": sumloop, "Whir": whir}
 
 if __name__ == "__main__":
     program, namespace, directory = sys.argv[1:4]  # then, to write some only: their names
