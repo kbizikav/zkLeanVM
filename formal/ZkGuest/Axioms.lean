@@ -14,6 +14,18 @@ import ZkGuest.Node.GenHashing
 import ZkGuest.Lift.GenHashing
 import ZkGuest.Step0.GenHashing
 import ZkGuest.Step1.GenHashing
+import ZkGuest.Node.GenMerkle
+import ZkGuest.Lift.GenMerkle
+import ZkGuest.Step0.GenMerkle
+import ZkGuest.Step1.GenMerkle
+import ZkGuest.Node.GenDot
+import ZkGuest.Lift.GenDot
+import ZkGuest.Step0.GenDot
+import ZkGuest.Step1.GenDot
+import ZkGuest.Node.GenStir
+import ZkGuest.Lift.GenStir
+import ZkGuest.Step0.GenStir
+import ZkGuest.Step1.GenStir
 import ZkGuest.Node.GenGrinding
 import ZkGuest.Node.GenSample
 import ZkGuest.Lift.GenGrinding
@@ -194,3 +206,88 @@ info: 'ZkGuest.Step0.Hashing.slice_hash_runtime' depends on axioms: [propext, Cl
 info: 'ZkGuest.Step1.Hashing.slice_hash_runtime' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs in #print axioms ZkGuest.Step1.Hashing.slice_hash_runtime
+
+/--
+info: 'ZkGuest.Node.Merkle.height_20' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.Merkle.height_20
+
+/--
+info: 'ZkGuest.Node.Merkle.batch_23_4' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.Merkle.batch_23_4
+
+/--
+info: 'ZkGuest.Lift.Merkle.batch_14_17' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Lift.Merkle.batch_14_17
+
+/--
+info: 'ZkGuest.Lift.Merkle.height_17' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Lift.Merkle.height_17
+
+/--
+info: 'ZkGuest.Step0.Merkle.batch_14_17' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Step0.Merkle.batch_14_17
+
+/--
+info: 'ZkGuest.Step1.Merkle.batch_14_17' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Step1.Merkle.batch_14_17
+
+/--
+info: 'ZkGuest.Node.Dot.dot_ee' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.Dot.dot_ee
+
+/--
+info: 'ZkGuest.Node.Dot.fold_ee' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.Dot.fold_ee
+
+/--
+info: 'ZkGuest.Node.Dot.fold_be' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.Dot.fold_be
+
+/--
+info: 'ZkGuest.Lift.Dot.fold_ee' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Lift.Dot.fold_ee
+
+/--
+info: 'ZkGuest.Lift.Dot.fold_be' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Lift.Dot.fold_be
+
+/--
+info: 'ZkGuest.Step0.Dot.fold_be' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Step0.Dot.fold_be
+
+/--
+info: 'ZkGuest.Step1.Dot.fold_be' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Step1.Dot.fold_be
+
+/--
+info: 'ZkGuest.Node.Stir.stir' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.Stir.stir
+
+/--
+info: 'ZkGuest.Lift.Stir.stir' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Lift.Stir.stir
+
+/--
+info: 'ZkGuest.Step0.Stir.stir' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Step0.Stir.stir
+
+/--
+info: 'ZkGuest.Step1.Stir.stir' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Step1.Stir.stir

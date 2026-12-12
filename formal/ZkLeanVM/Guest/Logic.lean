@@ -357,6 +357,39 @@ theorem loop_of {n : ℕ} {pc : F} (next : F → F) (exit body : F → Prop)
         | succ j => exact hbody j (by omega)
       · exact hexit
 
+/-- **A loop that keeps something of its frame** (`inv`), which a turn needs to go on: as
+`loop_of`, the turns being of frames that have it. -/
+theorem loop_of_inv {n : ℕ} {pc : F} (next : F → F) (inv exit body : F → Prop)
+    (step : ∀ {d : ℕ} {fp : F}, inv fp → After permute program m n d ⟨pc, fp⟩ →
+      (∃ d', d ≤ d' ∧ After permute program m n d' ⟨cell m fp, cell m (fp + 1)⟩ ∧ exit fp)
+      ∨ (∃ d', d < d' ∧ After permute program m n d' ⟨pc, next fp⟩ ∧ body fp ∧ inv (next fp)
+          ∧ cell m (next fp) = cell m fp ∧ cell m (next fp + 1) = cell m (fp + 1)))
+    {d : ℕ} {fp : F} (hi : inv fp) (h : After permute program m n d ⟨pc, fp⟩) :
+    ∃ d', d ≤ d' ∧ After permute program m n d' ⟨cell m fp, cell m (fp + 1)⟩
+      ∧ ∃ k, (∀ j < k, body (next^[j] fp)) ∧ exit (next^[k] fp) := by
+  suffices H : ∀ (r d : ℕ) (fp : F), n - d ≤ r → inv fp → After permute program m n d ⟨pc, fp⟩ →
+      ∃ d', d ≤ d' ∧ After permute program m n d' ⟨cell m fp, cell m (fp + 1)⟩
+        ∧ ∃ k, (∀ j < k, body (next^[j] fp)) ∧ exit (next^[k] fp) from H _ _ _ le_rfl hi h
+  intro r
+  induction r with
+  | zero =>
+    intro d fp hr hi h
+    rcases step hi h with ⟨d', le, h', he⟩ | ⟨d', lt, ⟨n', e, -⟩, -⟩
+    · exact ⟨d', le, h', 0, fun j hj => absurd hj (Nat.not_lt_zero j), he⟩
+    · omega
+  | succ r ih =>
+    intro d fp hr hi h
+    rcases step hi h with ⟨d', le, h', he⟩ | ⟨d', lt, h', hb, hi', e0, e1⟩
+    · exact ⟨d', le, h', 0, fun j hj => absurd hj (Nat.not_lt_zero j), he⟩
+    · obtain ⟨d'', le', h'', k, hbody, hexit⟩ :=
+        ih d' (next fp) (by obtain ⟨n', e, -⟩ := h'; omega) hi' h'
+      rw [e0, e1] at h''
+      refine ⟨d'', by omega, h'', k + 1, fun j hj => ?_, ?_⟩
+      · cases j with
+        | zero => exact hb
+        | succ j => exact hbody j (by omega)
+      · exact hexit
+
 /-- Unfolds `Sem` in a hypothesis to what the instructions ask of the memory, reading the code by
 the simp set `guest_code`. A computation and a dereference each leave three facts that their
 operands are in the memory (`aOk`, `cOk`, `In`) and an equation; a jump leaves three such facts,

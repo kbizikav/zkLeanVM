@@ -33,7 +33,7 @@ def states(out):
     for state in found:
         types, names = {}, None
         for line in state:
-            m = re.match(r"^([^\s:⊢][^:]*?) : (.*)$", line)
+            m = re.match(r"^([^\s:⊢][^:]*?) :\s*(.*)$", line)
             if m:
                 names = m.group(1).split()
                 types.update((n, m.group(2)) for n in names)
@@ -48,13 +48,16 @@ def states(out):
 def skeletons(probe, out, only):
     uses = open(probe).read().split("  trace_state\n")[1:]
     for use, types in zip(uses, states(open(out).read())):
-        m = re.search(r"([A-Z][\w.]*\.(?:of\w*|exit_\w+|body_\w+|index\w*))\s((?:\s*[\w']+)+)", use)
-        if only not in m.group(1):
+        m = re.search(r"([A-Z][\w.]*\.(?:of\w*|exit_\w+|body_\w+|met_\w+|index\w*))\s"
+                      r"((?:\s*(?:[\w']+|\([^()]*\)))+)", use)
+        if m is None or only not in m.group(1):  # (not a lemma's use: a table's own index)
             continue
         print(f"theorem {m.group(1)}")
-        for a in m.group(2).split():
-            if a in types:
+        for a in re.findall(r"[\w']+|\([^()]*\)", m.group(2)):
+            if a in types and a not in ("permute", "m"):
                 print(f"    ({a} : {types[a]})")
+            elif a.startswith("("):
+                print(f"    {a}")
         print()
 
 

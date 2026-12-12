@@ -68,14 +68,29 @@ def goto(code, pc):
 
 
 def meet(code, a, b):
-    """Where two runs of facts and jumps that are always taken first meet, if they do."""
+    """Where the runs from two addresses first meet, if they do before either returns: a run
+    goes on where a call returns, by a test's jump, and where a branch's sides meet."""
     def passed(pc):
         out = []
         while pc not in out:
             out.append(pc)
+            c = code[pc]
             if goto(code, pc) is not None:
                 pc = goto(code, pc)
-            elif code[pc]["op"] == "jump":
+            elif c["op"] == "jump" and c["cond"] == {"c": 1} and "c" in c["dest"]:
+                ret = next((code[q]["res"] for q in reversed(out) if code[q]["op"] == "deref"
+                            and (code[q]["s0"], code[q]["s1"]) == (c["fp"]["m"], 0)), None)
+                if ret is None or "c" not in ret:
+                    break
+                pc = ret["c"]
+            elif c["op"] == "jump" and "c" in c["dest"] and c["fp"] == {"fp": 0}:
+                other = pc + 1
+                while goto(code, other) is not None:
+                    other = goto(code, other)
+                pc = c["dest"]["c"] if code[other] == PANIC else meet(code, pc + 1, c["dest"]["c"])
+                if pc is None:
+                    break
+            elif c["op"] == "jump":
                 break
             else:
                 pc += 1
@@ -84,7 +99,14 @@ def meet(code, a, b):
     return next((pc for pc in passed(a) if pc in other), None)
 
 
-def run(code, pc, until=None, ends=None, tables=(), joins=False):
+def met(path):
+    """A run up to where it meets another, with its branches: each end that is there, marked."""
+    if path and path[-1][0] == "branch":
+        return path[:-1] + [("branch", {k: met(v) for k, v in path[-1][1].items()})]
+    return path if path and path[-1][0] in ("panic", "ret", "tail") else path + [("met", None)]
+
+
+def run(code, pc, until=None, ends=None, tables=(), joins=False, panics=False):
     """The run of a function whose branches are tests that fail on one side, up to its return:
     the instructions executed, each a `fact` (it leaves one), a `goto`, a `test` (it passes by
     its jump, the other side being an `assert False` after so many jumps) or the `ret`: the
@@ -93,9 +115,12 @@ def run(code, pc, until=None, ends=None, tables=(), joins=False):
     function that is to return where this one would. `ends` is given where it returns.
     `tables` are, in order, the tables of calls the run goes through by an index that is not
     the code's (`entries`: each with its `name`, `callees`, `spec`, and `hyps` or `special`
-    if any, or what gives these of the code, where the table is and its stride): the run goes
+    if any, or what gives these of the code, where the table is, its stride and the cell of
+    its index): the run goes
     on where their entries all go. With `joins`, a branch whose sides meet before either
-    jumps otherwise is a `join`: the run from each side to there, and the run goes on."""
+    returns is a `join`: the run from each side to there with its branches (`met`), and the
+    run goes on. With
+    `panics`, an `assert False` that is not a test's other side ends the run: a `panic`."""
     out = []
     while True:
         if pc == until:
@@ -119,7 +144,7 @@ def run(code, pc, until=None, ends=None, tables=(), joins=False):
                 mul = next(i for i in range(len(out) - 1, -1, -1) if out[i][0] == "fact"
                            and out[i][1]["op"] == "mul" and out[i][1]["res"] == out[add][1]["c"])
                 base, stride = out[add][1]["a"]["c"], out[mul][1]["a"]["c"]
-                t = dict(t(code, base, stride) if callable(t) else t)
+                t = dict(t(code, base, stride, out[mul][1]["c"]["m"]) if callable(t) else t)
                 hyps = t.get("hyps", lambda k: [])
                 t["text"], pc, t["cells"] = entries(
                     code, t["name"], base, stride, t["callees"], t["spec"],
@@ -152,26 +177,30 @@ def run(code, pc, until=None, ends=None, tables=(), joins=False):
             if code[other] != PANIC:  # both sides go on: the run from each
                 at = meet(code, pc + 1, c["dest"]["c"]) if joins else None
                 if at is not None:
-                    out.append(("join", {"zero": run(code, pc + 1, at), "at": at,
-                                         "one": run(code, c["dest"]["c"], at)}))
+                    out.append(("join", {
+                        "zero": met(run(code, pc + 1, at, panics=panics)), "at": at,
+                        "one": met(run(code, c["dest"]["c"], at, panics=panics))}))
                     pc = at
                     continue
                 return out + [("branch", {
-                    "zero": run(code, pc + 1, until, ends, tables, joins),
-                    "one": run(code, c["dest"]["c"], until, ends, tables, joins)})]
+                    "zero": run(code, pc + 1, until, ends, tables, joins, panics),
+                    "one": run(code, c["dest"]["c"], until, ends, tables, joins, panics)})]
             out.append(("test", jumps))
             pc = c["dest"]["c"]
+        elif c == PANIC and panics:  # an `assert False`: no run passes it
+            return out + [("fact", c), ("panic", None)]
         else:
             out.append(("fact", c))
             pc += 1
 
 
 def read(path, callees=None, said=None, pieces=None, chunk=12, hyp="h", tag="c", items=None,
-         mem=False, index=None, join=None):
+         mem=False, index=None, join=None, joined=0):
     """The Lean that reads a run from `h : After ..`, some steps at a time, down to
     `s : After ..` at the return, and the names it gives the facts, in order. A call is read
     by its function's theorem (`callees`: by address, the term and whether it gives a count of
-    steps to take apart), and what that says is named in `said`: (the call's place in the run,
+    steps to take apart; `⟪k⟫` in the term is the fact that says what the new frame has at
+    `k`, for what the theorem asks of its frame), and what that says is named in `said`: (the call's place in the run,
     the name). `pieces` are the same Lean by where in the run each part ends, for a proof that
     goes on between two. The run is read from `hyp`, the names starting with `tag`; a `branch`
     or a `tail` at its end is read, and left in `s`. `items` are given what is known as the
@@ -180,8 +209,11 @@ def read(path, callees=None, said=None, pieces=None, chunk=12, hyp="h", tag="c",
     has (by `index`, of the table and what is known so far) and what its entries say. With
     `mem`, that an address read through is in the memory is kept too, after its fact. Where
     two sides meet (`join`), what `join` says of no side is shown there, by what it gives of
-    each side (`z` or `o`) and what is known on it; it is all that is kept of the sides."""
+    each way there (`z` or `o` by branch), what is known before them and what on it; it is
+    all that is kept of the sides. `join` is also given which of the run's joins it is."""
     out, names, where, i, j = "", [], {}, 0, 0
+    if path and path[-1][0] == "met":  # (no instruction: the run is there)
+        path = path[:-1]
     pieces = [] if pieces is None else pieces
     items = [] if items is None else items
     split = "sem_split_mem" if mem else "sem_split"
@@ -200,7 +232,7 @@ def read(path, callees=None, said=None, pieces=None, chunk=12, hyp="h", tag="c",
         end = min(i + chunk, len(path))
         stop = next((t for t in range(i, end)
                      if path[t][0] in ("test", "call", "switch", "branch", "tail", "table",
-                                       "join")),
+                                       "join", "panic")),
                     None)
         if stop is not None and path[stop][0] == "test":
             # the test, and the steps to the other side's `assert`
@@ -220,19 +252,23 @@ def read(path, callees=None, said=None, pieces=None, chunk=12, hyp="h", tag="c",
             out += "  · exact absurd (hz.trans (zero_mul fp)) one_ne_zero\n"
             if name(stop + 1, end, f"{tag}{j}y", False):
                 out += f"  sem_split s with {tag}{j}y\n"
-        elif stop is not None and path[stop][0] in ("branch", "tail"):
+        elif stop is not None and path[stop][0] in ("branch", "tail", "panic"):
             pass
         elif stop is not None and path[stop][0] == "join":
             sides = path[stop][1]
+            nth = sum(kind == "join" for kind, _ in path[:stop]) + joined
             out += (f"  obtain ⟨_, {tag}{j}le, s, {tag}{j}j⟩ : ∃ d', d ≤ d' ∧ "
                     f"After permute program m n d' ⟨{sides['at']}, fp⟩\n"
-                    f"      ∧ {join('', None)} := by\n"
+                    f"      ∧ {join('', [], [], nth)} := by\n"
                     f"    rcases s with ⟨{tag}{j}z, s⟩ | ⟨{tag}{j}o, s⟩\n")
             for side in ("zero", "one"):
                 t = f"{tag}{j}{side[0]}"
-                more = [(None, t)]
-                sub, _ = read(sides[side], hyp="s", tag=t, items=more, mem=mem)
-                sub += PROBE + f"  exact ⟨_, by omega, s, {join(side[0], items + more)}⟩\n"
+
+                def there(kind, last, known, way, t=t, side=side):
+                    assert kind == "met", kind
+                    return PROBE + (f"  exact ⟨_, by omega, s, "
+                                    f"{join(side[0] + way[len(t) - 1:], items, known, nth)}⟩\n")
+                sub = tree(sides[side], callees, there, None, mem, "s", t, [(None, t)])
                 out += "    · " + indent(sub, 4)[6:]
             items.append((None, f"{tag}{j}j"))
         elif stop is not None and path[stop][0] == "table":
@@ -261,10 +297,13 @@ def read(path, callees=None, said=None, pieces=None, chunk=12, hyp="h", tag="c",
             # the function's theorem, and back where the new frame says
             call = path[stop][1]
             term, counted = callees[call["to"]]
-            wrote = [next(where[t] for t in range(stop - 1, -1, -1) if path[t][0] == "fact"
-                          and path[t][1]["op"] == "deref"
-                          and (path[t][1]["s0"], path[t][1]["s1"]) == (call["frame"], s1))
-                     for s1 in (0, 1)]
+
+            def written(s1):  # the fact that says what the new frame has there
+                return next(where[t] for t in range(stop - 1, -1, -1) if path[t][0] == "fact"
+                            and path[t][1]["op"] == "deref"
+                            and (path[t][1]["s0"], path[t][1]["s1"]) == (call["frame"], s1))
+            term = re.sub(r"⟪(\d+)⟫", lambda at: written(int(at.group(1))), term)
+            wrote = [written(0), written(1)]
             items[:] = [it for it in items if it[1] not in wrote + [w + "m" for w in wrote]]
             items.append((None, f"{tag}{j}k"))
             out += f"  replace s := {term} s\n"
@@ -1558,24 +1597,37 @@ def commit(code, labels, namespace):
     return out + f"end {namespace}.Commit\n"
 
 
-def tree(path, callees, leaf, index=None, mem=False, hyp="h", tag="c", known=(), join=None):
+def tree(path, callees, leaf, index=None, mem=False, hyp="h", tag="c", known=(), join=None,
+         joined=0):
     """The Lean that reads a run with its branches, and at each end what `leaf` gives: of how
     it ends, what is known on the way (`read`'s items, each branch's side among them), and
-    the way: `z` or `o` by branch."""
+    the way: `z` or `o` by branch. `joined` joins are before it."""
     items = []
     script, _ = read(path, callees, hyp=hyp, tag=tag, items=items, mem=mem,
                      index=lambda t, items: index(t, list(known) + items),
-                     join=lambda way, items: join(way, way and list(known) + items))
+                     join=lambda way, items, side, nth: join(way, list(known) + items, side, nth),
+                     joined=joined)
     known = list(known) + items
     kind, last = path[-1]
+    if kind == "panic":  # the fact before it is false
+        return script + f"  exact absurd ({known[-1][1]}.trans (zero_mul fp)) one_ne_zero\n"
     if kind != "branch":
         return script + leaf(kind, last, known, tag[1:])
+    joined += sum(kind == "join" for kind, _ in path)
     script += f"  rcases s with ⟨{tag}z, s⟩ | ⟨{tag}o, s⟩\n"
     for side in ("zero", "one"):
         sub = tree(last[side], callees, leaf, index, mem, "s", tag + side[0],
-                   known + [(None, tag + side[0])], join)
+                   known + [(None, tag + side[0])], join, joined)
         script += "  · " + indent(sub, 2)[4:]
     return script
+
+
+def calls(path):
+    """Where a run with its branches calls, in order."""
+    out = [c["to"] for kind, c in path if kind == "call"]
+    if path and path[-1][0] == "branch":
+        out += calls(path[-1][1]["zero"]) + calls(path[-1][1]["one"])
+    return out
 
 
 def texts(path):
@@ -1588,87 +1640,103 @@ def texts(path):
     return out
 
 
-def by_hand(lemma, on, hyps):
+def by_hand(lemma, on, hyps, joins=0):
     """What the lemmas written by hand show on the way: that a table's index is one it has
     (`{lemma}.index`, or what the table's own `index` gives of it and what is known), and
-    what holds where two sides meet (`{lemma}.Met`, by `{lemma}.met_z` and `met_o`)."""
+    what holds where two sides meet (`{lemma}.Met`, by `{lemma}.met_z` and `met_o`, or by the
+    ways there if the sides branch, of the last `joins` things known before the sides, and
+    what is known on each; `Met1` and `met1_..` at the run's next such place, and so on)."""
     def index(t, items):
         if callable(t.get("index")):
             return t["index"](t, items)
         return f"{lemma}.{t.get('index', 'index')}{on}\n      " \
             + lines([n for n, _ in hyps] + [n for _, n in items], 6, sep="")
 
-    def join(way, items):
+    def join(way, items, side, nth):
+        nth = nth or ""
         if not way:
-            return f"{lemma}.Met{on} fp"
-        return f"{lemma}.met_{way}{on}\n      " \
-            + lines([n for n, _ in hyps] + [n for _, n in items], 6, sep="")
+            return f"{lemma}.Met{nth}{on} fp"
+        return f"{lemma}.met{nth}_{way}{on}\n      " \
+            + lines([n for n, _ in hyps] + [n for _, n in items[-joins:] + side], 6, sep="")
     return index, join
 
 
 def fn(code, pc, name, lemma, callees, hyps=(), on=" m", tables=(), mem=False,
-       bundle=lambda kind, known, way: ("", known)):
+       bundle=lambda kind, known, way: ("", known), joins=0):
     """A function read to its ends, each closed by a lemma that is written by hand:
     `{lemma}.of` (`_` and the way, if it branches) from the facts, to `{lemma}.Spec`. Both are
-    `on` the memory, or the permutation and the memory."""
+    `on` the memory, or the permutation and the memory. With `joins`, sides that meet are not
+    gone through one by one (`by_hand`)."""
     def leaf(kind, last, known, way):
         assert kind == "ret", (name, kind)
         more, known = bundle(kind, known, way)
         args = lines([n for n, _ in hyps] + [n for _, n in known], 4, sep="")
         return more + PROBE + f"  exact ⟨_, by omega, s, {lemma}.of{'_' + way if way else ''}{on}\n    {args}⟩\n"
-    index, _ = by_hand(lemma, on, hyps)
+    index, join = by_hand(lemma, on, hyps, joins)
     binders = "".join(f"({n} : {t}) " for n, t in hyps)
-    path = run(code, pc, tables=tables)
-    return texts(path) + f"""theorem {name} {binders}{{n d : ℕ}} {{fp : F}} (h : After permute program m n d ⟨{pc}, fp⟩) :
+    path = run(code, pc, tables=tables, joins=bool(joins), panics=True)
+    return texts(path) + f"""theorem {name} {{n d : ℕ}} {{fp : F}} {binders}
+    (h : After permute program m n d ⟨{pc}, fp⟩) :
     ∃ d', d ≤ d' ∧ After permute program m n d' ⟨cell m fp, cell m (fp + 1)⟩
       ∧ {lemma}.Spec{on} fp := by
-{tree(path, callees, leaf, index, mem)}
+{tree(path, callees, leaf, index, mem, join=join)}
 """
 
 
 def loop(code, pc, name, lemma, callees, hyps=(), on=" m", mem=False,
-         bundle=lambda kind, known, way: ("", known), tables=(), joins=False):
+         bundle=lambda kind, known, way: ("", known), tables=(), joins=0, inv=False):
     """A loop: a function that returns or calls itself to return where it would. Each end of a
     turn is closed by a lemma written by hand, `{lemma}.exit_..` or `{lemma}.body_..` by the
     way, to `{lemma}.Exit` and `{lemma}.Body`; and the turns together by `{lemma}.spec`, to
     `{lemma}.Spec`. `bundle` is a proof that goes before an end's lemma: of how the run ends,
     what is known and the way, the Lean and what is then known. `FRAME` in `on` is where the
     frame has the next turn's. With `joins`, sides that meet are not gone through one by one
-    (`by_hand`)."""
+    (`by_hand`). With `inv`, a turn has `inv : {lemma}.Inv` of its frame, which its lemmas are
+    given after the hypotheses, and `body_..` shows of the next turn's too: `Body ∧ Inv`."""
     frames = set()
-    index, join = by_hand(lemma, on, hyps)
+    hyps = list(hyps)
+    kept = [("inv", f"{lemma}.Inv{on} fp")] if inv else []
+    index, join = by_hand(lemma, on, hyps + kept, joins)
 
     def leaf(kind, last, known, way):
         more, known = bundle(kind, known, way)
         if kind == "ret":
-            args = lines([n for n, _ in hyps] + [n for _, n in known], 6, sep="")
+            args = lines([n for n, _ in hyps + kept] + [n for _, n in known], 6, sep="")
             return more + PROBE + f"  exact Or.inl ⟨_, by omega, s, {lemma}.exit_{way}{on}\n      {args}⟩\n"
         assert kind == "tail" and last["to"] == pc, (name, kind)
         k = last["frame"]
         frames.add(k)
         ret = [next(n for c, n in known if c and c["op"] == "deref"
                     and (c["s0"], c["s1"], c["res"]) == (k, i, m_(i))) for i in (0, 1)]
-        args = lines([n for n, _ in hyps] + [n for _, n in known
-                                             if n not in ret + [r + "m" for r in ret]], 6, sep="")
+        args = lines([n for n, _ in hyps + kept] + [
+            n for _, n in known if n not in ret + [r + "m" for r in ret]], 6, sep="")
+        if inv:
+            return more + PROBE + (
+                f"  obtain ⟨body, next⟩ := {lemma}.body_{way}{on}\n      {args}\n"
+                f"  exact Or.inr ⟨_, by omega, s, body, next, {ret[0]}, {ret[1]}⟩\n")
         return more + PROBE + (f"  exact Or.inr ⟨_, by omega, s, {lemma}.body_{way}{on}\n      {args},\n"
                         f"    {ret[0]}, {ret[1]}⟩\n")
-    path = run(code, pc, tables=tables, joins=joins)
+    path = run(code, pc, tables=tables, joins=bool(joins))
     script = tree(path, callees, leaf, index, mem, join=join)
     k, = frames
     binders = "".join(f"({n} : {t}) " for n, t in hyps)
     names = "".join(f" {n}" for n, _ in hyps)
-    return (texts(path) + f"""theorem {name}_step {binders}{{n d : ℕ}} {{fp : F}}
+    keeps = "".join(f"({n} : {t}) " for n, t in kept)
+    return (texts(path) + f"""theorem {name}_step {binders}{{n d : ℕ}} {{fp : F}} {keeps}
     (h : After permute program m n d ⟨{pc}, fp⟩) :
     (∃ d', d ≤ d' ∧ After permute program m n d' ⟨cell m fp, cell m (fp + 1)⟩ ∧\n      {lemma}.Exit{on} fp)
-    ∨ (∃ d', d < d' ∧ After permute program m n d' ⟨{pc}, cell m (fp + {k})⟩\n        ∧ {lemma}.Body{on} fp
+    ∨ (∃ d', d < d' ∧ After permute program m n d' ⟨{pc}, cell m (fp + {k})⟩\n        ∧ {lemma}.Body{on} fp{f"""
+        ∧ {lemma}.Inv{on} (cell m (fp + {k}))""" if inv else ""}
         ∧ cell m (cell m (fp + {k})) = cell m fp
         ∧ cell m (cell m (fp + {k}) + 1) = cell m (fp + 1)) := by
 {script}
-theorem {name} {binders}{{n d : ℕ}} {{fp : F}} (h : After permute program m n d ⟨{pc}, fp⟩) :
+theorem {name} {binders}{{n d : ℕ}} {{fp : F}} {keeps}
+    (h : After permute program m n d ⟨{pc}, fp⟩) :
     ∃ d', d ≤ d' ∧ After permute program m n d' ⟨cell m fp, cell m (fp + 1)⟩
       ∧ {lemma}.Spec{on} fp := by
-  obtain ⟨d', le, s, hs⟩ := loop_of permute program m (fun fp => cell m (fp + {k}))
-    ({lemma}.Exit{on}) ({lemma}.Body{on})\n    ({name}_step permute m{names}) h
+  obtain ⟨d', le, s, hs⟩ := {f"""loop_of_inv permute program m (fun fp => cell m (fp + {k}))
+    ({lemma}.Inv{on})""" if inv else f"""loop_of permute program m (fun fp => cell m (fp + {k}))"""}
+    ({lemma}.Exit{on}) ({lemma}.Body{on})\n    ({name}_step permute m{names}){" inv" if inv else ""} h
   exact ⟨d', le, s, {lemma}.spec{on} hs⟩
 
 """).replace("FRAME", str(k))
@@ -1718,10 +1786,237 @@ def hashing(code, labels, namespace):
     return out + f"end {namespace}.Hashing\n"
 
 
+def checks(known):
+    """The guest's checks that a cell's value is below a bound (`lt_of_in`: it and what it lacks
+    of the bound less one are both addresses), among what is known: by cell, the proof and the
+    bound, and the names of the facts each is of."""
+    facts = [(c, n) for c, n in known if c]
+    bound = {c["c"]["m"]: (c["res"]["c"], n) for c, n in facts if c["op"] == "add"
+             and c["a"] == {"c": 1} and "m" in c["c"] and "c" in c["res"]}
+    out = {}
+    for c, n in facts:
+        if c["op"] == "add" and "m" in c["a"] and "m" in c["c"] and c["res"].get("m") in bound:
+            k, d = bound[c["res"]["m"]]
+            a, b = (next(nm for f, nm in facts if f["op"] == "deref" and (f["s0"], f["s1"]) == (x, 0))
+                    for x in (c["a"]["m"], c["c"]["m"]))
+            out[c["a"]["m"]] = (f"lt_of_in m hm {a}m {b}m {n} {d} (by decide)", k,
+                                [a, a + "m", b, b + "m", n, d])
+    return out
+
+
+def checked(t, items):
+    """A table's index is one it has, when the guest checks it to be (`checks`)."""
+    proof, k, _ = checks(items)[t["arg"]]
+    assert k == len(t["ks"]), t["name"]
+    return (f"(⟨_, {proof}, (natToF_val_self _).symm⟩ :\n"
+            f"      ∃ k, k < {k} ∧ cell m (fp + {t['arg']}) = natToF k)")
+
+
+def merkle(code, labels, namespace):
+    """The Merkle openings of a round's queries (whir.py, with utils.py's query inlined)."""
+    out = header(namespace, "Merkle", "`decompose_and_verify_merkle_batch_const`: a round's "
+                 "queries opened, by height and count of a leaf's chunks", [], ["ZkGuest.Merkle"])
+    prefix = "@function_decompose_and_verify_merkle_batch_const_height="
+    address = "by simp only [{}add_assoc]; rfl"
+    batches = {}  # by address: the height, the count of chunks, the generator
+    heights = []
+    for label, pc in labels:
+        if not label.startswith(prefix):
+            continue
+        h, n = map(int, re.findall(r"\d+", label[len(prefix):]))
+        name = f"batch_{h}_{n}"
+        turn = next(c["dest"]["c"] for c in code[pc:] if c["op"] == "jump")
+        steps = []  # the tables: a nibble's sixteen values, each some levels and a power
+
+        def step(code, base, stride, arg, name=name, steps=steps):
+            levels = [c for c in code[base:base + stride] if c["op"] == "poseidon"]
+            t = dict(L=len(levels), arg=arg, stride=stride, pw=code[base + len(levels)]["c"]["m"],
+                     w=code[base + stride + len(levels)]["res"]["c"], sin=levels[0]["a"],
+                     path=levels[0]["b"], sout=levels[-1]["res"])
+            steps.append(t)
+
+            def close(facts, x, t=t):
+                at, chain = t["sin"], ""
+                for f, nm in zip(facts[:t["L"]], x):
+                    side = "z" if f["a"] == at else "o"
+                    assert f["b" if side == "o" else "a"] == at
+                    level = f"Climbed.{side} permute m {nm}"
+                    chain = f"({chain}).append permute m\n    ({level}) ({address.format('')})" \
+                        if chain else level
+                    at = f["res"]
+                return (f"  exact ⟨_, by omega, s, ⟨{chain},\n"
+                        f"    by rw [← {x[t['L']]}]; decide⟩⟩\n")
+            return dict(
+                name=f"{name}_nibble{len(steps) - 1}", callees={}, index=checked,
+                special={v: close for v in range(16)},
+                spec=lambda i, c, t=t: (
+                    f"Step permute m ({t['w']} : F) {t['L']} ({i} % 2 ^ {t['L']})\n        "
+                    f"({operand([], t['sin'])}) ({operand([], t['path'])}) "
+                    f"({operand([], t['sout'])}) (cell m (fp + {t['pw']}))"))
+
+        def opened(kind, known, way, n=n, h=h, steps=steps):
+            if kind != "tail":
+                return "", known
+            script, gone = "", set()
+            # what the guest checks to be below a bound
+            below = checks(known)
+            for x, (proof, k, of) in below.items():
+                script += f"  have r{x} : (cell m (fp + {x})).val < {k} := {proof}\n"
+                gone |= set(of)
+            # the leaf: its chunks from the last
+            pos = [(c, nm) for c, nm in known if c and c["op"] == "poseidon"]
+            adds = {c["res"]["m"]: (c, nm) for c, nm in known if c and c["op"] == "add"
+                    and "m" in c["res"] and "c" in c["a"]}
+            iv, data, last = operand([], pos[0][0]["a"]), pos[-1][0]["b"]["fp"], pos[-1][0]["res"]["fp"]
+            assert len(pos) == n
+            script += f"  have l0 := RtlAbsorbed.zero permute m {n} ({iv}) (fp + {data})\n"
+            for k, (c, nm) in enumerate(pos[:-1]):
+                rules, o = "", c["b"]
+                while "m" in o:
+                    f, rule = adds[o["m"]]
+                    rules, o = rules + rule + ", ", f["c"]
+                    if "m" in f["c"]:
+                        gone.add(rule)  # (how far the chunk is, is the member's own)
+                script += (f"  have l{k + 1} := l{k}.snoc permute m {nm}\n"
+                           f"    ({address.format(rules)})\n")
+                gone.add(nm)
+            gone.add(pos[-1][1])
+            script += (f"  have leaf : Leaf permute m {n} (cells m ({iv}) 8) (fp + {data}) "
+                       f"(fp + {last + 8}) :=\n    l{n - 1}.leaf permute m {pos[-1][1]} rfl rfl "
+                       f"(by rw [add_assoc]; rfl)\n")
+            # the path: a nibble's levels after another's, and the product of their powers
+            groups = [i for i, (c, nm) in enumerate(known)
+                      if c is None and re.fullmatch(r"c\w*\di", nm)]
+            assert len(groups) == len(steps) and sum(t["L"] for t in steps) == h
+            index, w0, done = [], steps[0]["w"], ""
+            for k, (g, t) in enumerate(zip(groups, steps)):
+                i, lt, a, said = [nm for _, nm in known[g:g + 4]]
+                mul, prod = next((c, nm) for c, nm in known if c and c["op"] == "mul"
+                                 and c["c"] == {"m": t["pw"]})
+                gone |= {i, lt, a, said, prod}
+                gone.add([nm for c, nm in known if c and c["op"] == "mul"  # (the table's stride)
+                          and (c["a"], c["c"]) == ({"c": t["stride"]}, {"m": t["arg"]})][-1])
+                script += (f"  rw [show {i} = (cell m (fp + {t['arg']})).val from\n"
+                           f"    natToF_inj (lt_trans {lt} (by decide)) (Fin.isLt _)\n"
+                           f"      ({a}.symm.trans (natToF_val_self _).symm)] at {said}\n")
+                value = f"(cell m (fp + {t['arg']})).val % {2 ** t['L']}"
+                if k == 0:
+                    one = next(nm for c, nm in known if c and c["op"] == "add"
+                               and (c["a"], c["c"], c["res"]) == ({"c": 0}, mul["a"], {"c": 1}))
+                    gone.add(one)
+                    script += f"  have a0 := {said}.first permute m {one} {prod}\n"
+                    index.append(value)
+                else:
+                    before = steps[k - 1]
+                    step = f"({t['w']} : F) = ({before['w']} : F) ^ 2 ^ {before['L']}"
+                    script += f"  have g{k} : ({t['w']} : F) = ({w0} : F) ^ 2 ^ ({done}) := by\n" + (
+                        "    decide\n" if k == 1 else
+                        f"    rw [show {step} from by decide, g{k - 1}, ← pow_mul, ← pow_add]\n")
+                    script += (f"  have a{k} := a{k - 1}.append permute m {said}\n"
+                               f"    ({address.format('')}) g{k} {prod}\n")
+                    index.append(f"{2 ** sum(u['L'] for u in steps[:k])} * ({value})")
+                done += (" + " if done else "") + str(t["L"])
+            first, end = steps[0], steps[-1]
+            script += (f"  have path : Step permute m ({w0} : F) {h}\n      ({' + '.join(index)})\n"
+                       f"      ({operand([], first['sin'])}) ({operand([], first['path'])}) "
+                       f"({operand([], end['sout'])})\n      (cell m (fp + {mul['res']['m']})) "
+                       f":= a{len(steps) - 1}\n")
+            return script, [it for it in known if it[1] not in gone] + [
+                (None, f"r{x}") for x in below] + [
+                (None, nm) for nm in ("leaf", "path", "(by omega)", "(by decide)")]
+        hm = [("hm", "m.size ≤ 2 ^ 26")]
+        out += loop(code, turn, name + "_loop", "MerkleQuery", {}, hm,
+                    f" permute m {h} {n} (GENERATOR : F) FRAME", True, opened, [step] * 6,
+                    4).replace("GENERATOR", str(steps[0]["w"]))
+        out += fn(code, pc, name, "MerkleBatch", {turn: (f"{name}_loop permute m hm", True)}, hm,
+                  f" permute m {h} {n} ({steps[0]['w']} : F)", mem=True)
+        batches[pc] = (h, n, steps[0]["w"])
+    for h, pc in members(labels, "@function_decompose_and_verify_merkle_batch_with_height_height="):
+        # one of two counts of chunks, or it fails
+        to = calls(run(code, pc, panics=True))
+        (_, a, w), (_, b, _) = (batches[t] for t in to)
+        out += fn(code, pc, f"height_{h}", "MerkleHeight",
+                  {t: (f"batch_{h}_{batches[t][1]} permute m hm", True) for t in to}, hm,
+                  f" permute m {h} {a} {b} ({w} : F)", mem=True)
+        heights.append(f"({h}, {a}, {b}, ({w} : F))")
+    out += f"""/-- The heights a round's queries are opened at, each with its two counts of a leaf's chunks
+and its generator. -/
+def heights : List (ℕ × ℕ × ℕ × F) := [{lines(heights, 2)}]
+
+"""
+    return out + f"end {namespace}.Merkle\n"
+
+
+def dots(code, labels, namespace):
+    """`dot_product_ee_dynamic` (utils.py): a dot product of two rows of extension elements,
+    the count the caller's: 512, or one a table of one precompile each has."""
+    out = header(namespace, "Dot", "`dot_product_ee_dynamic`: a dot product whose count is the "
+                 "caller's", (), ["ZkGuest.Dot"])
+    at = dict(map(tuple, labels))
+
+    def close(facts, x):
+        (c,) = facts
+        assert (c["op"], c["kind"]) == ("ext", "dot")
+        one = "extA_base" if c["be"] else "extA_ef"
+        term = x[0] if c["size"] > 1 else f"(by rw [extVal_one, {one}]; exact {x[0]})"
+        return f"  exact ⟨_, by omega, s, dotSum_of m (by decide) {term}⟩\n"
+    dot = at["@function_dot_product_ee_dynamic"]
+    out += fn(code, dot, "dot_ee", "DotEE", {}, [(
+        "hn", "cell m (fp + 5) = 512 ∨ ∃ k, 1 ≤ k ∧ k < 400 ∧ cell m (fp + 5) = natToF k")],
+        tables=[dict(name="dot_ee_of", callees={}, special={k: close for k in range(1, 400)},
+                     spec=lambda k, c: (f"ef m (cell m (fp + 4)) = dotSum m false "
+                                        f"(cell m (fp + 2)) (cell m (fp + 3)) {k}"))])
+    # the folds of a round's leaves (whir.py, `sample_stir_indexes_and_fold`): a dot product a
+    # query, of extension elements by the function, of base elements by its table read inline
+    turns = loops(labels)
+    out += loop(code, turns[3, 390, 0], "fold_ee", "Fold",
+                {dot: ("dot_ee permute m (by rw [⟪5⟫]; exact inv)", True)}, on=" m false FRAME",
+                mem=True, inv=True)
+    out += loop(code, turns[3, 387, 0], "fold_be", "Fold", {}, on=" m true FRAME", mem=True,
+                inv=True, tables=[dict(
+        name="fold_be_of", callees={}, special={k: close for k in range(1, 400)},
+        spec=lambda k, c: (f"ef m (cell m (fp + 14)) = dotSum m true "
+                           f"(cell m (fp + 12)) (cell m (fp + 6)) {k}"))])
+    return out + f"end {namespace}.Dot\n"
+
+
+def stir(code, labels, namespace):
+    """`sample_stir_indexes_and_fold` (whir.py, with fiat_shamir.py's `fs_sample_queries`
+    inlined): a round's queries sampled, opened and folded."""
+    out = header(namespace, "Stir", "`sample_stir_indexes_and_fold`: a round's queries sampled, "
+                 "opened and folded", ["Grinding", "Decompose", "Sample", "Merkle", "EqMle", "Dot"],
+                 ["ZkGuest.Stir"])
+    at, turns = dict(map(tuple, labels)), loops(labels)
+    hm, h32 = ("hm", "m.size ≤ 2 ^ 26"), ("h32", "ef m 32 = 1")
+    count = "cell m (fp + 6) = 512 ∨ ∃ k, 1 ≤ k ∧ k < 400 ∧ cell m (fp + 6) = natToF k"
+    hyps = [hm, h32, ("b", "ℕ"), ("hb", "b < 31"), ("hbits", "cell m (fp + 10) = natToF b"),
+            ("kf", "ℕ"), ("hkf", "kf < 10"), ("hf", "cell m (fp + 5) = natToF kf"), ("hn", count)]
+    callees = {
+        at["@function_fs_grinding"]: (
+            "(fun s => Grinding.grinding permute m hm b hb s (by rw [⟪3⟫]; exact hbits))", True),
+        dict(members(labels, "@function_checked_decompose_bits_small_value_const_n_bits="))[9]: (
+            "Decompose.decompose_9 permute m", True),
+        at["@function_compute_eq_mle_extension_dynamic"]: (
+            "(fun s => EqMle.eq_mle permute m h32 kf hkf s (by rw [⟪3⟫]; exact hf))", True),
+        turns[3, 390, 0]: ("Dot.fold_ee permute m (by rw [Fold.Inv, ⟪7⟫]; exact hn)", True),
+        turns[3, 387, 0]: ("Dot.fold_be permute m (by rw [Fold.Inv, ⟪7⟫]; exact hn)", True)}
+    for h, pc in members(labels, "@function_decompose_and_verify_merkle_batch_with_height_height="):
+        callees[pc] = (f"Merkle.height_{h} permute m hm", True)
+    sampled = dict(
+        name="stir_sample", spec=lambda k, c: f"Sampled permute m {k} ({c[2]}) ({c[3]}) ({c[4]})",
+        hyps=lambda k: [h32] if k >= 2 else [],
+        callees={k: (f"Sample.sample_{k} permute m{' h32' if k >= 2 else ''}", False)
+                 for k, pc in members(labels, "@function_fs_sample_chunks_n_chunks=")})
+    out += fn(code, at["@function_sample_stir_indexes_and_fold"], "stir", "Stir", callees, hyps,
+              " permute m Merkle.heights", [sampled], True, joins=4)
+    return out + f"end {namespace}.Stir\n"
+
+
 FAMILIES = {"Receive": receive, "Sample": sample, "Trailing": trailing, "Grinding": grinding,
             "Sumcheck": sumcheck, "Commit": commit, "Powers": powers, "Expand": expand,
             "Decompose": decompose, "Log2": log2, "EqMle": eqmle,
-            "NextMle": nextmle, "Absorb": absorb, "Eq": eqs, "Hashing": hashing}
+            "NextMle": nextmle, "Absorb": absorb, "Eq": eqs, "Hashing": hashing,
+            "Merkle": merkle, "Dot": dots, "Stir": stir}
 
 if __name__ == "__main__":
     program, namespace, directory = sys.argv[1:4]  # then, to write some only: their names
