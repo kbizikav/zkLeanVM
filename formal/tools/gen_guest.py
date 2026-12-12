@@ -943,6 +943,7 @@ def eqmle(code, labels, namespace):
         rest = iter(j for j in range(2, len(facts)) if j != ret)
         out = (f"  have t0 := eq_level_zero m h32 (a := fp + 5)\n"
                f"    (by simpa only [guest_code, Nat.reduceMul] using {x[1]})\n")
+        copies = []  # where each level's coordinate is copied in the frame, the last first
         for s in range(n):
             j, k = n - 1 - s, 2 ** s  # the coordinate, and the size of the table there is
             src = m_(2)
@@ -962,17 +963,19 @@ def eqmle(code, labels, namespace):
                 muls.append(x[mul])
                 adds.append(x[add])
             simp = "guest_code, Nat.reduceMul, Nat.reduceAdd"
-            point = ", ".join(f"ef m (cell m (fp + 2) + natToF (5 * {q}))" for q in range(j, n))
-            out += f"  rw [{x[a] + ', ' if j else ''}h32, mul_one] at {x[c]}\n"
-            for i in range(0, k, 12):  # (hypotheses after `at` do not go on to another line)
-                out += f"  rw [{x[c]}] at {' '.join(muls[i:i + 12])}\n"
-            out += f"""  have t{s + 1} : efs m (fp + {5 + 5 * (2 * k - 1)}) {2 * k} = eqTable [{point}] :=
-    eq_level m (ef m (cell m (fp + 2) + natToF (5 * {j}))) t{s}
-      {below(muls, simp + ('' if j else ', add_zero'))}
+            copies.insert(0, f"ef m (fp + {p['fp']})")
+            # (the facts are used as they are, of the copy: to rewrite a hypothesis takes
+            # those after it out of the context and back)
+            out += f"""  have p{s} : ef m (fp + {p['fp']}) = ef m (cell m (fp + 2) + natToF (5 * {j})) := by
+    simpa only [guest_code, Nat.reduceMul, {x[a] if j else 'add_zero'}, h32, mul_one] using {x[c]}
+  have t{s + 1} : efs m (fp + {5 + 5 * (2 * k - 1)}) {2 * k} = eqTable [{', '.join(copies)}] :=
+    eq_level m (ef m (fp + {p['fp']})) t{s}
+      {below(muls, simp)}
       {below(adds, simp)}
 """
         assert next(rest, None) is None, n
-        return out + f"""  rw [{x[ret]}, {x[0]}]
+        return out + f"""  rw [{', '.join(f'p{s}' for s in range(n))}] at t{n}
+  rw [{x[ret]}, {x[0]}]
   simp only [guest_code]
   exact t{n}
 """
@@ -981,6 +984,177 @@ def eqmle(code, labels, namespace):
                   "@function_compute_eq_mle_extension_n=", "eq_mle",
                   lambda n: f"EqTable m {n} (cell m (fp + 2)) (cell m (fp + 3))", close,
                   frame=False)
+
+
+def nextmle(code, labels, namespace):
+    """`next_mle_const(x, y, n)` (utils.py): the prefixes' `eq`, the suffixes' products of
+    `x (1 - y)`, the sum of the carries between them, and the product of all. The facts are
+    of extension elements at pointers the frame holds: each is rewritten to be of addresses,
+    then the ones a pass goes through are put into the one that is of its arrays."""
+    out = header(namespace, "NextMle", "`next_mle_const`: the successor's multilinear "
+                 "extension, a function by count of coordinates", (), ["ZkGuest.Arith"])
+    for n, pc in members(labels, "@function_next_mle_const_n="):
+        path = run(code, pc)
+        facts = [c for kind, c in path if kind == "fact"]
+        assert len(facts) + 1 == len(path), n
+        script, x = read(path)
+        ptr = {}  # a cell of the frame that holds a pointer: the address, and the rule for it
+        for j, f in enumerate(facts):
+            if f["op"] != "add":
+                continue
+            if "c" in f["res"]:  # `cell == v`
+                assert f["a"] == {"c": 0}, (n, j)
+                ptr[f["c"]["m"]] = (str(f["res"]["c"]), "← " + x[j])
+            elif f["c"] == {"fp": 0}:
+                ptr[f["res"]["m"]] = (f"fp + {f['a']['c']}", x[j])
+            else:
+                assert f["c"] in (m_(2), m_(3)), (n, j)
+                ptr[f["res"]["m"]] = (f"cell m (fp + {f['c']['m']}) + {f['a']['c']}", x[j])
+
+        def addr(o):
+            if "fp" in o:
+                return f"fp + {o['fp']}", None
+            if "c" in o:
+                return str(o["c"]), None
+            return ptr.get(o["m"], (f"cell m (fp + {o['m']})", None))
+
+        dots, sums, eqs, minus = {}, {}, {}, {}  # by the address of what a fact defines
+        rules = {}  # of a fact: the rules for the pointers it is of
+        for j, f in enumerate(facts):
+            if f["op"] != "ext":
+                assert f["op"] == "add", (n, j)
+                continue
+            (a, ra), (b, rb), (res, rr) = addr(f["a"]), addr(f["b"]), addr(f["res"])
+            rules[j] = list(dict.fromkeys(r for r in (ra, rb) if r))
+            if f["kind"] == "dot":
+                assert (f["size"], f["be"], rr) == (1, False, None), (n, j)
+                dots[res] = (j, a, b)
+            elif f["kind"] == "eq":
+                assert rr is None, (n, j)
+                eqs[res] = (j, a, b, f["size"], f["be"])
+            elif res == "32":  # `1 - a`, at `b`
+                script += (f"  have p{j} := {x[j]}\n  rw [{', '.join(rules[j] + [rr])}] at p{j}\n"
+                           f"  have o{j} : ef m ({b}) = 1 - ef m ({a}) :=\n"
+                           f"    eq_sub_of_add_eq' (p{j}.symm.trans h32)\n")
+                minus[b] = (f"o{j}", a)
+            else:
+                assert rr is None, (n, j)
+                sums[res] = (j, a, b)
+
+        def fold(target, subs):
+            """One `rw`: the facts `subs` put into the fact `target`, one after the other, the
+            pointers each is of resolved as they come. (One of `minus` is of addresses.)"""
+            by = list(rules[target])
+            for sub in subs:
+                by += [sub] if isinstance(sub, str) else [x[sub]] + rules[sub]
+            # (a copy, last in the context: rewriting a hypothesis takes those after it out)
+            return f"  have q{target} := {x[target]}\n  rw [{', '.join(by)}] at q{target}\n"
+
+        def coord(base, i):
+            return f"cell m (fp + {base})" + (f" + {5 * i}" if i else "")
+        (ln, _, _), = [v for res, v in dots.items() if v[1:] == ("32", "32") and res != "fp + 5"]
+        lb = facts[ln]["res"]["fp"] - 5 * n
+        assert facts[0] == dot({"c": 32}, {"c": 32}, {"fp": 5}), n
+        ps, ls, ss = [], [], []
+        for i in range(n):  # the prefixes: `eq_prefix[i + 1] = eq_prefix[i] * eq(x[i], y[i])`
+            mul, a, e = dots[f"fp + {10 + 5 * i}"]
+            eq, ex, ey, size, be = eqs[e]
+            assert (a, ex, ey, size, be) == (f"fp + {5 + 5 * i}", coord(2, i), coord(3, i), 1,
+                                             False), (n, i)
+            script += fold(mul, [eq])
+            ps.append(f"q{mul}")
+        for i in range(n):  # the suffixes: `low[i] = low[i + 1] * (x[i] * (1 - y[i]))`
+            mul, a, w = dots[f"fp + {lb + 5 * i}"]
+            xw, wx, o = dots[w]
+            assert (a, wx, minus[o][1]) == (f"fp + {lb + 5 * i + 5}", coord(2, i), coord(3, i)), i
+            script += fold(mul, [xw, minus[o][0]])
+            ls.append(f"q{mul}")
+        (last, total, prod), = [v for res, v in sums.items() if res == ptr[4][0]]
+        at = [total]
+        for i in range(n - 1, -1, -1):  # the sum, from its last term
+            add, before, t = sums[at[0]]
+            tm, ec, low = dots[t]
+            em, pre, c = dots[ec]
+            cm, o, y = dots[c]
+            assert (low, pre, y, minus[o][1]) == (f"fp + {lb + 5 * i + 5}", f"fp + {5 + 5 * i}",
+                                                  coord(3, i), coord(2, i)), (n, i)
+            script += fold(add, [tm, em, cm, minus[o][0]])
+            ss.insert(0, f"q{add}")
+            at.insert(0, before)
+        assert at[0] == "8", n
+        pp, px, py = dots[prod]
+        prods = []
+        for p, base in ((px, 2), (py, 3)):
+            j, a, b, size, be = eqs[p]
+            assert (a, b, size, be) == ("37", coord(base, 0), n, True), n
+            prods.append(x[j] if n > 1 else f"(by rw [extVal_one]; exact {x[j]})")
+        assert not rules[pp] and not rules[last], n
+        simp = "guest_code, Nat.reduceMul, Nat.reduceAdd, add_zero"
+        out += f"""theorem next_mle_{n} (hones : Ones m) (h32 : ef m 32 = 1) (h8 : ef m 8 = 0) {{n d : ℕ}}
+    {{fp : F}} (h : After permute program m n d ⟨{pc}, fp⟩) :
+    ∃ d', After permute program m n d' ⟨cell m fp, cell m (fp + 1)⟩
+      ∧ NextMle m {n} (cell m (fp + 2)) (cell m (fp + 3)) (cell m (fp + 4)) := by
+{script}  refine ⟨_, s, ?_⟩
+  rw [{ptr[4][1]}]
+  exact next_mle_of m hones h32 h8 (by decide) (by decide) (pb := fp + 5) (lb := fp + {lb})
+    [{lines(at, 6).strip()}]
+    (by simpa only [guest_code, Nat.reduceMul] using {x[0]})
+    {below(ps, simp)}
+    (by simpa only [guest_code, Nat.reduceMul] using {x[ln]})
+    {below(ls, simp)}
+    rfl
+    {below(ss, simp + ", List.getD_cons_succ, List.getD_cons_zero")}
+    {prods[0]} {prods[1]} {x[pp]} {x[last]}
+
+"""
+    return out + f"end {namespace}.NextMle\n"
+
+
+def absorb(code, labels, namespace):
+    """`absorb_n_hashes_const(n, sp, dp)` (hashing.py): chunks of eight cells absorbed into a
+    half state, the states in a row after the first."""
+    out = header(namespace, "Absorb", "`absorb_n_hashes_const`: digests absorbed into a half "
+                 "state, a function by count")
+    for n, pc in members(labels, "@function_absorb_n_hashes_const_n="):
+        path = run(code, pc)
+        facts = [c for kind, c in path if kind == "fact"]
+        assert len(facts) + 1 == len(path), n
+        script, x = read(path)
+        at = {2: (2, 0), 3: (3, 0)}  # a cell that holds a pointer: the argument, and how far
+        pos = []
+        for j, f in enumerate(facts if n else []):
+            if f["op"] == "add":  # a pointer, eight cells after another
+                src, k = f["c"]["m"], f["res"]["m"]
+                base, off = at[src]
+                assert f["a"] == {"c": 8} and k not in at, (n, j)
+                at[k] = (base, off + 8)
+                script += (f"  have e{k} : cell m (fp + {k}) = cell m (fp + {base}) + {off + 8} := by\n"
+                           f"    simpa only [e{src}, guest_code] using {x[j]}\n" if off else
+                           f"  have e{k} := {x[j]}\n")
+                continue
+            i = 8 * len(pos)
+            a, b, c = f["a"]["m"], f["b"]["m"], f["res"]["m"]
+            assert f == {"op": "poseidon", "half": True, "left": None, "permute": True,
+                         "a": m_(a), "b": m_(b), "res": m_(c)}, (n, j)
+            assert (at[a], at[b], at[c]) == ((2, i), (3, i), (2, i + 8)), (n, j)
+            rules = ", ".join(f"e{k}" for k in dict.fromkeys((a, b, c)) if at[k][1])
+            script += f"  have q{j} := {x[j]}\n  rw [{rules}] at q{j}\n"
+            pos.append(f"q{j}")
+        if n == 0:
+            assert facts == [{"op": "add", "a": {"c": 0}, "c": m_(4), "res": m_(2)}]
+            close = (f"(by simpa only [guest_code, Nat.reduceMul, add_zero] using {x[0]}.symm)\n"
+                     "    (fun j hj => absurd hj (Nat.not_lt_zero j))")
+        else:
+            assert len(pos) == n and at[4] == (2, 8 * n), n
+            close = ("(by simpa only [guest_code, Nat.reduceMul] using e4)\n    "
+                     + below(pos, "guest_code, Nat.reduceMul, Nat.reduceAdd, add_zero"))
+        out += f"""theorem absorb_{n} {{n d : ℕ}} {{fp : F}} (h : After permute program m n d ⟨{pc}, fp⟩) :
+    ∃ d', After permute program m n d' ⟨cell m fp, cell m (fp + 1)⟩
+      ∧ HalfAbsorbed permute m {n} (cell m (fp + 2)) (cell m (fp + 3)) (cell m (fp + 4)) := by
+{script}  exact ⟨_, s, halfAbsorbed_of permute m {close}⟩
+
+"""
+    return out + f"end {namespace}.Absorb\n"
 
 
 def log2(code, labels, namespace):
@@ -1136,7 +1310,8 @@ def commit(code, labels, namespace):
 
 FAMILIES = {"Receive": receive, "Sample": sample, "Trailing": trailing, "Grinding": grinding,
             "Sumcheck": sumcheck, "Commit": commit, "Powers": powers, "Expand": expand,
-            "Decompose": decompose, "Log2": log2, "EqMle": eqmle}
+            "Decompose": decompose, "Log2": log2, "EqMle": eqmle,
+            "NextMle": nextmle}
 
 if __name__ == "__main__":
     program, namespace, directory = sys.argv[1:4]  # then, to write some only: their names

@@ -8,6 +8,7 @@ import ZkGuest.Node.GenPowers
 import ZkGuest.Node.GenExpand
 import ZkGuest.Node.GenLog2
 import ZkGuest.Node.GenEqMle
+import ZkGuest.Node.GenNextMle
 import ZkGuest.Node.GenGrinding
 import ZkGuest.Node.GenSample
 import ZkGuest.Lift.GenGrinding
@@ -128,3 +129,8 @@ info: 'ZkGuest.Node.Log2.log2_ceil' depends on axioms: [propext, Classical.choic
 info: 'ZkGuest.Node.EqMle.eq_mle_3' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs in #print axioms ZkGuest.Node.EqMle.eq_mle_3
+
+/--
+info: 'ZkGuest.Node.NextMle.next_mle_3' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.NextMle.next_mle_3
