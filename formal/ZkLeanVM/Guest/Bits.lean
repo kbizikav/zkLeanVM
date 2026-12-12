@@ -61,4 +61,84 @@ theorem val_chunks {v c0 c1 t d w ps : F} (h0 : c0.val < 4096) (h1 : c1.val < 40
   · have := hz (by omega)
     omega
 
+/-! ## A small value by its bits -/
+
+/-- The field element of bits, the most significant first. -/
+def bitsVal : List F → F
+  | [] => 0
+  | b :: bs => natToF (2 ^ bs.length) * b + bitsVal bs
+
+/-- **A value decomposed** (`checked_decompose_bits_small_value_const` of utils.py): `bs` are
+bits, the most significant first, and `s` is the element they are of. -/
+def Dec (bs : List F) (s : F) : Prop := (∀ b ∈ bs, b = 0 ∨ b = 1) ∧ s = bitsVal bs
+
+/-- A guest's `b * (1 - b) == 0`. -/
+theorem bit_of {b a : F} (h1 : 1 = a + b) (h2 : 0 = b * a) : b = 0 ∨ b = 1 := by
+  have h : b * (b - 1) = 0 := by linear_combination h2 - b * h1
+  rcases mul_eq_zero.mp h with h | h
+  · exact .inl h
+  · exact .inr (sub_eq_zero.mp h)
+
+theorem Dec.one {b a : F} (h1 : 1 = a + b) (h2 : 0 = b * a) : Dec [b] b :=
+  ⟨fun c hc => by rw [List.mem_singleton.mp hc]; exact bit_of h1 h2,
+    by show b = natToF 1 * b + 0; rw [show natToF 1 = 1 from rfl, one_mul, add_zero]⟩
+
+theorem Dec.of_eq {bs : List F} {s v : F} (h : Dec bs s) (e : s = v) : Dec bs v := e ▸ h
+
+/-- One more bit, above those there are: the guest's `sum += b * 2**i`. (The count of bits is
+given as a number: a power of two by the length of a list is not computed in binary.) -/
+theorem Dec.cons {bs : List F} {s b a w s' : F} (k : ℕ) (h : Dec bs s) (hk : bs.length = k)
+    (h1 : 1 = a + b) (h2 : 0 = b * a) (hw : w = natToF (2 ^ k) * b) (hs : s' = s + w) :
+    Dec (b :: bs) s' := by
+  subst hk
+  exact ⟨fun c hc => by
+      rcases List.mem_cons.mp hc with rfl | hc
+      · exact bit_of h1 h2
+      · exact h.1 c hc,
+    by rw [hs, hw, h.2, add_comm]; rfl⟩
+
+/-- **A value of at most thirty bits is below their power of two**: nothing wraps. -/
+theorem Dec.lt : ∀ {bs : List F} {s : F}, Dec bs s → bs.length < 31 → s.val < 2 ^ bs.length
+  | [], s, h, _ => by rw [h.2]; decide
+  | b :: bs, s, h, hl => by
+    rw [List.length_cons] at hl
+    have ih := Dec.lt (bs := bs) (s := bitsVal bs)
+      ⟨fun c hc => h.1 c (List.mem_cons_of_mem b hc), rfl⟩ (by omega)
+    have hp : 2 ^ bs.length * 2 ≤ 2 ^ 30 := by
+      rw [← pow_succ]
+      exact Nat.pow_le_pow_right (by decide) (by omega)
+    have hv : s.val = (2 ^ bs.length % P * b.val % P + (bitsVal bs).val) % P := by
+      rw [h.2]
+      exact (Fin.val_add _ _).trans (by rw [Fin.val_mul]; rfl)
+    rw [List.length_cons, pow_succ]
+    generalize 2 ^ bs.length = A at *
+    unfold P at hv
+    rcases h.1 b List.mem_cons_self with rfl | rfl
+    · rw [show (0 : F).val = 0 from rfl, Nat.mul_zero, Nat.zero_mod, Nat.zero_add] at hv
+      omega
+    · rw [show (1 : F).val = 1 from rfl, Nat.mul_one, Nat.mod_mod] at hv
+      omega
+
+/-- A guest's `log2 == ceil(log2(n))` (`_verify_log2_ceil` of utils.py): `n - 2^j - 1` is a
+value of `j` bits, so `2^j < n ≤ 2^(j+1)`. -/
+theorem log2_ceil_of {n t r : F} {bs : List F} (j : ℕ) (h : Dec bs r) (hj : bs.length = j)
+    (hj' : j < 30) (h1 : n = t + natToF (2 ^ j)) (h2 : t = r + 1) :
+    2 ^ j < n.val ∧ n.val ≤ 2 ^ (j + 1) := by
+  subst hj
+  have hr := h.lt (by omega)
+  have hp : 2 ^ bs.length * 2 ≤ 2 ^ 30 := by
+    rw [← pow_succ]
+    exact Nat.pow_le_pow_right (by decide) (by omega)
+  have hv : n.val = ((r.val + 1) % P + 2 ^ bs.length % P) % P := by
+    rw [h1, h2]
+    exact (Fin.val_add _ _).trans (by rw [Fin.val_add]; rfl)
+  rw [pow_succ]
+  generalize 2 ^ bs.length = A at *
+  unfold P at hv
+  omega
+
+/-- **`log2_ceil_runtime`**: `l` is the count of bits `n - 1` takes, between two and thirty. -/
+def Log2Ceil (n l : F) : Prop :=
+  ∃ k, l = natToF k ∧ 2 ≤ k ∧ k < 31 ∧ 2 ^ (k - 1) < n.val ∧ n.val ≤ 2 ^ k
+
 end ZkLeanVM.Guest

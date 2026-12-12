@@ -4,6 +4,10 @@ import ZkGuest.Node.Main
 import ZkGuest.Programs
 import ZkGuest.Node.GenSumcheck
 import ZkGuest.Node.GenCommit
+import ZkGuest.Node.GenPowers
+import ZkGuest.Node.GenExpand
+import ZkGuest.Node.GenLog2
+import ZkGuest.Node.GenEqMle
 import ZkGuest.Node.GenGrinding
 import ZkGuest.Node.GenSample
 import ZkGuest.Lift.GenGrinding
@@ -104,3 +108,23 @@ info: 'ZkGuest.Node.Sumcheck.rounds_11' depends on axioms: [propext, Classical.c
 info: 'ZkGuest.Node.Commit.commit_4' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs in #print axioms ZkGuest.Node.Commit.commit_4
+
+/--
+info: 'ZkGuest.Node.Powers.powers_8' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.Powers.powers_8
+
+/--
+info: 'ZkGuest.Node.Expand.expand_ext' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.Expand.expand_ext
+
+/--
+info: 'ZkGuest.Node.Log2.log2_ceil' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.Log2.log2_ceil
+
+/--
+info: 'ZkGuest.Node.EqMle.eq_mle_3' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.EqMle.eq_mle_3
