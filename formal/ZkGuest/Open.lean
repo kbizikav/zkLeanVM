@@ -1,6 +1,8 @@
 module
 
 public import ZkGuest.Whir
+public import ZkGuest.Count
+public import ZkGuest.Final
 
 @[expose] public section
 
@@ -18,10 +20,11 @@ open ZkStatement ZkStatement.Verifier ZkLeanVM ZkLeanVM.Guest
 
 variable (permute : List F → List F) (m : Memory)
 
-/-- **An opening's parameters**: the count of rounds, and by round the count of variables
-folded, the count of queries and the bits of their proof of work, the count of points out of
-the domain and the bits of the folding's proof of work. -/
+/-- **An opening's parameters**: the count of variables and of rounds, and by round the count
+of variables folded, the count of queries and the bits of their proof of work, the count of
+points out of the domain and the bits of the folding's proof of work. -/
 structure Shape where
+  vars : ℕ
   rounds : ℕ
   folds : List ℕ
   queries : List ℕ
@@ -37,6 +40,10 @@ structure Shape.Ok (sh : Shape) : Prop where
   queryBits : sh.rounds < sh.queryBits.length ∧ ∀ x ∈ sh.queryBits, x < 31
   oods : sh.rounds < sh.oods.length ∧ ∀ x ∈ sh.oods, 1 ≤ x ∧ x < 5
   foldBits : sh.rounds < sh.foldBits.length ∧ ∀ x ∈ sh.foldBits, x < 31
+  vars : sh.vars ≤ 32 ∧ ∀ r ≤ sh.rounds, (sh.folds.take r).sum < sh.vars
+
+/-- The count of variables left before a round. -/
+def Shape.left (sh : Shape) (r : ℕ) : ℕ := sh.vars - (sh.folds.take r).sum
 
 namespace WhirRounds
 
@@ -227,8 +234,6 @@ theorem index
   refine ⟨sh.folds.getD r 0, ?_, Listed.at hf hr h2 co1x0 co1x1⟩
   rw [List.getD_eq_getElem _ 0 hr]
   exact lt_trans (ok.folds.2 _ (List.getElem_mem hr)) (by decide)
-
-theorem val_natToF {x : ℕ} (h : x < P) : (natToF x).val = x := Nat.mod_eq_of_lt h
 
 /-- A power of two below the tenth is a count the dot product takes. -/
 theorem pow_count {f : ℕ} (h : f < 10) :
@@ -632,5 +637,1462 @@ theorem spec
   exact ra
 
 end WhirRounds
+
+namespace Fill
+
+/-! ## The counts of variables folded, after the first
+
+A loop's frame has the round at 2, the list at 3 and the count of rounds and one at 5; the next
+turn's is at `K`. -/
+
+def Exit (m : Memory) (_ : F) (_ : F) (fp : F) : Prop := cell m (fp + 2) = cell m (fp + 5)
+
+/-- **A turn**: the list has `v` at the round. -/
+def Body (m : Memory) (v : F) (K : F) (fp : F) : Prop :=
+  Counts m K [3, 4, 5] (fun fp => cell m (cell m (fp + 3) + cell m (fp + 2)) = v) fp
+
+/-- **What the loop leaves**: the list has `v` from the frame's round on. -/
+def Spec (m : Memory) (v : F) (_ : F) (fp : F) : Prop :=
+  ∃ k, cell m (fp + 5) = cell m (fp + 2) + natToF k
+    ∧ ∀ j < k, cell m (cell m (fp + 3) + (cell m (fp + 2) + natToF j)) = v
+
+variable (v K : F) {fp : F}
+
+theorem exit_z
+    (c0x0 : cell m (fp + 2) = cell m (fp + 6) + cell m (fp + 5))
+    (c0x1 : cell m (fp + 8) = cell m (fp + 6) * cell m (fp + 7))
+    (c0x2 : 1 = cell m (fp + 9) + cell m (fp + 8))
+    (c0x3 : 0 = cell m (fp + 9) * cell m (fp + 6))
+    (cz : cell m (fp + 8) = 0) : Exit m v K fp :=
+  eq_of_test c0x0 c0x1 c0x2 c0x3 cz
+
+theorem body_o
+    (_ : cell m (fp + 2) = cell m (fp + 6) + cell m (fp + 5))
+    (_ : cell m (fp + 8) = cell m (fp + 6) * cell m (fp + 7))
+    (_ : 1 = cell m (fp + 9) + cell m (fp + 8))
+    (_ : 0 = cell m (fp + 9) * cell m (fp + 6))
+    (_ : cell m (fp + 8) = 1)
+    (e : cell m (fp + 10) = cell m (fp + 3) + cell m (fp + 2))
+    (w : cell m (cell m (fp + 10)) = v)
+    (_ : In m (cell m (fp + 10)))
+    (i1 : cell m (fp + 11) = cell m (fp + 2) + 1)
+    (n2 : cell m (cell m (fp + K) + 2) = cell m (fp + 11))
+    (_ : In m (cell m (fp + K) + 2))
+    (n3 : cell m (cell m (fp + K) + 3) = cell m (fp + 3))
+    (_ : In m (cell m (fp + K) + 3))
+    (n4 : cell m (cell m (fp + K) + 4) = cell m (fp + 4))
+    (_ : In m (cell m (fp + K) + 4))
+    (n5 : cell m (cell m (fp + K) + 5) = cell m (fp + 5))
+    (_ : In m (cell m (fp + K) + 5)) : Body m v K fp := by
+  rw [e] at w
+  refine ⟨w, n2.trans i1, fun c hc => ?_⟩
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at hc
+  rcases hc with rfl | rfl | rfl <;> assumption
+
+theorem spec (h : ∃ k, (∀ j < k, Body m v K ((fun fp => cell m (fp + K))^[j] fp))
+    ∧ Exit m v K ((fun fp => cell m (fp + K))^[k] fp)) : Spec m v K fp :=
+  counts_spec (n := 5) (R := fun i => cell m (cell m (fp + 3) + i) = v) (by decide)
+    (fun g hc t => by rw [← hc 3 (by decide)]; exact t) h
+
+end Fill
+
+namespace Finals
+
+/-! ## The final polynomial at the last queries
+
+A loop's frame has the query at 2, the final polynomial's coefficients at 3, the folds at 4,
+the queries' points at 5, the count of the polynomial's variables at 6 and the count of queries
+at 9; the next turn's is at `K`. -/
+
+/-- The count of variables is one the table has: the caller's to show. -/
+def Inv (m : Memory) (lo hi : ℕ) (_ : F) (fp : F) : Prop :=
+  ∃ k, lo ≤ k ∧ k < hi ∧ cell m (fp + 6) = natToF k
+
+def Exit (m : Memory) (_ _ : ℕ) (_ : F) (fp : F) : Prop := cell m (fp + 2) = cell m (fp + 9)
+
+/-- **A query**: its fold is the final polynomial's value at its point. -/
+def Query (m : Memory) (fp i : F) : Prop :=
+  ∃ nf r, cell m (fp + 6) = natToF nf
+    ∧ UniEval m nf (cell m (fp + 3)) (cell m (cell m (fp + 5) + i)) r
+    ∧ ef m (cell m (fp + 4) + 5 * i) = ef m r
+
+def Body (m : Memory) (_ _ : ℕ) (K : F) (fp : F) : Prop :=
+  Counts m K [3, 4, 5, 6, 7, 8, 9] (fun fp => Query m fp (cell m (fp + 2))) fp
+
+/-- **What the loop leaves**: the queries from the frame's on. -/
+def Spec (m : Memory) (_ _ : ℕ) (_ : F) (fp : F) : Prop :=
+  ∃ k, cell m (fp + 9) = cell m (fp + 2) + natToF k ∧ ∀ j < k, Query m fp (cell m (fp + 2) + natToF j)
+
+variable (lo hi : ℕ) (K : F) {fp : F}
+
+theorem exit_z
+    (_ : ef m 32 = 1)
+    (_ : Inv m lo hi K fp)
+    (c0x0 : cell m (fp + 2) = cell m (fp + 10) + cell m (fp + 9))
+    (c0x1 : cell m (fp + 12) = cell m (fp + 10) * cell m (fp + 11))
+    (c0x2 : 1 = cell m (fp + 13) + cell m (fp + 12))
+    (c0x3 : 0 = cell m (fp + 13) * cell m (fp + 10))
+    (cz : cell m (fp + 12) = 0) : Exit m lo hi K fp :=
+  eq_of_test c0x0 c0x1 c0x2 c0x3 cz
+
+/-- The count of the final polynomial's variables is one the table has. -/
+theorem index
+    (_ : ef m 32 = 1)
+    (inv : Inv m lo hi K fp)
+    (_ : cell m (fp + 2) = cell m (fp + 10) + cell m (fp + 9))
+    (_ : cell m (fp + 12) = cell m (fp + 10) * cell m (fp + 11))
+    (_ : 1 = cell m (fp + 13) + cell m (fp + 12))
+    (_ : 0 = cell m (fp + 13) * cell m (fp + 10))
+    (_ : cell m (fp + 12) = 1)
+    (_ : cell m (fp + 14) = cell m (fp + 5) + cell m (fp + 2))
+    (_ : cell m (cell m (fp + 14)) = cell m (fp + 15))
+    (_ : In m (cell m (fp + 14)))
+    (_ : cell m (fp + 18) = 5 * cell m (fp + 6)) :
+    ∃ k, lo ≤ k ∧ k < hi ∧ cell m (fp + 6) = natToF k := inv
+
+theorem body_o
+    (h32 : ef m 32 = 1)
+    (_ : Inv m lo hi K fp)
+    (_ : cell m (fp + 2) = cell m (fp + 10) + cell m (fp + 9))
+    (_ : cell m (fp + 12) = cell m (fp + 10) * cell m (fp + 11))
+    (_ : 1 = cell m (fp + 13) + cell m (fp + 12))
+    (_ : 0 = cell m (fp + 13) * cell m (fp + 10))
+    (_ : cell m (fp + 12) = 1)
+    (e14 : cell m (fp + 14) = cell m (fp + 5) + cell m (fp + 2))
+    (e15 : cell m (cell m (fp + 14)) = cell m (fp + 15))
+    (_ : In m (cell m (fp + 14)))
+    (_ : cell m (fp + 18) = 5 * cell m (fp + 6))
+    (i : ℕ)
+    (ilo : lo ≤ i)
+    (ihi : i < hi)
+    (ia : cell m (fp + 6) = natToF i)
+    (t : UniEval m i (cell m (fp + 3)) (cell m (fp + 15)) (cell m (fp + 16)))
+    (e21 : cell m (fp + 21) = 5 * cell m (fp + 2))
+    (e20 : cell m (fp + 20) = cell m (fp + 4) + cell m (fp + 21))
+    (cp : ef m (cell m (fp + 20)) = ef m (cell m (fp + 16)) * ef m 32)
+    (e22 : cell m (fp + 22) = cell m (fp + 2) + 1)
+    (n2 : cell m (cell m (fp + K) + 2) = cell m (fp + 22))
+    (_ : In m (cell m (fp + K) + 2))
+    (n3 : cell m (cell m (fp + K) + 3) = cell m (fp + 3))
+    (_ : In m (cell m (fp + K) + 3))
+    (n4 : cell m (cell m (fp + K) + 4) = cell m (fp + 4))
+    (_ : In m (cell m (fp + K) + 4))
+    (n5 : cell m (cell m (fp + K) + 5) = cell m (fp + 5))
+    (_ : In m (cell m (fp + K) + 5))
+    (n6 : cell m (cell m (fp + K) + 6) = cell m (fp + 6))
+    (_ : In m (cell m (fp + K) + 6))
+    (n7 : cell m (cell m (fp + K) + 7) = cell m (fp + 7))
+    (_ : In m (cell m (fp + K) + 7))
+    (n8 : cell m (cell m (fp + K) + 8) = cell m (fp + 8))
+    (_ : In m (cell m (fp + K) + 8))
+    (n9 : cell m (cell m (fp + K) + 9) = cell m (fp + 9))
+    (_ : In m (cell m (fp + K) + 9)) :
+    Body m lo hi K fp ∧ Inv m lo hi K (cell m (fp + K)) := by
+  rw [h32, mul_one, e20, e21] at cp
+  rw [← e15, e14] at t
+  refine ⟨⟨⟨i, _, ia, t, cp⟩, n2.trans e22, fun c hc => ?_⟩, i, ilo, ihi, n6.trans ia⟩
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at hc
+  rcases hc with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> assumption
+
+theorem spec (h : ∃ k, (∀ j < k, Body m lo hi K ((fun fp => cell m (fp + K))^[j] fp))
+    ∧ Exit m lo hi K ((fun fp => cell m (fp + K))^[k] fp)) : Spec m lo hi K fp :=
+  counts_spec (n := 9) (R := Query m fp) (by decide)
+    (fun g hc t => by
+      obtain ⟨nf, r, h6, hu, he⟩ := t
+      rw [hc 6 (by decide)] at h6
+      rw [hc 3 (by decide), hc 5 (by decide)] at hu
+      rw [hc 4 (by decide)] at he
+      exact ⟨nf, r, h6, hu, he⟩) h
+
+end Finals
+
+/-! ## The folds' challenges, one round's after another's
+
+`whir_open` lays the challenges of each round's sumcheck in one row, the point the opening is
+at: three loops of copies. -/
+
+namespace Copy
+
+/-! A loop's frame has the challenge at 2, the rounds' rows at 3, the round at 5, where the
+challenges go at 6 and their count at 7; the next turn's is at `K`. -/
+
+def Exit (m : Memory) (_ : F) (fp : F) : Prop := cell m (fp + 2) = cell m (fp + 7)
+
+/-- A challenge of the round's, where the frame says. -/
+def At (m : Memory) (fp i : F) : Prop :=
+  ef m (cell m (fp + 6) + 5 * i) = ef m (cell m (cell m (fp + 3) + cell m (fp + 5)) + 5 * i)
+
+def Body (m : Memory) (K : F) (fp : F) : Prop :=
+  Counts m K [3, 4, 5, 6, 7] (fun fp => At m fp (cell m (fp + 2))) fp
+
+def Spec (m : Memory) (_ : F) (fp : F) : Prop :=
+  ∃ k, cell m (fp + 7) = cell m (fp + 2) + natToF k ∧ ∀ j < k, At m fp (cell m (fp + 2) + natToF j)
+
+variable (K : F) {fp : F}
+
+theorem exit_z
+    (_ : ef m 32 = 1)
+    (c0x0 : cell m (fp + 2) = cell m (fp + 8) + cell m (fp + 7))
+    (c0x1 : cell m (fp + 10) = cell m (fp + 8) * cell m (fp + 9))
+    (c0x2 : 1 = cell m (fp + 11) + cell m (fp + 10))
+    (c0x3 : 0 = cell m (fp + 11) * cell m (fp + 8))
+    (cz : cell m (fp + 10) = 0) :
+    Exit m K fp := by
+  exact eq_of_test c0x0 c0x1 c0x2 c0x3 cz
+
+theorem body_o
+    (h32 : ef m 32 = 1)
+    (_ : cell m (fp + 2) = cell m (fp + 8) + cell m (fp + 7))
+    (_ : cell m (fp + 10) = cell m (fp + 8) * cell m (fp + 9))
+    (_ : 1 = cell m (fp + 11) + cell m (fp + 10))
+    (_ : 0 = cell m (fp + 11) * cell m (fp + 8))
+    (_ : cell m (fp + 10) = 1)
+    (co0x0 : cell m (fp + 13) = cell m (fp + 3) + cell m (fp + 5))
+    (co0x1 : cell m (cell m (fp + 13)) = cell m (fp + 14))
+    (_ : In m (cell m (fp + 13)))
+    (co0x2 : cell m (fp + 15) = 5 * cell m (fp + 2))
+    (co0x3 : cell m (fp + 12) = cell m (fp + 14) + cell m (fp + 15))
+    (co0x4 : cell m (fp + 16) = cell m (fp + 6) + cell m (fp + 15))
+    (co0x5 : ef m (cell m (fp + 16)) = ef m (cell m (fp + 12)) * ef m 32)
+    (co0x6 : cell m (fp + 17) = cell m (fp + 2) + 1)
+    (co0x9 : cell m (cell m (fp + K) + 2) = cell m (fp + 17))
+    (_ : In m (cell m (fp + K) + 2))
+    (co0x10 : cell m (cell m (fp + K) + 3) = cell m (fp + 3))
+    (_ : In m (cell m (fp + K) + 3))
+    (co0x11 : cell m (cell m (fp + K) + 4) = cell m (fp + 4))
+    (_ : In m (cell m (fp + K) + 4))
+    (co1x0 : cell m (cell m (fp + K) + 5) = cell m (fp + 5))
+    (_ : In m (cell m (fp + K) + 5))
+    (co1x1 : cell m (cell m (fp + K) + 6) = cell m (fp + 6))
+    (_ : In m (cell m (fp + K) + 6))
+    (co1x2 : cell m (cell m (fp + K) + 7) = cell m (fp + 7))
+    (_ : In m (cell m (fp + K) + 7)) :
+    Body m K fp := by
+  rw [h32, mul_one, co0x4, co0x3, co0x2, ← co0x1, co0x0] at co0x5
+  refine ⟨co0x5, co0x9.trans co0x6, fun c hc => ?_⟩
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at hc
+  rcases hc with rfl | rfl | rfl | rfl | rfl <;> assumption
+
+theorem spec (h : ∃ k, (∀ j < k, Body m K ((fun fp => cell m (fp + K))^[j] fp))
+    ∧ Exit m K ((fun fp => cell m (fp + K))^[k] fp)) : Spec m K fp :=
+  counts_spec (n := 7) (R := At m fp) (by decide)
+    (fun g hc t => by
+      unfold At at t ⊢
+      rwa [hc 6 (by decide), hc 3 (by decide), hc 5 (by decide)] at t) h
+
+end Copy
+
+namespace Concat
+
+/-! A loop's frame has the round at 2, the rounds' rows at 3, the counts of variables folded at
+4, where each round's challenges go at 6 and the count of rounds and one at 7; the next turn's is
+at `K`. -/
+
+def Exit (m : Memory) (_ : F) (fp : F) : Prop := cell m (fp + 2) = cell m (fp + 7)
+
+/-- **A round's challenges**: as many as it folds variables, copied to where the round's go;
+the next round's go after them. -/
+def Part (m : Memory) (rows folds starts i : F) : Prop :=
+  (∃ k, cell m (folds + i) = natToF k ∧ ∀ j < k,
+      ef m (cell m (starts + i) + 5 * natToF j) = ef m (cell m (rows + i) + 5 * natToF j))
+    ∧ cell m (starts + i + 1) = cell m (starts + i) + 5 * cell m (folds + i)
+
+def Body (m : Memory) (K : F) (fp : F) : Prop :=
+  Counts m K [3, 4, 5, 6, 7] (fun fp => Part m (cell m (fp + 3)) (cell m (fp + 4)) (cell m (fp + 6)) (cell m (fp + 2))) fp
+
+def Spec (m : Memory) (_ : F) (fp : F) : Prop :=
+  ∃ k, cell m (fp + 7) = cell m (fp + 2) + natToF k
+    ∧ ∀ j < k, Part m (cell m (fp + 3)) (cell m (fp + 4)) (cell m (fp + 6)) (cell m (fp + 2) + natToF j)
+
+variable (K : F) {fp : F}
+
+theorem exit_z
+    (_ : ef m 32 = 1)
+    (c0x0 : cell m (fp + 2) = cell m (fp + 8) + cell m (fp + 7))
+    (c0x1 : cell m (fp + 10) = cell m (fp + 8) * cell m (fp + 9))
+    (c0x2 : 1 = cell m (fp + 11) + cell m (fp + 10))
+    (c0x3 : 0 = cell m (fp + 11) * cell m (fp + 8))
+    (cz : cell m (fp + 10) = 0) :
+    Exit m K fp := by
+  exact eq_of_test c0x0 c0x1 c0x2 c0x3 cz
+
+theorem body_o {K' : F}
+    (_ : ef m 32 = 1)
+    (_ : cell m (fp + 2) = cell m (fp + 8) + cell m (fp + 7))
+    (_ : cell m (fp + 10) = cell m (fp + 8) * cell m (fp + 9))
+    (_ : 1 = cell m (fp + 11) + cell m (fp + 10))
+    (_ : 0 = cell m (fp + 11) * cell m (fp + 8))
+    (_ : cell m (fp + 10) = 1)
+    (co0x0 : cell m (fp + 12) = cell m (fp + 6) + cell m (fp + 2))
+    (co0x1 : cell m (cell m (fp + 12)) = cell m (fp + 13))
+    (_ : In m (cell m (fp + 12)))
+    (co0x2 : cell m (fp + 14) = cell m (fp + 4) + cell m (fp + 2))
+    (co0x3 : cell m (cell m (fp + 14)) = cell m (fp + 15))
+    (_ : In m (cell m (fp + 14)))
+    (co0x6 : cell m (cell m (fp + 16) + 2) = 0)
+    (_ : In m (cell m (fp + 16) + 2))
+    (co0x7 : cell m (cell m (fp + 16) + 3) = cell m (fp + 3))
+    (_ : In m (cell m (fp + 16) + 3))
+    (_ : cell m (cell m (fp + 16) + 4) = cell m (fp + 4))
+    (_ : In m (cell m (fp + 16) + 4))
+    (co0x9 : cell m (cell m (fp + 16) + 5) = cell m (fp + 2))
+    (_ : In m (cell m (fp + 16) + 5))
+    (co0x10 : cell m (cell m (fp + 16) + 6) = cell m (fp + 13))
+    (_ : In m (cell m (fp + 16) + 6))
+    (co0x11 : cell m (cell m (fp + 16) + 7) = cell m (fp + 15))
+    (_ : In m (cell m (fp + 16) + 7))
+    (co1k : Copy.Spec m K' (cell m (fp + 16)))
+    (co2x0 : cell m (fp + 17) = 5 * cell m (fp + 15))
+    (co2x1 : cell m (fp + 18) = cell m (fp + 13) + cell m (fp + 17))
+    (co2x2 : cell m (cell m (fp + 12) + 1) = cell m (fp + 18))
+    (_ : In m (cell m (fp + 12) + 1))
+    (co2x3 : cell m (fp + 19) = cell m (fp + 2) + 1)
+    (co2x6 : cell m (cell m (fp + K) + 2) = cell m (fp + 19))
+    (_ : In m (cell m (fp + K) + 2))
+    (co2x7 : cell m (cell m (fp + K) + 3) = cell m (fp + 3))
+    (_ : In m (cell m (fp + K) + 3))
+    (co2x8 : cell m (cell m (fp + K) + 4) = cell m (fp + 4))
+    (_ : In m (cell m (fp + K) + 4))
+    (co2x9 : cell m (cell m (fp + K) + 5) = cell m (fp + 5))
+    (_ : In m (cell m (fp + K) + 5))
+    (co2x10 : cell m (cell m (fp + K) + 6) = cell m (fp + 6))
+    (_ : In m (cell m (fp + K) + 6))
+    (co2x11 : cell m (cell m (fp + K) + 7) = cell m (fp + 7))
+    (_ : In m (cell m (fp + K) + 7)) :
+    Body m K fp := by
+  have e13 : cell m (fp + 13) = cell m (cell m (fp + 6) + cell m (fp + 2)) := by rw [← co0x1, co0x0]
+  have e15 : cell m (fp + 15) = cell m (cell m (fp + 4) + cell m (fp + 2)) := by rw [← co0x3, co0x2]
+  have nx := co2x2
+  rw [co2x1, co2x0, e13, e15, co0x0] at nx
+  obtain ⟨k, hk, hc⟩ := co1k
+  simp only [Copy.At, co0x6, co0x7, co0x9, co0x10, co0x11, zero_add, e13, e15] at hk hc
+  refine ⟨⟨⟨k, hk, hc⟩, nx⟩, co2x6.trans co2x3, fun c hc => ?_⟩
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at hc
+  rcases hc with rfl | rfl | rfl | rfl | rfl <;> assumption
+
+theorem spec (h : ∃ k, (∀ j < k, Body m K ((fun fp => cell m (fp + K))^[j] fp))
+    ∧ Exit m K ((fun fp => cell m (fp + K))^[k] fp)) : Spec m K fp :=
+  counts_spec (n := 7) (R := Part m (cell m (fp + 3)) (cell m (fp + 4)) (cell m (fp + 6))) (by decide)
+    (fun g hc t => by rwa [hc 3 (by decide), hc 4 (by decide), hc 6 (by decide)] at t) h
+
+end Concat
+
+namespace Last
+
+/-! A loop's frame has the challenge at 2, the rounds' rows at 3, the count of the final
+polynomial's variables at 4, the count of rounds at 5 and where the challenges go at 6; the next
+turn's is at `K`. -/
+
+def Exit (m : Memory) (_ : F) (fp : F) : Prop := cell m (fp + 2) = cell m (fp + 4)
+
+/-- A challenge of the last sumcheck's, where the frame says. -/
+def At (m : Memory) (fp i : F) : Prop :=
+  ef m (cell m (fp + 6) + 5 * i) = ef m (cell m (cell m (fp + 3) + cell m (fp + 5) + 1) + 5 * i)
+
+def Body (m : Memory) (K : F) (fp : F) : Prop :=
+  Counts m K [3, 4, 5, 6] (fun fp => At m fp (cell m (fp + 2))) fp
+
+def Spec (m : Memory) (_ : F) (fp : F) : Prop :=
+  ∃ k, cell m (fp + 4) = cell m (fp + 2) + natToF k ∧ ∀ j < k, At m fp (cell m (fp + 2) + natToF j)
+
+variable (K : F) {fp : F}
+
+theorem exit_z
+    (_ : ef m 32 = 1)
+    (c0x0 : cell m (fp + 2) = cell m (fp + 7) + cell m (fp + 4))
+    (c0x1 : cell m (fp + 9) = cell m (fp + 7) * cell m (fp + 8))
+    (c0x2 : 1 = cell m (fp + 10) + cell m (fp + 9))
+    (c0x3 : 0 = cell m (fp + 10) * cell m (fp + 7))
+    (cz : cell m (fp + 9) = 0) :
+    Exit m K fp := by
+  exact eq_of_test c0x0 c0x1 c0x2 c0x3 cz
+
+theorem body_o
+    (h32 : ef m 32 = 1)
+    (_ : cell m (fp + 2) = cell m (fp + 7) + cell m (fp + 4))
+    (_ : cell m (fp + 9) = cell m (fp + 7) * cell m (fp + 8))
+    (_ : 1 = cell m (fp + 10) + cell m (fp + 9))
+    (_ : 0 = cell m (fp + 10) * cell m (fp + 7))
+    (_ : cell m (fp + 9) = 1)
+    (co0x0 : cell m (fp + 12) = cell m (fp + 3) + cell m (fp + 5))
+    (co0x1 : cell m (cell m (fp + 12) + 1) = cell m (fp + 13))
+    (_ : In m (cell m (fp + 12) + 1))
+    (co0x2 : cell m (fp + 14) = 5 * cell m (fp + 2))
+    (co0x3 : cell m (fp + 11) = cell m (fp + 13) + cell m (fp + 14))
+    (co0x4 : cell m (fp + 15) = cell m (fp + 6) + cell m (fp + 14))
+    (co0x5 : ef m (cell m (fp + 15)) = ef m (cell m (fp + 11)) * ef m 32)
+    (co0x6 : cell m (fp + 16) = cell m (fp + 2) + 1)
+    (co0x9 : cell m (cell m (fp + K) + 2) = cell m (fp + 16))
+    (_ : In m (cell m (fp + K) + 2))
+    (co0x10 : cell m (cell m (fp + K) + 3) = cell m (fp + 3))
+    (_ : In m (cell m (fp + K) + 3))
+    (co0x11 : cell m (cell m (fp + K) + 4) = cell m (fp + 4))
+    (_ : In m (cell m (fp + K) + 4))
+    (co1x0 : cell m (cell m (fp + K) + 5) = cell m (fp + 5))
+    (_ : In m (cell m (fp + K) + 5))
+    (co1x1 : cell m (cell m (fp + K) + 6) = cell m (fp + 6))
+    (_ : In m (cell m (fp + K) + 6)) :
+    Body m K fp := by
+  rw [h32, mul_one, co0x4, co0x3, co0x2, ← co0x1, co0x0] at co0x5
+  refine ⟨co0x5, co0x9.trans co0x6, fun c hc => ?_⟩
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at hc
+  rcases hc with rfl | rfl | rfl | rfl <;> assumption
+
+theorem spec (h : ∃ k, (∀ j < k, Body m K ((fun fp => cell m (fp + K))^[j] fp))
+    ∧ Exit m K ((fun fp => cell m (fp + K))^[k] fp)) : Spec m K fp :=
+  counts_spec (n := 4) (R := At m fp) (by decide)
+    (fun g hc t => by
+      unfold At at t ⊢
+      rwa [hc 6 (by decide), hc 3 (by decide), hc 5 (by decide)] at t) h
+
+end Last
+
+/-- **A point's weight**: at `res`, `eq` of the `nv` coordinates at `point` and the squares, one
+after another, of the extension element at `alpha`. -/
+def Weight (m : Memory) (nv alpha point res : F) : Prop :=
+  ∃ n sq, nv = natToF n ∧ n < 33 ∧ SquaresE m n alpha sq ∧ ef m res = eqProd m false sq point n
+
+namespace Oods
+
+/-! ## The weights of the commitment's points out of the domain
+
+A loop's frame has the point's index at 2, where the weights go at 3, the opening's point at 4,
+the count of variables at 5, the points at 7 and their count at 8; the next turn's is at `K`. -/
+
+/-- The count of variables is one the tables have: the caller's to show. -/
+def Inv (m : Memory) (_ : F) (fp : F) : Prop := ∃ k, 1 ≤ k ∧ k < 33 ∧ cell m (fp + 5) = natToF k
+
+def Exit (m : Memory) (_ : F) (fp : F) : Prop := cell m (fp + 2) = cell m (fp + 8)
+
+def Body (m : Memory) (K : F) (fp : F) : Prop :=
+  Counts m K [3, 4, 5, 6, 7, 8] (fun fp => Weight m (cell m (fp + 5))
+    (cell m (fp + 7) + 5 * cell m (fp + 2)) (cell m (fp + 4)) (cell m (fp + 3) + 5 * cell m (fp + 2))) fp
+
+def Spec (m : Memory) (_ : F) (fp : F) : Prop :=
+  ∃ k, cell m (fp + 8) = cell m (fp + 2) + natToF k ∧ ∀ j < k, Weight m (cell m (fp + 5))
+    (cell m (fp + 7) + 5 * (cell m (fp + 2) + natToF j)) (cell m (fp + 4)) (cell m (fp + 3) + 5 * (cell m (fp + 2) + natToF j))
+
+variable (K : F) {fp : F}
+
+theorem exit_z
+    (_ : ef m 32 = 1)
+    (_ : Inv m K fp)
+    (c0x0 : cell m (fp + 2) = cell m (fp + 9) + cell m (fp + 8))
+    (c0x1 : cell m (fp + 11) = cell m (fp + 9) * cell m (fp + 10))
+    (c0x2 : 1 = cell m (fp + 12) + cell m (fp + 11))
+    (c0x3 : 0 = cell m (fp + 12) * cell m (fp + 9))
+    (cz : cell m (fp + 11) = 0) :
+    Exit m K fp := by
+  exact eq_of_test c0x0 c0x1 c0x2 c0x3 cz
+
+/-- The count of variables is one `expand_from_univariate_ext` has a function for. -/
+theorem asks
+    (_ : ef m 32 = 1)
+    (inv : Inv m K fp)
+    (_ : cell m (fp + 2) = cell m (fp + 9) + cell m (fp + 8))
+    (_ : cell m (fp + 11) = cell m (fp + 9) * cell m (fp + 10))
+    (_ : 1 = cell m (fp + 12) + cell m (fp + 11))
+    (_ : 0 = cell m (fp + 12) * cell m (fp + 9))
+    (_ : cell m (fp + 11) = 1)
+    (_ : cell m (fp + 13) = 5 * cell m (fp + 2))
+    (_ : cell m (fp + 14) = cell m (fp + 7) + cell m (fp + 13))
+    (_ : cell m (cell m (fp + 15) + 2) = cell m (fp + 14))
+    (_ : In m (cell m (fp + 15) + 2))
+    (co0x5 : cell m (cell m (fp + 15) + 3) = cell m (fp + 5))
+    (_ : In m (cell m (fp + 15) + 3)) :
+    1 ≤ (cell m (fp + 5)).val ∧ (cell m (fp + 5)).val < 33
+      ∧ cell m (cell m (fp + 15) + 3) = natToF (cell m (fp + 5)).val := by
+  obtain ⟨k, hlo, hhi, hk⟩ := inv
+  rw [co0x5, hk, val_natToF (by unfold P; omega)]
+  exact ⟨hlo, hhi, rfl⟩
+
+/-- The count of variables is one the table of `eq` has. -/
+theorem index
+    (_ : ef m 32 = 1)
+    (inv : Inv m K fp)
+    (_ : cell m (fp + 2) = cell m (fp + 9) + cell m (fp + 8))
+    (_ : cell m (fp + 11) = cell m (fp + 9) * cell m (fp + 10))
+    (_ : 1 = cell m (fp + 12) + cell m (fp + 11))
+    (_ : 0 = cell m (fp + 12) * cell m (fp + 9))
+    (_ : cell m (fp + 11) = 1)
+    (_ : cell m (fp + 13) = 5 * cell m (fp + 2))
+    (_ : cell m (fp + 14) = cell m (fp + 7) + cell m (fp + 13))
+    (_ : cell m (cell m (fp + 15) + 2) = cell m (fp + 14))
+    (_ : In m (cell m (fp + 15) + 2))
+    (_ : cell m (cell m (fp + 15) + 3) = cell m (fp + 5))
+    (_ : In m (cell m (fp + 15) + 3))
+    (_ : 1 ≤ (cell m (fp + 5)).val ∧ (cell m (fp + 5)).val < 33 ∧ cell m (cell m (fp + 15) + 3) = natToF (cell m (fp + 5)).val)
+    (_ : SquaresE m ((cell m (fp + 5)).val) (cell m (cell m (fp + 15) + 2)) (cell m (cell m (fp + 15) + 4)))
+    (_ : cell m (cell m (fp + 15) + 4) = cell m (fp + 16))
+    (_ : In m (cell m (fp + 15) + 4))
+    (_ : cell m (fp + 17) = cell m (fp + 3) + cell m (fp + 13))
+    (_ : cell m (fp + 18) = 2 * cell m (fp + 5)) :
+    ∃ k, 1 ≤ k ∧ k < 33 ∧ cell m (fp + 5) = natToF k := by
+  exact inv
+
+theorem body_o
+    (_ : ef m 32 = 1)
+    (_ : Inv m K fp)
+    (_ : cell m (fp + 2) = cell m (fp + 9) + cell m (fp + 8))
+    (_ : cell m (fp + 11) = cell m (fp + 9) * cell m (fp + 10))
+    (_ : 1 = cell m (fp + 12) + cell m (fp + 11))
+    (_ : 0 = cell m (fp + 12) * cell m (fp + 9))
+    (_ : cell m (fp + 11) = 1)
+    (co0x0 : cell m (fp + 13) = 5 * cell m (fp + 2))
+    (co0x1 : cell m (fp + 14) = cell m (fp + 7) + cell m (fp + 13))
+    (co0x4 : cell m (cell m (fp + 15) + 2) = cell m (fp + 14))
+    (_ : In m (cell m (fp + 15) + 2))
+    (_ : cell m (cell m (fp + 15) + 3) = cell m (fp + 5))
+    (_ : In m (cell m (fp + 15) + 3))
+    (_ : 1 ≤ (cell m (fp + 5)).val ∧ (cell m (fp + 5)).val < 33 ∧ cell m (cell m (fp + 15) + 3) = natToF (cell m (fp + 5)).val)
+    (co0k : SquaresE m ((cell m (fp + 5)).val) (cell m (cell m (fp + 15) + 2)) (cell m (cell m (fp + 15) + 4)))
+    (co1x0 : cell m (cell m (fp + 15) + 4) = cell m (fp + 16))
+    (_ : In m (cell m (fp + 15) + 4))
+    (co1x1 : cell m (fp + 17) = cell m (fp + 3) + cell m (fp + 13))
+    (_ : cell m (fp + 18) = 2 * cell m (fp + 5))
+    (co1i : ℕ)
+    (co1lo : 1 ≤ co1i)
+    (co1lt : co1i < 33)
+    (co1a : cell m (fp + 5) = natToF co1i)
+    (co1t : ef m (cell m (fp + 17)) = eqProd m false (cell m (fp + 16)) (cell m (fp + 4)) co1i)
+    (co2x0 : cell m (fp + 20) = cell m (fp + 2) + 1)
+    (co2x3 : cell m (cell m (fp + K) + 2) = cell m (fp + 20))
+    (_ : In m (cell m (fp + K) + 2))
+    (co2x4 : cell m (cell m (fp + K) + 3) = cell m (fp + 3))
+    (_ : In m (cell m (fp + K) + 3))
+    (co2x5 : cell m (cell m (fp + K) + 4) = cell m (fp + 4))
+    (_ : In m (cell m (fp + K) + 4))
+    (co2x6 : cell m (cell m (fp + K) + 5) = cell m (fp + 5))
+    (_ : In m (cell m (fp + K) + 5))
+    (co2x7 : cell m (cell m (fp + K) + 6) = cell m (fp + 6))
+    (_ : In m (cell m (fp + K) + 6))
+    (co2x8 : cell m (cell m (fp + K) + 7) = cell m (fp + 7))
+    (_ : In m (cell m (fp + K) + 7))
+    (co2x9 : cell m (cell m (fp + K) + 8) = cell m (fp + 8))
+    (_ : In m (cell m (fp + K) + 8)) :
+    Body m K fp ∧ Inv m K (cell m (fp + K)) := by
+  rw [co0x4, co0x1, co0x0, co1x0, co1a, val_natToF (by unfold P; omega)] at co0k
+  rw [co1x1, co0x0] at co1t
+  refine ⟨⟨⟨co1i, _, co1a, co1lt, co0k, co1t⟩, co2x3.trans co2x0, fun c hc => ?_⟩,
+    co1i, co1lo, co1lt, co2x6.trans co1a⟩
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at hc
+  rcases hc with rfl | rfl | rfl | rfl | rfl | rfl <;> assumption
+
+theorem spec (h : ∃ k, (∀ j < k, Body m K ((fun fp => cell m (fp + K))^[j] fp))
+    ∧ Exit m K ((fun fp => cell m (fp + K))^[k] fp)) : Spec m K fp :=
+  counts_spec (n := 8) (R := fun i => Weight m (cell m (fp + 5))
+      (cell m (fp + 7) + 5 * i) (cell m (fp + 4)) (cell m (fp + 3) + 5 * i)) (by decide)
+    (fun g hc t => by
+      rwa [hc 5 (by decide), hc 7 (by decide), hc 4 (by decide), hc 3 (by decide)] at t) h
+
+end Oods
+
+namespace RoundOods
+
+/-! ## The weights of a round's points out of the domain
+
+A loop's frame has the point's index at 2, the rounds' points at 3, the round at 4, the point
+the weights are at at 5, where the weights go at 6, the count of variables at 7 and the count of
+points at 9; the next turn's is at `K`. -/
+
+/-- The count of variables is one the tables have: the caller's to show. -/
+def Inv (m : Memory) (_ : F) (fp : F) : Prop := ∃ k, 1 ≤ k ∧ k < 33 ∧ cell m (fp + 7) = natToF k
+
+def Exit (m : Memory) (_ : F) (fp : F) : Prop := cell m (fp + 2) = cell m (fp + 9)
+
+/-- The weight of a point of the round's, where the frame says. -/
+def At (m : Memory) (fp i : F) : Prop :=
+  Weight m (cell m (fp + 7)) (cell m (cell m (fp + 3) + cell m (fp + 4)) + 5 * i) (cell m (fp + 5)) (cell m (fp + 6) + 5 * i)
+
+def Body (m : Memory) (K : F) (fp : F) : Prop :=
+  Counts m K [3, 4, 5, 6, 7, 8, 9] (fun fp => At m fp (cell m (fp + 2))) fp
+
+def Spec (m : Memory) (_ : F) (fp : F) : Prop :=
+  ∃ k, cell m (fp + 9) = cell m (fp + 2) + natToF k ∧ ∀ j < k, At m fp (cell m (fp + 2) + natToF j)
+
+variable (K : F) {fp : F}
+
+theorem exit_z
+    (_ : ef m 32 = 1)
+    (_ : Inv m K fp)
+    (c0x0 : cell m (fp + 2) = cell m (fp + 10) + cell m (fp + 9))
+    (c0x1 : cell m (fp + 12) = cell m (fp + 10) * cell m (fp + 11))
+    (c0x2 : 1 = cell m (fp + 13) + cell m (fp + 12))
+    (c0x3 : 0 = cell m (fp + 13) * cell m (fp + 10))
+    (cz : cell m (fp + 12) = 0) :
+    Exit m K fp := by
+  exact eq_of_test c0x0 c0x1 c0x2 c0x3 cz
+
+/-- The count of variables is one `expand_from_univariate_ext` has a function for. -/
+theorem asks
+    (_ : ef m 32 = 1)
+    (inv : Inv m K fp)
+    (_ : cell m (fp + 2) = cell m (fp + 10) + cell m (fp + 9))
+    (_ : cell m (fp + 12) = cell m (fp + 10) * cell m (fp + 11))
+    (_ : 1 = cell m (fp + 13) + cell m (fp + 12))
+    (_ : 0 = cell m (fp + 13) * cell m (fp + 10))
+    (_ : cell m (fp + 12) = 1)
+    (_ : cell m (fp + 14) = cell m (fp + 3) + cell m (fp + 4))
+    (_ : cell m (cell m (fp + 14)) = cell m (fp + 15))
+    (_ : In m (cell m (fp + 14)))
+    (_ : cell m (fp + 16) = 5 * cell m (fp + 2))
+    (_ : cell m (fp + 17) = cell m (fp + 15) + cell m (fp + 16))
+    (_ : cell m (cell m (fp + 18) + 2) = cell m (fp + 17))
+    (_ : In m (cell m (fp + 18) + 2))
+    (co0x7 : cell m (cell m (fp + 18) + 3) = cell m (fp + 7))
+    (_ : In m (cell m (fp + 18) + 3)) :
+    1 ≤ (cell m (fp + 7)).val ∧ (cell m (fp + 7)).val < 33
+      ∧ cell m (cell m (fp + 18) + 3) = natToF (cell m (fp + 7)).val := by
+  obtain ⟨k, hlo, hhi, hk⟩ := inv
+  rw [co0x7, hk, val_natToF (by unfold P; omega)]
+  exact ⟨hlo, hhi, rfl⟩
+
+/-- The count of variables is one the table of `eq` has. -/
+theorem index
+    (_ : ef m 32 = 1)
+    (inv : Inv m K fp)
+    (_ : cell m (fp + 2) = cell m (fp + 10) + cell m (fp + 9))
+    (_ : cell m (fp + 12) = cell m (fp + 10) * cell m (fp + 11))
+    (_ : 1 = cell m (fp + 13) + cell m (fp + 12))
+    (_ : 0 = cell m (fp + 13) * cell m (fp + 10))
+    (_ : cell m (fp + 12) = 1)
+    (_ : cell m (fp + 14) = cell m (fp + 3) + cell m (fp + 4))
+    (_ : cell m (cell m (fp + 14)) = cell m (fp + 15))
+    (_ : In m (cell m (fp + 14)))
+    (_ : cell m (fp + 16) = 5 * cell m (fp + 2))
+    (_ : cell m (fp + 17) = cell m (fp + 15) + cell m (fp + 16))
+    (_ : cell m (cell m (fp + 18) + 2) = cell m (fp + 17))
+    (_ : In m (cell m (fp + 18) + 2))
+    (_ : cell m (cell m (fp + 18) + 3) = cell m (fp + 7))
+    (_ : In m (cell m (fp + 18) + 3))
+    (_ : 1 ≤ (cell m (fp + 7)).val ∧ (cell m (fp + 7)).val < 33 ∧ cell m (cell m (fp + 18) + 3) = natToF (cell m (fp + 7)).val)
+    (_ : SquaresE m ((cell m (fp + 7)).val) (cell m (cell m (fp + 18) + 2)) (cell m (cell m (fp + 18) + 4)))
+    (_ : cell m (cell m (fp + 18) + 4) = cell m (fp + 19))
+    (_ : In m (cell m (fp + 18) + 4))
+    (_ : cell m (fp + 20) = cell m (fp + 6) + cell m (fp + 16))
+    (_ : cell m (fp + 21) = 2 * cell m (fp + 7)) :
+    ∃ k, 1 ≤ k ∧ k < 33 ∧ cell m (fp + 7) = natToF k := by
+  exact inv
+
+theorem body_o
+    (_ : ef m 32 = 1)
+    (_ : Inv m K fp)
+    (_ : cell m (fp + 2) = cell m (fp + 10) + cell m (fp + 9))
+    (_ : cell m (fp + 12) = cell m (fp + 10) * cell m (fp + 11))
+    (_ : 1 = cell m (fp + 13) + cell m (fp + 12))
+    (_ : 0 = cell m (fp + 13) * cell m (fp + 10))
+    (_ : cell m (fp + 12) = 1)
+    (co0x0 : cell m (fp + 14) = cell m (fp + 3) + cell m (fp + 4))
+    (co0x1 : cell m (cell m (fp + 14)) = cell m (fp + 15))
+    (_ : In m (cell m (fp + 14)))
+    (co0x2 : cell m (fp + 16) = 5 * cell m (fp + 2))
+    (co0x3 : cell m (fp + 17) = cell m (fp + 15) + cell m (fp + 16))
+    (co0x6 : cell m (cell m (fp + 18) + 2) = cell m (fp + 17))
+    (_ : In m (cell m (fp + 18) + 2))
+    (_ : cell m (cell m (fp + 18) + 3) = cell m (fp + 7))
+    (_ : In m (cell m (fp + 18) + 3))
+    (_ : 1 ≤ (cell m (fp + 7)).val ∧ (cell m (fp + 7)).val < 33 ∧ cell m (cell m (fp + 18) + 3) = natToF (cell m (fp + 7)).val)
+    (co0k : SquaresE m ((cell m (fp + 7)).val) (cell m (cell m (fp + 18) + 2)) (cell m (cell m (fp + 18) + 4)))
+    (co1x0 : cell m (cell m (fp + 18) + 4) = cell m (fp + 19))
+    (_ : In m (cell m (fp + 18) + 4))
+    (co1x1 : cell m (fp + 20) = cell m (fp + 6) + cell m (fp + 16))
+    (_ : cell m (fp + 21) = 2 * cell m (fp + 7))
+    (co1i : ℕ)
+    (co1lo : 1 ≤ co1i)
+    (co1lt : co1i < 33)
+    (co1a : cell m (fp + 7) = natToF co1i)
+    (co1t : ef m (cell m (fp + 20)) = eqProd m false (cell m (fp + 19)) (cell m (fp + 5)) co1i)
+    (co2x0 : cell m (fp + 23) = cell m (fp + 2) + 1)
+    (co2x3 : cell m (cell m (fp + K) + 2) = cell m (fp + 23))
+    (_ : In m (cell m (fp + K) + 2))
+    (co2x4 : cell m (cell m (fp + K) + 3) = cell m (fp + 3))
+    (_ : In m (cell m (fp + K) + 3))
+    (co2x5 : cell m (cell m (fp + K) + 4) = cell m (fp + 4))
+    (_ : In m (cell m (fp + K) + 4))
+    (co2x6 : cell m (cell m (fp + K) + 5) = cell m (fp + 5))
+    (_ : In m (cell m (fp + K) + 5))
+    (co2x7 : cell m (cell m (fp + K) + 6) = cell m (fp + 6))
+    (_ : In m (cell m (fp + K) + 6))
+    (co2x8 : cell m (cell m (fp + K) + 7) = cell m (fp + 7))
+    (_ : In m (cell m (fp + K) + 7))
+    (co2x9 : cell m (cell m (fp + K) + 8) = cell m (fp + 8))
+    (_ : In m (cell m (fp + K) + 8))
+    (co2x10 : cell m (cell m (fp + K) + 9) = cell m (fp + 9))
+    (_ : In m (cell m (fp + K) + 9)) :
+    Body m K fp ∧ Inv m K (cell m (fp + K)) := by
+  rw [co0x6, co0x3, co0x2, ← co0x1, co0x0, co1x0, co1a, val_natToF (by unfold P; omega)] at co0k
+  rw [co1x1, co0x2] at co1t
+  refine ⟨⟨⟨co1i, _, co1a, co1lt, co0k, co1t⟩, co2x3.trans co2x0, fun c hc => ?_⟩,
+    co1i, co1lo, co1lt, co2x8.trans co1a⟩
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at hc
+  rcases hc with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> assumption
+
+theorem spec (h : ∃ k, (∀ j < k, Body m K ((fun fp => cell m (fp + K))^[j] fp))
+    ∧ Exit m K ((fun fp => cell m (fp + K))^[k] fp)) : Spec m K fp :=
+  counts_spec (n := 9) (R := At m fp) (by decide)
+    (fun g hc t => by
+      unfold At at t ⊢
+      rwa [hc 7 (by decide), hc 3 (by decide), hc 4 (by decide), hc 5 (by decide),
+        hc 6 (by decide)] at t) h
+
+end RoundOods
+
+/-- **A query's weight**: at `res`, `eq` of the `nv` coordinates at `point` and the squares, one
+after another, of the base element `alpha`. -/
+def WeightB (m : Memory) (nv alpha point res : F) : Prop :=
+  ∃ n sq, nv = natToF n ∧ n < 33 ∧ Squares m n alpha sq ∧ ef m res = eqProd m true sq point n
+
+namespace RoundQueries
+
+/-! ## The weights of a round's queries
+
+A loop's frame has the query at 2, the point the weights are at at 4, the count of variables at
+5, where the weights go at 7, the queries' points at 8 and their count at 9; the next turn's is
+at `K`. -/
+
+/-- The count of variables is one the tables have: the caller's to show. -/
+def Inv (m : Memory) (_ : F) (fp : F) : Prop := ∃ k, 1 ≤ k ∧ k < 33 ∧ cell m (fp + 5) = natToF k
+
+def Exit (m : Memory) (_ : F) (fp : F) : Prop := cell m (fp + 2) = cell m (fp + 9)
+
+/-- The weight of a query of the round's, where the frame says. -/
+def At (m : Memory) (fp i : F) : Prop :=
+  WeightB m (cell m (fp + 5)) (cell m (cell m (fp + 8) + i)) (cell m (fp + 4)) (cell m (fp + 7) + 5 * i)
+
+def Body (m : Memory) (K : F) (fp : F) : Prop :=
+  Counts m K [3, 4, 5, 6, 7, 8, 9] (fun fp => At m fp (cell m (fp + 2))) fp
+
+def Spec (m : Memory) (_ : F) (fp : F) : Prop :=
+  ∃ k, cell m (fp + 9) = cell m (fp + 2) + natToF k ∧ ∀ j < k, At m fp (cell m (fp + 2) + natToF j)
+
+variable (K : F) {fp : F}
+
+theorem exit_z
+    (_ : ef m 32 = 1)
+    (_ : Inv m K fp)
+    (c0x0 : cell m (fp + 2) = cell m (fp + 10) + cell m (fp + 9))
+    (c0x1 : cell m (fp + 12) = cell m (fp + 10) * cell m (fp + 11))
+    (c0x2 : 1 = cell m (fp + 13) + cell m (fp + 12))
+    (c0x3 : 0 = cell m (fp + 13) * cell m (fp + 10))
+    (cz : cell m (fp + 12) = 0) :
+    Exit m K fp := by
+  exact eq_of_test c0x0 c0x1 c0x2 c0x3 cz
+
+/-- The count of variables is one `expand_from_univariate_base` has a function for. -/
+theorem index
+    (_ : ef m 32 = 1)
+    (inv : Inv m K fp)
+    (_ : cell m (fp + 2) = cell m (fp + 10) + cell m (fp + 9))
+    (_ : cell m (fp + 12) = cell m (fp + 10) * cell m (fp + 11))
+    (_ : 1 = cell m (fp + 13) + cell m (fp + 12))
+    (_ : 0 = cell m (fp + 13) * cell m (fp + 10))
+    (_ : cell m (fp + 12) = 1)
+    (_ : cell m (fp + 15) = cell m (fp + 8) + cell m (fp + 2))
+    (_ : cell m (cell m (fp + 15)) = cell m (fp + 14))
+    (_ : In m (cell m (fp + 15)))
+    (_ : cell m (fp + 18) = 4 * cell m (fp + 5)) :
+    ∃ k, 1 ≤ k ∧ k < 33 ∧ cell m (fp + 5) = natToF k := by
+  exact inv
+
+/-- The count of variables is one the table of `eq` has. -/
+theorem index1
+    (_ : ef m 32 = 1)
+    (_ : Inv m K fp)
+    (_ : cell m (fp + 2) = cell m (fp + 10) + cell m (fp + 9))
+    (_ : cell m (fp + 12) = cell m (fp + 10) * cell m (fp + 11))
+    (_ : 1 = cell m (fp + 13) + cell m (fp + 12))
+    (_ : 0 = cell m (fp + 13) * cell m (fp + 10))
+    (_ : cell m (fp + 12) = 1)
+    (_ : cell m (fp + 15) = cell m (fp + 8) + cell m (fp + 2))
+    (_ : cell m (cell m (fp + 15)) = cell m (fp + 14))
+    (_ : In m (cell m (fp + 15)))
+    (_ : cell m (fp + 18) = 4 * cell m (fp + 5))
+    (co0i : ℕ)
+    (co0lo : 1 ≤ co0i)
+    (co0lt : co0i < 33)
+    (co0a : cell m (fp + 5) = natToF co0i)
+    (_ : Squares m co0i (cell m (fp + 14)) (cell m (fp + 16)))
+    (_ : cell m (fp + 21) = 5 * cell m (fp + 2))
+    (_ : cell m (fp + 20) = cell m (fp + 7) + cell m (fp + 21))
+    (_ : cell m (fp + 22) = 2 * cell m (fp + 5)) :
+    ∃ k, 1 ≤ k ∧ k < 33 ∧ cell m (fp + 5) = natToF k := by
+  exact ⟨co0i, co0lo, co0lt, co0a⟩
+
+theorem body_o
+    (_ : ef m 32 = 1)
+    (_ : Inv m K fp)
+    (_ : cell m (fp + 2) = cell m (fp + 10) + cell m (fp + 9))
+    (_ : cell m (fp + 12) = cell m (fp + 10) * cell m (fp + 11))
+    (_ : 1 = cell m (fp + 13) + cell m (fp + 12))
+    (_ : 0 = cell m (fp + 13) * cell m (fp + 10))
+    (_ : cell m (fp + 12) = 1)
+    (co0x0 : cell m (fp + 15) = cell m (fp + 8) + cell m (fp + 2))
+    (co0x1 : cell m (cell m (fp + 15)) = cell m (fp + 14))
+    (_ : In m (cell m (fp + 15)))
+    (_ : cell m (fp + 18) = 4 * cell m (fp + 5))
+    (co0i : ℕ)
+    (co0lo : 1 ≤ co0i)
+    (co0lt : co0i < 33)
+    (co0a : cell m (fp + 5) = natToF co0i)
+    (co0t : Squares m co0i (cell m (fp + 14)) (cell m (fp + 16)))
+    (co1x0 : cell m (fp + 21) = 5 * cell m (fp + 2))
+    (co1x1 : cell m (fp + 20) = cell m (fp + 7) + cell m (fp + 21))
+    (_ : cell m (fp + 22) = 2 * cell m (fp + 5))
+    (co1i : ℕ)
+    (co1lo : 1 ≤ co1i)
+    (co1lt : co1i < 33)
+    (co1a : cell m (fp + 5) = natToF co1i)
+    (co1t : ef m (cell m (fp + 20)) = eqProd m true (cell m (fp + 16)) (cell m (fp + 4)) co1i)
+    (co2x0 : cell m (fp + 24) = cell m (fp + 2) + 1)
+    (co2x3 : cell m (cell m (fp + K) + 2) = cell m (fp + 24))
+    (_ : In m (cell m (fp + K) + 2))
+    (co2x4 : cell m (cell m (fp + K) + 3) = cell m (fp + 3))
+    (_ : In m (cell m (fp + K) + 3))
+    (co2x5 : cell m (cell m (fp + K) + 4) = cell m (fp + 4))
+    (_ : In m (cell m (fp + K) + 4))
+    (co2x6 : cell m (cell m (fp + K) + 5) = cell m (fp + 5))
+    (_ : In m (cell m (fp + K) + 5))
+    (co2x7 : cell m (cell m (fp + K) + 6) = cell m (fp + 6))
+    (_ : In m (cell m (fp + K) + 6))
+    (co2x8 : cell m (cell m (fp + K) + 7) = cell m (fp + 7))
+    (_ : In m (cell m (fp + K) + 7))
+    (co2x9 : cell m (cell m (fp + K) + 8) = cell m (fp + 8))
+    (_ : In m (cell m (fp + K) + 8))
+    (co2x10 : cell m (cell m (fp + K) + 9) = cell m (fp + 9))
+    (_ : In m (cell m (fp + K) + 9)) :
+    Body m K fp ∧ Inv m K (cell m (fp + K)) := by
+  obtain rfl : co0i = co1i :=
+    natToF_inj (by unfold P; omega) (by unfold P; omega) (co0a.symm.trans co1a)
+  rw [← co0x1, co0x0] at co0t
+  rw [co1x1, co1x0] at co1t
+  refine ⟨⟨⟨co0i, _, co0a, co0lt, co0t, co1t⟩, co2x3.trans co2x0, fun c hc => ?_⟩,
+    co0i, co0lo, co0lt, co2x6.trans co0a⟩
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at hc
+  rcases hc with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> assumption
+
+theorem spec (h : ∃ k, (∀ j < k, Body m K ((fun fp => cell m (fp + K))^[j] fp))
+    ∧ Exit m K ((fun fp => cell m (fp + K))^[k] fp)) : Spec m K fp :=
+  counts_spec (n := 9) (R := At m fp) (by decide)
+    (fun g hc t => by
+      unfold At at t ⊢
+      rwa [hc 5 (by decide), hc 8 (by decide), hc 4 (by decide), hc 7 (by decide)] at t) h
+
+end RoundQueries
+
+namespace Carry
+
+/-! ## The rounds' claims, against the final value
+
+A loop's frame has the round at 2; the arrays, by round, of the powers at 3, of the points out
+of the domain at 4 and of the queries' points at 5; at 6 the array of the count of variables
+left, the point and the sum of the weights so far, three a round; the list of the counts of
+variables folded at 7, the count of rounds at 8, and the lists of the counts of points out of
+the domain at 9 and of queries at 10. The next turn's is at `K`. -/
+
+/-- The round is one there is, the lists are the parameters', and the count of variables left
+is the parameters'. -/
+def Inv (m : Memory) (sh : Shape) (_ : F) (fp : F) : Prop :=
+  ∃ r, r ≤ sh.rounds ∧ cell m (fp + 2) = natToF r ∧ cell m (fp + 8) = natToF sh.rounds
+    ∧ Listed m sh.folds (cell m (fp + 7)) ∧ Listed m sh.oods (cell m (fp + 9)) ∧ Listed m sh.queries (cell m (fp + 10))
+    ∧ cell m (cell m (fp + 6) + 3 * cell m (fp + 2)) = natToF (sh.left r)
+
+def Exit (m : Memory) (_ : Shape) (_ : F) (fp : F) : Prop := cell m (fp + 2) = cell m (fp + 8)
+
+/-- **A round's claims**: the point goes on by the variables the round folds; at it, the weights
+of the round's points out of the domain and of its queries, and the sum so far with their dot
+products with the round's powers. -/
+def At (m : Memory) (sh : Shape) (powers points stirs carry : F) (r : ℕ) : Prop :=
+  ∃ oodw qw,
+    cell m (carry + 3 * natToF r + 3) = natToF (sh.left (r + 1))
+    ∧ cell m (carry + 3 * natToF r + 4)
+      = cell m (carry + 3 * natToF r + 1) + 5 * natToF (sh.folds.getD r 0)
+    ∧ (∀ j < sh.oods.getD (r + 1) 0, Weight m (natToF (sh.left (r + 1)))
+        (cell m (points + natToF r) + 5 * natToF j) (cell m (carry + 3 * natToF r + 4))
+        (oodw + 5 * natToF j))
+    ∧ (∀ j < sh.queries.getD r 0, WeightB m (natToF (sh.left (r + 1)))
+        (cell m (cell m (stirs + natToF r) + natToF j)) (cell m (carry + 3 * natToF r + 4))
+        (qw + 5 * natToF j))
+    ∧ ef m (cell m (carry + 3 * natToF r + 5))
+      = dotSum m false oodw (cell m (powers + natToF r)) (sh.oods.getD (r + 1) 0)
+        + (ef m (cell m (carry + 3 * natToF r + 2))
+          + dotSum m false qw (cell m (powers + natToF r) + 5 * natToF (sh.oods.getD (r + 1) 0))
+            (sh.queries.getD r 0))
+
+/-- A turn is of a round there is. -/
+def Turn (m : Memory) (sh : Shape) (fp i : F) : Prop :=
+  ∃ r, r < sh.rounds ∧ i = natToF r ∧ At m sh (cell m (fp + 3)) (cell m (fp + 4)) (cell m (fp + 5)) (cell m (fp + 6)) r
+
+def Body (m : Memory) (sh : Shape) (K : F) (fp : F) : Prop :=
+  Counts m K [3, 4, 5, 6, 7, 8, 9, 10] (fun fp => Turn m sh fp (cell m (fp + 2))) fp
+
+def Spec (m : Memory) (sh : Shape) (_ : F) (fp : F) : Prop :=
+  ∃ k, cell m (fp + 8) = cell m (fp + 2) + natToF k ∧ ∀ j < k, Turn m sh fp (cell m (fp + 2) + natToF j)
+
+variable (sh : Shape) (K : F) {fp : F}
+
+variable {m sh K} in
+/-- **A turn that goes on** is of a round before the last: the round's parameters, where the
+turn reads them. -/
+theorem round (ok : sh.Ok) (inv : Inv m sh K fp)
+    (c0x0 : cell m (fp + 2) = cell m (fp + 11) + cell m (fp + 8))
+    (c0x1 : cell m (fp + 13) = cell m (fp + 11) * cell m (fp + 12))
+    (co : cell m (fp + 13) = 1)
+    (co0x0 : cell m (fp + 15) = 3 * cell m (fp + 2))
+    (co0x1 : cell m (fp + 16) = cell m (fp + 6) + cell m (fp + 15))
+    (co0x2 : cell m (cell m (fp + 16)) = cell m (fp + 17))
+    (co0x5 : cell m (fp + 20) = cell m (fp + 7) + cell m (fp + 2))
+    (co0x6 : cell m (cell m (fp + 20)) = cell m (fp + 21))
+    (co0x7 : cell m (fp + 17) = cell m (fp + 22) + cell m (fp + 21))
+    (co0x8 : cell m (fp + 23) = cell m (fp + 9) + cell m (fp + 2))
+    (co0x9 : cell m (cell m (fp + 23) + 1) = cell m (fp + 24)) :
+    ∃ r, r < sh.rounds ∧ cell m (fp + 2) = natToF r
+      ∧ cell m (fp + 21) = natToF (sh.folds.getD r 0)
+      ∧ cell m (fp + 22) = natToF (sh.left (r + 1)) ∧ 1 ≤ sh.left (r + 1) ∧ sh.left (r + 1) < 33
+      ∧ cell m (fp + 24) = natToF (sh.oods.getD (r + 1) 0)
+      ∧ 1 ≤ sh.oods.getD (r + 1) 0 ∧ sh.oods.getD (r + 1) 0 < 5
+      ∧ Listed m sh.queries (cell m (fp + 10)) ∧ r < sh.queries.length
+      ∧ 1 ≤ sh.queries.getD r 0 ∧ sh.queries.getD r 0 < 400 := by
+  obtain ⟨r, le, h2, h8, hf, ho, hq, hv⟩ := inv
+  have lt : r < sh.rounds := lt_of_le_of_ne le fun e => by
+    rw [h2, h8, e, right_eq_add] at c0x0
+    rw [c0x1, c0x0, zero_mul] at co
+    exact zero_ne_one co
+  have lf : r < sh.folds.length := lt_of_lt_of_le lt ok.folds.1
+  have lo : r + 1 < sh.oods.length := lt_of_le_of_lt lt ok.oods.1
+  have lq : r < sh.queries.length := lt_trans lt ok.queries.1
+  have e21 := WhirRounds.Listed.at hf lf h2 co0x5 co0x6
+  have e24 := WhirRounds.Listed.at ho lo (i := natToF (r + 1)) rfl
+    (by rw [co0x8, h2, add_assoc]; exact congrArg _ (natToF_add r 1).symm) co0x9
+  have bv := ok.vars.2 (r + 1) lt
+  have bo := ok.oods.2 _ (List.getElem_mem lo)
+  have bq := ok.queries.2 _ (List.getElem_mem lq)
+  rw [← List.getD_eq_getElem _ 0 lo] at bo
+  rw [← List.getD_eq_getElem _ 0 lq] at bq
+  have left : sh.left (r + 1) + sh.folds.getD r 0 = sh.left r := by
+    unfold Shape.left
+    rw [List.sum_take_succ _ _ lf] at bv ⊢
+    rw [List.getD_eq_getElem _ 0 lf]
+    omega
+  have e17 : cell m (fp + 17) = natToF (sh.left r) := by
+    rw [← co0x2, co0x1, co0x0]
+    exact hv
+  rw [e17, e21, ← left, natToF_add] at co0x7
+  refine ⟨r, lt, h2, e21, (add_right_cancel co0x7).symm, ?_, ?_, e24, bo.1, bo.2, hq, lq, bq.1,
+    bq.2⟩
+  · unfold Shape.left
+    omega
+  · have := ok.vars.1
+    unfold Shape.left
+    omega
+
+theorem exit_z
+    (_ : ef m 32 = 1)
+    (_ : Shape)
+    (_ : sh.Ok)
+    (_ : Inv m sh K fp)
+    (c0x0 : cell m (fp + 2) = cell m (fp + 11) + cell m (fp + 8))
+    (c0x1 : cell m (fp + 13) = cell m (fp + 11) * cell m (fp + 12))
+    (c0x2 : 1 = cell m (fp + 14) + cell m (fp + 13))
+    (c0x3 : 0 = cell m (fp + 14) * cell m (fp + 11))
+    (cz : cell m (fp + 13) = 0) :
+    Exit m sh K fp := by
+  exact eq_of_test c0x0 c0x1 c0x2 c0x3 cz
+
+/-- The count of variables left is one the loop of the points out of the domain takes. -/
+theorem asks
+    (_ : ef m 32 = 1)
+    (_ : Shape)
+    (ok : sh.Ok)
+    (inv : Inv m sh K fp)
+    (c0x0 : cell m (fp + 2) = cell m (fp + 11) + cell m (fp + 8))
+    (c0x1 : cell m (fp + 13) = cell m (fp + 11) * cell m (fp + 12))
+    (_ : 1 = cell m (fp + 14) + cell m (fp + 13))
+    (_ : 0 = cell m (fp + 14) * cell m (fp + 11))
+    (co : cell m (fp + 13) = 1)
+    (co0x0 : cell m (fp + 15) = 3 * cell m (fp + 2))
+    (co0x1 : cell m (fp + 16) = cell m (fp + 6) + cell m (fp + 15))
+    (co0x2 : cell m (cell m (fp + 16)) = cell m (fp + 17))
+    (_ : In m (cell m (fp + 16)))
+    (_ : cell m (cell m (fp + 16) + 1) = cell m (fp + 18))
+    (_ : In m (cell m (fp + 16) + 1))
+    (_ : cell m (cell m (fp + 16) + 2) = cell m (fp + 19))
+    (_ : In m (cell m (fp + 16) + 2))
+    (co0x5 : cell m (fp + 20) = cell m (fp + 7) + cell m (fp + 2))
+    (co0x6 : cell m (cell m (fp + 20)) = cell m (fp + 21))
+    (_ : In m (cell m (fp + 20)))
+    (co0x7 : cell m (fp + 17) = cell m (fp + 22) + cell m (fp + 21))
+    (co0x8 : cell m (fp + 23) = cell m (fp + 9) + cell m (fp + 2))
+    (co0x9 : cell m (cell m (fp + 23) + 1) = cell m (fp + 24))
+    (_ : In m (cell m (fp + 23) + 1))
+    (_ : cell m (fp + 25) = 5 * cell m (fp + 24))
+    (_ : cell m (fp + 27) = cell m (fp + 3) + cell m (fp + 2))
+    (_ : cell m (cell m (fp + 27)) = cell m (fp + 28))
+    (_ : In m (cell m (fp + 27)))
+    (_ : cell m (fp + 29) = 5 * cell m (fp + 21))
+    (_ : cell m (fp + 30) = cell m (fp + 18) + cell m (fp + 29))
+    (_ : cell m (cell m (fp + 31) + 2) = 0)
+    (_ : In m (cell m (fp + 31) + 2))
+    (_ : cell m (cell m (fp + 31) + 3) = cell m (fp + 4))
+    (_ : In m (cell m (fp + 31) + 3))
+    (_ : cell m (cell m (fp + 31) + 4) = cell m (fp + 2))
+    (_ : In m (cell m (fp + 31) + 4))
+    (_ : cell m (cell m (fp + 31) + 5) = cell m (fp + 30))
+    (_ : In m (cell m (fp + 31) + 5))
+    (_ : cell m (cell m (fp + 31) + 6) = cell m (fp + 26))
+    (_ : In m (cell m (fp + 31) + 6))
+    (co1x10 : cell m (cell m (fp + 31) + 7) = cell m (fp + 22))
+    (_ : In m (cell m (fp + 31) + 7))
+    (_ : cell m (cell m (fp + 31) + 8) = cell m (fp + 9))
+    (_ : In m (cell m (fp + 31) + 8))
+    (_ : cell m (cell m (fp + 31) + 9) = cell m (fp + 24))
+    (_ : In m (cell m (fp + 31) + 9)) :
+    ∃ k, 1 ≤ k ∧ k < 33 ∧ cell m (cell m (fp + 31) + 7) = natToF k := by
+  obtain ⟨r, -, -, -, e22, lo, hi, -⟩ :=
+    round ok inv c0x0 c0x1 co co0x0 co0x1 co0x2 co0x5 co0x6 co0x7 co0x8 co0x9
+  exact ⟨_, lo, hi, co1x10.trans e22⟩
+
+/-- The count of points out of the domain is one the dot product takes. -/
+theorem asks1 {K₁ : F}
+    (_ : ef m 32 = 1)
+    (_ : Shape)
+    (ok : sh.Ok)
+    (inv : Inv m sh K fp)
+    (c0x0 : cell m (fp + 2) = cell m (fp + 11) + cell m (fp + 8))
+    (c0x1 : cell m (fp + 13) = cell m (fp + 11) * cell m (fp + 12))
+    (_ : 1 = cell m (fp + 14) + cell m (fp + 13))
+    (_ : 0 = cell m (fp + 14) * cell m (fp + 11))
+    (co : cell m (fp + 13) = 1)
+    (co0x0 : cell m (fp + 15) = 3 * cell m (fp + 2))
+    (co0x1 : cell m (fp + 16) = cell m (fp + 6) + cell m (fp + 15))
+    (co0x2 : cell m (cell m (fp + 16)) = cell m (fp + 17))
+    (_ : In m (cell m (fp + 16)))
+    (_ : cell m (cell m (fp + 16) + 1) = cell m (fp + 18))
+    (_ : In m (cell m (fp + 16) + 1))
+    (_ : cell m (cell m (fp + 16) + 2) = cell m (fp + 19))
+    (_ : In m (cell m (fp + 16) + 2))
+    (co0x5 : cell m (fp + 20) = cell m (fp + 7) + cell m (fp + 2))
+    (co0x6 : cell m (cell m (fp + 20)) = cell m (fp + 21))
+    (_ : In m (cell m (fp + 20)))
+    (co0x7 : cell m (fp + 17) = cell m (fp + 22) + cell m (fp + 21))
+    (co0x8 : cell m (fp + 23) = cell m (fp + 9) + cell m (fp + 2))
+    (co0x9 : cell m (cell m (fp + 23) + 1) = cell m (fp + 24))
+    (_ : In m (cell m (fp + 23) + 1))
+    (_ : cell m (fp + 25) = 5 * cell m (fp + 24))
+    (_ : cell m (fp + 27) = cell m (fp + 3) + cell m (fp + 2))
+    (_ : cell m (cell m (fp + 27)) = cell m (fp + 28))
+    (_ : In m (cell m (fp + 27)))
+    (_ : cell m (fp + 29) = 5 * cell m (fp + 21))
+    (_ : cell m (fp + 30) = cell m (fp + 18) + cell m (fp + 29))
+    (_ : cell m (cell m (fp + 31) + 2) = 0)
+    (_ : In m (cell m (fp + 31) + 2))
+    (_ : cell m (cell m (fp + 31) + 3) = cell m (fp + 4))
+    (_ : In m (cell m (fp + 31) + 3))
+    (_ : cell m (cell m (fp + 31) + 4) = cell m (fp + 2))
+    (_ : In m (cell m (fp + 31) + 4))
+    (_ : cell m (cell m (fp + 31) + 5) = cell m (fp + 30))
+    (_ : In m (cell m (fp + 31) + 5))
+    (_ : cell m (cell m (fp + 31) + 6) = cell m (fp + 26))
+    (_ : In m (cell m (fp + 31) + 6))
+    (_ : cell m (cell m (fp + 31) + 7) = cell m (fp + 22))
+    (_ : In m (cell m (fp + 31) + 7))
+    (_ : cell m (cell m (fp + 31) + 8) = cell m (fp + 9))
+    (_ : In m (cell m (fp + 31) + 8))
+    (_ : cell m (cell m (fp + 31) + 9) = cell m (fp + 24))
+    (_ : In m (cell m (fp + 31) + 9))
+    (co2p : ∃ k, 1 ≤ k ∧ k < 33 ∧ cell m (cell m (fp + 31) + 7) = natToF k)
+    (_ : RoundOods.Spec m K₁ (cell m (fp + 31)))
+    (_ : cell m (fp + 32) = fp + 33)
+    (_ : cell m (cell m (fp + 38) + 2) = cell m (fp + 26))
+    (_ : In m (cell m (fp + 38) + 2))
+    (_ : cell m (cell m (fp + 38) + 3) = cell m (fp + 28))
+    (_ : In m (cell m (fp + 38) + 3))
+    (_ : cell m (cell m (fp + 38) + 4) = cell m (fp + 32))
+    (_ : In m (cell m (fp + 38) + 4))
+    (co3x6 : cell m (cell m (fp + 38) + 5) = cell m (fp + 24))
+    (_ : In m (cell m (fp + 38) + 5)) :
+    cell m (cell m (fp + 38) + 5) = 512
+      ∨ ∃ k, 1 ≤ k ∧ k < 400 ∧ cell m (cell m (fp + 38) + 5) = natToF k := by
+  obtain ⟨r, -, -, -, -, -, -, e24, lo, hi, -⟩ :=
+    round ok inv c0x0 c0x1 co co0x0 co0x1 co0x2 co0x5 co0x6 co0x7 co0x8 co0x9
+  exact .inr ⟨_, lo, by omega, co3x6.trans e24⟩
+
+/-- The count of variables left is one the loop of the queries takes. -/
+theorem asks2 {K₁ : F}
+    (_ : ef m 32 = 1)
+    (_ : Shape)
+    (ok : sh.Ok)
+    (inv : Inv m sh K fp)
+    (c0x0 : cell m (fp + 2) = cell m (fp + 11) + cell m (fp + 8))
+    (c0x1 : cell m (fp + 13) = cell m (fp + 11) * cell m (fp + 12))
+    (_ : 1 = cell m (fp + 14) + cell m (fp + 13))
+    (_ : 0 = cell m (fp + 14) * cell m (fp + 11))
+    (co : cell m (fp + 13) = 1)
+    (co0x0 : cell m (fp + 15) = 3 * cell m (fp + 2))
+    (co0x1 : cell m (fp + 16) = cell m (fp + 6) + cell m (fp + 15))
+    (co0x2 : cell m (cell m (fp + 16)) = cell m (fp + 17))
+    (_ : In m (cell m (fp + 16)))
+    (_ : cell m (cell m (fp + 16) + 1) = cell m (fp + 18))
+    (_ : In m (cell m (fp + 16) + 1))
+    (_ : cell m (cell m (fp + 16) + 2) = cell m (fp + 19))
+    (_ : In m (cell m (fp + 16) + 2))
+    (co0x5 : cell m (fp + 20) = cell m (fp + 7) + cell m (fp + 2))
+    (co0x6 : cell m (cell m (fp + 20)) = cell m (fp + 21))
+    (_ : In m (cell m (fp + 20)))
+    (co0x7 : cell m (fp + 17) = cell m (fp + 22) + cell m (fp + 21))
+    (co0x8 : cell m (fp + 23) = cell m (fp + 9) + cell m (fp + 2))
+    (co0x9 : cell m (cell m (fp + 23) + 1) = cell m (fp + 24))
+    (_ : In m (cell m (fp + 23) + 1))
+    (_ : cell m (fp + 25) = 5 * cell m (fp + 24))
+    (_ : cell m (fp + 27) = cell m (fp + 3) + cell m (fp + 2))
+    (_ : cell m (cell m (fp + 27)) = cell m (fp + 28))
+    (_ : In m (cell m (fp + 27)))
+    (_ : cell m (fp + 29) = 5 * cell m (fp + 21))
+    (_ : cell m (fp + 30) = cell m (fp + 18) + cell m (fp + 29))
+    (_ : cell m (cell m (fp + 31) + 2) = 0)
+    (_ : In m (cell m (fp + 31) + 2))
+    (_ : cell m (cell m (fp + 31) + 3) = cell m (fp + 4))
+    (_ : In m (cell m (fp + 31) + 3))
+    (_ : cell m (cell m (fp + 31) + 4) = cell m (fp + 2))
+    (_ : In m (cell m (fp + 31) + 4))
+    (_ : cell m (cell m (fp + 31) + 5) = cell m (fp + 30))
+    (_ : In m (cell m (fp + 31) + 5))
+    (_ : cell m (cell m (fp + 31) + 6) = cell m (fp + 26))
+    (_ : In m (cell m (fp + 31) + 6))
+    (_ : cell m (cell m (fp + 31) + 7) = cell m (fp + 22))
+    (_ : In m (cell m (fp + 31) + 7))
+    (_ : cell m (cell m (fp + 31) + 8) = cell m (fp + 9))
+    (_ : In m (cell m (fp + 31) + 8))
+    (_ : cell m (cell m (fp + 31) + 9) = cell m (fp + 24))
+    (_ : In m (cell m (fp + 31) + 9))
+    (_ : ∃ k, 1 ≤ k ∧ k < 33 ∧ cell m (cell m (fp + 31) + 7) = natToF k)
+    (_ : RoundOods.Spec m K₁ (cell m (fp + 31)))
+    (_ : cell m (fp + 32) = fp + 33)
+    (_ : cell m (cell m (fp + 38) + 2) = cell m (fp + 26))
+    (_ : In m (cell m (fp + 38) + 2))
+    (_ : cell m (cell m (fp + 38) + 3) = cell m (fp + 28))
+    (_ : In m (cell m (fp + 38) + 3))
+    (_ : cell m (cell m (fp + 38) + 4) = cell m (fp + 32))
+    (_ : In m (cell m (fp + 38) + 4))
+    (_ : cell m (cell m (fp + 38) + 5) = cell m (fp + 24))
+    (_ : In m (cell m (fp + 38) + 5))
+    (_ : cell m (cell m (fp + 38) + 5) = 512 ∨ ∃ k, 1 ≤ k ∧ k < 400 ∧ cell m (cell m (fp + 38) + 5) = natToF k)
+    (_ : DotEE.Spec m (cell m (fp + 38)))
+    (_ : cell m (fp + 39) = cell m (fp + 10) + cell m (fp + 2))
+    (_ : cell m (cell m (fp + 39)) = cell m (fp + 40))
+    (_ : In m (cell m (fp + 39)))
+    (_ : cell m (fp + 41) = 5 * cell m (fp + 40))
+    (_ : cell m (fp + 43) = cell m (fp + 5) + cell m (fp + 2))
+    (_ : cell m (cell m (fp + 43)) = cell m (fp + 44))
+    (_ : In m (cell m (fp + 43)))
+    (_ : cell m (cell m (fp + 45) + 2) = 0)
+    (_ : In m (cell m (fp + 45) + 2))
+    (_ : cell m (cell m (fp + 45) + 3) = cell m (fp + 2))
+    (_ : In m (cell m (fp + 45) + 3))
+    (_ : cell m (cell m (fp + 45) + 4) = cell m (fp + 30))
+    (_ : In m (cell m (fp + 45) + 4))
+    (co4x10 : cell m (cell m (fp + 45) + 5) = cell m (fp + 22))
+    (_ : In m (cell m (fp + 45) + 5))
+    (_ : cell m (cell m (fp + 45) + 6) = cell m (fp + 10))
+    (_ : In m (cell m (fp + 45) + 6))
+    (_ : cell m (cell m (fp + 45) + 7) = cell m (fp + 42))
+    (_ : In m (cell m (fp + 45) + 7))
+    (_ : cell m (cell m (fp + 45) + 8) = cell m (fp + 44))
+    (_ : In m (cell m (fp + 45) + 8))
+    (_ : cell m (cell m (fp + 45) + 9) = cell m (fp + 40))
+    (_ : In m (cell m (fp + 45) + 9)) :
+    ∃ k, 1 ≤ k ∧ k < 33 ∧ cell m (cell m (fp + 45) + 5) = natToF k := by
+  obtain ⟨r, -, -, -, e22, lo, hi, -⟩ :=
+    round ok inv c0x0 c0x1 co co0x0 co0x1 co0x2 co0x5 co0x6 co0x7 co0x8 co0x9
+  exact ⟨_, lo, hi, co4x10.trans e22⟩
+
+/-- The count of queries is one the dot product takes. -/
+theorem asks3 {K₁ K₂ : F}
+    (_ : ef m 32 = 1)
+    (_ : Shape)
+    (ok : sh.Ok)
+    (inv : Inv m sh K fp)
+    (c0x0 : cell m (fp + 2) = cell m (fp + 11) + cell m (fp + 8))
+    (c0x1 : cell m (fp + 13) = cell m (fp + 11) * cell m (fp + 12))
+    (_ : 1 = cell m (fp + 14) + cell m (fp + 13))
+    (_ : 0 = cell m (fp + 14) * cell m (fp + 11))
+    (co : cell m (fp + 13) = 1)
+    (co0x0 : cell m (fp + 15) = 3 * cell m (fp + 2))
+    (co0x1 : cell m (fp + 16) = cell m (fp + 6) + cell m (fp + 15))
+    (co0x2 : cell m (cell m (fp + 16)) = cell m (fp + 17))
+    (_ : In m (cell m (fp + 16)))
+    (_ : cell m (cell m (fp + 16) + 1) = cell m (fp + 18))
+    (_ : In m (cell m (fp + 16) + 1))
+    (_ : cell m (cell m (fp + 16) + 2) = cell m (fp + 19))
+    (_ : In m (cell m (fp + 16) + 2))
+    (co0x5 : cell m (fp + 20) = cell m (fp + 7) + cell m (fp + 2))
+    (co0x6 : cell m (cell m (fp + 20)) = cell m (fp + 21))
+    (_ : In m (cell m (fp + 20)))
+    (co0x7 : cell m (fp + 17) = cell m (fp + 22) + cell m (fp + 21))
+    (co0x8 : cell m (fp + 23) = cell m (fp + 9) + cell m (fp + 2))
+    (co0x9 : cell m (cell m (fp + 23) + 1) = cell m (fp + 24))
+    (_ : In m (cell m (fp + 23) + 1))
+    (_ : cell m (fp + 25) = 5 * cell m (fp + 24))
+    (_ : cell m (fp + 27) = cell m (fp + 3) + cell m (fp + 2))
+    (_ : cell m (cell m (fp + 27)) = cell m (fp + 28))
+    (_ : In m (cell m (fp + 27)))
+    (_ : cell m (fp + 29) = 5 * cell m (fp + 21))
+    (_ : cell m (fp + 30) = cell m (fp + 18) + cell m (fp + 29))
+    (_ : cell m (cell m (fp + 31) + 2) = 0)
+    (_ : In m (cell m (fp + 31) + 2))
+    (_ : cell m (cell m (fp + 31) + 3) = cell m (fp + 4))
+    (_ : In m (cell m (fp + 31) + 3))
+    (_ : cell m (cell m (fp + 31) + 4) = cell m (fp + 2))
+    (_ : In m (cell m (fp + 31) + 4))
+    (_ : cell m (cell m (fp + 31) + 5) = cell m (fp + 30))
+    (_ : In m (cell m (fp + 31) + 5))
+    (_ : cell m (cell m (fp + 31) + 6) = cell m (fp + 26))
+    (_ : In m (cell m (fp + 31) + 6))
+    (_ : cell m (cell m (fp + 31) + 7) = cell m (fp + 22))
+    (_ : In m (cell m (fp + 31) + 7))
+    (_ : cell m (cell m (fp + 31) + 8) = cell m (fp + 9))
+    (_ : In m (cell m (fp + 31) + 8))
+    (_ : cell m (cell m (fp + 31) + 9) = cell m (fp + 24))
+    (_ : In m (cell m (fp + 31) + 9))
+    (_ : ∃ k, 1 ≤ k ∧ k < 33 ∧ cell m (cell m (fp + 31) + 7) = natToF k)
+    (_ : RoundOods.Spec m K₁ (cell m (fp + 31)))
+    (_ : cell m (fp + 32) = fp + 33)
+    (_ : cell m (cell m (fp + 38) + 2) = cell m (fp + 26))
+    (_ : In m (cell m (fp + 38) + 2))
+    (_ : cell m (cell m (fp + 38) + 3) = cell m (fp + 28))
+    (_ : In m (cell m (fp + 38) + 3))
+    (_ : cell m (cell m (fp + 38) + 4) = cell m (fp + 32))
+    (_ : In m (cell m (fp + 38) + 4))
+    (_ : cell m (cell m (fp + 38) + 5) = cell m (fp + 24))
+    (_ : In m (cell m (fp + 38) + 5))
+    (_ : cell m (cell m (fp + 38) + 5) = 512 ∨ ∃ k, 1 ≤ k ∧ k < 400 ∧ cell m (cell m (fp + 38) + 5) = natToF k)
+    (_ : DotEE.Spec m (cell m (fp + 38)))
+    (co4x0 : cell m (fp + 39) = cell m (fp + 10) + cell m (fp + 2))
+    (co4x1 : cell m (cell m (fp + 39)) = cell m (fp + 40))
+    (_ : In m (cell m (fp + 39)))
+    (_ : cell m (fp + 41) = 5 * cell m (fp + 40))
+    (_ : cell m (fp + 43) = cell m (fp + 5) + cell m (fp + 2))
+    (_ : cell m (cell m (fp + 43)) = cell m (fp + 44))
+    (_ : In m (cell m (fp + 43)))
+    (_ : cell m (cell m (fp + 45) + 2) = 0)
+    (_ : In m (cell m (fp + 45) + 2))
+    (_ : cell m (cell m (fp + 45) + 3) = cell m (fp + 2))
+    (_ : In m (cell m (fp + 45) + 3))
+    (_ : cell m (cell m (fp + 45) + 4) = cell m (fp + 30))
+    (_ : In m (cell m (fp + 45) + 4))
+    (_ : cell m (cell m (fp + 45) + 5) = cell m (fp + 22))
+    (_ : In m (cell m (fp + 45) + 5))
+    (_ : cell m (cell m (fp + 45) + 6) = cell m (fp + 10))
+    (_ : In m (cell m (fp + 45) + 6))
+    (_ : cell m (cell m (fp + 45) + 7) = cell m (fp + 42))
+    (_ : In m (cell m (fp + 45) + 7))
+    (_ : cell m (cell m (fp + 45) + 8) = cell m (fp + 44))
+    (_ : In m (cell m (fp + 45) + 8))
+    (_ : cell m (cell m (fp + 45) + 9) = cell m (fp + 40))
+    (_ : In m (cell m (fp + 45) + 9))
+    (_ : ∃ k, 1 ≤ k ∧ k < 33 ∧ cell m (cell m (fp + 45) + 5) = natToF k)
+    (_ : RoundQueries.Spec m K₂ (cell m (fp + 45)))
+    (_ : cell m (fp + 46) = fp + 47)
+    (_ : cell m (fp + 52) = cell m (fp + 28) + cell m (fp + 25))
+    (_ : cell m (cell m (fp + 53) + 2) = cell m (fp + 42))
+    (_ : In m (cell m (fp + 53) + 2))
+    (_ : cell m (cell m (fp + 53) + 3) = cell m (fp + 52))
+    (_ : In m (cell m (fp + 53) + 3))
+    (_ : cell m (cell m (fp + 53) + 4) = cell m (fp + 46))
+    (_ : In m (cell m (fp + 53) + 4))
+    (co6x7 : cell m (cell m (fp + 53) + 5) = cell m (fp + 40))
+    (_ : In m (cell m (fp + 53) + 5)) :
+    cell m (cell m (fp + 53) + 5) = 512
+      ∨ ∃ k, 1 ≤ k ∧ k < 400 ∧ cell m (cell m (fp + 53) + 5) = natToF k := by
+  obtain ⟨r, -, h2, -, -, -, -, -, -, -, hq, lq, lo, hi⟩ :=
+    round ok inv c0x0 c0x1 co co0x0 co0x1 co0x2 co0x5 co0x6 co0x7 co0x8 co0x9
+  exact .inr ⟨_, lo, hi, co6x7.trans (WhirRounds.Listed.at hq lq h2 co4x0 co4x1)⟩
+
+theorem body_o {K₁ K₂ : F}
+    (_ : ef m 32 = 1)
+    (_ : Shape)
+    (ok : sh.Ok)
+    (inv : Inv m sh K fp)
+    (c0x0 : cell m (fp + 2) = cell m (fp + 11) + cell m (fp + 8))
+    (c0x1 : cell m (fp + 13) = cell m (fp + 11) * cell m (fp + 12))
+    (_ : 1 = cell m (fp + 14) + cell m (fp + 13))
+    (_ : 0 = cell m (fp + 14) * cell m (fp + 11))
+    (co : cell m (fp + 13) = 1)
+    (co0x0 : cell m (fp + 15) = 3 * cell m (fp + 2))
+    (co0x1 : cell m (fp + 16) = cell m (fp + 6) + cell m (fp + 15))
+    (co0x2 : cell m (cell m (fp + 16)) = cell m (fp + 17))
+    (_ : In m (cell m (fp + 16)))
+    (co0x3 : cell m (cell m (fp + 16) + 1) = cell m (fp + 18))
+    (_ : In m (cell m (fp + 16) + 1))
+    (co0x4 : cell m (cell m (fp + 16) + 2) = cell m (fp + 19))
+    (_ : In m (cell m (fp + 16) + 2))
+    (co0x5 : cell m (fp + 20) = cell m (fp + 7) + cell m (fp + 2))
+    (co0x6 : cell m (cell m (fp + 20)) = cell m (fp + 21))
+    (_ : In m (cell m (fp + 20)))
+    (co0x7 : cell m (fp + 17) = cell m (fp + 22) + cell m (fp + 21))
+    (co0x8 : cell m (fp + 23) = cell m (fp + 9) + cell m (fp + 2))
+    (co0x9 : cell m (cell m (fp + 23) + 1) = cell m (fp + 24))
+    (_ : In m (cell m (fp + 23) + 1))
+    (co0x10 : cell m (fp + 25) = 5 * cell m (fp + 24))
+    (co0x11 : cell m (fp + 27) = cell m (fp + 3) + cell m (fp + 2))
+    (co1x0 : cell m (cell m (fp + 27)) = cell m (fp + 28))
+    (_ : In m (cell m (fp + 27)))
+    (co1x1 : cell m (fp + 29) = 5 * cell m (fp + 21))
+    (co1x2 : cell m (fp + 30) = cell m (fp + 18) + cell m (fp + 29))
+    (co1x5 : cell m (cell m (fp + 31) + 2) = 0)
+    (_ : In m (cell m (fp + 31) + 2))
+    (co1x6 : cell m (cell m (fp + 31) + 3) = cell m (fp + 4))
+    (_ : In m (cell m (fp + 31) + 3))
+    (co1x7 : cell m (cell m (fp + 31) + 4) = cell m (fp + 2))
+    (_ : In m (cell m (fp + 31) + 4))
+    (co1x8 : cell m (cell m (fp + 31) + 5) = cell m (fp + 30))
+    (_ : In m (cell m (fp + 31) + 5))
+    (co1x9 : cell m (cell m (fp + 31) + 6) = cell m (fp + 26))
+    (_ : In m (cell m (fp + 31) + 6))
+    (co1x10 : cell m (cell m (fp + 31) + 7) = cell m (fp + 22))
+    (_ : In m (cell m (fp + 31) + 7))
+    (_ : cell m (cell m (fp + 31) + 8) = cell m (fp + 9))
+    (_ : In m (cell m (fp + 31) + 8))
+    (co2x0 : cell m (cell m (fp + 31) + 9) = cell m (fp + 24))
+    (_ : In m (cell m (fp + 31) + 9))
+    (co2p : ∃ k, 1 ≤ k ∧ k < 33 ∧ cell m (cell m (fp + 31) + 7) = natToF k)
+    (co2k : RoundOods.Spec m K₁ (cell m (fp + 31)))
+    (co3x0 : cell m (fp + 32) = fp + 33)
+    (co3x3 : cell m (cell m (fp + 38) + 2) = cell m (fp + 26))
+    (_ : In m (cell m (fp + 38) + 2))
+    (co3x4 : cell m (cell m (fp + 38) + 3) = cell m (fp + 28))
+    (_ : In m (cell m (fp + 38) + 3))
+    (co3x5 : cell m (cell m (fp + 38) + 4) = cell m (fp + 32))
+    (_ : In m (cell m (fp + 38) + 4))
+    (co3x6 : cell m (cell m (fp + 38) + 5) = cell m (fp + 24))
+    (_ : In m (cell m (fp + 38) + 5))
+    (_ : cell m (cell m (fp + 38) + 5) = 512 ∨ ∃ k, 1 ≤ k ∧ k < 400 ∧ cell m (cell m (fp + 38) + 5) = natToF k)
+    (co3k : DotEE.Spec m (cell m (fp + 38)))
+    (co4x0 : cell m (fp + 39) = cell m (fp + 10) + cell m (fp + 2))
+    (co4x1 : cell m (cell m (fp + 39)) = cell m (fp + 40))
+    (_ : In m (cell m (fp + 39)))
+    (_ : cell m (fp + 41) = 5 * cell m (fp + 40))
+    (co4x3 : cell m (fp + 43) = cell m (fp + 5) + cell m (fp + 2))
+    (co4x4 : cell m (cell m (fp + 43)) = cell m (fp + 44))
+    (_ : In m (cell m (fp + 43)))
+    (co4x7 : cell m (cell m (fp + 45) + 2) = 0)
+    (_ : In m (cell m (fp + 45) + 2))
+    (_ : cell m (cell m (fp + 45) + 3) = cell m (fp + 2))
+    (_ : In m (cell m (fp + 45) + 3))
+    (co4x9 : cell m (cell m (fp + 45) + 4) = cell m (fp + 30))
+    (_ : In m (cell m (fp + 45) + 4))
+    (co4x10 : cell m (cell m (fp + 45) + 5) = cell m (fp + 22))
+    (_ : In m (cell m (fp + 45) + 5))
+    (_ : cell m (cell m (fp + 45) + 6) = cell m (fp + 10))
+    (_ : In m (cell m (fp + 45) + 6))
+    (co5x0 : cell m (cell m (fp + 45) + 7) = cell m (fp + 42))
+    (_ : In m (cell m (fp + 45) + 7))
+    (co5x1 : cell m (cell m (fp + 45) + 8) = cell m (fp + 44))
+    (_ : In m (cell m (fp + 45) + 8))
+    (co5x2 : cell m (cell m (fp + 45) + 9) = cell m (fp + 40))
+    (_ : In m (cell m (fp + 45) + 9))
+    (co5p : ∃ k, 1 ≤ k ∧ k < 33 ∧ cell m (cell m (fp + 45) + 5) = natToF k)
+    (co5k : RoundQueries.Spec m K₂ (cell m (fp + 45)))
+    (_ : cell m (fp + 46) = fp + 47)
+    (co6x1 : cell m (fp + 52) = cell m (fp + 28) + cell m (fp + 25))
+    (co6x4 : cell m (cell m (fp + 53) + 2) = cell m (fp + 42))
+    (_ : In m (cell m (fp + 53) + 2))
+    (co6x5 : cell m (cell m (fp + 53) + 3) = cell m (fp + 52))
+    (_ : In m (cell m (fp + 53) + 3))
+    (co6x6 : cell m (cell m (fp + 53) + 4) = cell m (fp + 46))
+    (_ : In m (cell m (fp + 53) + 4))
+    (co6x7 : cell m (cell m (fp + 53) + 5) = cell m (fp + 40))
+    (_ : In m (cell m (fp + 53) + 5))
+    (_ : cell m (cell m (fp + 53) + 5) = 512 ∨ ∃ k, 1 ≤ k ∧ k < 400 ∧ cell m (cell m (fp + 53) + 5) = natToF k)
+    (co6k : DotEE.Spec m (cell m (fp + 53)))
+    (co7x0 : ef m (fp + 54) = ef m (cell m (fp + 19)) + ef m (cell m (fp + 46)))
+    (co7x1 : cell m (fp + 59) = fp + 60)
+    (co7x2 : ef m (fp + 60) = ef m (fp + 33) + ef m (fp + 54))
+    (co7x3 : cell m (fp + 65) = cell m (fp + 59))
+    (co7x4 : cell m (cell m (fp + 16) + 3) = cell m (fp + 22))
+    (_ : In m (cell m (fp + 16) + 3))
+    (co7x5 : cell m (cell m (fp + 16) + 4) = cell m (fp + 30))
+    (_ : In m (cell m (fp + 16) + 4))
+    (co7x6 : cell m (cell m (fp + 16) + 5) = cell m (fp + 65))
+    (_ : In m (cell m (fp + 16) + 5))
+    (co7x7 : cell m (fp + 66) = cell m (fp + 2) + 1)
+    (co7x10 : cell m (cell m (fp + K) + 2) = cell m (fp + 66))
+    (_ : In m (cell m (fp + K) + 2))
+    (co7x11 : cell m (cell m (fp + K) + 3) = cell m (fp + 3))
+    (_ : In m (cell m (fp + K) + 3))
+    (co8x0 : cell m (cell m (fp + K) + 4) = cell m (fp + 4))
+    (_ : In m (cell m (fp + K) + 4))
+    (co8x1 : cell m (cell m (fp + K) + 5) = cell m (fp + 5))
+    (_ : In m (cell m (fp + K) + 5))
+    (co8x2 : cell m (cell m (fp + K) + 6) = cell m (fp + 6))
+    (_ : In m (cell m (fp + K) + 6))
+    (co8x3 : cell m (cell m (fp + K) + 7) = cell m (fp + 7))
+    (_ : In m (cell m (fp + K) + 7))
+    (co8x4 : cell m (cell m (fp + K) + 8) = cell m (fp + 8))
+    (_ : In m (cell m (fp + K) + 8))
+    (co8x5 : cell m (cell m (fp + K) + 9) = cell m (fp + 9))
+    (_ : In m (cell m (fp + K) + 9))
+    (co8x6 : cell m (cell m (fp + K) + 10) = cell m (fp + 10))
+    (_ : In m (cell m (fp + K) + 10)) :
+    Body m sh K fp ∧ Inv m sh K (cell m (fp + K)) := by
+  obtain ⟨r, lt, h2, e21, e22, -, -, e24, -, bo, hq, lq, -, bq⟩ :=
+    round ok inv c0x0 c0x1 co co0x0 co0x1 co0x2 co0x5 co0x6 co0x7 co0x8 co0x9
+  obtain ⟨-, -, -, h8, hf, ho, -, -⟩ := inv
+  have e40 := WhirRounds.Listed.at hq lq h2 co4x0 co4x1
+  have b16 : cell m (fp + 16) = cell m (fp + 6) + 3 * natToF r := by rw [co0x1, co0x0, h2]
+  have e28 : cell m (fp + 28) = cell m (cell m (fp + 3) + natToF r) := by rw [← co1x0, co0x11, h2]
+  have e44 : cell m (fp + 44) = cell m (cell m (fp + 5) + natToF r) := by rw [← co4x4, co4x3, h2]
+  have p3 : cell m (cell m (fp + 6) + 3 * natToF r + 3) = natToF (sh.left (r + 1)) := by
+    rw [← b16]
+    exact co7x4.trans e22
+  have p4 : cell m (cell m (fp + 6) + 3 * natToF r + 4) = cell m (fp + 30) := by
+    rw [← b16]
+    exact co7x5
+  have p1 : cell m (cell m (fp + 6) + 3 * natToF r + 1) = cell m (fp + 18) := by
+    rw [← b16]
+    exact co0x3
+  have pt : cell m (fp + 30) = cell m (fp + 18) + 5 * natToF (sh.folds.getD r 0) := by rw [co1x2, co1x1, e21]
+  have wo : ∀ j < sh.oods.getD (r + 1) 0, Weight m (natToF (sh.left (r + 1)))
+      (cell m (cell m (fp + 4) + natToF r) + 5 * natToF j) (cell m (fp + 30)) (cell m (fp + 26) + 5 * natToF j) := by
+    obtain ⟨k, hk, hw⟩ := co2k
+    rw [co2x0, co1x5, zero_add, e24] at hk
+    intro j hj
+    have := hw j (lt_of_lt_of_le hj (le_of_natToF (by unfold P; omega) hk.symm))
+    simpa only [RoundOods.At, co1x5, zero_add, co1x6, co1x7, co1x8, co1x9, co1x10, e22, h2]
+      using this
+  have wq : ∀ j < sh.queries.getD r 0, WeightB m (natToF (sh.left (r + 1)))
+      (cell m (cell m (cell m (fp + 5) + natToF r) + natToF j)) (cell m (fp + 30)) (cell m (fp + 42) + 5 * natToF j) := by
+    obtain ⟨k, hk, hw⟩ := co5k
+    rw [co5x2, co4x7, zero_add, e40] at hk
+    intro j hj
+    have := hw j (lt_of_lt_of_le hj (le_of_natToF (by unfold P; omega) hk.symm))
+    simpa only [RoundQueries.At, co4x7, zero_add, co4x10, co5x1, co4x9, co5x0, e22, e44]
+      using this
+  obtain ⟨n1, hn1, e1, d1⟩ := co3k
+  rw [co3x6, e24] at e1
+  obtain rfl := natToF_inj (by unfold P; omega) (by unfold P; omega) e1
+  rw [co3x5, co3x0, co3x3, co3x4] at d1
+  obtain ⟨n2, hn2, e2, d2⟩ := co6k
+  rw [co6x7, e40] at e2
+  obtain rfl := natToF_inj (by unfold P; omega) (by unfold P; omega) e2
+  rw [co6x6, co6x4, co6x5, co6x1, co0x10, e24] at d2
+  refine ⟨⟨⟨r, lt, h2, cell m (fp + 26), cell m (fp + 42), p3, by rw [p4, p1]; exact pt,
+      by rw [p4]; exact wo, by rw [p4]; exact wq, ?_⟩, co7x10.trans co7x7, fun c hc => ?_⟩,
+    r + 1, lt, by rw [co7x10, co7x7, h2, natToF_succ], co8x4.trans h8, by rw [co8x3]; exact hf,
+    by rw [co8x5]; exact ho, by rw [co8x6]; exact hq, ?_⟩
+  · rw [← b16, co7x6, co7x3, co7x1, co7x2, co7x0, d1, d2, co0x4, e28]
+  · simp only [List.mem_cons, List.not_mem_nil, or_false] at hc
+    rcases hc with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> assumption
+  · rw [co8x2, co7x10, co7x7, h2,
+      show cell m (fp + 6) + 3 * (natToF r + 1) = cell m (fp + 16) + 3 from by rw [b16]; ring]
+    exact co7x4.trans e22
+
+theorem spec (h : ∃ k, (∀ j < k, Body m sh K ((fun fp => cell m (fp + K))^[j] fp))
+    ∧ Exit m sh K ((fun fp => cell m (fp + K))^[k] fp)) : Spec m sh K fp :=
+  counts_spec (n := 8) (R := Turn m sh fp) (by decide)
+    (fun g hc t => by
+      unfold Turn at t ⊢
+      rwa [hc 3 (by decide), hc 4 (by decide), hc 5 (by decide), hc 6 (by decide)] at t) h
+
+end Carry
 
 end ZkGuest

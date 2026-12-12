@@ -38,6 +38,14 @@ import ZkGuest.Node.GenParams
 import ZkGuest.Lift.GenParams
 import ZkGuest.Step0.GenParams
 import ZkGuest.Step1.GenParams
+import ZkGuest.Node.GenReceiveEf
+import ZkGuest.Lift.GenReceiveEf
+import ZkGuest.Step0.GenReceiveEf
+import ZkGuest.Step1.GenReceiveEf
+import ZkGuest.Node.GenFinal
+import ZkGuest.Lift.GenFinal
+import ZkGuest.Step0.GenFinal
+import ZkGuest.Step1.GenFinal
 import ZkGuest.Node.GenOpen
 import ZkGuest.Lift.GenOpen
 import ZkGuest.Step0.GenOpen
@@ -404,6 +412,51 @@ info: 'ZkGuest.Node.Open.rounds' depends on axioms: [propext, Classical.choice, 
 #guard_msgs in #print axioms ZkGuest.Node.Open.rounds
 
 /--
+info: 'ZkGuest.Node.ReceiveEf.receive_ef_log_3_4' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.ReceiveEf.receive_ef_log_3_4
+
+/--
+info: 'ZkGuest.Node.Final.uni_3' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.Final.uni_3
+
+/--
+info: 'ZkGuest.Node.Final.coeffs_3' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.Final.coeffs_3
+
+/--
+info: 'ZkGuest.Node.Open.fill' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.Open.fill
+
+/--
+info: 'ZkGuest.Node.Open.finals' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.Open.finals
+
+/--
+info: 'ZkGuest.Node.Open.concat' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.Open.concat
+
+/--
+info: 'ZkGuest.Node.Open.last' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.Open.last
+
+/--
+info: 'ZkGuest.Node.Open.oods' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.Open.oods
+
+/--
+info: 'ZkGuest.Node.Open.carry' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.Open.carry
+
+/--
 info: 'ZkGuest.Lift.Params.div_ceil_4' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs in #print axioms ZkGuest.Lift.Params.div_ceil_4
@@ -417,6 +470,51 @@ info: 'ZkGuest.Lift.Params.oods_of' depends on axioms: [propext, Classical.choic
 info: 'ZkGuest.Lift.Open.rounds' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs in #print axioms ZkGuest.Lift.Open.rounds
+
+/--
+info: 'ZkGuest.Lift.ReceiveEf.receive_ef_log_3_4' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Lift.ReceiveEf.receive_ef_log_3_4
+
+/--
+info: 'ZkGuest.Lift.Final.uni_3' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Lift.Final.uni_3
+
+/--
+info: 'ZkGuest.Lift.Final.coeffs_3' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Lift.Final.coeffs_3
+
+/--
+info: 'ZkGuest.Lift.Open.fill' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Lift.Open.fill
+
+/--
+info: 'ZkGuest.Lift.Open.finals' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Lift.Open.finals
+
+/--
+info: 'ZkGuest.Lift.Open.concat' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Lift.Open.concat
+
+/--
+info: 'ZkGuest.Lift.Open.last' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Lift.Open.last
+
+/--
+info: 'ZkGuest.Lift.Open.oods' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Lift.Open.oods
+
+/--
+info: 'ZkGuest.Lift.Open.carry' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Lift.Open.carry
 
 /--
 info: 'ZkGuest.Step0.Params.div_ceil_4' depends on axioms: [propext, Classical.choice, Quot.sound]
@@ -434,6 +532,51 @@ info: 'ZkGuest.Step0.Open.rounds' depends on axioms: [propext, Classical.choice,
 #guard_msgs in #print axioms ZkGuest.Step0.Open.rounds
 
 /--
+info: 'ZkGuest.Step0.ReceiveEf.receive_ef_log_3_4' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Step0.ReceiveEf.receive_ef_log_3_4
+
+/--
+info: 'ZkGuest.Step0.Final.uni_3' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Step0.Final.uni_3
+
+/--
+info: 'ZkGuest.Step0.Final.coeffs_3' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Step0.Final.coeffs_3
+
+/--
+info: 'ZkGuest.Step0.Open.fill' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Step0.Open.fill
+
+/--
+info: 'ZkGuest.Step0.Open.finals' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Step0.Open.finals
+
+/--
+info: 'ZkGuest.Step0.Open.concat' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Step0.Open.concat
+
+/--
+info: 'ZkGuest.Step0.Open.last' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Step0.Open.last
+
+/--
+info: 'ZkGuest.Step0.Open.oods' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Step0.Open.oods
+
+/--
+info: 'ZkGuest.Step0.Open.carry' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Step0.Open.carry
+
+/--
 info: 'ZkGuest.Step1.Params.div_ceil_4' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs in #print axioms ZkGuest.Step1.Params.div_ceil_4
@@ -447,3 +590,48 @@ info: 'ZkGuest.Step1.Params.oods_of' depends on axioms: [propext, Classical.choi
 info: 'ZkGuest.Step1.Open.rounds' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs in #print axioms ZkGuest.Step1.Open.rounds
+
+/--
+info: 'ZkGuest.Step1.ReceiveEf.receive_ef_log_3_4' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Step1.ReceiveEf.receive_ef_log_3_4
+
+/--
+info: 'ZkGuest.Step1.Final.uni_3' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Step1.Final.uni_3
+
+/--
+info: 'ZkGuest.Step1.Final.coeffs_3' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Step1.Final.coeffs_3
+
+/--
+info: 'ZkGuest.Step1.Open.fill' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Step1.Open.fill
+
+/--
+info: 'ZkGuest.Step1.Open.finals' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Step1.Open.finals
+
+/--
+info: 'ZkGuest.Step1.Open.concat' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Step1.Open.concat
+
+/--
+info: 'ZkGuest.Step1.Open.last' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Step1.Open.last
+
+/--
+info: 'ZkGuest.Step1.Open.oods' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Step1.Open.oods
+
+/--
+info: 'ZkGuest.Step1.Open.carry' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Step1.Open.carry

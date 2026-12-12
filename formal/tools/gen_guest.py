@@ -301,7 +301,11 @@ def read(path, callees=None, said=None, pieces=None, chunk=12, hyp="h", tag="c",
         elif stop is not None:
             # the function's theorem, and back where the new frame says
             call = path[stop][1]
-            term, counted, *pre = callees[call["to"]]
+            entry = callees[call["to"]]
+            if isinstance(entry, list):  # one for each place the function is called from
+                entry = entry[sum(kind == path[stop][0] and c["to"] == call["to"]
+                                  for kind, c in path[:stop])]
+            term, counted, *pre = entry
 
             def written(s1):  # the fact that says what the new frame has there
                 return next(where[t] for t in range(stop - 1, -1, -1) if path[t][0] == "fact"
@@ -2065,6 +2069,113 @@ def sumloop(code, labels, namespace):
     return out + f"end {namespace}.Sumloop\n"
 
 
+def receive_ef(code, labels, namespace):
+    """`fs_receive_ef(fs, n)` (fiat_shamir.py): extension elements read from the transcript,
+    what pads their last chunk being zero; and `fs_receive_ef_by_log_dynamic`, a table by the
+    logarithm of their count."""
+    receive_ = dict(members(labels, "@function_fs_receive_chunks_n_chunks="))
+    out = header(namespace, "ReceiveEf", "`fs_receive_ef`: extension elements read from the "
+                 "transcript, a function by count", ["Receive"])
+    fam = dict(members(labels, "@function_fs_receive_ef_n="))
+    for k, pc in sorted(fam.items()):
+        chunks = (5 * k + 7) // 8
+        path = run(code, pc)
+        facts = [c for kind, c in path if kind == "fact"]
+        said = []
+        script, x = read(path, {receive_[chunks]: (f"Receive.receive_{chunks} permute m", False)}, said)
+        (t, hyp), = said
+        f = path[t][1]["frame"]
+        wrote = {c["s1"]: (c["res"], x[j]) for j, c in enumerate(facts)
+                 if c["op"] == "deref" and c["s0"] == f}
+        assert [wrote[i][0] for i in (2, 3, 4)] == [m_(2), m_(3), m_(4)], (k, pc)
+        pad = [j for j, c in enumerate(facts) if c["op"] == "deref" and c["s0"] == 4]
+        assert [facts[j] for j in pad] == [{"op": "deref", "s0": 4, "s1": off, "res": {"c": 0}}
+                                           for off in range(5 * k, 8 * chunks)], (k, pc)
+        zeros = (f"by interval_cases i; exacts [{', '.join(x[j] for j in pad)}]" if pad
+                 else "by omega")
+        out += f"""theorem receive_ef_{k} {{n d : ℕ}} {{fp : F}}
+    (h : After permute program m n d ⟨{pc}, fp⟩) :
+    ∃ d', d ≤ d' ∧ After permute program m n d' ⟨cell m fp, cell m (fp + 1)⟩
+      ∧ Received permute m {chunks} (cell m (fp + 2)) (cell m (fp + 3)) (cell m (fp + 4))
+      ∧ ∀ i, {5 * k} ≤ i → i < {8 * chunks} → cell m (cell m (fp + 4) + natToF i) = 0 := by
+{script}  rw [{wrote[2][1]}, {wrote[3][1]}, {wrote[4][1]}] at {hyp}
+  exact ⟨_, by omega, s, {hyp}, fun i h1 h2 => {zeros}⟩
+
+"""
+    for name, pc in labels:
+        if name.startswith("@function_fs_receive_ef_by_log_dynamic_"):
+            lo, hi = map(int, re.findall(r"\d+", name))
+            assert all(2 ** k in fam for k in range(lo, hi)), name
+            out += table(
+                code, pc, f"receive_ef_log_{lo}_{hi}", "`fs_receive_ef_by_log_dynamic`: a table by "
+                "the logarithm of the count.",
+                {k: (f"receive_ef_{2 ** k} permute m", True) for k in range(lo, hi)},
+                lambda k, c: (f"Received permute m ((5 * 2 ^ {k} + 7) / 8) ({c[2]}) ({c[3]}) ({c[4]})"
+                              f"\n      ∧ ∀ i, 5 * 2 ^ {k} ≤ i → i < 8 * ((5 * 2 ^ {k} + 7) / 8) → "
+                              f"cell m ({c[4]} + natToF i) = 0"))
+    return out + f"end {namespace}.ReceiveEf\n"
+
+
+def final(code, labels, namespace):
+    """`univariate_eval_on_base(coeffs, alpha, n)` and `eval_multilinear_coeffs_rev(coeffs,
+    point, n)` (utils.py): the final polynomial's values, each a dot product with a row the
+    function lays."""
+    out = header(namespace, "Final", "`univariate_eval_on_base` and "
+                 "`eval_multilinear_coeffs_rev`: the final polynomial's values", (),
+                 ["ZkGuest.Final"])
+    for n, pc in members(labels, "@function_univariate_eval_on_base_n="):
+        path = run(code, pc)
+        script, x = read(path)
+        assert len(x) == 2 ** n + 3, (n, pc)
+        cases = "".join(f"    · exact {x[2 + j]}\n" for j in range(2 ** n - 1))
+        out += f"""theorem uni_{n} {{n d : ℕ}} {{fp : F}} (h : After permute program m n d ⟨{pc}, fp⟩) :
+    ∃ d', d ≤ d' ∧ After permute program m n d' ⟨cell m fp, cell m (fp + 1)⟩
+      ∧ UniEval m {n} (cell m (fp + 2)) (cell m (fp + 3)) (cell m (fp + 4)) := by
+{script}  refine ⟨_, by omega, s, cell m (fp + 5), ⟨?_, fun j hj => ?_⟩, ?_⟩
+  · rw [{x[0]}]
+    exact {x[1]}.symm
+  · rw [{x[0]}, add_assoc, add_assoc]
+    have hj : j < {2 ** n - 1} := by omega
+    interval_cases j
+{cases}  · rw [{x[-2]}]
+    exact dotSum_of m (by decide) {x[-1]}
+
+"""
+    for n, pc in members(labels, "@function_eval_multilinear_coeffs_rev_n="):
+        path = run(code, pc)
+        facts = [c for kind, c in path if kind == "fact"]
+        script, x = read(path)
+        cases, at = "", 2
+        for k in range(n):
+            addr = None
+            if facts[at]["op"] == "add":  # where the coordinate is
+                addr, at = x[at], at + 1
+            copy, at = x[at], at + 1
+            cases += f"    · have hj : j < {2 ** k} := hj\n      interval_cases j\n"
+            for j in range(2 ** k):
+                rules = ", ".join([copy, "h32", "mul_one"] + ([addr] if addr else []))
+                cases += f"      · rw [{rules}] at {x[at + j]}\n"
+                if addr is None:
+                    cases += ("        rw [show cell m (fp + 3) + natToF (5 * 0) = cell m (fp + 3) "
+                              "from add_zero _]\n")
+                cases += f"        exact {x[at + j]}\n"
+            at += 2 ** k
+        assert at + 2 == len(x), (n, pc)
+        out += f"""theorem coeffs_{n} (h32 : ef m 32 = 1) {{n d : ℕ}} {{fp : F}}
+    (h : After permute program m n d ⟨{pc}, fp⟩) :
+    ∃ d', d ≤ d' ∧ After permute program m n d' ⟨cell m fp, cell m (fp + 1)⟩
+      ∧ CoeffEval m {n} (cell m (fp + 2)) (cell m (fp + 3)) (cell m (fp + 4)) := by
+{script}  refine ⟨_, by omega, s, cell m (fp + 5), ⟨?_, fun k hk j hj => ?_⟩, ?_⟩
+  · rw [{x[0]}, {x[1]}, h32, mul_one]
+  · rw [{x[0]}, add_assoc, add_assoc]
+    interval_cases k
+{cases}  · rw [{x[-2]}]
+    exact dotSum_of m (by decide) {x[-1]}
+
+"""
+    return out + f"end {namespace}.Final\n"
+
+
 def params(code, labels, namespace):
     """`div_ceil_dynamic` (utils.py) and a round's parameters (whir.py): `get_num_queries`,
     `get_query_grinding_bits`, `get_num_oods` and `get_folding_grinding`, lists the program
@@ -2173,7 +2284,7 @@ def whir(code, labels, namespace):
 
 def opening(code, labels, namespace):
     """`whir_open` (whir.py): the rounds, a loop of `whir_round`."""
-    out = header(namespace, "Open", "`whir_open`: the opening", ["Whir", "Params"],
+    out = header(namespace, "Open", "`whir_open`: the opening", ["Whir", "Params", "Final", "Expand", "Dot"],
                  ["ZkGuest.Open"])
     at, turns = dict(map(tuple, labels)), loops(labels)
     hm, hones, h32 = ("hm", "m.size ≤ 2 ^ 26"), ("hones", "Ones m"), ("h32", "ef m 32 = 1")
@@ -2192,6 +2303,61 @@ def opening(code, labels, namespace):
                 {at["@function_whir_round"]: ("Whir.round permute m hm hones h32 _ _ _ _ _ ⟪pre⟫", True, "asks")},
                 shape, f" permute m Merkle.heights {cut} sh FRAME", True, tables=[two], joins=3,
                 inv=2)
+    # the count of variables a round after the first folds: what the list is filled with
+    sub, = {code[pc + 1]["res"]["c"] for name, pc in labels if re.fullmatch(r"@if_\d+_line_37", name)}
+    out += loop(code, turns[3, 37, 0], "fill", "Fill", {}, [], f" m {sub} FRAME", True)
+    # the final polynomial at the last queries' points
+    unis = [n for n, _ in members(labels, "@function_univariate_eval_on_base_n=")]
+    lo, hi = unis[0], unis[-1] + 1
+    uni = dict(name="finals_uni", callees={k: (f"Final.uni_{k} permute m", True) for k in unis},
+               spec=lambda k, c: f"UniEval m {k} ({c[2]}) ({c[3]}) ({c[4]})")
+    out += loop(code, turns[3, 119, 0], "finals", "Finals", {}, [h32], f" m {lo} {hi} FRAME", True,
+                tables=[uni], inv=True)
+    # the folds' challenges, one round's after another's
+    out += loop(code, turns[3, 138, 0], "copy", "Copy", {}, [h32], " m FRAME", True)
+    out += loop(code, turns[3, 136, 0], "concat", "Concat",
+                {turns[3, 138, 0]: ("copy permute m h32", True)}, [h32], " m FRAME", True)
+    out += loop(code, turns[3, 143, 0], "last", "Last", {}, [h32], " m FRAME", True)
+
+    def eq_ext(res, a, b, base=False, index="index"):  # `poly_eq_.._to`, inline
+        def close(k):
+            def script(facts, x):
+                assert [(c["op"], c.get("size")) for c in facts] == [("ext", k)], (k, facts)
+                one = f"extVal_one, extA_{'base' if base else 'ef'}"
+                term = f"(by rw [{one}]; exact {x[0]})" if k == 1 else x[0]
+                return f"  exact ⟨_, by omega, s, eqProd_of m (by decide) {term}⟩\n"
+            return script
+        return lambda code, at, stride, arg: dict(
+            name=f"eq_ext_{at}", callees={}, special={k: close(k) for k in range(1, 33)},
+            index=index,
+            spec=lambda k, c: (f"ef m (cell m (fp + {res})) = eqProd m {str(base).lower()} "
+                               f"(cell m (fp + {a})) (cell m (fp + {b})) {k}"))
+    # the weights of the commitment's points out of the domain
+    expand = at["@function_expand_from_univariate_ext"]
+    out += loop(code, turns[3, 147, 0], "oods", "Oods",
+                {expand: ("(fun s => Expand.expand_ext permute m h32 _ ⟪pre⟫.1 ⟪pre⟫.2.1 s ⟪pre⟫.2.2)",
+                          True, "asks")},
+                [h32], " m FRAME", True, tables=[eq_ext(17, 16, 4)], inv=True)
+    # a round's: of its points out of the domain, and of its queries
+    out += loop(code, turns[3, 173, 0], "round_oods", "RoundOods",
+                {expand: ("(fun s => Expand.expand_ext permute m h32 _ ⟪pre⟫.1 ⟪pre⟫.2.1 s ⟪pre⟫.2.2)",
+                          True, "asks")},
+                [h32], " m FRAME", True, tables=[eq_ext(20, 19, 5)], inv=True)
+    bases = dict(members(labels, "@function_expand_from_univariate_base_const_n="))
+    squares = lambda code, at, stride, arg: dict(
+        name=f"squares_{at}", callees={k: (f"Expand.base_{k} permute m", True) for k in bases},
+        spec=lambda k, c: f"Squares m {k} ({c[2]}) ({c[3]})")
+    out += loop(code, turns[3, 188, 0], "round_queries", "RoundQueries", {}, [h32], " m FRAME", True,
+                tables=[squares, eq_ext(20, 16, 4, True, "index1")], inv=True)
+    # the rounds' claims, against the final value
+    dot = at["@function_dot_product_ee_dynamic"]
+    out += loop(code, turns[3, 164, 0], "carry", "Carry",
+                {turns[3, 173, 0]: ("round_oods permute m h32 ⟪pre⟫", True, "asks"),
+                 dot: [("Dot.dot_ee permute m ⟪pre⟫", True, "asks1"),
+                       ("Dot.dot_ee permute m ⟪pre⟫", True, "asks3")],
+                 turns[3, 188, 0]: ("round_queries permute m h32 ⟪pre⟫", True, "asks2")},
+                [h32, ("sh", "Shape"), ("ok", "sh.Ok")], " m sh FRAME", True, inv=True)
+
     return out + f"end {namespace}.Open\n"
 
 
@@ -2199,7 +2365,7 @@ FAMILIES = {"Receive": receive, "Sample": sample, "Trailing": trailing, "Grindin
             "Sumcheck": sumcheck, "Commit": commit, "Powers": powers, "Expand": expand,
             "Decompose": decompose, "Log2": log2, "EqMle": eqmle,
             "NextMle": nextmle, "Absorb": absorb, "Eq": eqs, "Hashing": hashing,
-            "Merkle": merkle, "Dot": dots, "Stir": stir, "Sumloop": sumloop, "Params": params, "Whir": whir, "Open": opening}
+            "Merkle": merkle, "Dot": dots, "Stir": stir, "Sumloop": sumloop, "ReceiveEf": receive_ef, "Final": final, "Params": params, "Whir": whir, "Open": opening}
 
 if __name__ == "__main__":
     program, namespace, directory = sys.argv[1:4]  # then, to write some only: their names
