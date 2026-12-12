@@ -9,8 +9,11 @@ PROGRAM.json is the one `gen_program.py` reads. Each family is a file `DIR/Gen<F
 whose instructions are not of the shape its family's proof is written for stops the generation.
 """
 import json
+import os
+import re
 import sys
 
+PROBE = "  trace_state\n" if os.environ.get("PROBE") else ""  # to see what a lemma is given
 RETURN = {"op": "jump", "cond": {"c": 1}, "dest": {"m": 0}, "fp": {"m": 1}}
 # `assert False`: `0 * fp = 1`
 PANIC = {"op": "mul", "a": {"c": 0}, "c": {"fp": 0}, "res": {"c": 1}}
@@ -64,33 +67,98 @@ def goto(code, pc):
         return c["dest"]["c"]
 
 
-def run(code, pc, until=None):
+def meet(code, a, b):
+    """Where two runs of facts and jumps that are always taken first meet, if they do."""
+    def passed(pc):
+        out = []
+        while pc not in out:
+            out.append(pc)
+            if goto(code, pc) is not None:
+                pc = goto(code, pc)
+            elif code[pc]["op"] == "jump":
+                break
+            else:
+                pc += 1
+        return out
+    other = set(passed(b))
+    return next((pc for pc in passed(a) if pc in other), None)
+
+
+def run(code, pc, until=None, ends=None, tables=(), joins=False):
     """The run of a function whose branches are tests that fail on one side, up to its return:
     the instructions executed, each a `fact` (it leaves one), a `goto`, a `test` (it passes by
     its jump, the other side being an `assert False` after so many jumps) or the `ret`: the
-    jump to an address read from the memory, which ends it. Or up to `until`."""
+    jump to an address read from the memory, which ends it. Or up to `until`. A `branch` whose
+    sides both go on ends it too, with the run from each, and so does a `tail`: the call of a
+    function that is to return where this one would. `ends` is given where it returns.
+    `tables` are, in order, the tables of calls the run goes through by an index that is not
+    the code's (`entries`: each with its `name`, `callees`, `spec`, and `hyps` or `special`
+    if any, or what gives these of the code, where the table is and its stride): the run goes
+    on where their entries all go. With `joins`, a branch whose sides meet before either
+    jumps otherwise is a `join`: the run from each side to there, and the run goes on."""
     out = []
     while True:
         if pc == until:
             return out
         c = code[pc]
-        if c["op"] == "jump" and "m" in c["dest"]:  # the return, or a call from a table
-            return out + [("ret", c)]
+        if c["op"] == "jump" and "m" in c["dest"]:
+            # into a table, where the code fixes the index: `switch`, by the two facts
+            add = next((t for t in range(len(out) - 1, -1, -1) if out[t][0] == "fact"
+                        and out[t][1]["op"] == "add" and out[t][1]["res"] == c["dest"]
+                        and "c" in out[t][1]["a"]), None)
+            idx = next((t for t in range(len(out) - 1, -1, -1) if out[t][0] == "fact"
+                        and out[t][1]["op"] == "add" and out[t][1]["a"] == {"c": 0}
+                        and out[t][1]["c"] == out[add][1]["c"] and "c" in out[t][1]["res"]),
+                       None) if add is not None else None
+            if c["fp"] == {"fp": 0} and idx is not None:
+                pc = out[add][1]["a"]["c"] + out[idx][1]["res"]["c"]
+                out.append(("switch", {"to": pc, "add": add, "idx": idx}))
+                continue
+            if c["fp"] == {"fp": 0} and tables:
+                t, tables = tables[0], tables[1:]
+                mul = next(i for i in range(len(out) - 1, -1, -1) if out[i][0] == "fact"
+                           and out[i][1]["op"] == "mul" and out[i][1]["res"] == out[add][1]["c"])
+                base, stride = out[add][1]["a"]["c"], out[mul][1]["a"]["c"]
+                t = dict(t(code, base, stride) if callable(t) else t)
+                hyps = t.get("hyps", lambda k: [])
+                t["text"], pc, t["cells"] = entries(
+                    code, t["name"], base, stride, t["callees"], t["spec"],
+                    lambda k: "".join(f"({n} : {ty}) " for n, ty in hyps(k)), t.get("special"))
+                t.update(add=add, mul=mul, arg=out[mul][1]["c"]["m"], join=pc, hyps=hyps,
+                         ks=sorted(set(t["callees"]) | set(t.get("special") or {})))
+                out.append(("table", t))
+                continue
+            if ends is not None:
+                ends.append(pc)
+            return out + [("ret", c)]  # the return, or a call from a table
         if goto(code, pc) is not None:
             out.append(("goto", c))
             pc = goto(code, pc)
         elif c["op"] == "jump" and c["cond"] == {"c": 1} and "c" in c["dest"]:
             # a call: on at its return address, the last written at the new frame
             frame = c["fp"]["m"]
-            ret = next(k["res"]["c"] for kind, k in reversed(out) if kind == "fact"
+            ret = next(k["res"] for kind, k in reversed(out) if kind == "fact"
                        and k["op"] == "deref" and (k["s0"], k["s1"]) == (frame, 0))
+            if ret == {"m": 0}:  # to return where this one would: a loop's next turn
+                return out + [("tail", {"to": c["dest"]["c"], "frame": frame})]
+            ret = ret["c"]
             out.append(("call", {"to": c["dest"]["c"], "frame": frame, "ret": ret}))
             pc = ret
         elif c["op"] == "jump":
             other, jumps = pc + 1, 0
             while goto(code, other) is not None:
                 other, jumps = goto(code, other), jumps + 1
-            assert "c" in c["dest"] and c["fp"] == {"fp": 0} and code[other] == PANIC, (pc, c)
+            assert "c" in c["dest"] and c["fp"] == {"fp": 0}, (pc, c)
+            if code[other] != PANIC:  # both sides go on: the run from each
+                at = meet(code, pc + 1, c["dest"]["c"]) if joins else None
+                if at is not None:
+                    out.append(("join", {"zero": run(code, pc + 1, at), "at": at,
+                                         "one": run(code, c["dest"]["c"], at)}))
+                    pc = at
+                    continue
+                return out + [("branch", {
+                    "zero": run(code, pc + 1, until, ends, tables, joins),
+                    "one": run(code, c["dest"]["c"], until, ends, tables, joins)})]
             out.append(("test", jumps))
             pc = c["dest"]["c"]
         else:
@@ -98,26 +166,42 @@ def run(code, pc, until=None):
             pc += 1
 
 
-def read(path, callees=None, said=None, pieces=None, chunk=12):
+def read(path, callees=None, said=None, pieces=None, chunk=12, hyp="h", tag="c", items=None,
+         mem=False, index=None, join=None):
     """The Lean that reads a run from `h : After ..`, some steps at a time, down to
     `s : After ..` at the return, and the names it gives the facts, in order. A call is read
     by its function's theorem (`callees`: by address, the term and whether it gives a count of
     steps to take apart), and what that says is named in `said`: (the call's place in the run,
     the name). `pieces` are the same Lean by where in the run each part ends, for a proof that
-    goes on between two."""
-    out, names, where, hyp, i, j = "", [], {}, "h", 0, 0
+    goes on between two. The run is read from `hyp`, the names starting with `tag`; a `branch`
+    or a `tail` at its end is read, and left in `s`. `items` are given what is known as the
+    run goes, in order: the facts (instruction, name) but those that say where a call returns,
+    where a table is, what the calls say, and of a table its index, that it is one the table
+    has (by `index`, of the table and what is known so far) and what its entries say. With
+    `mem`, that an address read through is in the memory is kept too, after its fact. Where
+    two sides meet (`join`), what `join` says of no side is shown there, by what it gives of
+    each side (`z` or `o`) and what is known on it; it is all that is kept of the sides."""
+    out, names, where, i, j = "", [], {}, 0, 0
     pieces = [] if pieces is None else pieces
+    items = [] if items is None else items
+    split = "sem_split_mem" if mem else "sem_split"
 
-    def name(lo, hi, prefix):
+    def name(lo, hi, prefix, mem=mem):
         facts = [t for t in range(lo, hi) if path[t][0] == "fact"]
         for k, t in enumerate(facts):
             where[t] = f"{prefix}{k}"
             names.append(where[t])
+            items.append((path[t][1], where[t]))
+            if mem and path[t][1]["op"] == "deref":
+                items.append((None, where[t] + "m"))
         return facts
 
     while i < len(path):
         end = min(i + chunk, len(path))
-        stop = next((t for t in range(i, end) if path[t][0] in ("test", "call")), None)
+        stop = next((t for t in range(i, end)
+                     if path[t][0] in ("test", "call", "switch", "branch", "tail", "table",
+                                       "join")),
+                    None)
         if stop is not None and path[stop][0] == "test":
             # the test, and the steps to the other side's `assert`
             end = stop + path[stop][1] + 2
@@ -128,14 +212,51 @@ def read(path, callees=None, said=None, pieces=None, chunk=12):
         # (`s` is replaced, not shadowed: what is left behind is gone through again and again)
         have = "have" if hyp == "h" else "replace"
         out += f"  {have} s := sem_of_after' permute program m size_le {hyp} {end - i}\n"
-        out += f"  sem_simp at s\n  sem_split s with c{j}x\n"
+        out += f"  sem_simp at s\n  {split} s with {tag}{j}x\n"
         # (a test leaves a fact too, after these: its condition is zero or one)
-        name(i, end if stop is None else stop, f"c{j}x")
+        name(i, end if stop is None else stop, f"{tag}{j}x")
         if stop is not None and path[stop][0] == "test":
             out += "  rcases s with ⟨-, hz, -⟩ | ⟨-, s⟩\n"
             out += "  · exact absurd (hz.trans (zero_mul fp)) one_ne_zero\n"
-            if name(stop + 1, end, f"c{j}y"):
-                out += f"  sem_split s with c{j}y\n"
+            if name(stop + 1, end, f"{tag}{j}y", False):
+                out += f"  sem_split s with {tag}{j}y\n"
+        elif stop is not None and path[stop][0] in ("branch", "tail"):
+            pass
+        elif stop is not None and path[stop][0] == "join":
+            sides = path[stop][1]
+            out += (f"  obtain ⟨_, {tag}{j}le, s, {tag}{j}j⟩ : ∃ d', d ≤ d' ∧ "
+                    f"After permute program m n d' ⟨{sides['at']}, fp⟩\n"
+                    f"      ∧ {join('', None)} := by\n"
+                    f"    rcases s with ⟨{tag}{j}z, s⟩ | ⟨{tag}{j}o, s⟩\n")
+            for side in ("zero", "one"):
+                t = f"{tag}{j}{side[0]}"
+                more = [(None, t)]
+                sub, _ = read(sides[side], hyp="s", tag=t, items=more, mem=mem)
+                sub += PROBE + f"  exact ⟨_, by omega, s, {join(side[0], items + more)}⟩\n"
+                out += "    · " + indent(sub, 4)[6:]
+            items.append((None, f"{tag}{j}j"))
+        elif stop is not None and path[stop][0] == "table":
+            t = path[stop][1]
+            k, lo = f"{tag}{j}i", [f"{tag}{j}lo"] if t["ks"][0] else []
+            new = [k] + lo + [f"{tag}{j}lt", f"{tag}{j}a", f"{tag}{j}t"]
+            # (where the table is, is the program's own: no lemma is given it)
+            items[:] = [it for it in items if it[1] != where[t["add"]]]
+            out += PROBE + f"  obtain ⟨{', '.join(new[:-1])}⟩ :=\n"
+            out += f"    {index(t, items)}\n"
+            out += f"  rw [{where[t['add']]}, {where[t['mul']]}, {tag}{j}a] at s\n"
+            out += (f"  obtain ⟨_, {tag}{j}le, s, {tag}{j}t⟩ : ∃ d', d ≤ d' ∧ "
+                    f"After permute program m n d' ⟨{t['join']}, fp⟩\n"
+                    f"      ∧ {t['spec'](k, t['cells'])} := by\n    interval_cases {k}\n")
+            for e in t["ks"]:
+                hs = "".join(" " + n for n, _ in t["hyps"](e))
+                out += f"    · exact later ({t['name']}_{e} permute m{hs} s) (by omega)\n"
+            items += [(None, n) for n in new]
+        elif stop is not None and path[stop][0] == "switch":
+            to = path[stop][1]
+            base, v = path[to["add"]][1]["a"]["c"], path[to["idx"]][1]["res"]["c"]
+            out += f"  rw [{where[to['add']]}, ← {where[to['idx']]},\n"
+            out += f"    show ({v} + {base} : F) = {to['to']} from by decide] at s\n"
+            items[:] = [it for it in items if it[1] != where[to["add"]]]
         elif stop is not None:
             # the function's theorem, and back where the new frame says
             call = path[stop][1]
@@ -144,10 +265,13 @@ def read(path, callees=None, said=None, pieces=None, chunk=12):
                           and path[t][1]["op"] == "deref"
                           and (path[t][1]["s0"], path[t][1]["s1"]) == (call["frame"], s1))
                      for s1 in (0, 1)]
+            items[:] = [it for it in items if it[1] not in wrote + [w + "m" for w in wrote]]
+            items.append((None, f"{tag}{j}k"))
             out += f"  replace s := {term} s\n"
-            out += f"  obtain ⟨{'_, ' if counted else ''}s, k{j}⟩ := s\n"
+            out += f"  obtain ⟨{f'_, {tag}{j}le, ' if counted else ''}s, {tag}{j}k⟩ := s\n"
             out += f"  rw [{wrote[0]}, {wrote[1]}] at s\n"
-            said.append((stop, f"k{j}"))
+            if said is not None:
+                said.append((stop, f"{tag}{j}k"))
         pieces.append((end, out[done:]))
         hyp, i, j = "s", end, j + 1
     return out, names
@@ -284,12 +408,12 @@ def pcs : List ℕ := [{lines([str(pc) for _, pc in fam], 2)}]
 /-- **`fs_sample_chunks`, by its count**: it returns to its caller, the rates sampled. -/
 theorem sample (h32 : ef m 32 = 1) (k : ℕ) (hk : k < {len(fam)}) {{n d : ℕ}} {{fp : F}}
     (h : After permute program m n d ⟨natToF (pcs.getD k 0), fp⟩) :
-    ∃ d', After permute program m n d' ⟨cell m fp, cell m (fp + 1)⟩
+    ∃ d', d ≤ d' ∧ After permute program m n d' ⟨cell m fp, cell m (fp + 1)⟩
       ∧ Sampled permute m k (cell m (fp + 2)) (cell m (fp + 3)) (cell m (fp + 4)) := by
   interval_cases k
 """
     for k, _ in fam:
-        out += f"  · exact ⟨_, sample_{k} permute m {'h32 ' if k >= 2 else ''}h⟩\n"
+        out += f"  · exact ⟨_, by omega, sample_{k} permute m {'h32 ' if k >= 2 else ''}h⟩\n"
     return out + f"\nend {namespace}.Sample\n"
 
 
@@ -375,22 +499,22 @@ def trailing(code, labels, namespace):
             assert b == 24
         out += f"""theorem trailing_{b} (hm : m.size ≤ 2 ^ 26) {{n d : ℕ}} {{fp : F}}
     (h : After permute program m n d ⟨{pc}, fp⟩) :
-    ∃ d', After permute program m n d' ⟨cell m fp, cell m (fp + 1)⟩
+    ∃ d', d ≤ d' ∧ After permute program m n d' ⟨cell m fp, cell m (fp + 1)⟩
       ∧ (cell m (fp + 2)).val % 2 ^ {b} = 0 := by
   have s := sem_of_after' permute program m size_le h {n + 1}
   sem_simp at s
   sem_split_mem s with a
   rw [a7] at a9
-  obtain ⟨d', s, h127⟩ : ∃ d', After permute program m n d' ⟨{join}, fp⟩
+  obtain ⟨d', le, s, h127⟩ : ∃ d', d ≤ d' ∧ After permute program m n d' ⟨{join}, fp⟩
       ∧ (cell m (fp + 16) = 127 → cell m (fp + 13) = 0) := by
     rcases s with ⟨hc, s⟩ | ⟨hc, s⟩
     · have s := sem_of_after' permute program m size_le s 3
       sem_simp at s
       sem_split s with b
-      exact ⟨_, s, fun _ => b0.symm⟩
+      exact ⟨_, by omega, s, fun _ => b0.symm⟩
     · have s := sem_of_after' permute program m size_le s 1
       sem_simp at s
-      refine ⟨_, s, fun h => ?_⟩
+      refine ⟨_, by omega, s, fun h => ?_⟩
       rw [h] at a16
       rw [a17, add_eq_right.mp a16.symm, zero_mul] at hc
       exact absurd hc zero_ne_one
@@ -400,7 +524,7 @@ def trailing(code, labels, namespace):
   have s := sem_of_after' permute program m size_le s {len(tail) + 1}
   sem_simp at s
   sem_split_mem s with c
-{script}  exact ⟨_, s, by omega⟩
+{script}  exact ⟨_, by omega, s, by omega⟩
 
 """
     out += f"""/-- Where the function for each count is. -/
@@ -410,7 +534,7 @@ def pcs : List ℕ := [{lines([str(pc) for _, pc in fam], 2)}]
 value's low bits are zero. -/
 theorem trailing (hm : m.size ≤ 2 ^ 26) (b : ℕ) (hb : b < {len(fam)}) {{n d : ℕ}} {{fp : F}}
     (h : After permute program m n d ⟨natToF (pcs.getD b 0), fp⟩) :
-    ∃ d', After permute program m n d' ⟨cell m fp, cell m (fp + 1)⟩
+    ∃ d', d ≤ d' ∧ After permute program m n d' ⟨cell m fp, cell m (fp + 1)⟩
       ∧ (cell m (fp + 2)).val % 2 ^ b = 0 := by
   interval_cases b
 """
@@ -472,17 +596,17 @@ def grinding(code, labels, namespace):
         assert goto(code, ret) == join, (b, e)
         out += f"""theorem call_{b} (hm : m.size ≤ 2 ^ 26) {{n d : ℕ}} {{fp : F}}
     (h : After permute program m n d ⟨4 * natToF {b} + {base}, fp⟩) :
-    ∃ d', After permute program m n d' ⟨{join}, fp⟩ ∧ (cell m (fp + 33)).val % 2 ^ {b} = 0 := by
+    ∃ d', d ≤ d' ∧ After permute program m n d' ⟨{join}, fp⟩ ∧ (cell m (fp + 33)).val % 2 ^ {b} = 0 := by
   rw [show (4 * natToF {b} + {base} : F) = {e} from by decide] at h
   have s := sem_of_after' permute program m size_le h 4
   sem_simp at s
   sem_split s with a
-  obtain ⟨d', s, hz⟩ := Trailing.trailing_{b} permute m hm s
+  obtain ⟨d', le, s, hz⟩ := Trailing.trailing_{b} permute m hm s
   rw [a0, a1] at s
   rw [a2] at hz
   have s := sem_of_after' permute program m size_le s 1
   sem_simp at s
-  exact ⟨_, s, hz⟩
+  exact ⟨_, by omega, s, hz⟩
 
 """
     assert code[join:join + 6] == [
@@ -492,12 +616,12 @@ def grinding(code, labels, namespace):
         {"op": "add", "a": {"c": 0}, "c": m_(55), "res": m_(54)},
         {"op": "add", "a": {"c": 0}, "c": m_(4), "res": m_(37)},
         RETURN], join
-    cases = "".join(f"      · exact call_{b} permute m hm s\n" for b, _ in callees[1:])
+    cases = "".join(f"      · exact later (call_{b} permute m hm s) (by omega)\n" for b, _ in callees[1:])
     out += f"""/-- **`fs_grinding`**: it returns to its caller, the proof of work checked. The count of
 bits is the caller's: one the table has. -/
 theorem grinding (hm : m.size ≤ 2 ^ 26) (b : ℕ) (hb : b < {len(callees)}) {{n d : ℕ}} {{fp : F}}
     (h : After permute program m n d ⟨{pc}, fp⟩) (hbits : cell m (fp + 3) = natToF b) :
-    ∃ d', After permute program m n d' ⟨cell m fp, cell m (fp + 1)⟩
+    ∃ d', d ≤ d' ∧ After permute program m n d' ⟨cell m fp, cell m (fp + 1)⟩
       ∧ Ground permute m b (cell m (fp + 2)) (cell m (fp + 4)) := by
   have s := sem_of_after' permute program m size_le h 5
   sem_simp at s
@@ -514,13 +638,13 @@ theorem grinding (hm : m.size ≤ 2 ^ 26) (b : ℕ) (hb : b < {len(callees)}) {{
     have s := sem_of_after' permute program m size_le s 3
     sem_simp at s
     sem_split s with z
-    exact ⟨_, s, fun _ => z0.symm, fun h => absurd rfl h⟩
+    exact ⟨_, by omega, s, fun _ => z0.symm, fun h => absurd rfl h⟩
   · have hb0 : b ≠ 0 := fun h0 => by
       rw [h0] at hbits
       exact one_ne_zero (hc.symm.trans (nz.1 hbits))
     have h := s
 {indent(script, 2)}    rw [{x[11]}, {x[10]}, hbits] at s
-    obtain ⟨d', s, hz⟩ : ∃ d', After permute program m n d' ⟨{join}, fp⟩
+    obtain ⟨d', le, s, hz⟩ : ∃ d', d ≤ d' ∧ After permute program m n d' ⟨{join}, fp⟩
         ∧ (cell m (fp + 33)).val % 2 ^ b = 0 := by
       interval_cases b
       · exact absurd rfl hb0
@@ -528,7 +652,7 @@ theorem grinding (hm : m.size ≤ 2 ^ 26) (b : ℕ) (hb : b < {len(callees)}) {{
     sem_simp at s
     sem_split s with t
     rw [{x[6]}] at {x[9]} t1 t2
-    refine ⟨_, s, fun h => absurd h hb0, fun _ => ⟨fp + 16, ?_, ?_, ?_, ?_⟩⟩
+    refine ⟨_, by omega, s, fun h => absurd h hb0, fun _ => ⟨fp + 16, ?_, ?_, ?_, ?_⟩⟩
     · rw [{x[0]}]
       exact received_of permute m (k := 0) (C := fp + 16) ⟨{x[7]}, trivial⟩
         (by simp only [guest_code, Nat.reduceMul, add_zero])
@@ -574,21 +698,33 @@ class Cells(dict):
         return super().__getitem__(i)
 
 
-def entries(code, name, base, stride, callees, spec, hyps=lambda k: ""):
+def entries(code, name, base, stride, callees, spec, hyps=lambda k: "", special=None):
     """The entries of a table of calls (`match_range` over calls of a family's functions, the
     `k`-th at `base + stride * k`), each a theorem `name_k`: the function is called, by its
     theorem (`callees`), and what that says (`spec`, of `k` and the frame's cells) holds of
     the caller's cells when the run is where the entries all go. Returns the Lean, that
-    address, and the caller's cells for the function's."""
-    # where they go: after the first's call returns
-    first = pc = base + stride * min(callees)
-    while code[pc]["op"] != "jump":
-        pc += 1
-    pc = next(c["res"]["c"] for c in reversed(code[first:pc])
-              if c["op"] == "deref" and c["s1"] == 0 and c["s0"] == code[pc]["fp"]["m"])
-    while goto(code, pc) is None:
-        pc += 1
-    join, out, mapped = goto(code, pc), "", None
+    address, and the caller's cells for the function's. `special` are entries that call
+    nothing, by their value: what closes the proof, of the facts and their names."""
+    if callees:
+        # where they go: after the first's call returns
+        first = pc = base + stride * min(callees)
+        while code[pc]["op"] != "jump":
+            pc += 1
+        pc = next(c["res"]["c"] for c in reversed(code[first:pc])
+                  if c["op"] == "deref" and c["s1"] == 0 and c["s0"] == code[pc]["fp"]["m"])
+        while goto(code, pc) is None:
+            pc += 1
+        join = goto(code, pc)
+    else:  # or where the first, which calls nothing, jumps; or where the function returns
+        pc = base + stride * min(special)
+        while code[pc]["op"] != "jump":
+            pc += 1
+        join = goto(code, pc)
+        if join is None:
+            ends = []
+            run(code, base + stride * min(special), ends=ends)
+            join, = ends
+    out, mapped = "", None
     for k in sorted(callees):
         e = base + stride * k
         path = run(code, e, until=join)
@@ -607,56 +743,72 @@ def entries(code, name, base, stride, callees, spec, hyps=lambda k: ""):
         mapped = dict(cells_)
         out += f"""theorem {name}_{k} {hyps(k)}{{n d : ℕ}} {{fp : F}}
     (h : After permute program m n d ⟨{stride} * natToF {k} + {base}, fp⟩) :
-    ∃ d', After permute program m n d' ⟨{join}, fp⟩
+    ∃ d', d ≤ d' ∧ After permute program m n d' ⟨{join}, fp⟩
       ∧ {statement} := by
   rw [show ({stride} * natToF {k} + {base} : F) = {e} from by decide] at h
 {script}  rw [{lines([wrote[i] for i in cells_.used], 4)}] at {hyp}
-  exact ⟨_, s, {hyp}⟩
+  exact ⟨_, by omega, s, {hyp}⟩
 
+"""
+    for k, close in sorted((special or {}).items()):
+        e = base + stride * k
+        path = run(code, e, until=join)
+        script, x = read(path)
+        out += f"""theorem {name}_{k} {hyps(k)}{{n d : ℕ}} {{fp : F}}
+    (h : After permute program m n d ⟨{stride} * natToF {k} + {base}, fp⟩) :
+    ∃ d', d ≤ d' ∧ After permute program m n d' ⟨{join}, fp⟩
+      ∧ {spec(k, mapped)} := by
+  rw [show ({stride} * natToF {k} + {base} : F) = {e} from by decide] at h
+{script}{close([c for kind, c in path if kind == "fact"], x)}
 """
     return out, join, mapped
 
 
-def table(code, pc, name, doc, callees, spec, hyps=lambda k: []):
+def table(code, pc, name, doc, callees, spec, hyps=lambda k: [], special=None, skip=0,
+          final=None):
     """A function that is a table of calls by one of its arguments (`match_range`), `callees`
     by that argument's value, each with what its theorem is applied to and `hyps`: the
     assumptions it takes, (name, statement) each. The theorem `name`: the function returns,
-    `spec` holding of its cells, if the argument is one the table has."""
+    `spec` holding of its cells, if the argument is one the table has. The table is after
+    `skip` instructions, whose facts are `a0, ..`; `final` is then what the theorem says, by
+    the count, and its proof from `hr`: what the entries say."""
+    start, pc = pc, pc + skip
     stride, base, arg = code[pc]["a"]["c"], code[pc + 1]["a"]["c"], code[pc]["c"]["m"]
     a, b = code[pc]["res"], code[pc + 1]["res"]
+    final = final or (lambda k: (spec(k, cells_), "hr"))
     assert code[pc:pc + 3] == [
         {"op": "mul", "a": {"c": stride}, "c": m_(arg), "res": a},
         {"op": "add", "a": {"c": base}, "c": a, "res": b},
         {"op": "jump", "cond": {"c": 1}, "dest": b, "fp": {"fp": 0}}], pc
-    ks = sorted(callees)
+    ks = sorted(set(callees) | set(special or {}))
     assert ks == list(range(ks[0], ks[-1] + 1)), name
 
     def binders(hs):
         return "".join(f"({n} : {t}) " for n, t in hs)
 
     text, join, cells_ = entries(code, f"{name}_entry", base, stride, callees, spec,
-                                 lambda k: binders(hyps(k)))
+                                 lambda k: binders(hyps(k)), special)
     assert code[join] == RETURN, (name, join)
     every = list(dict.fromkeys(h for k in ks for h in hyps(k)))
-    cases = "".join(f"    · exact {name}_entry_{k} permute m{''.join(' ' + n for n, _ in hyps(k))}"
-                    f" s\n" for k in ks)
+    cases = "".join(f"    · exact later ({name}_entry_{k} permute m"
+                    f"{''.join(' ' + n for n, _ in hyps(k))} s) (by omega)\n" for k in ks)
     return text + f"""/-- {doc} -/
 theorem {name} {binders(every)}(k : ℕ) {f'(hlo : {ks[0]} ≤ k) ' if ks[0] else ''}(hk : k < {ks[-1] + 1})
-    {{n d : ℕ}} {{fp : F}} (h : After permute program m n d ⟨{pc}, fp⟩)
+    {{n d : ℕ}} {{fp : F}} (h : After permute program m n d ⟨{start}, fp⟩)
     (harg : cell m (fp + {arg}) = natToF k) :
-    ∃ d', After permute program m n d' ⟨cell m fp, cell m (fp + 1)⟩
-      ∧ {spec("k", cells_)} := by
-  have s := sem_of_after' permute program m size_le h 3
+    ∃ d', d ≤ d' ∧ After permute program m n d' ⟨cell m fp, cell m (fp + 1)⟩
+      ∧ {final("k")[0]} := by
+  have s := sem_of_after' permute program m size_le h {3 + skip}
   sem_simp at s
   sem_split s with a
-  rw [a1, a0, harg] at s
-  obtain ⟨d', s, hr⟩ : ∃ d', After permute program m n d' ⟨{join}, fp⟩
+  rw [a{skip + 1}, a{skip}, harg] at s
+  obtain ⟨d', le, s, hr⟩ : ∃ d', d ≤ d' ∧ After permute program m n d' ⟨{join}, fp⟩
       ∧ {spec("k", cells_)} := by
     interval_cases k
 {cases}  replace s := sem_of_after' permute program m size_le s 1
   sem_simp at s
   sem_split s with r
-  exact ⟨_, s, hr⟩
+  exact ⟨_, by omega, s, {final("k")[1]}⟩
 
 """
 
@@ -680,7 +832,7 @@ def sumcheck(code, labels, namespace):
         ones = "(hones : Ones m) (h32 : ef m 32 = 1) " if k else ""
         out += f"""theorem sumcheck_{deg}_{k} {ones}{{n d : ℕ}} {{fp : F}}
     (h : After permute program m n d ⟨{pc}, fp⟩) :
-    ∃ d', After permute program m n d' ⟨cell m fp, cell m (fp + 1)⟩
+    ∃ d', d ≤ d' ∧ After permute program m n d' ⟨cell m fp, cell m (fp + 1)⟩
       ∧ Rounds permute m {deg} {k} (cell m (fp + 2)) (cell m (fp + 3)) (cell m (fp + 5))
         (cell m (fp + 6)) (cell m (fp + 4)) := by
 """
@@ -688,7 +840,7 @@ def sumcheck(code, labels, namespace):
             out += script
             assert facts == [{"op": "add", "a": {"c": 0}, "c": m_(5), "res": m_(2)},
                              {"op": "add", "a": {"c": 0}, "c": m_(6), "res": m_(3)}], pc
-            out += f"  exact ⟨_, s, {x[0]}.symm, {x[1]}.symm⟩\n\n"
+            out += f"  exact ⟨_, by omega, s, {x[0]}.symm, {x[1]}.symm⟩\n\n"
             continue
         assert len(said) == k, (deg, k)
         chunks = (5 * (deg + 1) + 7) // 8
@@ -766,7 +918,7 @@ def sumcheck(code, labels, namespace):
         out += "".join(text for _, text in pieces[seen:])
         rules = lines([x[e] for e in last] + ["guest_code"], 4)
         rounds = lines([f"_, _, r{i}" for i in range(k)] + ["rfl", "rfl"], 4)
-        out += f"""  refine ⟨_, s, ?_⟩
+        out += f"""  refine ⟨_, by omega, s, ?_⟩
   simp only [Rounds, Nat.reduceMul, add_zero, {rules}]
   exact ⟨{rounds}⟩
 
@@ -803,9 +955,9 @@ def leaves(code, labels, namespace, family, doc, prefix, name, spec, close, one=
         script, x = read(path)
         out += f"""theorem {name}_{n} {'(h32 : ef m 32 = 1) ' if one(n) else ''}{{n d : ℕ}} {{fp : F}}
     (h : After permute program m n d ⟨{pc}, fp⟩) :
-    ∃ d', After permute program m n d' ⟨cell m fp, cell m (fp + 1)⟩
+    ∃ d', d ≤ d' ∧ After permute program m n d' ⟨cell m fp, cell m (fp + 1)⟩
       ∧ {spec(n)} := by
-{script}  refine ⟨_, s, ?_⟩
+{script}  refine ⟨_, by omega, s, ?_⟩
 {f'  rw [{x[0]}]{chr(10)}' if frame else ''}{close(n, facts, x)}
 """
     return out + f"end {namespace}.{family}\n"
@@ -979,11 +1131,26 @@ def eqmle(code, labels, namespace):
   simp only [guest_code]
   exact t{n}
 """
-    return leaves(code, labels, namespace, "EqMle", "`compute_eq_mle_extension`: the table of "
-                  "`eq(point, ·)`, a function by count of coordinates",
-                  "@function_compute_eq_mle_extension_n=", "eq_mle",
-                  lambda n: f"EqTable m {n} (cell m (fp + 2)) (cell m (fp + 3))", close,
-                  frame=False)
+    out = leaves(code, labels, namespace, "EqMle", "`compute_eq_mle_extension`: the table of "
+                 "`eq(point, ·)`, a function by count of coordinates",
+                 "@function_compute_eq_mle_extension_n=", "eq_mle",
+                 lambda n: f"EqTable m {n} (cell m (fp + 2)) (cell m (fp + 3))", close,
+                 frame=False)
+
+    def none(facts, x):  # no coordinate: the table is the one `main` lays down
+        assert facts == [{"op": "add", "a": {"c": 0}, "c": facts[0]["c"], "res": {"c": 32}}]
+        return f"""  refine ⟨_, by omega, s, ?_⟩
+  rw [← {x[0]}]
+  exact eq_level_zero m h32 (by show ef m 32 = ef m 32 * ef m 32; rw [h32, mul_one])
+"""
+    ns = [n for n, _ in members(labels, "@function_compute_eq_mle_extension_n=")]
+    return out[:out.rindex("end ")] + table(
+        code, dict(map(tuple, labels))["@function_compute_eq_mle_extension_dynamic"], "eq_mle",
+        "**`compute_eq_mle_extension_dynamic`**: it returns to its caller, the table laid. The "
+        "count of\ncoordinates is the caller's: one the table has.",
+        {n: (f"eq_mle_{n} permute m h32", True) for n in ns},
+        lambda n, c: f"EqTable m {n} ({c[2]}) ({c[3]})", lambda n: [("h32", "ef m 32 = 1")],
+        {0: none}) + f"end {namespace}.EqMle\n"
 
 
 def nextmle(code, labels, namespace):
@@ -1092,9 +1259,9 @@ def nextmle(code, labels, namespace):
         simp = "guest_code, Nat.reduceMul, Nat.reduceAdd, add_zero"
         out += f"""theorem next_mle_{n} (hones : Ones m) (h32 : ef m 32 = 1) (h8 : ef m 8 = 0) {{n d : ℕ}}
     {{fp : F}} (h : After permute program m n d ⟨{pc}, fp⟩) :
-    ∃ d', After permute program m n d' ⟨cell m fp, cell m (fp + 1)⟩
+    ∃ d', d ≤ d' ∧ After permute program m n d' ⟨cell m fp, cell m (fp + 1)⟩
       ∧ NextMle m {n} (cell m (fp + 2)) (cell m (fp + 3)) (cell m (fp + 4)) := by
-{script}  refine ⟨_, s, ?_⟩
+{script}  refine ⟨_, by omega, s, ?_⟩
   rw [{ptr[4][1]}]
   exact next_mle_of m hones h32 h8 (by decide) (by decide) (pb := fp + 5) (lb := fp + {lb})
     [{lines(at, 6).strip()}]
@@ -1107,7 +1274,52 @@ def nextmle(code, labels, namespace):
     {prods[0]} {prods[1]} {x[pp]} {x[last]}
 
 """
-    return out + f"end {namespace}.NextMle\n"
+    ns = [n for n, _ in members(labels, "@function_next_mle_const_n=")]
+    every = [("hones", "Ones m"), ("h32", "ef m 32 = 1"), ("h8", "ef m 8 = 0")]
+    return out + table(
+        code, dict(map(tuple, labels))["@function_next_mle"], "next_mle",
+        "**`next_mle`**: it returns to its caller, with the successor's extension at the two "
+        "points. The\ncount of coordinates is the caller's: one the table has.",
+        {n: (f"next_mle_{n} permute m hones h32 h8", True) for n in ns},
+        lambda n, c: f"NextMle m {n} ({c[2]}) ({c[3]}) ({c[4]})", lambda n: every
+    ) + f"end {namespace}.NextMle\n"
+
+
+def absorbed(facts, x, sp, dp, tag=""):
+    """Chunks absorbed one after another (`absorb_n_hashes_const`'s unrolled loop), from where
+    the cell `dp` says into the half state where the cell `sp` says, the states in a row:
+    as many of the facts as are of it. Returns the Lean that says so (`{tag}ha`, a
+    `HalfAbsorbed`, and `{tag}e..`: where each pointer's cell is), the count of chunks, the
+    cells of the last state and of the pointer after the last chunk read, and how many facts
+    it took."""
+    at, pos, script, used = {sp: (sp, 0), dp: (dp, 0)}, [], "", 0
+    for j, f in enumerate(facts):
+        i = 8 * len(pos)
+        if f and f["op"] == "add" and f["a"] == {"c": 8} and f["c"].get("m") in at \
+                and "m" in f["res"] and f["res"]["m"] not in at:  # a pointer, eight cells on
+            src, k = f["c"]["m"], f["res"]["m"]
+            base, off = at[src]
+            at[k] = (base, off + 8)
+            script += (f"  have {tag}e{k} : cell m (fp + {k}) = cell m (fp + {base}) + {off + 8} := by\n"
+                       f"    simpa only [{tag}e{src}, guest_code] using {x[j]}\n" if off else
+                       f"  have {tag}e{k} := {x[j]}\n")
+        elif f and f["op"] == "poseidon" and (f["half"], f["left"], f["permute"]) == (True, None, True) \
+                and [at.get(f[o].get("m")) for o in ("a", "b", "res")] == [(sp, i), (dp, i), (sp, i + 8)]:
+            rules = ", ".join(f"{tag}e{f[o]['m']}" for o in ("a", "b", "res") if at[f[o]["m"]][1])
+            script += f"  have {tag}q{j} := {x[j]}\n  rw [{rules}] at {tag}q{j}\n"
+            pos.append(f"{tag}q{j}")
+        else:
+            break
+        used = j + 1
+    n = len(pos)
+    assert n, "nothing absorbed"
+    last = {v: k for k, v in at.items()}
+    script += f"""  have {tag}ha : HalfAbsorbed permute m {n} (cell m (fp + {sp})) (cell m (fp + {dp}))
+      (cell m (fp + {last[sp, 8 * n]})) :=
+    halfAbsorbed_of permute m (by simpa only [guest_code, Nat.reduceMul] using {tag}e{last[sp, 8 * n]})
+    {below(pos, "guest_code, Nat.reduceMul, Nat.reduceAdd, add_zero")}
+"""
+    return script, n, last[sp, 8 * n], last.get((dp, 8 * n)) or last[dp, 8 * n - 8], used
 
 
 def absorb(code, labels, namespace):
@@ -1120,41 +1332,79 @@ def absorb(code, labels, namespace):
         facts = [c for kind, c in path if kind == "fact"]
         assert len(facts) + 1 == len(path), n
         script, x = read(path)
-        at = {2: (2, 0), 3: (3, 0)}  # a cell that holds a pointer: the argument, and how far
-        pos = []
-        for j, f in enumerate(facts if n else []):
-            if f["op"] == "add":  # a pointer, eight cells after another
-                src, k = f["c"]["m"], f["res"]["m"]
-                base, off = at[src]
-                assert f["a"] == {"c": 8} and k not in at, (n, j)
-                at[k] = (base, off + 8)
-                script += (f"  have e{k} : cell m (fp + {k}) = cell m (fp + {base}) + {off + 8} := by\n"
-                           f"    simpa only [e{src}, guest_code] using {x[j]}\n" if off else
-                           f"  have e{k} := {x[j]}\n")
-                continue
-            i = 8 * len(pos)
-            a, b, c = f["a"]["m"], f["b"]["m"], f["res"]["m"]
-            assert f == {"op": "poseidon", "half": True, "left": None, "permute": True,
-                         "a": m_(a), "b": m_(b), "res": m_(c)}, (n, j)
-            assert (at[a], at[b], at[c]) == ((2, i), (3, i), (2, i + 8)), (n, j)
-            rules = ", ".join(f"e{k}" for k in dict.fromkeys((a, b, c)) if at[k][1])
-            script += f"  have q{j} := {x[j]}\n  rw [{rules}] at q{j}\n"
-            pos.append(f"q{j}")
         if n == 0:
             assert facts == [{"op": "add", "a": {"c": 0}, "c": m_(4), "res": m_(2)}]
-            close = (f"(by simpa only [guest_code, Nat.reduceMul, add_zero] using {x[0]}.symm)\n"
+            close = (f"halfAbsorbed_of permute m\n    (by simpa only [guest_code, Nat.reduceMul, "
+                     f"add_zero] using {x[0]}.symm)\n"
                      "    (fun j hj => absurd hj (Nat.not_lt_zero j))")
         else:
-            assert len(pos) == n and at[4] == (2, 8 * n), n
-            close = ("(by simpa only [guest_code, Nat.reduceMul] using e4)\n    "
-                     + below(pos, "guest_code, Nat.reduceMul, Nat.reduceAdd, add_zero"))
+            more, count, last, _, used = absorbed(facts, x, 2, 3)
+            assert (count, last, used) == (n, 4, len(facts)), n
+            script, close = script + more, "ha"
         out += f"""theorem absorb_{n} {{n d : ℕ}} {{fp : F}} (h : After permute program m n d ⟨{pc}, fp⟩) :
-    ∃ d', After permute program m n d' ⟨cell m fp, cell m (fp + 1)⟩
+    ∃ d', d ≤ d' ∧ After permute program m n d' ⟨cell m fp, cell m (fp + 1)⟩
       ∧ HalfAbsorbed permute m {n} (cell m (fp + 2)) (cell m (fp + 3)) (cell m (fp + 4)) := by
-{script}  exact ⟨_, s, halfAbsorbed_of permute m {close}⟩
+{script}  exact ⟨_, by omega, s, {close}⟩
 
 """
     return out + f"end {namespace}.Absorb\n"
+
+
+def eqs(code, labels, namespace):
+    """The tables of `eq` by count that are functions (utils.py): `product_first_n`,
+    `poly_eq_base_extension_or_one`, `poly_eq_extension_dynamic_ret`."""
+    out = header(namespace, "Eq", "`eq` of two points and the product of a row, by count: "
+                 "tables of one precompile each", (), ["ZkGuest.Arith"])
+    at = dict(map(tuple, labels))
+
+    def one(res):  # no element: the one `main` lays down
+        def close(facts, x):
+            assert facts == [{"op": "add", "a": {"c": 0}, "c": m_(res), "res": {"c": 32}}]
+            return f"  refine ⟨_, by omega, s, ?_⟩\n  rw [← {x[0]}, h32]\n  rfl\n"
+        return close
+
+    def some(k, shape, proof, one="extVal_one"):
+        def close(facts, x):
+            assert [(c["op"], c.get("size")) for c in facts] == shape(k), (k, facts)
+            term = [x[i] for i, c in enumerate(facts) if c["op"] == "ext"][0]
+            if k == 1:
+                term = f"(by rw [extVal_one, extA_ef]; exact {term})" if proof is None else \
+                    f"(by rw [{one}]; exact {term})"
+            return proof(k, x, term) if proof else \
+                f"  exact ⟨_, by omega, s, eqProd_of m (by decide) {term}⟩\n"
+        return close
+
+    h32, hones = ("h32", "ef m 32 = 1"), ("hones", "Ones m")
+    ks = range(1, 33)
+    out += table(
+        code, at["@function_product_first_n"], "product",
+        "**`product_first_n`**: it returns to its caller, with the product of the row's first "
+        "elements. The\ncount is the caller's: one the table has.", {},
+        lambda k, c: f"ef m (cell m (fp + 4)) = (efs m (cell m (fp + 2)) {k}).prod",
+        lambda k: [hones] if k else [h32],
+        {0: one(4), **{k: some(k, lambda k: [("add", None), ("ext", k), ("add", None)], lambda k, x, t: (
+            f"  refine ⟨_, by omega, s, ?_⟩\n  rw [{x[2]}, {x[0]}]\n"
+            f"  exact prod_of m hones (by decide) (by decide) {t}\n")) for k in ks}})
+    out += table(
+        code, at["@function_poly_eq_base_extension_or_one"], "eq_base",
+        "**`poly_eq_base_extension_or_one`**: it returns to its caller, with `eq` of a point of "
+        "base elements\nand one of extension elements. The count is the caller's: one the table "
+        "has.", {},
+        lambda k, c: f"ef m (cell m (fp + 5)) = eqProd m true (cell m (fp + 2)) (cell m (fp + 3)) {k}",
+        lambda k: [] if k else [h32],
+        {0: one(5), **{k: some(k, lambda k: [("add", None)] * 3 + [("ext", k), ("add", None)],
+                               lambda k, x, t: (
+            f"  refine ⟨_, by omega, s, ?_⟩\n  rw [{x[4]}, {x[0]}]\n"
+            f"  exact eqProd_of m (by decide) {t}\n"), "extVal_one, extA_base") for k in ks}})
+    out += table(
+        code, at["@function_poly_eq_extension_dynamic_ret"], "eq_ext",
+        "**`poly_eq_extension_dynamic_ret`**: it returns to its caller, with `eq` of two points "
+        "of extension\nelements. The count is the caller's: one the table has.", {},
+        lambda k, c: f"ef m (fp + 6) = eqProd m false (cell m (fp + 2)) (cell m (fp + 3)) {k}",
+        special={k: some(k, lambda k: [("ext", k)], None) for k in ks}, skip=1,
+        final=lambda k: (f"ef m (cell m (fp + 5)) = eqProd m false (cell m (fp + 2)) "
+                         f"(cell m (fp + 3)) {k}", "by rw [a0]; exact hr"))
+    return out + f"end {namespace}.Eq\n"
 
 
 def log2(code, labels, namespace):
@@ -1189,10 +1439,10 @@ def log2(code, labels, namespace):
         script, x = read(path, {dec[k - 1]: (f"Decompose.decompose_{k - 1} permute m", True)}, said)
         (_, hyp), = said
         out += f"""theorem verify_{k} {{n d : ℕ}} {{fp : F}} (h : After permute program m n d ⟨{pc}, fp⟩) :
-    ∃ d', After permute program m n d' ⟨cell m fp, cell m (fp + 1)⟩
+    ∃ d', d ≤ d' ∧ After permute program m n d' ⟨cell m fp, cell m (fp + 1)⟩
       ∧ 2 ^ {k - 1} < (cell m (fp + 2)).val ∧ (cell m (fp + 2)).val ≤ 2 ^ {k} := by
 {script}  rw [{x[4]}] at {hyp}
-  exact ⟨_, s, log2_ceil_of {k - 1} {hyp} (length_cells ..) (by decide) {x[0]} {x[1]}⟩
+  exact ⟨_, by omega, s, log2_ceil_of {k - 1} {hyp} (length_cells ..) (by decide) {x[0]} {x[1]}⟩
 
 """
     # the function: the hint is below 31, and the call by its value
@@ -1218,8 +1468,8 @@ def log2(code, labels, namespace):
     cases = ""
     for k, callee in fam:
         if k >= 2:
-            cases += f"""    · obtain ⟨d', s, hr⟩ := entry_{k} permute m s
-      exact ⟨d', s, by decide, hr⟩
+            cases += f"""    · obtain ⟨d', le, s, hr⟩ := entry_{k} permute m s
+      exact ⟨d', by omega, s, by decide, hr⟩
 """
             continue
         e = base + 4 * k
@@ -1243,7 +1493,7 @@ def log2(code, labels, namespace):
 was given, less one. -/
 theorem log2_ceil (hm : m.size ≤ 2 ^ 26) {{n d : ℕ}} {{fp : F}}
     (h : After permute program m n d ⟨{pc}, fp⟩) :
-    ∃ d', After permute program m n d' ⟨cell m fp, cell m (fp + 1)⟩
+    ∃ d', d ≤ d' ∧ After permute program m n d' ⟨cell m fp, cell m (fp + 1)⟩
       ∧ Log2Ceil (cell m (fp + 2)) (cell m (fp + 3)) := by
   have s := sem_of_after' permute program m size_le h 7
   sem_simp at s
@@ -1252,13 +1502,13 @@ theorem log2_ceil (hm : m.size ≤ 2 ^ 26) {{n d : ℕ}} {{fp : F}}
   obtain ⟨k, hk, hk'⟩ : ∃ k, k < {len(fam)} ∧ cell m (fp + 3) = natToF k :=
     ⟨_, hlt, (natToF_val_self _).symm⟩
   rw [a5, a4, hk'] at s
-  obtain ⟨d', s, h2, hr⟩ : ∃ d', After permute program m n d' ⟨{join}, fp⟩
+  obtain ⟨d', le, s, h2, hr⟩ : ∃ d', d ≤ d' ∧ After permute program m n d' ⟨{join}, fp⟩
       ∧ 2 ≤ k ∧ {spec("k", cells_)} := by
     interval_cases k
 {cases}  replace s := sem_of_after' permute program m size_le s 1
   sem_simp at s
   sem_split s with r
-  exact ⟨_, s, k, hk', h2, hk, hr⟩
+  exact ⟨_, by omega, s, k, hk', h2, hk, hr⟩
 
 """
     return out + f"end {namespace}.Log2\n"
@@ -1298,20 +1548,180 @@ def commit(code, labels, namespace):
         zeros = ", ".join(x[j] for j in pad)
         out += f"""theorem commit_{k} {'(h32 : ef m 32 = 1) ' if one else ''}{{n d : ℕ}} {{fp : F}}
     (h : After permute program m n d ⟨{pc}, fp⟩) :
-    ∃ d', After permute program m n d' ⟨cell m fp, cell m (fp + 1)⟩
+    ∃ d', d ≤ d' ∧ After permute program m n d' ⟨cell m fp, cell m (fp + 1)⟩
       ∧ Committed permute m {k} (cell m (fp + 2)) (cell m (fp + 3)) (cell m (fp + 4))
         (cell m (fp + 5)) (cell m (fp + 6)) := by
-{script}  exact ⟨_, s, _, _, {said[0][1]}, {said[1][1]}, {said[2][1]},
+{script}  exact ⟨_, by omega, s, _, _, {said[0][1]}, {said[1][1]}, {said[2][1]},
     fun i h1 h2 => by interval_cases i; exacts [{zeros}]⟩
 
 """
     return out + f"end {namespace}.Commit\n"
 
 
+def tree(path, callees, leaf, index=None, mem=False, hyp="h", tag="c", known=(), join=None):
+    """The Lean that reads a run with its branches, and at each end what `leaf` gives: of how
+    it ends, what is known on the way (`read`'s items, each branch's side among them), and
+    the way: `z` or `o` by branch."""
+    items = []
+    script, _ = read(path, callees, hyp=hyp, tag=tag, items=items, mem=mem,
+                     index=lambda t, items: index(t, list(known) + items),
+                     join=lambda way, items: join(way, way and list(known) + items))
+    known = list(known) + items
+    kind, last = path[-1]
+    if kind != "branch":
+        return script + leaf(kind, last, known, tag[1:])
+    script += f"  rcases s with ⟨{tag}z, s⟩ | ⟨{tag}o, s⟩\n"
+    for side in ("zero", "one"):
+        sub = tree(last[side], callees, leaf, index, mem, "s", tag + side[0],
+                   known + [(None, tag + side[0])], join)
+        script += "  · " + indent(sub, 2)[4:]
+    return script
+
+
+def texts(path):
+    """The theorems of the entries of the tables a run goes through."""
+    out = "".join(t["text"] for kind, t in path if kind == "table")
+    if not path:
+        return out
+    if path[-1][0] == "branch":
+        out += texts(path[-1][1]["zero"]) + texts(path[-1][1]["one"])
+    return out
+
+
+def by_hand(lemma, on, hyps):
+    """What the lemmas written by hand show on the way: that a table's index is one it has
+    (`{lemma}.index`, or what the table's own `index` gives of it and what is known), and
+    what holds where two sides meet (`{lemma}.Met`, by `{lemma}.met_z` and `met_o`)."""
+    def index(t, items):
+        if callable(t.get("index")):
+            return t["index"](t, items)
+        return f"{lemma}.{t.get('index', 'index')}{on}\n      " \
+            + lines([n for n, _ in hyps] + [n for _, n in items], 6, sep="")
+
+    def join(way, items):
+        if not way:
+            return f"{lemma}.Met{on} fp"
+        return f"{lemma}.met_{way}{on}\n      " \
+            + lines([n for n, _ in hyps] + [n for _, n in items], 6, sep="")
+    return index, join
+
+
+def fn(code, pc, name, lemma, callees, hyps=(), on=" m", tables=(), mem=False,
+       bundle=lambda kind, known, way: ("", known)):
+    """A function read to its ends, each closed by a lemma that is written by hand:
+    `{lemma}.of` (`_` and the way, if it branches) from the facts, to `{lemma}.Spec`. Both are
+    `on` the memory, or the permutation and the memory."""
+    def leaf(kind, last, known, way):
+        assert kind == "ret", (name, kind)
+        more, known = bundle(kind, known, way)
+        args = lines([n for n, _ in hyps] + [n for _, n in known], 4, sep="")
+        return more + PROBE + f"  exact ⟨_, by omega, s, {lemma}.of{'_' + way if way else ''}{on}\n    {args}⟩\n"
+    index, _ = by_hand(lemma, on, hyps)
+    binders = "".join(f"({n} : {t}) " for n, t in hyps)
+    path = run(code, pc, tables=tables)
+    return texts(path) + f"""theorem {name} {binders}{{n d : ℕ}} {{fp : F}} (h : After permute program m n d ⟨{pc}, fp⟩) :
+    ∃ d', d ≤ d' ∧ After permute program m n d' ⟨cell m fp, cell m (fp + 1)⟩
+      ∧ {lemma}.Spec{on} fp := by
+{tree(path, callees, leaf, index, mem)}
+"""
+
+
+def loop(code, pc, name, lemma, callees, hyps=(), on=" m", mem=False,
+         bundle=lambda kind, known, way: ("", known), tables=(), joins=False):
+    """A loop: a function that returns or calls itself to return where it would. Each end of a
+    turn is closed by a lemma written by hand, `{lemma}.exit_..` or `{lemma}.body_..` by the
+    way, to `{lemma}.Exit` and `{lemma}.Body`; and the turns together by `{lemma}.spec`, to
+    `{lemma}.Spec`. `bundle` is a proof that goes before an end's lemma: of how the run ends,
+    what is known and the way, the Lean and what is then known. `FRAME` in `on` is where the
+    frame has the next turn's. With `joins`, sides that meet are not gone through one by one
+    (`by_hand`)."""
+    frames = set()
+    index, join = by_hand(lemma, on, hyps)
+
+    def leaf(kind, last, known, way):
+        more, known = bundle(kind, known, way)
+        if kind == "ret":
+            args = lines([n for n, _ in hyps] + [n for _, n in known], 6, sep="")
+            return more + PROBE + f"  exact Or.inl ⟨_, by omega, s, {lemma}.exit_{way}{on}\n      {args}⟩\n"
+        assert kind == "tail" and last["to"] == pc, (name, kind)
+        k = last["frame"]
+        frames.add(k)
+        ret = [next(n for c, n in known if c and c["op"] == "deref"
+                    and (c["s0"], c["s1"], c["res"]) == (k, i, m_(i))) for i in (0, 1)]
+        args = lines([n for n, _ in hyps] + [n for _, n in known
+                                             if n not in ret + [r + "m" for r in ret]], 6, sep="")
+        return more + PROBE + (f"  exact Or.inr ⟨_, by omega, s, {lemma}.body_{way}{on}\n      {args},\n"
+                        f"    {ret[0]}, {ret[1]}⟩\n")
+    path = run(code, pc, tables=tables, joins=joins)
+    script = tree(path, callees, leaf, index, mem, join=join)
+    k, = frames
+    binders = "".join(f"({n} : {t}) " for n, t in hyps)
+    names = "".join(f" {n}" for n, _ in hyps)
+    return (texts(path) + f"""theorem {name}_step {binders}{{n d : ℕ}} {{fp : F}}
+    (h : After permute program m n d ⟨{pc}, fp⟩) :
+    (∃ d', d ≤ d' ∧ After permute program m n d' ⟨cell m fp, cell m (fp + 1)⟩ ∧\n      {lemma}.Exit{on} fp)
+    ∨ (∃ d', d < d' ∧ After permute program m n d' ⟨{pc}, cell m (fp + {k})⟩\n        ∧ {lemma}.Body{on} fp
+        ∧ cell m (cell m (fp + {k})) = cell m fp
+        ∧ cell m (cell m (fp + {k}) + 1) = cell m (fp + 1)) := by
+{script}
+theorem {name} {binders}{{n d : ℕ}} {{fp : F}} (h : After permute program m n d ⟨{pc}, fp⟩) :
+    ∃ d', d ≤ d' ∧ After permute program m n d' ⟨cell m fp, cell m (fp + 1)⟩
+      ∧ {lemma}.Spec{on} fp := by
+  obtain ⟨d', le, s, hs⟩ := loop_of permute program m (fun fp => cell m (fp + {k}))
+    ({lemma}.Exit{on}) ({lemma}.Body{on})\n    ({name}_step permute m{names}) h
+  exact ⟨d', le, s, {lemma}.spec{on} hs⟩
+
+""").replace("FRAME", str(k))
+
+
+def loops(labels):
+    """The loops' functions by where they are written: (file, line, which of those there)."""
+    out, seen = {}, {}
+    for n, pc in labels:
+        if n.startswith("@function_@loop_"):
+            i, file, line = map(int, re.findall(r"\d+", n))
+            seen.setdefault((file, line), []).append((i, pc))
+    for key, at in seen.items():
+        for k, (_, pc) in enumerate(sorted(at)):
+            out[key + (k,)] = pc
+    return out
+
+
+def hashing(code, labels, namespace):
+    """The hashes of slices whose length is the caller's (hashing.py)."""
+    out = header(namespace, "Hashing", "`slice_hash_range` and `slice_hash_runtime`: the hash "
+                 "of a slice whose count of chunks is the caller's", ["Absorb"], ["ZkGuest.Hashing"])
+    at = dict(map(tuple, labels))
+    turn = loops(labels)[6, 67, 0]
+    out += loop(code, turn, "slice_hash_range_loop", "SliceHashRange.Loop", {}, on=" permute m")
+    out += fn(code, at["@function_slice_hash_range"], "slice_hash_range",
+              "SliceHashRange", {turn: ("slice_hash_range_loop permute m", True)},
+              [("hm", "m.size ≤ 2 ^ 26"), ("h32", "ef m 32 = 1")], on=" permute m")
+
+    def batch(kind, known, way):  # a turn's chunks, absorbed
+        if kind != "tail":
+            return "", known
+        p = next(i for i, (c, _) in enumerate(known) if c and c["op"] == "poseidon") - 1
+        script, n, _, dlast, used = absorbed([c for c, _ in known[p:]], [n for _, n in known[p:]],
+                                             known[p + 1][0]["a"]["m"], known[p + 1][0]["b"]["m"])
+        assert n == 64, n
+        return script, known[:p] + [(None, "ha"), (None, f"e{dlast}")] + known[p + used:]
+    turn = loops(labels)[6, 138, 0]
+    out += loop(code, turn, "slice_hash_runtime_loop", "SliceHashRuntime.Loop", {},
+                on=" permute m", mem=True, bundle=batch)
+    out += fn(code, at["@function_slice_hash_runtime"], "slice_hash_runtime", "SliceHashRuntime",
+              {turn: ("slice_hash_runtime_loop permute m", True)}, [("hm", "m.size ≤ 2 ^ 26")],
+              on=" permute m", mem=True, tables=[dict(
+                  name="slice_hash_runtime_rest",
+                  callees={r: (f"Absorb.absorb_{r} permute m", True) for r in range(64)},
+                  spec=lambda k, c: f"HalfAbsorbed permute m {k} ({c[2]}) ({c[3]}) ({c[4]})")])
+    return out + f"end {namespace}.Hashing\n"
+
+
 FAMILIES = {"Receive": receive, "Sample": sample, "Trailing": trailing, "Grinding": grinding,
             "Sumcheck": sumcheck, "Commit": commit, "Powers": powers, "Expand": expand,
             "Decompose": decompose, "Log2": log2, "EqMle": eqmle,
-            "NextMle": nextmle}
+            "NextMle": nextmle, "Absorb": absorb, "Eq": eqs, "Hashing": hashing}
 
 if __name__ == "__main__":
     program, namespace, directory = sys.argv[1:4]  # then, to write some only: their names

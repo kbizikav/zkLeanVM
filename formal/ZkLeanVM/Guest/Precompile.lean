@@ -361,6 +361,78 @@ theorem sliceHash_pos : ∀ (k : ℕ) (s L o : F),
     exact sliceHash_pos k (s + 8) (L + 8) o
       (fun j hj => by simpa only [e] using h (j + 1) (by omega)) (by simpa only [e] using hl)
 
+/-- **The sponge's half state after `k` chunks** of eight cells (`absorb_n_hashes_const`): what
+`sliceHash` does before its last permutation. -/
+def absorbHalf : ℕ → List F → List F → List F
+  | 0, s, _ => s
+  | k + 1, s, cs => absorbHalf k ((permute (s ++ cs.take 8)).take 8) (cs.drop 8)
+
+theorem absorbHalf_pos : ∀ (k : ℕ) (s L : F),
+    (∀ j < k, Pos permute m (s + natToF (8 * j)) (L + natToF (8 * j)) (s + natToF (8 * (j + 1)))
+      true none true) →
+    absorbHalf permute k (cells m s 8) (cells m L (8 * k)) = cells m (s + natToF (8 * k)) 8
+  | 0, s, L, _ => by
+    rw [absorbHalf, Nat.mul_zero, show natToF 0 = (0 : F) from rfl, add_zero]
+  | k + 1, s, L, h => by
+    have h0 := h 0 (by omega)
+    simp only [Nat.mul_zero, show natToF 0 = 0 from rfl, add_zero, Nat.zero_add, Nat.mul_one,
+      show natToF 8 = 8 from rfl] at h0
+    have e : ∀ (x : F) (j : ℕ), x + 8 + natToF (8 * j) = x + natToF (8 * (j + 1)) := fun x j => by
+      rw [add_assoc, show 8 * (j + 1) = 8 + 8 * j by ring, natToF_eq (8 + 8 * j), Nat.cast_add,
+        ← natToF_eq, ← natToF_eq]
+      rfl
+    rw [← e s k, absorbHalf, show 8 * (k + 1) = 8 + 8 * k by ring, cells_add, take_cells_append,
+      drop_cells_append, ← pos_half permute m h0]
+    exact absorbHalf_pos k (s + 8) (L + 8) fun j hj => by simpa only [e] using h (j + 1) (by omega)
+
+/-- **Chunks absorbed into a half state** (`absorb_n_hashes_const`): `k` chunks at `L` into
+the state at `s`, the states in a row after it, the last at `new`. -/
+def HalfAbsorbed (k : ℕ) (s L new : F) : Prop :=
+  new = s + natToF (8 * k)
+    ∧ cells m new 8 = absorbHalf permute k (cells m s 8) (cells m L (8 * k))
+
+theorem halfAbsorbed_of {k : ℕ} {s L new : F} (hn : new = s + natToF (8 * k))
+    (h : ∀ j < k, Pos permute m (s + natToF (8 * j)) (L + natToF (8 * j))
+      (s + natToF (8 * (j + 1))) true none true) : HalfAbsorbed permute m k s L new :=
+  ⟨hn, by rw [hn]; exact (absorbHalf_pos permute m k s L h).symm⟩
+
+/-- Chunks absorbed, then more: the chunks one after the other. -/
+theorem absorbHalf_add : ∀ (a b : ℕ) (s cs : List F), absorbHalf permute (a + b) s cs
+    = absorbHalf permute b (absorbHalf permute a s (cs.take (8 * a))) (cs.drop (8 * a))
+  | 0, b, s, cs => by
+    rw [Nat.zero_add, Nat.mul_zero, List.take_zero, List.drop_zero, absorbHalf]
+  | a + 1, b, s, cs => by
+    rw [show a + 1 + b = a + b + 1 by omega, absorbHalf, absorbHalf_add a b, absorbHalf,
+      show 8 * (a + 1) = 8 + 8 * a by omega, List.take_take, List.drop_take, List.drop_drop,
+      Nat.min_eq_left (by omega), Nat.add_sub_cancel_left]
+
+/-- The hash of a slice is its chunks but the last absorbed, then the last permutation's
+second half. -/
+theorem sliceHash_eq : ∀ (k : ℕ) (s cs : List F), sliceHash permute k s cs
+    = ((permute (absorbHalf permute k s (cs.take (8 * k)) ++ cs.drop (8 * k))).take 16).drop 8
+  | 0, s, cs => by rw [sliceHash, Nat.mul_zero, List.take_zero, List.drop_zero, absorbHalf]
+  | k + 1, s, cs => by
+    have e : (cs.take (8 + 8 * k)).drop 8 = (cs.drop 8).take (8 * k) := by
+      rw [List.drop_take, Nat.add_sub_cancel_left]
+    rw [sliceHash, sliceHash_eq k, absorbHalf, show 8 * (k + 1) = 8 + 8 * k by omega,
+      List.take_take, List.drop_drop, Nat.min_eq_left (by omega), e]
+
+theorem natToF_add (a b : ℕ) : natToF (a + b) = natToF a + natToF b := by
+  rw [natToF_eq, natToF_eq, natToF_eq, Nat.cast_add]
+
+theorem natToF_mul (a b : ℕ) : natToF (a * b) = natToF a * natToF b := by
+  rw [natToF_eq, natToF_eq, natToF_eq, Nat.cast_mul]
+
+theorem HalfAbsorbed.zero (s L : F) : HalfAbsorbed permute m 0 s L s :=
+  ⟨by rw [Nat.mul_zero, natToF_zero, add_zero], by rw [absorbHalf]⟩
+
+/-- Chunks absorbed, then the chunks after them into the state they left. -/
+theorem HalfAbsorbed.append {a b : ℕ} {s L mid new : F} (h1 : HalfAbsorbed permute m a s L mid)
+    (h2 : HalfAbsorbed permute m b mid (L + natToF (8 * a)) new) :
+    HalfAbsorbed permute m (a + b) s L new := by
+  refine ⟨by rw [h2.1, h1.1, add_assoc, ← natToF_add, Nat.mul_add], ?_⟩
+  rw [h2.2, h1.2, absorbHalf_add, Nat.mul_add, cells_add, take_cells_append, drop_cells_append]
+
 /-! ## The guest's sponge -/
 
 theorem add_natToF_mul (c : ℕ) (x : F) (j : ℕ) :

@@ -317,6 +317,46 @@ theorem after_of_valid {publicInput : List F} {e : Execution}
   obtain ⟨_, _, _, final, hrun, hfinal⟩ := h
   exact ⟨e.steps, rfl, final, hrun, hfinal⟩
 
+/-- What is no earlier than a later step is no earlier than this one. -/
+theorem later {d e : ℕ} {p : ℕ → Prop} (h : ∃ d', e ≤ d' ∧ p d') (hle : d ≤ e) :
+    ∃ d', d ≤ d' ∧ p d' :=
+  h.imp fun _ h => ⟨hle.trans h.1, h.2⟩
+
+/-- **A loop**: a function that either returns, `exit` holding of its frame, or is later at its
+first instruction again with the frame `next`, to return where it would, `body` holding. It
+returns, after some turns: `body` holds of each turn's frame, and `exit` of the last. The run is
+finite, which is why. -/
+theorem loop_of {n : ℕ} {pc : F} (next : F → F) (exit body : F → Prop)
+    (step : ∀ {d : ℕ} {fp : F}, After permute program m n d ⟨pc, fp⟩ →
+      (∃ d', d ≤ d' ∧ After permute program m n d' ⟨cell m fp, cell m (fp + 1)⟩ ∧ exit fp)
+      ∨ (∃ d', d < d' ∧ After permute program m n d' ⟨pc, next fp⟩ ∧ body fp
+          ∧ cell m (next fp) = cell m fp ∧ cell m (next fp + 1) = cell m (fp + 1)))
+    {d : ℕ} {fp : F} (h : After permute program m n d ⟨pc, fp⟩) :
+    ∃ d', d ≤ d' ∧ After permute program m n d' ⟨cell m fp, cell m (fp + 1)⟩
+      ∧ ∃ k, (∀ j < k, body (next^[j] fp)) ∧ exit (next^[k] fp) := by
+  suffices H : ∀ (r d : ℕ) (fp : F), n - d ≤ r → After permute program m n d ⟨pc, fp⟩ →
+      ∃ d', d ≤ d' ∧ After permute program m n d' ⟨cell m fp, cell m (fp + 1)⟩
+        ∧ ∃ k, (∀ j < k, body (next^[j] fp)) ∧ exit (next^[k] fp) from H _ _ _ le_rfl h
+  intro r
+  induction r with
+  | zero =>
+    intro d fp hr h
+    rcases step h with ⟨d', le, h', he⟩ | ⟨d', lt, ⟨n', e, -⟩, -⟩
+    · exact ⟨d', le, h', 0, fun j hj => absurd hj (Nat.not_lt_zero j), he⟩
+    · omega
+  | succ r ih =>
+    intro d fp hr h
+    rcases step h with ⟨d', le, h', he⟩ | ⟨d', lt, h', hb, e0, e1⟩
+    · exact ⟨d', le, h', 0, fun j hj => absurd hj (Nat.not_lt_zero j), he⟩
+    · obtain ⟨d'', le', h'', k, hbody, hexit⟩ :=
+        ih d' (next fp) (by obtain ⟨n', e, -⟩ := h'; omega) h'
+      rw [e0, e1] at h''
+      refine ⟨d'', by omega, h'', k + 1, fun j hj => ?_, ?_⟩
+      · cases j with
+        | zero => exact hb
+        | succ j => exact hbody j (by omega)
+      · exact hexit
+
 /-- Unfolds `Sem` in a hypothesis to what the instructions ask of the memory, reading the code by
 the simp set `guest_code`. A computation and a dereference each leave three facts that their
 operands are in the memory (`aOk`, `cOk`, `In`) and an equation; a jump leaves three such facts,

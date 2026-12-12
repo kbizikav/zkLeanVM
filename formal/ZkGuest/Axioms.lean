@@ -9,6 +9,11 @@ import ZkGuest.Node.GenExpand
 import ZkGuest.Node.GenLog2
 import ZkGuest.Node.GenEqMle
 import ZkGuest.Node.GenNextMle
+import ZkGuest.Node.GenEq
+import ZkGuest.Node.GenHashing
+import ZkGuest.Lift.GenHashing
+import ZkGuest.Step0.GenHashing
+import ZkGuest.Step1.GenHashing
 import ZkGuest.Node.GenGrinding
 import ZkGuest.Node.GenSample
 import ZkGuest.Lift.GenGrinding
@@ -134,3 +139,58 @@ info: 'ZkGuest.Node.EqMle.eq_mle_3' depends on axioms: [propext, Classical.choic
 info: 'ZkGuest.Node.NextMle.next_mle_3' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs in #print axioms ZkGuest.Node.NextMle.next_mle_3
+
+/--
+info: 'ZkGuest.Node.NextMle.next_mle' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.NextMle.next_mle
+
+/--
+info: 'ZkGuest.Node.EqMle.eq_mle' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.EqMle.eq_mle
+
+/--
+info: 'ZkGuest.Node.Eq.product' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.Eq.product
+
+/--
+info: 'ZkGuest.Node.Eq.eq_base' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.Eq.eq_base
+
+/--
+info: 'ZkGuest.Node.Eq.eq_ext' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.Eq.eq_ext
+
+/--
+info: 'ZkGuest.Node.Absorb.absorb_63' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.Absorb.absorb_63
+
+/--
+info: 'ZkGuest.Node.Hashing.slice_hash_range' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.Hashing.slice_hash_range
+
+/--
+info: 'ZkGuest.Node.Hashing.slice_hash_runtime' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.Hashing.slice_hash_runtime
+
+/--
+info: 'ZkGuest.Lift.Hashing.slice_hash_runtime' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Lift.Hashing.slice_hash_runtime
+
+/--
+info: 'ZkGuest.Step0.Hashing.slice_hash_runtime' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Step0.Hashing.slice_hash_runtime
+
+/--
+info: 'ZkGuest.Step1.Hashing.slice_hash_runtime' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Step1.Hashing.slice_hash_runtime

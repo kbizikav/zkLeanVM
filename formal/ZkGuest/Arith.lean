@@ -200,4 +200,40 @@ theorem next_mle_of (hones : Ones m) (h32 : ef m 32 = 1) (h8 : ef m 8 = 0) {n : 
   rw [NextMle, nextMle_eq, hr, hpp, hpx, hpy, hx, hy, prod_eq, List.prod_append, efs, efs,
     zip_map, List.range_eq_range', hf]
 
+/-! ## `eq` of two points -/
+
+/-- **`eq` of two points**, the first of base or of extension elements, as the precompile takes
+it: a product, one over none. -/
+def eqProd (baseA : Bool) (a b : F) (n : ℕ) : EF :=
+  ((List.range n).map fun j =>
+    ExtensionOp.term .eq (extA m baseA a (0 + j)) (ef m (b + natToF (5 * (0 + j))))).prod
+
+theorem extVal_eq (baseA : Bool) (a b : F) : ∀ (n i : ℕ), 0 < n →
+    extVal m .eq baseA a b i n = ((List.range n).map fun j =>
+      ExtensionOp.term .eq (extA m baseA a (i + j)) (ef m (b + natToF (5 * (i + j))))).prod
+  | 0, _, h0 => absurd h0 (lt_irrefl 0)
+  | 1, i, _ => by
+    simp only [extVal, List.range_one, List.map_cons, List.map_nil, List.prod_singleton,
+      Nat.add_zero]
+  | n + 2, i, _ => by
+    have e : extVal m .eq baseA a b i (n + 2)
+        = ExtensionOp.term .eq (extA m baseA a (i + 0)) (ef m (b + natToF (5 * (i + 0))))
+          * extVal m .eq baseA a b (i + 1) (n + 1) := rfl
+    rw [e, extVal_eq baseA a b (n + 1) (i + 1) (by omega),
+      List.range_succ_eq_map (n := n + 1), List.map_cons, List.prod_cons, List.map_map]
+    congr 2
+    exact List.map_congr_left fun j _ => by
+      rw [Function.comp_apply, show i + 1 + j = i + (j + 1) by omega]
+
+theorem eqProd_of {n : ℕ} (hn : 0 < n) {baseA : Bool} {a b res : F}
+    (h : ef m res = extVal m .eq baseA a b 0 n) : ef m res = eqProd m baseA a b n :=
+  h.trans (extVal_eq m baseA a b n 0 hn)
+
+/-- A product of elements in a row (`product_first_n`): their `eq` with the ones. -/
+theorem prod_of (hones : Ones m) {n : ℕ} (hn : 0 < n) (hn' : n ≤ 32) {c res : F}
+    (h : ef m res = extVal m .eq true 37 c 0 n) : ef m res = (efs m c n).prod := by
+  rw [h, extVal_ones_eq m hones c n 0 (by omega) hn]
+  simp only [Nat.zero_add]
+  rfl
+
 end ZkGuest

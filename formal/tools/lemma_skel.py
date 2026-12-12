@@ -1,0 +1,77 @@
+#!/usr/bin/env python3
+"""The statements of the lemmas that `gen_guest.py`'s `fn` and `loop` end with, from Lean itself.
+
+A lemma written by hand is given every fact a run leaves, in order. To write one:
+
+  PROBE=1 python3 -I tools/gen_guest.py <program.json> ZkGuest.Node <scratch dir> <Family>
+  lake env lean <scratch dir>/Gen<Family>.lean > out.txt     (it fails: the lemmas are not there)
+  python3 tools/lemma_skel.py <scratch dir>/Gen<Family>.lean out.txt [part of a lemma's name]
+
+prints each lemma's arguments with their types, as Lean states them where the lemma is used
+(a probe traces the state there). A lemma after one that is missing is not reached: write the
+first, and probe again.
+
+  python3 tools/lemma_skel.py --unused <file.lean> out.txt
+
+replaces by `_` the arguments that Lean's check of the file (`out.txt`) says are not used.
+"""
+import re
+import sys
+
+
+def states(out):
+    """The traced states in order, each the types of its hypotheses by name."""
+    found, cur = [], []
+    for line in out.splitlines():
+        if line.startswith("case ") or re.match(r"^\S+: (error|warning)", line):
+            cur = []
+            continue
+        cur.append(line)
+        if line.startswith("⊢"):
+            found.append(cur)
+            cur = []
+    for state in found:
+        types, names = {}, None
+        for line in state:
+            m = re.match(r"^([^\s:⊢][^:]*?) : (.*)$", line)
+            if m:
+                names = m.group(1).split()
+                types.update((n, m.group(2)) for n in names)
+            elif line.startswith(" ") and names:
+                for n in names:
+                    types[n] += " " + line.strip()
+            else:
+                names = None
+        yield types
+
+
+def skeletons(probe, out, only):
+    uses = open(probe).read().split("  trace_state\n")[1:]
+    for use, types in zip(uses, states(open(out).read())):
+        m = re.search(r"([A-Z][\w.]*\.(?:of\w*|exit_\w+|body_\w+|index\w*))\s((?:\s*[\w']+)+)", use)
+        if only not in m.group(1):
+            continue
+        print(f"theorem {m.group(1)}")
+        for a in m.group(2).split():
+            if a in types:
+                print(f"    ({a} : {types[a]})")
+        print()
+
+
+def unused(path, out):
+    lines = open(path).read().split("\n")
+    at = [(int(m.group(1)), int(m.group(2)), m.group(3)) for m in re.finditer(
+        r":(\d+):(\d+): warning: (?:unused variable|Variable name) `([^`]+)`", open(out).read())]
+    for line, col, name in sorted(at, reverse=True):
+        text = lines[line - 1]
+        assert text[col:col + len(name)] == name, (line, col, name)
+        lines[line - 1] = text[:col] + "_" + text[col + len(name):]
+    open(path, "w").write("\n".join(lines))
+    print(len(at), "replaced")
+
+
+if __name__ == "__main__":
+    if sys.argv[1] == "--unused":
+        unused(*sys.argv[2:4])
+    else:
+        skeletons(sys.argv[1], sys.argv[2], sys.argv[3] if len(sys.argv) > 3 else "")
