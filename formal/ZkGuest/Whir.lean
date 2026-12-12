@@ -2,6 +2,7 @@ module
 
 public import ZkGuest.Sumloop
 public import ZkGuest.Stir
+public import ZkGuest.Params
 
 @[expose] public section
 
@@ -24,6 +25,23 @@ theorem powers_le (k : ℕ) {n : ℕ} (hk : k ≤ n) {alpha res : F} (h : Powers
 
 namespace WhirRound
 
+/-- **What `whir_round` asks of its frame**: its counts are ones its callees' tables have, the
+caller's to show (the guest only asserts them where it is debugged). -/
+structure Asks (m : Memory) (bf ko bq kf nq : ℕ) (fp : F) : Prop where
+  hbf : bf < 31
+  bitsf : cell m (fp + 12) = natToF bf
+  ko1 : 1 ≤ ko
+  ko5 : ko < 5
+  ood : cell m (fp + 11) = natToF ko
+  hbq : bq < 31
+  bitsq : cell m (fp + 10) = natToF bq
+  hkf : kf < 10
+  fold : cell m (fp + 4) = natToF kf
+  pow : cell m (fp + 5) = 512 ∨ ∃ k, 1 ≤ k ∧ k < 400 ∧ cell m (fp + 5) = natToF k
+  nq1 : 1 ≤ nq
+  nq400 : nq < 400
+  queries : cell m (fp + 7) = natToF nq
+
 /-! The frame has the state at 2, the last root at 3, the count of variables folded at 4 and its
 power of two at 5, whether the leaves are of base elements at 6, the count of queries at 7, the
 size of the domain at 8, the claimed sum at 9, the bits of the queries' proof of work at 10, the
@@ -45,24 +63,8 @@ theorem index
     (hm : m.size ≤ 2 ^ 26)
     (_ : Ones m)
     (_ : ef m 32 = 1)
-    (_ : ℕ)
-    (_ : bf < 31)
-    (_ : cell m (fp + 12) = natToF bf)
-    (_ : ℕ)
-    (hko1 : 1 ≤ ko)
-    (hko : ko < 5)
-    (hood : cell m (fp + 11) = natToF ko)
-    (bq : ℕ)
-    (_ : bq < 31)
-    (_ : cell m (fp + 10) = natToF bq)
-    (kf : ℕ)
-    (_ : kf < 10)
-    (_ : cell m (fp + 4) = natToF kf)
-    (_ : cell m (fp + 5) = 512 ∨ ∃ k, 1 ≤ k ∧ k < 400 ∧ cell m (fp + 5) = natToF k)
-    (_ : ℕ)
-    (hq1 : 1 ≤ nq)
-    (hq : nq < 400)
-    (hnq : cell m (fp + 7) = natToF nq)
+    (_ : ℕ) (_ : ℕ) (bq : ℕ) (kf : ℕ) (_ : ℕ)
+    (ha : Asks m bf ko bq kf nq fp)
     (_ : cell m (cell m (fp + 21) + 2) = cell m (fp + 2))
     (_ : In m (cell m (fp + 21) + 2))
     (_ : cell m (cell m (fp + 21) + 3) = cell m (fp + 4))
@@ -138,6 +140,7 @@ theorem index
     (_ : In m (cell m (fp + 56)))
     (_ : cell m (fp + 60) = 4 * cell m (fp + 49)) :
     ∃ k, 1 ≤ k ∧ k < 401 ∧ cell m (fp + 49) = natToF k := by
+  obtain ⟨-, -, -, hko, hood, -, -, -, -, -, -, hq, hnq⟩ := ha
   have e : cell m (fp + 49) = natToF (nq + ko + 1) := by
     rw [c4x9, c4x8, hnq, hood, natToF_add, natToF_add]
     rfl
@@ -177,24 +180,8 @@ theorem of
     (_ : m.size ≤ 2 ^ 26)
     (_ : Ones m)
     (_ : ef m 32 = 1)
-    (_ : ℕ)
-    (_ : bf < 31)
-    (_ : cell m (fp + 12) = natToF bf)
-    (_ : ℕ)
-    (hko1 : 1 ≤ ko)
-    (hko : ko < 5)
-    (hood : cell m (fp + 11) = natToF ko)
-    (bq : ℕ)
-    (_ : bq < 31)
-    (_ : cell m (fp + 10) = natToF bq)
-    (kf : ℕ)
-    (_ : kf < 10)
-    (_ : cell m (fp + 4) = natToF kf)
-    (_ : cell m (fp + 5) = 512 ∨ ∃ k, 1 ≤ k ∧ k < 400 ∧ cell m (fp + 5) = natToF k)
-    (_ : ℕ)
-    (hq1 : 1 ≤ nq)
-    (hq : nq < 400)
-    (hnq : cell m (fp + 7) = natToF nq)
+    (_ : ℕ) (_ : ℕ) (bq : ℕ) (kf : ℕ) (_ : ℕ)
+    (ha : Asks m bf ko bq kf nq fp)
     (c0x2 : cell m (cell m (fp + 21) + 2) = cell m (fp + 2))
     (_ : In m (cell m (fp + 21) + 2))
     (c0x3 : cell m (cell m (fp + 21) + 3) = cell m (fp + 4))
@@ -302,6 +289,7 @@ theorem of
     (c8x2 : cell m (fp + 19) = fp + 84)
     (c8x3 : ef m (fp + 84) = ef m (cell m (fp + 22)) + ef m (cell m (fp + 78))) :
     Spec permute m heights bf ko nq fp := by
+  obtain ⟨-, -, -, hko, hood, -, -, -, -, -, -, hq, hnq⟩ := ha
   rw [GroundSumcheck.Spec, c0x3, c0x2, c0x4, c1x0, c1x2, c1x1] at c0k
   rw [c1x5, c2x0, c2x1, c2x2, c2x3] at c1k
   have e : cell m (fp + 49) = natToF (nq + ko + 1) := by

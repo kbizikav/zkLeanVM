@@ -34,6 +34,14 @@ import ZkGuest.Node.GenWhir
 import ZkGuest.Lift.GenWhir
 import ZkGuest.Step0.GenWhir
 import ZkGuest.Step1.GenWhir
+import ZkGuest.Node.GenParams
+import ZkGuest.Lift.GenParams
+import ZkGuest.Step0.GenParams
+import ZkGuest.Step1.GenParams
+import ZkGuest.Node.GenOpen
+import ZkGuest.Lift.GenOpen
+import ZkGuest.Step0.GenOpen
+import ZkGuest.Step1.GenOpen
 import ZkGuest.Node.GenGrinding
 import ZkGuest.Node.GenSample
 import ZkGuest.Lift.GenGrinding
@@ -379,3 +387,63 @@ info: 'ZkGuest.Step1.Commit.parse' depends on axioms: [propext, Classical.choice
 info: 'ZkGuest.Step1.Whir.round' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs in #print axioms ZkGuest.Step1.Whir.round
+
+/--
+info: 'ZkGuest.Node.Params.div_ceil_4' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.Params.div_ceil_4
+
+/--
+info: 'ZkGuest.Node.Params.oods_of' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.Params.oods_of
+
+/--
+info: 'ZkGuest.Node.Open.rounds' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.Open.rounds
+
+/--
+info: 'ZkGuest.Lift.Params.div_ceil_4' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Lift.Params.div_ceil_4
+
+/--
+info: 'ZkGuest.Lift.Params.oods_of' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Lift.Params.oods_of
+
+/--
+info: 'ZkGuest.Lift.Open.rounds' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Lift.Open.rounds
+
+/--
+info: 'ZkGuest.Step0.Params.div_ceil_4' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Step0.Params.div_ceil_4
+
+/--
+info: 'ZkGuest.Step0.Params.oods_of' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Step0.Params.oods_of
+
+/--
+info: 'ZkGuest.Step0.Open.rounds' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Step0.Open.rounds
+
+/--
+info: 'ZkGuest.Step1.Params.div_ceil_4' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Step1.Params.div_ceil_4
+
+/--
+info: 'ZkGuest.Step1.Params.oods_of' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Step1.Params.oods_of
+
+/--
+info: 'ZkGuest.Step1.Open.rounds' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Step1.Open.rounds

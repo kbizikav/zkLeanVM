@@ -48,7 +48,7 @@ def states(out):
 def skeletons(probe, out, only):
     uses = open(probe).read().split("  trace_state\n")[1:]
     for use, types in zip(uses, states(open(out).read())):
-        m = re.search(r"([A-Z][\w.]*\.(?:of\w*|exit_\w+|body_\w+|met_\w+|index\w*))\s"
+        m = re.search(r"([A-Z][\w.]*\.(?:of\w*|exit_\w+|body_\w+|met\d*_\w+|index\w*|asks\w*))\s"
                       r"((?:\s*(?:[\w'.]+|\([^()]*\)))+)", use)
         if m is None or only not in m.group(1):  # (not a lemma's use: a table's own index)
             continue
