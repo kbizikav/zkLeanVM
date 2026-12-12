@@ -17,6 +17,15 @@ open ZkStatement ZkLeanVM ZkLeanVM.Guest
 
 theorem val_natToF {x : ℕ} (h : x < P) : (natToF x).val = x := Nat.mod_eq_of_lt h
 
+/-- What is left of a count that is a sum. -/
+theorem eq_natToF_sub {a b : ℕ} {x : F} (hb : b ≤ a) (h : natToF a = x + natToF b) :
+    x = natToF (a - b) := by
+  have e : natToF a = natToF (a - b) + natToF b := by
+    rw [← natToF_add]
+    congr 1
+    omega
+  exact add_right_cancel (h.symm.trans e)
+
 /-- **A turn of a loop that counts**: `T` of the frame; the next turn's, at `K`, has the counter
 one on and the cells `consts` as they are. -/
 def Counts (m : Memory) (K : F) (consts : List F) (T : F → Prop) (fp : F) : Prop :=

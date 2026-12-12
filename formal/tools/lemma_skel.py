@@ -21,10 +21,13 @@ import sys
 
 def states(out):
     """The traced states in order, each the types of its hypotheses by name."""
-    found, cur = [], []
+    found, cur, skip = [], [], False
     for line in out.splitlines():
+        if skip:  # (the goal an error prints is not a traced state)
+            skip = not line.startswith("⊢")
+            continue
         if line.startswith("case ") or re.match(r"^\S+: (error|warning)", line):
-            cur = []
+            cur, skip = [], line.endswith("error: unsolved goals")
             continue
         cur.append(line)
         if line.startswith("⊢"):

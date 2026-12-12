@@ -457,6 +457,11 @@ info: 'ZkGuest.Node.Open.carry' depends on axioms: [propext, Classical.choice, Q
 #guard_msgs in #print axioms ZkGuest.Node.Open.carry
 
 /--
+info: 'ZkGuest.Node.Open.whir_open' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.Open.whir_open
+
+/--
 info: 'ZkGuest.Lift.Params.div_ceil_4' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs in #print axioms ZkGuest.Lift.Params.div_ceil_4
@@ -515,6 +520,11 @@ info: 'ZkGuest.Lift.Open.oods' depends on axioms: [propext, Classical.choice, Qu
 info: 'ZkGuest.Lift.Open.carry' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs in #print axioms ZkGuest.Lift.Open.carry
+
+/--
+info: 'ZkGuest.Lift.Open.whir_open' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Lift.Open.whir_open
 
 /--
 info: 'ZkGuest.Step0.Params.div_ceil_4' depends on axioms: [propext, Classical.choice, Quot.sound]
@@ -577,6 +587,11 @@ info: 'ZkGuest.Step0.Open.carry' depends on axioms: [propext, Classical.choice, 
 #guard_msgs in #print axioms ZkGuest.Step0.Open.carry
 
 /--
+info: 'ZkGuest.Step0.Open.whir_open' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Step0.Open.whir_open
+
+/--
 info: 'ZkGuest.Step1.Params.div_ceil_4' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs in #print axioms ZkGuest.Step1.Params.div_ceil_4
@@ -635,3 +650,8 @@ info: 'ZkGuest.Step1.Open.oods' depends on axioms: [propext, Classical.choice, Q
 info: 'ZkGuest.Step1.Open.carry' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs in #print axioms ZkGuest.Step1.Open.carry
+
+/--
+info: 'ZkGuest.Step1.Open.whir_open' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Step1.Open.whir_open

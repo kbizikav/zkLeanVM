@@ -2284,7 +2284,7 @@ def whir(code, labels, namespace):
 
 def opening(code, labels, namespace):
     """`whir_open` (whir.py): the rounds, a loop of `whir_round`."""
-    out = header(namespace, "Open", "`whir_open`: the opening", ["Whir", "Params", "Final", "Expand", "Dot"],
+    out = header(namespace, "Open", "`whir_open`: the opening", ["Whir", "Params", "Final", "Expand", "Dot", "Sumloop", "ReceiveEf", "Stir"],
                  ["ZkGuest.Open"])
     at, turns = dict(map(tuple, labels)), loops(labels)
     hm, hones, h32 = ("hm", "m.size ≤ 2 ^ 26"), ("hones", "Ones m"), ("h32", "ef m 32 = 1")
@@ -2358,6 +2358,77 @@ def opening(code, labels, namespace):
                  turns[3, 188, 0]: ("round_queries permute m h32 ⟪pre⟫", True, "asks2")},
                 [h32, ("sh", "Shape"), ("ok", "sh.Ok")], " m sh FRAME", True, inv=True)
 
+    # `whir_open` itself, at the program's rate and count of variables
+    (rate, nv), = {tuple(map(int, re.findall(r"\d+", name)[-2:])) for name, _ in labels
+                   if name.startswith("@function_get_num_queries_const_log_inv_rate=")}
+    pc = at["@function_whir_open"]
+    first, less = code[pc]["a"]["c"], code[pc + 1]["a"]["c"]
+    count = (nv - first - less + sub - 1) // sub
+    coeffs = [n for n, _ in members(labels, "@function_eval_multilinear_coeffs_rev_n=")]
+    (lo, hi), = [tuple(map(int, re.findall(r"\d+", name))) for name, _ in labels
+                 if name.startswith("@function_fs_receive_ef_by_log_dynamic_")]
+    assert (lo, hi) == (coeffs[0], coeffs[-1] + 1) == (unis[0], unis[-1] + 1)
+    out += f"""/-- The opening's parameters. -/
+def shape : Shape :=
+  ⟨{nv}, {count}, [{', '.join(map(str, [first] + [sub] * count))}], Params.queries {rate} {nv},
+    Params.queryBits {rate} {nv}, Params.oods {rate} {nv}, Params.foldBits {rate} {nv}⟩
+
+theorem shape_ok : shape.Ok := by
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;> decide
+
+theorem shape_opens : Opens permute Merkle.heights {cut} shape {first} {less} {sub} {lo} {hi} := by
+  refine ⟨shape_ok, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;> decide
+
+"""
+    hnv, hr = ("hnv", f"cell m (fp + 3) = natToF {nv}"), ("hr", f"cell m (fp + 4) = natToF {rate}")
+
+    def by_rate(short):  # a round's parameters, a table by the rate with the one rate
+        own = lambda t, items: (f"(⟨{rate}, le_rfl, by decide, hr⟩ :\n      ∃ k, {rate} ≤ k ∧ k < "
+                                f"{rate + 1} ∧ cell m (fp + 4) = natToF k)")
+        return lambda code, at, stride, arg: dict(
+            name=f"open_{short}", index=own, late=lambda k: [hnv],
+            callees={rate: (f"(fun s => Params.{short}_rate_{rate} permute m {nv} (by decide) "
+                            "(by decide) s (by rw [⟪2⟫]; exact hnv))", True)},
+            spec=lambda k, c: f"Listed m shape.{short} ({c[3]})")
+    def last(code, at, stride, arg):
+        # an entry reads the point itself, the last sumcheck's challenges: said with the value
+        e = at + stride * min(coeffs)
+        row = (f"cell m (cell m (fp + {code[e]['a']['m']}) + cell m (fp + {code[e]['c']['m']})"
+               f" + 1) = cell m (fp + {code[e + 1]['res']['m']})")
+        return dict(
+            name="open_coeffs", hyps=lambda k: [h32],
+            callees={k: (f"(fun s => (Final.coeffs_{k} permute m h32 s).imp fun _ h => And.intro "
+                         f"h.1 (And.intro h.2.1 (And.intro (show {row} from by rw [← c0x0]; "
+                         "exact c0x1) h.2.2)))", True) for k in coeffs},
+            spec=lambda k, c: f"{row} ∧ CoeffEval m {k} ({c[2]}) ({c[3]}) ({c[4]})")
+    sh = "shape shape_ok"
+    opens = "shape (shape_opens permute)"
+    out += fn(code, pc, "whir_open", "Open", {
+        at[f"@function_div_ceil_dynamic_b={sub}"]: (
+            f"(fun s => Params.div_ceil_{sub} permute m _ ⟪pre⟫.1.1 s ⟪pre⟫.1.2)", True, "asks"),
+        at["@function_get_num_oods"]: (
+            f"(fun s => Params.oods_of permute m {nv} (by decide) (by decide) {rate} (by decide) "
+            "(by decide) s (by rw [⟪2⟫]; exact hr) (by rw [⟪3⟫]; exact hnv))", True),
+        turns[3, 37, 0]: ("fill permute m", True),
+        turns[3, 50, 0]: (f"rounds permute m hm hones h32 {sh} ⟪pre⟫.1", True, "asks1"),
+        at["@function_sumcheck_verify_with_grinding_degree=2"]: (
+            "Sumloop.ground permute m hm hones h32 _ ⟪pre⟫.1 ⟪pre⟫.2", True, "asks2"),
+        at[f"@function_fs_receive_ef_by_log_dynamic_min_value={lo}_max_value={hi}"]: (
+            f"(fun s => ReceiveEf.receive_ef_log_{lo}_{hi} permute m _ ⟪pre⟫.1 ⟪pre⟫.2.1 s ⟪pre⟫.2.2)",
+            True, "asks3"),
+        at["@function_sample_stir_indexes_and_fold"]: (
+            "Stir.stir permute m hm h32 _ ⟪pre⟫.1 ⟪pre⟫.2.1 _ ⟪pre⟫.2.2.1 ⟪pre⟫.2.2.2.1 "
+            "⟪pre⟫.2.2.2.2", True, "asks4"),
+        turns[3, 119, 0]: ("finals permute m h32 ⟪pre⟫", True, "asks5"),
+        at["@function_sumcheck_verify_degree=2"]: ("Sumloop.sumcheck permute m hones h32", True),
+        turns[3, 136, 0]: ("concat permute m h32", True),
+        turns[3, 143, 0]: ("last permute m h32", True),
+        turns[3, 147, 0]: ("oods permute m h32 ⟪pre⟫", True, "asks6"),
+        dot: ("Dot.dot_ee permute m ⟪pre⟫", True, "asks7"),
+        turns[3, 164, 0]: (f"carry permute m h32 {sh} ⟪pre⟫", True, "asks8")},
+        [hm, hones, h32, hnv, hr],
+        f" permute m Merkle.heights {cut} {first} {less} {sub} {lo} {hi} {opens}",
+        [by_rate("queries"), by_rate("queryBits"), by_rate("foldBits"), last], True)
     return out + f"end {namespace}.Open\n"
 
 
