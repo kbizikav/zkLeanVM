@@ -21,6 +21,7 @@ import ZkEvm.Leaf
 import ZkEvm.Stir
 import ZkEvm.Sumcheck
 import ZkEvm.Table
+import ZkEvm.Parts
 
 /-!
 # The axioms the theorems of the contracts depend on
@@ -513,3 +514,43 @@ info: 'ZkEvm.fun_eqTable_spec' depends on axioms: [propext, Classical.choice, Qu
 info: 'ZkEvm.fun_evaluateBaseHypercube_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs in #print axioms ZkEvm.fun_evaluateBaseHypercube_spec
+
+/--
+info: 'ZkEvm.fun_groups_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkEvm.fun_groups_spec
+
+/--
+info: 'ZkEvm.fun_columns_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkEvm.fun_columns_spec
+
+/--
+info: 'ZkEvm.fun_storeForm_spec' depends on axioms: [propext, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkEvm.fun_storeForm_spec
+
+/--
+info: 'ZkEvm.fun_finish_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkEvm.fun_finish_spec
+
+/--
+info: 'ZkEvm.fun_zero_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkEvm.fun_zero_spec
+
+/--
+info: 'ZkEvm.fun_fingerprint_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkEvm.fun_fingerprint_spec
+
+/--
+info: 'ZkEvm.fun_bus_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkEvm.fun_bus_spec
+
+/--
+info: 'ZkEvm.fun_digest_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkEvm.fun_digest_spec
