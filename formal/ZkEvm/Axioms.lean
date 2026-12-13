@@ -17,6 +17,7 @@ import ZkEvm.Util
 import ZkEvm.Pow
 import ZkEvm.Fold
 import ZkEvm.Dot
+import ZkEvm.Leaf
 
 /-!
 # The axioms the theorems of the contracts depend on
@@ -359,3 +360,23 @@ info: 'ZkEvm.extOut_packed' depends on axioms: [propext, Classical.choice, Quot.
 info: 'ZkEvm.fold16_ext_packed' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs in #print axioms ZkEvm.fold16_ext_packed
+
+/--
+info: 'ZkEvm.dim4W_packed' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkEvm.dim4W_packed
+
+/--
+info: 'ZkEvm.eval_append' depends on axioms: [propext, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkEvm.eval_append
+
+/--
+info: 'ZkEvm.fold16_base_eval' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkEvm.fold16_base_eval
+
+/--
+info: 'ZkEvm.fold16_ext_eval' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkEvm.fold16_ext_eval
