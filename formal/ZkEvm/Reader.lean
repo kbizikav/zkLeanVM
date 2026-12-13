@@ -16,6 +16,10 @@ second word (`TStep`).
 them; it copies the elements to a new array and absorbs their bytes. That is the Lean verifier's
 `readBase n` (`readBaseCode_spec`). The contracts have the code for eight elements and for one
 (`fun_readBase_spec`, `fun_readBase_b_spec`): it is read once, by the number (`readBaseCode`).
+
+The challenger's functions leave the proof, how far it is read and the openings (`Same`), so the
+library's state holds over them (`TRel.keep`). `checkPow`, an element read and four bytes drawn
+whose low bits are zero, is the Lean verifier's (`fun_checkPow_spec`).
 -/
 
 namespace ZkEvm
@@ -448,10 +452,11 @@ theorem u32le_zero {cd : Array UInt8} {p : Nat} (h0 : byteAt cd p = 0) (h1 : byt
 
 /-- The transcript library's state at `st`: the challenger it points to, and how far the proof
 is read. -/
-structure TRel (m : Machine) (st : Word) (s : KState) : Prop where
+structure TRel (cd : Array UInt8) (m : Machine) (st off len : Word) (s : KState) : Prop where
   chal : KRel m (m.load st) s
   held : Held m (m.load st) st.toNat (st.toNat + 64)
   offset : (m.load (st + 32#256)).toNat = 4 * s.offset
+  proof : Tr cd off len s.transcript
 
 /-- What the transcript library's functions leave of the memory: as the challenger's do, but for
 the word that says how far the proof is read. -/
@@ -464,9 +469,12 @@ structure TStep (m m' : Machine) (st : Word) : Prop where
   moved : ∀ i, inBuf m' (m.load st) i → inBuf m (m.load st) i ∨ ZkEvm.free m ≤ i
 
 /-- After the challenger's functions, the word that says how far the proof is read is set. -/
-theorem TRel.advance {m1 : Machine} {st : Word} (v : Word) {s s1 : KState} (ht : TRel m st s)
-    (hr : KRel m1 (m.load st) s1) (hs : Step m m1 (m.load st)) (hv : v.toNat = 4 * s1.offset) :
-    TRel (m1.store (st + 32#256) v) st s1 ∧ TStep m (m1.store (st + 32#256) v) st ∧
+theorem TRel.advance {cd : Array UInt8} {m1 : Machine} {st off len : Word} (v : Word)
+    {s s1 : KState} (ht : TRel cd m st off len s) (hr : KRel m1 (m.load st) s1)
+    (hs : Step m m1 (m.load st)) (hv : v.toNat = 4 * s1.offset)
+    (htr : s1.transcript = s.transcript) :
+    TRel cd (m1.store (st + 32#256) v) st off len s1 ∧
+      TStep m (m1.store (st + 32#256) v) st ∧
       ∀ lo hi, Held m1 (m.load st) lo hi → Held (m1.store (st + 32#256) v) (m.load st) lo hi := by
   obtain ⟨hh1, hb1⟩ := ht.held.step hs
   have hF : free m < 2 ^ 256 := (m.load 64#256).isLt
@@ -476,7 +484,8 @@ theorem TRel.advance {m1 : Machine} {st : Word} (v : Word) {s s1 : KState} (ht :
   have e1 : m1.load st = m.load st := load_kept fun i h1 h2 => hb1 i h1 (by omega)
   have ep : (m1.store (st + 32#256) v).load st = m.load st :=
     (Machine.load_store_ne _ _ (Or.inl (by omega))).trans e1
-  refine ⟨⟨?_, ?_, ?_⟩, ⟨ep, hs.free.trans (le_of_eq hfree.symm), fun i hi a b c d => ?_,
+  refine ⟨⟨?_, ?_, ?_, htr ▸ ht.proof⟩, ⟨ep, hs.free.trans (le_of_eq hfree.symm),
+    fun i hi a b c d => ?_,
     fun i hi => hs.moved i ((hI i).mp hi)⟩, fun lo hi hh => hh.same hfree hI⟩
   · rw [ep]; exact hK
   · rw [ep]; exact hh1.same hfree hI
@@ -491,9 +500,9 @@ into a new array and absorbed. -/
 theorem readBaseCode_spec (henv : env.self.funs = funs) (hcd : env.calldata.size < 2 ^ 256)
     {n : ℕ} (hn1 : 1 ≤ n) (hn8 : n ≤ 8) {st off len : Word} {s : KState}
     {Q : List Word → Machine → Prop}
-    (ht : TRel m st s) (hp : Tr env.calldata off len s.transcript)
-    (h : ∀ m' xs s', runK (readBase n) s = some (xs, s') → xs.length = n → TRel m' st s' →
-      TStep m m' st → Arr m' (m.load 64#256) (xs.map fun x => BitVec.ofNat 256 x.val) →
+    (ht : TRel env.calldata m st off len s)
+    (h : ∀ m' xs s', runK (readBase n) s = some (xs, s') → xs.length = n →
+      TRel env.calldata m' st off len s' → TStep m m' st → Arr m' (m.load 64#256) (xs.map fun x => BitVec.ofNat 256 x.val) →
       Held m' (m.load st) (free m) (free m + 32 + 32 * n) → Q [m.load 64#256] m') :
     SCall R env (readBaseCode n) [st, off, len] m Q := by
   have hr := ht.chal
@@ -501,6 +510,7 @@ theorem readBaseCode_spec (henv : env.self.funs = funs) (hcd : env.calldata.size
   have hlo := hc.lo
   have hhi := hc.hi
   have hheld := ht.held
+  have hp := ht.proof
   have hfits := hp.fits
   refine SCall.intro ?_
   simp only [readBaseCode, Nat.reduceSub, List.reduceReplicate, List.cons_append, List.nil_append]
@@ -570,7 +580,7 @@ theorem readBaseCode_spec (henv : env.self.funs = funs) (hcd : env.calldata.size
       (s1 := { s with offset := s.offset + 8,
                       input := s.input ++ ((chunk s).take n).flatMap leBytes, remaining := 0 })
       ⟨by rw [← hbytes]; exact hK.chal, rfl, Nat.zero_le _, fun h0 => absurd rfl h0⟩
-      (hst1.trans hS) (by rw [ho32, hoN]; show _ = 4 * (s.offset + 8); omega)
+      (hst1.trans hS) (by rw [ho32, hoN]; show _ = 4 * (s.offset + 8); omega) rfl
     obtain ⟨hh2, hb2⟩ := hh1.step hS
     have hlenxs : ((chunk s).take n).length = n := by
       rw [List.length_take, chunk_length hfit]; omega
@@ -699,24 +709,257 @@ theorem readBaseCode_spec (henv : env.self.funs = funs) (hcd : env.calldata.size
 
 /-- `readBase`: eight elements of the proof, read into a new array and absorbed. -/
 theorem fun_readBase_spec (henv : env.self.funs = funs) (hcd : env.calldata.size < 2 ^ 256)
-    {st off len : Word} {s : KState} {Q : List Word → Machine → Prop} (ht : TRel m st s)
-    (hp : Tr env.calldata off len s.transcript)
-    (h : ∀ m' xs s', runK (readBase 8) s = some (xs, s') → xs.length = 8 → TRel m' st s' →
-      TStep m m' st → Arr m' (m.load 64#256) (xs.map fun x => BitVec.ofNat 256 x.val) →
+    {st off len : Word} {s : KState} {Q : List Word → Machine → Prop}
+    (ht : TRel env.calldata m st off len s)
+    (h : ∀ m' xs s', runK (readBase 8) s = some (xs, s') → xs.length = 8 →
+      TRel env.calldata m' st off len s' → TStep m m' st → Arr m' (m.load 64#256) (xs.map fun x => BitVec.ofNat 256 x.val) →
       Held m' (m.load st) (free m) (free m + 32 + 32 * 8) → Q [m.load 64#256] m') :
     SCall R env fun_readBase [st, off, len] m Q := by
   rw [fun_readBase_eq]
-  exact readBaseCode_spec henv hcd (by decide) (by decide) ht hp h
+  exact readBaseCode_spec henv hcd (by decide) (by decide) ht h
 
 /-- `readBase` of one element, as the proof of work reads it: the seven after it are zero. -/
 theorem fun_readBase_b_spec (henv : env.self.funs = funs) (hcd : env.calldata.size < 2 ^ 256)
-    {st off len : Word} {s : KState} {Q : List Word → Machine → Prop} (ht : TRel m st s)
-    (hp : Tr env.calldata off len s.transcript)
-    (h : ∀ m' xs s', runK (readBase 1) s = some (xs, s') → xs.length = 1 → TRel m' st s' →
-      TStep m m' st → Arr m' (m.load 64#256) (xs.map fun x => BitVec.ofNat 256 x.val) →
+    {st off len : Word} {s : KState} {Q : List Word → Machine → Prop}
+    (ht : TRel env.calldata m st off len s)
+    (h : ∀ m' xs s', runK (readBase 1) s = some (xs, s') → xs.length = 1 →
+      TRel env.calldata m' st off len s' → TStep m m' st → Arr m' (m.load 64#256) (xs.map fun x => BitVec.ofNat 256 x.val) →
       Held m' (m.load st) (free m) (free m + 32 + 32 * 1) → Q [m.load 64#256] m') :
     SCall R env fun_readBase_b [st, off, len] m Q := by
   rw [fun_readBase_b_eq]
-  exact readBaseCode_spec henv hcd (by decide) (by decide) ht hp h
+  exact readBaseCode_spec henv hcd (by decide) (by decide) ht h
+
+/-! ## What the challenger leaves of the state -/
+
+/-- A run of two: the first gave a value, and the second ran on it. -/
+theorem bind_some {α β : Type} {x : KM Id α} {f : α → KM Id β} {s : KState} {r : β × KState}
+    (h : runK (x >>= f) s = some r) :
+    ∃ a s1, runK x s = some (a, s1) ∧ runK (f a) s1 = some r := by
+  rw [runK_bind] at h
+  cases hx : runK x s with
+  | none => rw [hx] at h; exact absurd h (by simp)
+  | some p => rw [hx] at h; exact ⟨p.1, p.2, rfl, h⟩
+
+/-- The parts of the state the challenger does not touch: the proof, how far it is read, and
+the openings left. -/
+def Same (s s' : KState) : Prop :=
+  s'.transcript = s.transcript ∧ s'.offset = s.offset ∧ s'.openings = s.openings
+
+/-- Nothing run leaves them. -/
+theorem Same.refl (s : KState) : Same s s := ⟨rfl, rfl, rfl⟩
+
+/-- Two runs leave them. -/
+theorem Same.trans {s s1 s2 : KState} (h1 : Same s s1) (h2 : Same s1 s2) : Same s s2 :=
+  ⟨h2.1.trans h1.1, h2.2.1.trans h1.2.1, h2.2.2.trans h1.2.2⟩
+
+/-- A byte drawn leaves them. -/
+theorem drawByte_same {s s' : KState} {b : UInt8} (h : runK (drawByte khash) s = some (b, s')) :
+    Same s s' := by
+  rw [runK_drawByte] at h
+  by_cases h0 : s.remaining = 0
+  · rw [ite_eq_left h0] at h
+    injection h with h
+    injection h with _ hs
+    subst hs
+    exact ⟨rfl, rfl, rfl⟩
+  · rw [ite_eq_right h0] at h
+    injection h with h
+    injection h with _ hs
+    subst hs
+    exact ⟨rfl, rfl, rfl⟩
+
+/-- Four bytes drawn leave them. -/
+theorem drawU32_same {s s' : KState} {v : Nat} (h : runK (drawU32 khash) s = some (v, s')) :
+    Same s s' := by
+  rw [drawU32] at h
+  obtain ⟨b0, s1, h0, h⟩ := bind_some h
+  obtain ⟨b1, s2, h1, h⟩ := bind_some h
+  obtain ⟨b2, s3, h2, h⟩ := bind_some h
+  obtain ⟨b3, s4, h3, h⟩ := bind_some h
+  rw [runK_pure] at h
+  injection h with h
+  injection h with _ hs
+  subst hs
+  exact (drawByte_same h0).trans ((drawByte_same h1).trans
+    ((drawByte_same h2).trans (drawByte_same h3)))
+
+/-- An element drawn leaves them. -/
+theorem drawBaseFuel_same : ∀ (fuel : Nat) {s s' : KState} {x : F},
+    runK (drawBaseFuel khash fuel) s = some (x, s') → Same s s'
+  | 0, s, s', x, h => by rw [drawBaseFuel, runK_failure] at h; exact absurd h (by simp)
+  | fuel + 1, s, s', x, h => by
+    rw [runK_drawBaseFuel_succ] at h
+    cases hx : runK (drawU32 khash) s with
+    | none => rw [hx] at h; exact absurd h (by simp)
+    | some p =>
+      rw [hx] at h
+      have hp := drawU32_same (v := p.1) (s' := p.2) hx
+      change (if p.1 % 2 ^ 31 < P then some (natToF (p.1 % 2 ^ 31), p.2)
+        else runK (drawBaseFuel khash fuel) p.2) = _ at h
+      split at h
+      · injection h with h
+        injection h with _ hs
+        exact hs ▸ hp
+      · exact hp.trans (drawBaseFuel_same fuel h)
+
+/-- Elements drawn leave them. -/
+theorem drawBases_same (fuel : Nat) : ∀ (n : Nat) {s s' : KState} {xs : List F},
+    runK (drawBases fuel n) s = some (xs, s') → Same s s'
+  | 0, s, s', xs, h => by
+    rw [drawBases, runK_pure] at h
+    injection h with h
+    injection h with _ hs
+    exact hs ▸ Same.refl s
+  | n + 1, s, s', xs, h => by
+    rw [runK_drawBases_succ] at h
+    cases hd : runK (drawBases fuel n) s with
+    | none => rw [hd] at h; exact absurd h (by simp)
+    | some p =>
+      rw [hd] at h
+      change (runK (drawBaseFuel khash fuel) p.2).map _ = _ at h
+      cases hq : runK (drawBaseFuel khash fuel) p.2 with
+      | none => rw [hq] at h; exact absurd h (by simp)
+      | some q =>
+        rw [hq] at h
+        injection h with h
+        injection h with _ hs
+        exact hs ▸ (drawBases_same fuel n (xs := p.1) (s' := p.2) hd).trans
+          (drawBaseFuel_same fuel (x := q.1) (s' := q.2) hq)
+
+/-! ## The library's state over the challenger's functions -/
+
+/-- No step. -/
+theorem TStep.refl (m : Machine) (st : Word) : TStep m m st :=
+  ⟨rfl, Nat.le_refl _, fun _ _ _ _ _ _ => rfl, fun _ h => Or.inl h⟩
+
+/-- Two steps. -/
+theorem TStep.trans {m m1 m2 : Machine} {st : Word} (h1 : TStep m m1 st) (h2 : TStep m1 m2 st) :
+    TStep m m2 st := by
+  have h2k := h2.kept
+  have h2m := h2.moved
+  rw [h1.ptr] at h2k h2m
+  refine ⟨h2.ptr.trans h1.ptr, h1.free.trans h2.free, fun i hi a b c d => ?_, fun i hi => ?_⟩
+  · rw [h2k i (lt_of_lt_of_le hi h1.free) a b
+      (fun hb => (h1.moved i hb).elim c fun hge => absurd hi (Nat.not_lt.mpr hge)) d]
+    exact h1.kept i hi a b c d
+  · rcases h2m i hi with hb | hge
+    · exact h1.moved i hb
+    · exact Or.inr (h1.free.trans hge)
+
+/-- After the challenger's functions the library's state is of the challenger's new state. -/
+theorem TRel.keep {cd : Array UInt8} {m1 : Machine} {st off len : Word} {s s1 : KState}
+    (ht : TRel cd m st off len s) (hr : KRel m1 (m.load st) s1) (hs : Step m m1 (m.load st))
+    (hsame : Same s s1) : TRel cd m1 st off len s1 ∧ TStep m m1 st := by
+  obtain ⟨hh1, hb1⟩ := ht.held.step hs
+  have hF : free m < 2 ^ 256 := (m.load 64#256).isLt
+  have hle := ht.held.1
+  have a32 : (st + 32#256).toNat = st.toNat + 32 := toNat_addLit (by omega)
+  have e1 : m1.load st = m.load st := load_kept fun i h1 h2 => hb1 i h1 (by omega)
+  have e2 : m1.load (st + 32#256) = m.load (st + 32#256) :=
+    load_kept fun i h1 h2 => hb1 i (by omega) (by omega)
+  refine ⟨⟨?_, ?_, ?_, hsame.1 ▸ ht.proof⟩, e1, hs.free, fun i hi a b c _ => hs.kept i hi a b c,
+    hs.moved⟩
+  · rw [e1]; exact hr
+  · rw [e1]; exact hh1
+  · rw [e2, hsame.2.1]; exact ht.offset
+
+/-! ## The proof of work -/
+
+/-- `sampleBits`: the low bits of four bytes drawn, the number of bits such that `2^bits` is at
+most the prime; nothing is drawn for no bits. -/
+theorem fun_sampleBits_spec (henv : env.self.funs = funs) {self bits : Word} {s : KState}
+    {Q : List Word → Machine → Prop} (hr : KRel m self s) (h0 : bits = 0 → Q [0#256] m)
+    (h : bits ≠ 0 → 2 ^ bits.toNat ≤ P → ∀ m' v s', runK (drawU32 khash) s = some (v, s') →
+      KRel m' self s' → Step m m' self → Q [BitVec.ofNat 256 (v % 2 ^ bits.toNat)] m') :
+    SCall R env fun_sampleBits [self, bits] m Q := by
+  refine SCall.intro ?_
+  simp only [fun_sampleBits, Nat.reduceSub, List.reduceReplicate, List.cons_append,
+    List.nil_append]
+  yul_run using henv
+  · yul_vars
+    subst_vars
+    have hz : Evm.bool (decide (bits = 0)) ≠ 0 := by with_reducible assumption
+    rw [bool_ne_zero, decide_eq_true_iff] at hz
+    exact h0 hz
+  · yul_vars
+    have hlt : Evm.bool (decide (Evm.bool (decide (bits < 256#256)) = 0)) = 0 := by
+      with_reducible assumption
+    have hz : Evm.bool (decide (bits = 0)) = 0 := by with_reducible assumption
+    have hp : Evm.bool (decide (2130706433#256 < 1#256 <<< BitVec.toNat bits)) = 0 := by
+      with_reducible assumption
+    rw [bool_eq_zero, decide_eq_false_iff_not, bool_eq_zero, decide_eq_false_iff_not, not_not,
+      BitVec.lt_def, show (256#256 : Word).toNat = 256 from rfl] at hlt
+    rw [bool_eq_zero, decide_eq_false_iff_not] at hz
+    rw [bool_eq_zero, decide_eq_false_iff_not, BitVec.lt_def, Nat.not_lt, BitVec.toNat_shiftLeft,
+      Nat.shiftLeft_eq, show (1#256 : Word).toNat = 1 from rfl, Nat.one_mul,
+      Nat.mod_eq_of_lt (Nat.pow_lt_pow_right (by decide) hlt),
+      show (2130706433#256 : Word).toNat = P from rfl] at hp
+    refine fun_sampleBitsUnchecked_spec henv hr (fun hb => absurd hb hz)
+      fun _ m' v s' hrun hK hS => ?_
+    yul_run
+    yul_vars
+    subst_vars
+    exact h hz hp m' v s' hrun hK hS
+
+/-- No bits: nothing is read or drawn. -/
+theorem runK_checkPow_zero (s : KState) : runK (checkPow khash 0) s = some ((), s) := rfl
+
+/-- The Lean verifier's proof of work: an element read and absorbed, and four bytes drawn whose
+low bits are zero. -/
+theorem runK_checkPow {bits : Nat} (hb : bits ≠ 0) {s s1 s2 : KState} {xs : List F} {v : Nat}
+    (h1 : runK (readBase 1) s = some (xs, s1)) (h2 : runK (drawU32 khash) s1 = some (v, s2))
+    (hz : v % 2 ^ bits = 0) : runK (checkPow khash bits) s = some ((), s2) := by
+  rw [readBase] at h1
+  obtain ⟨w, s0, hr, h⟩ := bind_some h1
+  obtain ⟨u, s1', ha, h⟩ := bind_some h
+  rw [runK_pure] at h
+  injection h with h
+  injection h with hx hs
+  subst hs
+  simp only [checkPow, hb, ↓reduceIte, runK_bind, hr, ha, h2, Option.bind_some, hz,
+    beq_self_eq_true, runK_need]
+
+/-- `checkPow` is the Lean verifier's: for no bits nothing, else an element read and absorbed
+and four bytes drawn, the proof rejected unless their low bits are zero. -/
+theorem fun_checkPow_spec (henv : env.self.funs = funs) (hcd : env.calldata.size < 2 ^ 256)
+    {st off len bits : Word} {s : KState} {Q : List Word → Machine → Prop}
+    (ht : TRel env.calldata m st off len s)
+    (h : ∀ m' s', runK (checkPow khash bits.toNat) s = some ((), s') →
+      TRel env.calldata m' st off len s' → TStep m m' st → Q [] m') :
+    SCall R env fun_checkPow [st, off, len, bits] m Q := by
+  refine SCall.intro ?_
+  simp only [fun_checkPow, Nat.reduceSub, List.reduceReplicate, List.cons_append,
+    List.nil_append]
+  yul_run using henv
+  · yul_vars
+    have hb : Evm.bool (decide (Evm.bool (decide (bits = 0)) = 0)) ≠ 0 := by
+      with_reducible assumption
+    rw [bool_ne_zero, decide_eq_true_iff, bool_eq_zero, decide_eq_false_iff_not] at hb
+    have hbn : bits.toNat ≠ 0 := fun h0 => hb (BitVec.eq_of_toNat_eq h0)
+    refine fun_readBase_b_spec henv hcd ht fun m1 xs s1 hrun1 _ hT1 hTS1 _ _ => ?_
+    yul_run using henv
+    yul_vars
+    refine fun_sampleBits_spec henv hT1.chal (fun h0 => absurd h0 hb)
+      fun _ hp m2 v s2 hrun2 hK2 hS2 => ?_
+    yul_run
+    rename_i hz
+    rw [bool_eq_zero, decide_eq_false_iff_not, bool_eq_zero, decide_eq_false_iff_not,
+      not_not] at hz
+    have hv : v % 2 ^ bits.toNat = 0 := by
+      have e := congrArg BitVec.toNat hz
+      have hlt := Nat.mod_lt v (Nat.two_pow_pos bits.toNat)
+      have hP : P < 2 ^ 256 := by decide
+      rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)] at e
+      exact e
+    obtain ⟨hT2, hTS2⟩ := hT1.keep hK2 hS2 (drawU32_same hrun2)
+    exact h m2 s2 (runK_checkPow hbn hrun1 hrun2 hv) hT2 (hTS1.trans hTS2)
+  · yul_vars
+    have hb : Evm.bool (decide (Evm.bool (decide (bits = 0)) = 0)) = 0 := by
+      with_reducible assumption
+    rw [bool_eq_zero, decide_eq_false_iff_not, bool_eq_zero, decide_eq_false_iff_not,
+      not_not] at hb
+    have h0 := h m s
+    rw [hb] at h0
+    exact h0 (runK_checkPow_zero s) ht (TStep.refl _ _)
 
 end ZkEvm

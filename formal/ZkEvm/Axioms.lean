@@ -183,3 +183,13 @@ info: 'ZkEvm.fun_readBase_spec' depends on axioms: [propext, Classical.choice, Q
 info: 'ZkEvm.fun_readBase_b_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs in #print axioms ZkEvm.fun_readBase_b_spec
+
+/--
+info: 'ZkEvm.fun_sampleBits_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkEvm.fun_sampleBits_spec
+
+/--
+info: 'ZkEvm.fun_checkPow_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkEvm.fun_checkPow_spec
