@@ -2,6 +2,7 @@ module
 
 import ZkEvm.Field
 import ZkEvm.Challenger
+import ZkEvm.Transcript
 
 /-!
 # The axioms the theorems of the contracts depend on
@@ -104,3 +105,23 @@ info: 'ZkLeanVM.Evm.Machine.load_store' depends on axioms: [propext, Classical.c
 info: 'ZkEvm.fun_ensureCapacity_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs in #print axioms ZkEvm.fun_ensureCapacity_spec
+
+/--
+info: 'ZkEvm.fun_sampleUint32_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkEvm.fun_sampleUint32_spec
+
+/--
+info: 'ZkEvm.sampleUint32_run' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkEvm.sampleUint32_run
+
+/--
+info: 'ZkEvm.fun_sampleBitsUnchecked_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkEvm.fun_sampleBitsUnchecked_spec
+
+/--
+info: 'ZkEvm.fun_sampleBase_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkEvm.fun_sampleBase_spec

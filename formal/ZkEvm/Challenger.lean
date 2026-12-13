@@ -14,6 +14,9 @@ when the state is of given bytes and digest: where the state and its buffer lie 
 memory pointer, apart from each other, the buffer possibly the empty one at the zero slot) and
 that the buffer holds the bytes. Here: `_ensureCapacity` moves the buffer to a larger one when
 it must, and leaves the state as it is read and the rest of the memory (`fun_ensureCapacity_spec`).
+`sampleUint32` reads four bytes off the digest, and when none is left hashes the bytes absorbed:
+the digest is then both what is read and what is absorbed, in the buffer or, when the buffer is
+too small for it, in a new one of 64 bytes (`fun_sampleUint32_spec`).
 -/
 
 namespace ZkEvm
@@ -60,6 +63,46 @@ theorem round32 {n : Word} (h : n.toNat ≤ 2 ^ 41) :
     Nat.and_two_pow_sub_one_eq_mod]
   omega
 
+/-- Whether a byte is of the state's buffer: its length word and its capacity. -/
+def inBuf (m : Machine) (st : Word) (i : Nat) : Prop :=
+  (m.load st).toNat ≤ i ∧ i < (m.load st).toNat + 32 + (m.load (m.load st)).toNat
+
+/-- What the transcript's functions leave of the memory: the free pointer no lower; the bytes
+below it but for the state, its buffer and the free pointer; the buffer where it was or above
+the old free pointer. So what a caller holds below the free pointer and apart from the state and
+its buffer, it still holds, and apart from them, after any number of such calls (`Step.trans`). -/
+structure Step (m m' : Machine) (st : Word) : Prop where
+  free : free m ≤ free m'
+  kept : ∀ i, i < ZkEvm.free m → ¬(st.toNat ≤ i ∧ i < st.toNat + 128) → ¬(64 ≤ i ∧ i < 96) →
+    ¬inBuf m st i → m'.byte i = m.byte i
+  moved : ∀ i, inBuf m' st i → inBuf m st i ∨ ZkEvm.free m ≤ i
+
+theorem Step.refl (m : Machine) (st : Word) : Step m m st :=
+  ⟨Nat.le_refl _, fun _ _ _ _ _ => rfl, fun _ h => Or.inl h⟩
+
+theorem Step.trans {m m' m'' : Machine} {st : Word} (h1 : Step m m' st) (h2 : Step m' m'' st) :
+    Step m m'' st := by
+  refine ⟨h1.free.trans h2.free, fun i hi hs hf hb => ?_, fun i hi => ?_⟩
+  · rw [← h1.kept i hi hs hf hb]
+    refine h2.kept i (lt_of_lt_of_le hi h1.free) hs hf fun hb' => ?_
+    rcases h1.moved i hb' with h | h
+    · exact hb h
+    · omega
+  · rcases h2.moved i hi with h | h
+    · exact h1.moved i h
+    · exact Or.inr (h1.free.trans h)
+
+/-- The buffer is where it was when the state's pointer to it and its length word are. -/
+theorem moved_of_kept {m m' : Machine} {st : Word}
+    (hk : ∀ i, (st.toNat ≤ i ∧ i < st.toNat + 32) ∨
+      ((m.load st).toNat ≤ i ∧ i < (m.load st).toNat + 32) → m'.byte i = m.byte i)
+    (i : Nat) (hi : inBuf m' st i) : inBuf m st i := by
+  have e0 : m'.load st = m.load st := Machine.load_congr fun j hj => hk _ (Or.inl ⟨by omega, by omega⟩)
+  have e1 : m'.load (m.load st) = m.load (m.load st) :=
+    Machine.load_congr fun j hj => hk _ (Or.inr ⟨by omega, by omega⟩)
+  rw [inBuf, e0, e1] at hi
+  exact hi
+
 /-- What a call that may have moved the buffer leaves: the state, and the memory below the free
 pointer but for the state's pointer to the buffer and the free pointer itself. -/
 structure Grown (m m' : Machine) (st minCap : Word) (input : List UInt8) (out idx : Word) :
@@ -69,6 +112,11 @@ structure Grown (m m' : Machine) (st minCap : Word) (input : List UInt8) (out id
   free : free m ≤ free m'
   kept : ∀ i, i < ZkEvm.free m → ¬(st.toNat ≤ i ∧ i < st.toNat + 32) → ¬(64 ≤ i ∧ i < 96) →
     m'.byte i = m.byte i
+  moved : ∀ i, inBuf m' st i → inBuf m st i ∨ ZkEvm.free m ≤ i
+
+theorem Grown.step {m m' : Machine} {st minCap : Word} {input : List UInt8} {out idx : Word}
+    (h : Grown m m' st minCap input out idx) : Step m m' st :=
+  ⟨h.free, fun i hi hs hf _ => h.kept i hi (fun hh => hs ⟨hh.1, by omega⟩) hf, h.moved⟩
 
 theorem ensure_final {m3 : Machine} {self minCap nc fp : Word} {input : List UInt8}
     {out idx : Word} (hc : Chal m self input out idx)
@@ -97,7 +145,7 @@ theorem ensure_final {m3 : Machine} {self minCap nc fp : Word} {input : List UIn
     rw [Machine.load_store_ne _ _ (by omega)]
     refine Machine.load_congr fun i hi => ?_
     exact h1 (q.toNat + i) (by omega) (by omega)
-  refine ⟨⟨hlo, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩, ?_, ?_, ?_⟩
+  refine ⟨⟨hlo, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩, ?_, ?_, ?_, ?_⟩
   · show self.toNat + 128 ≤ ((m3.store self nb).load 64#256).toNat
     rw [l2]; omega
   · rw [field _ (by omega) (by omega)]; exact hc.len
@@ -119,6 +167,10 @@ theorem ensure_final {m3 : Machine} {self minCap nc fp : Word} {input : List UIn
     rw [hfm] at hi
     rw [Machine.byte_store_ne _ _ (by omega)]
     exact h1 i hi hf
+  · intro i hi
+    have h0 := hi.1
+    rw [l0] at h0
+    exact Or.inr (by omega)
 
 theorem ensure_tail {self minCap buf cap x4 x5 nc0 : Word} {input : List UInt8} {out idx : Word}
     {Q : List Word → Machine → Prop}
@@ -260,12 +312,381 @@ theorem fun_ensureCapacity_spec {self minCap : Word} {input : List UInt8} {out i
   · rename_i hz
     simp only [bool_ne_zero, bool_eq_zero, decide_eq_true_eq, decide_eq_false_iff_not,
       BitVec.lt_def, Nat.not_lt] at hz
-    exact h m fun _ => ⟨hc, hz, Nat.le_refl _, fun _ _ _ _ => rfl⟩
+    exact h m fun _ => ⟨hc, hz, Nat.le_refl _, fun _ _ _ _ => rfl, fun _ hi => Or.inl hi⟩
   · rename_i hz _
     simp only [bool_eq_zero, decide_eq_false_iff_not, not_not] at hz
     exact ensure_tail hc rfl rfl hz (Or.inl rfl) h
   · rename_i hz _
     simp only [bool_eq_zero, decide_eq_false_iff_not, not_not] at hz
     exact ensure_tail hc rfl rfl hz (Or.inr rfl) h
+
+/-- Bytes folded to a number: below the bytes' range, and each byte a digit of it. -/
+theorem fold_digits (bs : List UInt8) :
+    bs.foldl (fun acc b => 256 * acc + b.toNat) 0 < 256 ^ bs.length ∧
+      ∀ i (h : i < bs.length),
+        bs.foldl (fun acc b => 256 * acc + b.toNat) 0 / 256 ^ (bs.length - 1 - i) % 256 =
+          bs[i].toNat := by
+  induction bs using List.reverseRecOn with
+  | nil => exact ⟨by decide, fun i h => absurd h (Nat.not_lt_zero i)⟩
+  | append_singleton bs b ih =>
+    obtain ⟨h1, h2⟩ := ih
+    have hb := b.toNat_lt
+    have hl : (bs ++ [b]).length = bs.length + 1 := by
+      rw [List.length_append]; rfl
+    rw [List.foldl_append]
+    simp only [List.foldl_cons, List.foldl_nil]
+    refine ⟨?_, fun i hi => ?_⟩
+    · rw [hl, Nat.pow_succ]; omega
+    · rw [hl]
+      by_cases hlast : i = bs.length
+      · subst hlast
+        rw [List.getElem_append_right (Nat.le_refl _)]
+        simp only [Nat.sub_self, List.getElem_cons_zero, Nat.add_sub_cancel, Nat.pow_zero,
+          Nat.div_one]
+        omega
+      · have hi' : i < bs.length := by omega
+        rw [List.getElem_append_left hi', ← h2 i hi',
+          show bs.length + 1 - 1 - i = (bs.length - 1 - i) + 1 by omega, Nat.pow_succ,
+          Nat.mul_comm (256 ^ _) 256, ← Nat.div_div_eq_div_mul]
+        congr 2
+        omega
+
+/-- A word of 32 bytes has those bytes. -/
+theorem bytesOfWord_wordOfBytes {bs : List UInt8} (h : bs.length = 32) :
+    bytesOfWord (wordOfBytes bs) = bs := by
+  obtain ⟨h1, h2⟩ := fold_digits bs
+  rw [h] at h1
+  apply List.ext_getElem
+  · rw [bytesOfWord_length, h]
+  · intro i hi hi'
+    have e := getD_bytesOfWord (wordOfBytes bs) i (by rwa [bytesOfWord_length] at hi)
+    rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hi, Option.getD_some] at e
+    rw [e]
+    apply UInt8.toNat_inj.mp
+    have h3 := h2 i hi'
+    rw [h] at h3
+    have hW : (wordOfBytes bs).toNat = bs.foldl (fun acc b => 256 * acc + b.toNat) 0 := by
+      rw [wordOfBytes, BitVec.toNat_ofNat]
+      exact Nat.mod_eq_of_lt (lt_of_lt_of_eq h1 (by norm_num))
+    rw [UInt8.toNat_ofNat', hW, Nat.shiftRight_eq_div_pow, ← h3,
+      show (256 : ℕ) ^ (32 - 1 - i) = 2 ^ (8 * (31 - i)) by
+        rw [show 32 - 1 - i = 31 - i by omega, show (256 : ℕ) = 2 ^ 8 by norm_num, ← pow_mul]]
+
+theorem keccak256_length (input : List UInt8) : (Terminal.keccak256 input).length = 32 := by
+  simp only [Terminal.keccak256, List.length_flatMap, Terminal.bytesOfLane, List.length_map,
+    List.length_range, List.map_const', List.sum_replicate, smul_eq_mul]
+
+/-- `finalize_allocation` moves the free memory pointer past what was taken. -/
+theorem finalize_allocation_spec {p size : Word} {Q : List Word → Machine → Prop}
+    (h : (p + ((size + 31#256) &&& 115792089237316195423570985008687907853269984665640564039457584007913129639904#256)).toNat ≤ 18446744073709551615 →
+      p.toNat ≤ (p + ((size + 31#256) &&& 115792089237316195423570985008687907853269984665640564039457584007913129639904#256)).toNat →
+      Q [] (m.store 64#256 (p + ((size + 31#256) &&& 115792089237316195423570985008687907853269984665640564039457584007913129639904#256)))) :
+    SCall R env finalize_allocation [p, size] m Q := by
+  refine SCall.intro ?_
+  simp only [finalize_allocation, Nat.reduceSub, List.reduceReplicate, List.cons_append,
+    List.nil_append]
+  yul_run
+  yul_vars
+  subst_vars
+  rename_i hz
+  obtain ⟨z1, z2⟩ := BitVec.or_eq_zero_iff.mp hz
+  rw [show (0#256 : Word) = 0 from rfl, bool_eq_zero, decide_eq_false_iff_not, BitVec.lt_def,
+    Nat.not_lt] at z1 z2
+  exact h z1 z2
+
+/-- A word read is the same where the memory's bytes are. -/
+theorem load_kept {m m' : Machine} {q : Word}
+    (h : ∀ i, q.toNat ≤ i → i < q.toNat + 32 → m'.byte i = m.byte i) : m'.load q = m.load q :=
+  Machine.load_congr fun i hi => h _ (Nat.le_add_right _ _) (by omega)
+
+/-- The state read from another memory: one that has the bytes of the buffer and of the state's
+first two words, whatever digest and count it has. -/
+theorem Chal.update {m m' : Machine} {self : Word} {input : List UInt8} {out idx out' idx' : Word}
+    (hc : Chal m self input out idx)
+    (hk : ∀ i, (self.toNat ≤ i ∧ i < self.toNat + 64) ∨ ((m.load self).toNat ≤ i ∧
+      i < (m.load self).toNat + 32 + (m.load (m.load self)).toNat) → m'.byte i = m.byte i)
+    (hout : m'.load (self + 64#256) = out') (hidx : m'.load (self + 96#256) = idx')
+    (hf : free m ≤ free m') : Chal m' self input out' idx' := by
+  have hlo := hc.lo
+  have hhi := hc.hi
+  have hF : free m < 2 ^ 256 := (m.load 64#256).isLt
+  have a32 : (self + 32#256).toNat = self.toNat + 32 := toNat_addLit (by omega)
+  have e0 : m'.load self = m.load self := load_kept fun i h1 h2 => hk i (Or.inl ⟨h1, by omega⟩)
+  have e1 : m'.load (self + 32#256) = m.load (self + 32#256) :=
+    load_kept fun i h1 h2 => hk i (Or.inl ⟨by omega, by omega⟩)
+  have e2 : m'.load (m.load self) = m.load (m.load self) :=
+    load_kept fun i h1 h2 => hk i (Or.inr ⟨h1, by omega⟩)
+  have hcap := hc.cap
+  refine ⟨hlo, by omega, ?_, hout, hidx, ?_, ?_, ?_, ?_⟩
+  · rw [e1]; exact hc.len
+  · rw [e0, e2]; exact hcap
+  · rw [e0]
+    refine Eq.trans (Machine.read_congr fun i hi => ?_) hc.bytes
+    exact hk _ (Or.inr ⟨by omega, by omega⟩)
+  · rw [e0]; exact hc.top
+  · rw [e0, e2]
+    rcases hc.buf with hb | ⟨hb1, hb2, hb3⟩
+    · exact Or.inl hb
+    · exact Or.inr ⟨hb1, by omega, hb3⟩
+
+theorem c64 : (64#256 : Word).toNat = 64 := rfl
+
+/-- The count of the digest's bytes left, set. -/
+theorem Chal.setLeft {m : Machine} {self : Word} {input : List UInt8} {out idx : Word}
+    (hc : Chal m self input out idx) (v : Word) :
+    Chal (m.store (self + 96#256) v) self input out v ∧
+      free (m.store (self + 96#256) v) = free m := by
+  have hlo := hc.lo
+  have hhi := hc.hi
+  have hF : free m < 2 ^ 256 := (m.load 64#256).isLt
+  have a64 : (self + 64#256).toNat = self.toNat + 64 := toNat_addLit (by omega)
+  have a96 : (self + 96#256).toNat = self.toNat + 96 := toNat_addLit (by omega)
+  have hfree : free (m.store (self + 96#256) v) = free m := by
+    show ((m.store (self + 96#256) v).load 64#256).toNat = _
+    rw [Machine.load_store_ne _ _ (by have := c64; omega)]
+    rfl
+  refine ⟨hc.update (fun i hi => ?_) ?_ (Machine.load_store _ _ _) (by omega), hfree⟩
+  · have hb := hc.buf
+    exact Machine.byte_store_ne _ _ (by omega)
+  · rw [Machine.load_store_ne _ _ (by omega)]
+    exact hc.block
+
+/-- Where the shift of the digest comes from: the count of its bytes left. -/
+theorem shift_left {idx : Word} (h0 : idx ≠ 0) (h4 : idx.toNat % 4 = 0) (h32 : idx.toNat ≤ 32) :
+    ((32#256 - idx) <<< 3 &&& 2040#256).toNat = (32 - idx.toNat) * 8 := by
+  have hne : idx.toNat ≠ 0 := fun h => h0 (BitVec.eq_of_toNat_eq h)
+  have hcases : idx.toNat = 4 ∨ idx.toNat = 8 ∨ idx.toNat = 12 ∨ idx.toNat = 16 ∨
+      idx.toNat = 20 ∨ idx.toNat = 24 ∨ idx.toNat = 28 ∨ idx.toNat = 32 := by omega
+  have e : idx = BitVec.ofNat 256 idx.toNat :=
+    BitVec.eq_of_toNat_eq (by rw [BitVec.toNat_ofNat]; exact (Nat.mod_eq_of_lt idx.isLt).symm)
+  rcases hcases with h | h | h | h | h | h | h | h <;> (rw [h] at e; subst e; rfl)
+
+/-- The digest written to a buffer that holds it, and the state set to read it. -/
+theorem flush_final {m : Machine} {self dw : Word} (hlo : 128 ≤ self.toNat)
+    (hhi : self.toNat + 128 ≤ free m) (hb : 128 ≤ (m.load self).toNat)
+    (hbf : (m.load self).toNat + 32 + (m.load (m.load self)).toNat ≤ free m)
+    (hcap : 32 ≤ (m.load (m.load self)).toNat)
+    (hd : (m.load self).toNat + 32 + (m.load (m.load self)).toNat ≤ self.toNat ∨
+      self.toNat + 128 ≤ (m.load self).toNat)
+    (htop : (m.load self).toNat + 64 ≤ 2 ^ 32) :
+    Chal ((((m.store (m.load self + 32#256) dw).store (self + 32#256) 32#256).store
+      (self + 64#256) dw).store (self + 96#256) 32#256) self (bytesOfWord dw) dw 32#256 ∧
+    free ((((m.store (m.load self + 32#256) dw).store (self + 32#256) 32#256).store
+      (self + 64#256) dw).store (self + 96#256) 32#256) = free m ∧
+    ∀ i, ¬(self.toNat + 32 ≤ i ∧ i < self.toNat + 128) →
+      ¬((m.load self).toNat + 32 ≤ i ∧ i < (m.load self).toNat + 64) →
+      ((((m.store (m.load self + 32#256) dw).store (self + 32#256) 32#256).store
+        (self + 64#256) dw).store (self + 96#256) 32#256).byte i = m.byte i := by
+  have hF : free m < 2 ^ 256 := (m.load 64#256).isLt
+  have a32 : (self + 32#256).toNat = self.toNat + 32 := toNat_addLit (by omega)
+  have a64 : (self + 64#256).toNat = self.toNat + 64 := toNat_addLit (by omega)
+  have a96 : (self + 96#256).toNat = self.toNat + 96 := toNat_addLit (by omega)
+  have b32 : (m.load self + 32#256).toNat = (m.load self).toNat + 32 := toNat_addLit (by omega)
+  generalize hm' : (((m.store (m.load self + 32#256) dw).store (self + 32#256) 32#256).store
+      (self + 64#256) dw).store (self + 96#256) 32#256 = m'
+  have kept : ∀ i, ¬(self.toNat + 32 ≤ i ∧ i < self.toNat + 128) →
+      ¬((m.load self).toNat + 32 ≤ i ∧ i < (m.load self).toNat + 64) → m'.byte i = m.byte i := by
+    intro i h1 h2
+    rw [← hm', Machine.byte_store_ne _ _ (by omega), Machine.byte_store_ne _ _ (by omega),
+      Machine.byte_store_ne _ _ (by omega), Machine.byte_store_ne _ _ (by omega)]
+  have e0 : m'.load self = m.load self := load_kept fun i h1 h2 => kept i (by omega) (by omega)
+  have e1 : m'.load (m.load self) = m.load (m.load self) :=
+    load_kept fun i h1 h2 => kept i (by omega) (by omega)
+  have ef : free m' = free m := by
+    show (m'.load 64#256).toNat = (m.load 64#256).toNat
+    rw [load_kept fun i h1 h2 => kept i (by have := c64; omega) (by have := c64; omega)]
+  refine ⟨⟨hlo, by omega, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩, ef, kept⟩
+  · rw [← hm', Machine.load_store_ne _ _ (by omega), Machine.load_store_ne _ _ (by omega),
+      Machine.load_store, bytesOfWord_length]
+    rfl
+  · rw [← hm', Machine.load_store_ne _ _ (by omega), Machine.load_store]
+  · rw [← hm', Machine.load_store]
+  · rw [e0, e1, bytesOfWord_length]; exact hcap
+  · rw [e0, bytesOfWord_length, ← Machine.read_store m (m.load self + 32#256) dw, b32]
+    refine Machine.read_congr fun i hi => ?_
+    rw [← hm', Machine.byte_store_ne _ _ (by omega), Machine.byte_store_ne _ _ (by omega),
+      Machine.byte_store_ne _ _ (by omega)]
+  · rw [e0, bytesOfWord_length]; omega
+  · rw [e0, e1, ef]
+    exact Or.inr ⟨hb, hbf, hd⟩
+
+theorem add_neg4 (x : Word) : x + 115792089237316195423570985008687907853269984665640564039457584007913129639932#256 = x - 4#256 := by bv_omega
+
+/-- The four bytes read off the digest when `idx` of its bytes are left. -/
+def drawW (out idx : Word) : Word :=
+  out >>> ((32#256 - idx) <<< 3 &&& 2040#256).toNat &&& 4294967295#256
+
+/-- What a draw leaves: the state, and of the memory what `Step` says. -/
+structure Drawn (m m' : Machine) (st : Word) (input : List UInt8) (out idx : Word) : Prop where
+  chal : Chal m' st input out idx
+  step : Step m m' st
+
+/-- A draw from a digest that has bytes left. -/
+theorem draw_keep {m : Machine} {self : Word} {input : List UInt8} {out idx : Word}
+    (hc : Chal m self input out idx) (v : Word) :
+    Drawn m (m.store (self + 96#256) v) self input out v := by
+  have hlo := hc.lo
+  have hhi := hc.hi
+  have hF : free m < 2 ^ 256 := (m.load 64#256).isLt
+  have a96 : (self + 96#256).toNat = self.toNat + 96 := toNat_addLit (by omega)
+  have hb := hc.buf
+  obtain ⟨h1, h2⟩ := hc.setLeft v
+  exact ⟨h1, by omega, fun i _ hs _ _ => Machine.byte_store_ne _ _ (by omega),
+    fun i hi => Or.inl (moved_of_kept (fun j hj => Machine.byte_store_ne _ _ (by omega)) i hi)⟩
+
+/-- The digest written, the state set to read it, and its first four bytes taken. -/
+theorem draw_flush {m : Machine} {self dw : Word} (hlo : 128 ≤ self.toNat)
+    (hhi : self.toNat + 128 ≤ free m) (hb : 128 ≤ (m.load self).toNat)
+    (hbf : (m.load self).toNat + 32 + (m.load (m.load self)).toNat ≤ free m)
+    (hcap : 32 ≤ (m.load (m.load self)).toNat)
+    (hd : (m.load self).toNat + 32 + (m.load (m.load self)).toNat ≤ self.toNat ∨
+      self.toNat + 128 ≤ (m.load self).toNat)
+    (htop : (m.load self).toNat + 64 ≤ 2 ^ 32) :
+    Chal (((((m.store (m.load self + 32#256) dw).store (self + 32#256) 32#256).store
+      (self + 64#256) dw).store (self + 96#256) 32#256).store (self + 96#256) 28#256) self
+      (bytesOfWord dw) dw 28#256 ∧
+    free (((((m.store (m.load self + 32#256) dw).store (self + 32#256) 32#256).store
+      (self + 64#256) dw).store (self + 96#256) 32#256).store (self + 96#256) 28#256) = free m ∧
+    ∀ i, ¬(self.toNat + 32 ≤ i ∧ i < self.toNat + 128) →
+      ¬((m.load self).toNat + 32 ≤ i ∧ i < (m.load self).toNat + 64) →
+      (((((m.store (m.load self + 32#256) dw).store (self + 32#256) 32#256).store
+        (self + 64#256) dw).store (self + 96#256) 32#256).store (self + 96#256) 28#256).byte i =
+        m.byte i := by
+  obtain ⟨h1, h2, h3⟩ := flush_final (dw := dw) hlo hhi hb hbf hcap hd htop
+  have hF : free m < 2 ^ 256 := (m.load 64#256).isLt
+  have a96 : (self + 96#256).toNat = self.toNat + 96 := toNat_addLit (by omega)
+  obtain ⟨k1, k2⟩ := h1.setLeft 28#256
+  refine ⟨k1, k2.trans h2, fun i hs hb' => ?_⟩
+  rw [Machine.byte_store_ne _ _ (by omega)]
+  exact h3 i hs hb'
+
+/-- `draw_flush` with the buffer named. -/
+theorem draw_flush' {m : Machine} {self b dw : Word} (hb0 : m.load self = b)
+    (hlo : 128 ≤ self.toNat) (hhi : self.toNat + 128 ≤ free m) (hb : 128 ≤ b.toNat)
+    (hbf : b.toNat + 32 + (m.load b).toNat ≤ free m) (hcap : 32 ≤ (m.load b).toNat)
+    (hd : b.toNat + 32 + (m.load b).toNat ≤ self.toNat ∨ self.toNat + 128 ≤ b.toNat)
+    (htop : b.toNat + 64 ≤ 2 ^ 32) :
+    Chal (((((m.store (b + 32#256) dw).store (self + 32#256) 32#256).store
+      (self + 64#256) dw).store (self + 96#256) 32#256).store (self + 96#256) 28#256) self
+      (bytesOfWord dw) dw 28#256 ∧
+    free (((((m.store (b + 32#256) dw).store (self + 32#256) 32#256).store
+      (self + 64#256) dw).store (self + 96#256) 32#256).store (self + 96#256) 28#256) = free m ∧
+    ∀ i, ¬(self.toNat + 32 ≤ i ∧ i < self.toNat + 128) →
+      ¬(b.toNat + 32 ≤ i ∧ i < b.toNat + 64) →
+      (((((m.store (b + 32#256) dw).store (self + 32#256) 32#256).store
+        (self + 64#256) dw).store (self + 96#256) 32#256).store (self + 96#256) 28#256).byte i =
+        m.byte i := by
+  subst hb0
+  exact draw_flush hlo hhi hb hbf hcap hd htop
+
+/-- A buffer of 64 bytes taken at the free memory pointer. -/
+theorem flush_alloc {m : Machine} {self : Word} (zs : List UInt8) (hlo : 128 ≤ self.toNat)
+    (hhi : self.toNat + 128 ≤ free m)
+    (hB : (m.load 64#256).toNat ≤ (m.load 64#256 + 96#256).toNat) :
+    ∃ m0, m0 = (((m.store (64#256) (m.load 64#256 + 96#256)).store (m.load 64#256) 64#256).write
+        (m.load 64#256 + 32#256).toNat zs).store self (m.load 64#256) ∧
+      m0.load self = m.load 64#256 ∧ m0.load (m.load 64#256) = 64#256 ∧
+      free m0 = free m + 96 ∧ (m.load 64#256 + 32#256).toNat = free m + 32 ∧
+      ∀ i, i < free m → ¬(self.toNat ≤ i ∧ i < self.toNat + 32) → ¬(64 ≤ i ∧ i < 96) →
+        m0.byte i = m.byte i := by
+  have hfm : free m = (m.load 64#256).toNat := rfl
+  have hF := (m.load 64#256).isLt
+  have c64 := c64
+  have e96 : (m.load 64#256 + 96#256).toNat = (m.load 64#256).toNat + 96 := by
+    have := BitVec.toNat_add (m.load 64#256) 96#256
+    have c96 : (96#256 : Word).toNat = 96 := rfl
+    omega
+  have e32 : (m.load 64#256 + 32#256).toNat = (m.load 64#256).toNat + 32 :=
+    toNat_addLit (by omega)
+  rw [hfm] at hhi ⊢
+  generalize m.load 64#256 = nb at *
+  refine ⟨_, rfl, Machine.load_store _ _ _, ?_, ?_, e32, fun i hi hs hf => ?_⟩
+  · rw [Machine.load_store_ne _ _ (by omega), Machine.load_write_ne _ _ (by omega),
+      Machine.load_store]
+  · show (((((m.store (64#256) (nb + 96#256)).store nb 64#256).write (nb + 32#256).toNat
+      zs).store self nb).load 64#256).toNat = _
+    rw [Machine.load_store_ne _ _ (by omega), Machine.load_write_ne _ _ (by omega),
+      Machine.load_store_ne _ _ (by omega), Machine.load_store, e96]
+  · rw [Machine.byte_store_ne _ _ (by omega), Machine.byte_write_ne _ _ (by omega),
+      Machine.byte_store_ne _ _ (by omega), Machine.byte_store_ne _ _ (by omega)]
+
+/-- `sampleUint32`: four bytes of the digest, a new digest of the bytes absorbed when none is
+left. -/
+theorem fun_sampleUint32_spec (henv : env.self.funs = funs) {self : Word} {input : List UInt8}
+    {out idx : Word} {Q : List Word → Machine → Prop} (hc : Chal m self input out idx)
+    (hkeep : idx ≠ 0 → ∀ m', Drawn m m' self input out (idx - 4#256) → Q [drawW out idx] m')
+    (hnew : idx = 0 → ∀ m', Drawn m m' self (Terminal.keccak256 input)
+        (wordOfBytes (Terminal.keccak256 input)) 28#256 →
+      Q [drawW (wordOfBytes (Terminal.keccak256 input)) 32#256] m') :
+    SCall R env fun_sampleUint32 [self] m Q := by
+  have hlo := hc.lo
+  have hhi := hc.hi
+  have hF : free m < 2 ^ 256 := (m.load 64#256).isLt
+  have htop := hc.top
+  have hcap := hc.cap
+  have hbuf := hc.buf
+  have b32 : (m.load self + 32#256).toNat = (m.load self).toNat + 32 := toNat_addLit (by omega)
+  have c32 : (32#256 : Word).toNat = 32 := rfl
+  refine SCall.intro ?_
+  simp only [fun_sampleUint32, Nat.reduceSub, List.reduceReplicate, List.cons_append,
+    List.nil_append]
+  yul_run using henv
+  · yul_vars
+    subst_vars
+    refine finalize_allocation_spec fun _ hB => ?_
+    yul_run using henv
+    yul_vars
+    subst_vars
+    have hz : Evm.bool (decide (m.load (self + 96#256) = 0)) ≠ 0 := by
+      with_reducible assumption
+    have t1 : tooFar (m.load 64#256 + 32#256) 32 = false := by with_reducible assumption
+    rw [bool_ne_zero, decide_eq_true_iff, hc.left] at hz
+    have t1' := tooFar32 t1
+    rw [show (96#256 + 31#256 &&& 115792089237316195423570985008687907853269984665640564039457584007913129639904#256 : Word) = 96#256 from rfl] at hB ⊢
+    generalize readBytes env.calldata _ _ = zs
+    obtain ⟨m0, e0, f1, f2, f3, f4, f5⟩ := flush_alloc zs hlo hhi hB
+    have hfm : free m = (m.load 64#256).toNat := rfl
+    rw [← e0, b32, hc.len, hc.bytes, Machine.load_store,
+      show (32#256 : Word) + 115792089237316195423570985008687907853269984665640564039457584007913129639932#256 = 28#256 from rfl]
+    obtain ⟨hC, hf, hk⟩ := draw_flush' (m := m0) (self := self)
+      (dw := wordOfBytes (Terminal.keccak256 input)) f1 hlo (by omega) (by omega)
+      (by rw [f2]; have := c64; omega) (by rw [f2]; exact (by decide : 32 ≤ 64))
+      (Or.inr (by omega)) (by omega)
+    rw [hC.block]
+    rw [bytesOfWord_wordOfBytes (keccak256_length input)] at hC
+    refine hnew hz _ ⟨hC, by omega, fun i hi hs h64 _ => ?_, fun i hi => Or.inr ?_⟩
+    · rw [hk i (by omega) (by omega)]
+      exact f5 i hi (by omega) h64
+    · have h0 := hi.1
+      rw [load_kept (m := m0) (q := self) fun j j1 j2 => hk j (by omega) (by omega), f1] at h0
+      omega
+  · yul_vars
+    subst_vars
+    have hz : Evm.bool (decide (m.load (self + 96#256) = 0)) ≠ 0 := by
+      with_reducible assumption
+    have hc32 : Evm.bool (decide (m.load (m.load self) < 32#256)) = 0 := by
+      with_reducible assumption
+    have t1 : tooFar (m.load self + 32#256) 32 = false := by with_reducible assumption
+    rw [bool_ne_zero, decide_eq_true_iff, hc.left] at hz
+    rw [bool_eq_zero, decide_eq_false_iff_not, BitVec.lt_def, Nat.not_lt] at hc32
+    have t1' := tooFar32 t1
+    rw [b32, hc.len, hc.bytes, Machine.load_store,
+      show (32#256 : Word) + 115792089237316195423570985008687907853269984665640564039457584007913129639932#256 = 28#256 from rfl]
+    obtain ⟨hC, hf, hk⟩ := draw_flush (m := m) (self := self)
+      (dw := wordOfBytes (Terminal.keccak256 input)) hlo hhi (by omega) (by omega) (by omega)
+      (by omega) (by omega)
+    rw [hC.block]
+    rw [bytesOfWord_wordOfBytes (keccak256_length input)] at hC
+    refine hnew hz _ ⟨hC, by omega, fun i _ hs _ hb => hk i (by omega) fun hb' => hb ?_,
+      fun i hi => Or.inl (moved_of_kept (fun j hj => hk j (by omega) (by omega)) i hi)⟩
+    exact ⟨by omega, by omega⟩
+  · yul_vars
+    subst_vars
+    have hz : Evm.bool (decide (m.load (self + 96#256) = 0)) = 0 := by with_reducible assumption
+    rw [bool_eq_zero, decide_eq_false_iff_not, hc.left] at hz
+    rw [hc.left, add_neg4]
+    have hD := draw_keep hc (idx - 4#256)
+    rw [hD.chal.block]
+    exact hkeep hz _ hD
 
 end ZkEvm
