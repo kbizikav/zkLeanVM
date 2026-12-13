@@ -720,3 +720,43 @@ info: 'ZkEvm.fractions_pre' depends on axioms: [propext, Classical.choice, Quot.
 info: 'ZkEvm.fun_fractions_low_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs in #print axioms ZkEvm.fun_fractions_low_spec
+
+/--
+info: 'ZkEvm.fractions_bus' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkEvm.fractions_bus
+
+/--
+info: 'ZkEvm.lookup_tree' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkEvm.lookup_tree
+
+/--
+info: 'ZkEvm.lookup_instr' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkEvm.lookup_instr
+
+/--
+info: 'ZkEvm.lookup_mem' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkEvm.lookup_mem
+
+/--
+info: 'ZkEvm.lookup_store' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkEvm.lookup_store
+
+/--
+info: 'ZkEvm.lookup_turn' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkEvm.lookup_turn
+
+/--
+info: 'ZkEvm.fractions_tail' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkEvm.fractions_tail
+
+/--
+info: 'ZkEvm.fun_fractions_high_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkEvm.fun_fractions_high_spec
