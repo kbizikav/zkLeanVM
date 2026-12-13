@@ -344,3 +344,18 @@ info: 'ZkEvm.baseOut_packed' depends on axioms: [propext, Classical.choice, Quot
 info: 'ZkEvm.fun_fold16_ext_spec' depends on axioms: [propext, Quot.sound]
 -/
 #guard_msgs in #print axioms ZkEvm.fun_fold16_ext_spec
+
+/--
+info: 'ZkEvm.acc_digits' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkEvm.acc_digits
+
+/--
+info: 'ZkEvm.extOut_packed' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkEvm.extOut_packed
+
+/--
+info: 'ZkEvm.fold16_ext_packed' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkEvm.fold16_ext_packed
