@@ -554,3 +554,43 @@ info: 'ZkEvm.fun_bus_spec' depends on axioms: [propext, Classical.choice, Quot.s
 info: 'ZkEvm.fun_digest_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs in #print axioms ZkEvm.fun_digest_spec
+
+/--
+info: 'ZkEvm.allocate_zero_b_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkEvm.allocate_zero_b_spec
+
+/--
+info: 'ZkEvm.fun_consecutive_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkEvm.fun_consecutive_spec
+
+/--
+info: 'ZkEvm.fun_single_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkEvm.fun_single_spec
+
+/--
+info: 'ZkEvm.fun_slice_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkEvm.fun_slice_spec
+
+/--
+info: 'ZkEvm.fun_slice_b_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkEvm.fun_slice_b_spec
+
+/--
+info: 'ZkEvm.fun_appendExtension_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkEvm.fun_appendExtension_spec
+
+/--
+info: 'ZkEvm.fun_appendExtension_30537_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkEvm.fun_appendExtension_30537_spec
+
+/--
+info: 'ZkEvm.fun_matchPublicMemoryExtension_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkEvm.fun_matchPublicMemoryExtension_spec

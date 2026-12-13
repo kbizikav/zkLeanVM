@@ -11,7 +11,9 @@ public import ZkEvm.Eq
 The constants of the tables (`groups`, `columns`), the word `storeForm` stores (`spreadLo`), the
 list the AIR's constraints are put in (`Evl`: `_zero` adds a value, `_bus` a multiplicity and a
 fingerprint, `_finish` gives the list when it is full), LogUp's fingerprint, and the digest of
-eight limbs of 30 bits (`packLimbs`).
+eight limbs of 30 bits (`packLimbs`); and the arrays the statements are built of: `consecutive`,
+`single`, `slice`, an element's coefficients put in an array (`appendExtension`) or matched against
+one (`matchPublicMemoryExtension`).
 -/
 
 namespace ZkEvm
@@ -444,5 +446,587 @@ theorem fun_digest_spec (henv : env.self.funs = funs) {p : Word} {xs : List F}
     · exact hall x hx
     · rw [List.mem_singleton.mp hx]
       exact hok
+
+/-! ## Arrays made and filled -/
+
+
+/-- An array of `n` zeros, taken at the free memory pointer (the other contracts' copy of
+`allocate_zero_spec`). -/
+theorem allocate_zero_b_spec (henv : env.self.funs = funs) (hcd : env.calldata.size < 2 ^ 256)
+    (hf : 128 ≤ free m) {n : Word} {Q : List Word → Machine → Prop}
+    (h : ∀ m', Fresh m m' n → free m' < 2 ^ 64 → Q [m.load 64#256] m') :
+    SCall R env allocate_and_zero_memory_array_array_uint256_dyn_b [n] m Q := by
+  refine SCall.intro ?_
+  simp only [allocate_and_zero_memory_array_array_uint256_dyn_b, Nat.reduceSub,
+    List.reduceReplicate, List.cons_append, List.nil_append]
+  yul_run using henv
+  refine array_allocation_size_spec fun hn => ?_
+  rw [one_one]
+  refine allocate_memory_spec fun hA hB => ?_
+  replace hA : _ < 2 ^ 64 := Nat.lt_succ_of_le hA
+  intro w hw
+  subst hw
+  yul_run using henv
+  yul_vars
+  refine array_allocation_size_spec fun _ => ?_
+  yul_run using henv
+  yul_vars
+  rename_i hw _ _
+  subst hw
+  obtain ⟨hF, hlt⟩ := alloc_fresh hcd hf hn hA hB
+  exact h _ hF (by rw [hF.free]; exact hlt)
+
+/-- `consecutive`: a new array of `start, start + 1, …`, `count` of them. -/
+theorem fun_consecutive_spec (henv : env.self.funs = funs) (hcd : env.calldata.size < 2 ^ 256)
+    (hf : 128 ≤ free m) {start count : Word} {Q : List Word → Machine → Prop}
+    (h : start.toNat + count.toNat ≤ 2 ^ 256 → ∀ m',
+      Arr m' (m.load 64#256) ((List.range count.toNat).map fun i => start + BitVec.ofNat 256 i) →
+      free m' = free m + 32 + 32 * count.toNat → free m' < 2 ^ 64 →
+      (∀ i, i < free m → ¬(64 ≤ i ∧ i < 96) → m'.byte i = m.byte i) → Q [m.load 64#256] m') :
+    SCall R env fun_consecutive [start, count] m Q := by
+  refine SCall.intro ?_
+  simp only [fun_consecutive, Nat.reduceSub, List.reduceReplicate, List.cons_append,
+    List.nil_append]
+  yul_run using henv
+  refine allocate_zero_spec henv hcd hf fun m0 hF hF64 => ?_
+  rw [one_one]
+  intro w hw
+  subst hw
+  yul_run using henv
+  yul_vars
+  rename_i _ _ w3 h3
+  subst h3
+  have hfm : free m = (m.load 64#256).toNat := rfl
+  have hFf := hF.free
+  refine SExecs.loop ?_
+  refine STurns.inv (fun l m1 => ∃ i : ℕ,
+    l = [start, count, m.load 64#256, BitVec.ofNat 256 i] ∧ i ≤ count.toNat ∧
+    start.toNat + i ≤ 2 ^ 256 ∧
+    (∀ j, j < i → m1.load (m.load 64#256 + BitVec.ofNat 256 j <<< 5 + 32#256) =
+      start + BitVec.ofNat 256 j) ∧ TabFr m m0 m1 count) ?_ ?_
+  · exact ⟨0, rfl, Nat.zero_le _, by omega, fun j hj => absurd hj (Nat.not_lt_zero _),
+      hF.len, rfl, hF.kept⟩
+  rintro l m1 ⟨i, rfl, hi, hov, hel, hT⟩
+  yul_run using henv
+  all_goals yul_vars
+  · rename_i hx
+    have hcl := count.isLt
+    rw [bool_eq_zero, decide_eq_false_iff_not, BitVec.lt_def, ofNat_toNat_lt (by omega)] at hx
+    have hie : i = count.toNat := by omega
+    subst hie
+    refine h hov m1 ⟨?_, ?_, fun j hj => ?_⟩ ?_ ?_ hT.2.2
+    · rw [hT.1, List.length_map, List.length_range]
+    · rw [List.length_map, List.length_range]
+      omega
+    · rw [List.length_map, List.length_range] at hj
+      rw [hel j hj, List.getD_eq_getElem _ _ (by rw [List.length_map, List.length_range]; exact hj),
+        List.getElem_map, List.getElem_range]
+    · show (m1.load 64#256).toNat = _
+      rw [hT.2.1]
+      exact hFf
+    · show (m1.load 64#256).toNat < _
+      rw [hT.2.1]
+      exact hF64
+  · rename_i hx
+    have hcl := count.isLt
+    rw [bool_ne_zero, decide_eq_true_iff, BitVec.lt_def, ofNat_toNat_lt (by omega)] at hx
+    refine checked_add_spec fun hadd => ?_
+    rw [one_one]
+    yul_run using henv
+    yul_vars
+    refine index_dyn_spec fun _ => ?_
+    rw [one_one]
+    intro _
+    yul_run using henv
+    yul_vars
+    rename_i wi hwi
+    rw [← BitVec.ofNat_add] at hwi
+    subst hwi
+    rw [ofNat_toNat_lt (by omega)] at hadd
+    have hBv := hadd ▸ (start + BitVec.ofNat 256 i).isLt
+    have hb : ∀ idx, idx < count.toNat → (m.load 64#256).toNat + 32 * idx + 32 < 2 ^ 64 :=
+      fun idx hidx => by omega
+    refine fun _ => ⟨i + 1, rfl, by omega, by omega, fun j hj => ?_, hT.store _ hf (by omega)⟩
+    by_cases e : j = i
+    · subst e
+      exact Machine.load_store _ _ _
+    · rw [load_store_elem _ _ (hb _ (by omega)) (hb _ (by omega)) (fun e' => e e'.symm)]
+      exact hel j (by omega)
+
+/-- `single`: a new array of one value. -/
+theorem fun_single_spec (henv : env.self.funs = funs) (hcd : env.calldata.size < 2 ^ 256)
+    (hf : 128 ≤ free m) {v : Word} {Q : List Word → Machine → Prop}
+    (h : ∀ m', Arr m' (m.load 64#256) [v] → free m' = free m + 64 → free m' < 2 ^ 64 →
+      (∀ i, i < free m → ¬(64 ≤ i ∧ i < 96) → m'.byte i = m.byte i) → Q [m.load 64#256] m') :
+    SCall R env fun_single [v] m Q := by
+  refine SCall.intro ?_
+  simp only [fun_single, Nat.reduceSub, List.reduceReplicate, List.cons_append, List.nil_append]
+  yul_run using henv
+  yul_vars
+  rename_i wp hwp
+  subst hwp
+  refine finalize_allocation_spec fun hA hB => ?_
+  yul_run using henv
+  yul_vars
+  refine memory_array_index_access_uint256_dyn_47812_spec fun _ => ?_
+  rw [one_one]
+  intro _
+  yul_run using henv
+  yul_vars
+  rename_i hw _ _
+  subst hw
+  have e64 : (1#256 <<< 5 + 32#256 : Word) = 64#256 := by decide
+  have hfr := alloc_fresh (m := m) (n := 1#256) hcd hf (by decide)
+    (by rw [e64]; exact Nat.lt_succ_of_le hA) (by rw [e64]; exact hB)
+  rw [e64, show (1#256 : Word).toNat = 1 from rfl] at hfr
+  obtain ⟨hF, hlt⟩ := hfr
+  have hfm : free m = (m.load 64#256).toNat := rfl
+  have t32 := toNat_addLit (a := m.load 64#256) (k := 32) (by omega)
+  have hFf := hF.free
+  rw [show (1#256 : Word).toNat = 1 from rfl] at hFf
+  refine h _ ⟨?_, by rw [List.length_singleton]; omega, fun j hj => ?_⟩ ?_ ?_ fun i hi hn => ?_
+  · rw [Machine.load_store_ne _ _ (by omega), hF.len]
+    rfl
+  · rw [List.length_singleton] at hj
+    have hj0 : j = 0 := by omega
+    subst hj0
+    rw [elemAddr]
+    exact Machine.load_store _ _ _
+  · show ((Machine.store _ _ _).load 64#256).toNat = _
+    rw [Machine.load_store_ne _ _ (by rw [show (64#256 : Word).toNat = 64 from rfl]; omega)]
+    exact hFf
+  · show ((Machine.store _ _ _).load 64#256).toNat < _
+    rw [Machine.load_store_ne _ _ (by rw [show (64#256 : Word).toNat = 64 from rfl]; omega)]
+    show free _ < _
+    omega
+  · rw [Machine.byte_store_ne _ _ (by omega)]
+    exact hF.kept i hi hn
+
+/-- A word of bytes copied within the memory is the word at their source. -/
+theorem load_copy (M : Machine) {d s n k : ℕ} {q q' : Word} (hq : q.toNat = d + k)
+    (hkn : k + 32 ≤ n) (hq' : q'.toNat = s + k) :
+    (M.write d (readBytes M.memory s n)).load q = M.load q' := by
+  refine Machine.load_congr fun i hi => ?_
+  rw [Machine.byte_write, ite_eq_left ⟨by omega, by rw [readBytes_length]; omega⟩,
+    getD_readBytes, ite_eq_left (by omega)]
+  show M.byte _ = M.byte _
+  congr 1
+  omega
+
+/-- An element of a part of a list. -/
+theorem getD_take_drop (vs : List Word) {s l j : ℕ} (hj : j < l) :
+    ((vs.drop s).take l).getD j 0 = vs.getD (s + j) 0 := by
+  rw [List.getD_eq_getElem?_getD, List.getD_eq_getElem?_getD, List.getElem?_take_of_lt hj,
+    List.getElem?_drop]
+
+/-- A count of words as a count of bytes. -/
+theorem shl5_toNat {x : Word} (h : x.toNat < 2 ^ 64) : (x <<< 5).toNat = 32 * x.toNat := by
+  rw [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq]
+  omega
+
+/-- `slice`: a new array of `len` of the values from `start`; it reverts if they are not all
+there. -/
+theorem fun_slice_spec (henv : env.self.funs = funs) (hcd : env.calldata.size < 2 ^ 256)
+    (hf : 128 ≤ free m) {values start len : Word} {vs : List Word}
+    {Q : List Word → Machine → Prop} (hA : Arr m values vs)
+    (hv : 96 ≤ values.toNat ∧ values.toNat + 32 + 32 * vs.length ≤ free m)
+    (h : start.toNat + len.toNat ≤ vs.length → ∀ m',
+      Arr m' (m.load 64#256) ((vs.drop start.toNat).take len.toNat) →
+      free m' = free m + 32 + 32 * len.toNat → free m' < 2 ^ 64 →
+      (∀ i, i < free m → ¬(64 ≤ i ∧ i < 96) → m'.byte i = m.byte i) → Q [m.load 64#256] m') :
+    SCall R env fun_slice [values, start, len] m Q := by
+  obtain ⟨hlen, hfit, hel⟩ := hA
+  refine SCall.intro ?_
+  simp only [fun_slice, Nat.reduceSub, List.reduceReplicate, List.cons_append, List.nil_append]
+  yul_run using henv
+  refine checked_add_spec fun hadd => ?_
+  rw [one_one]
+  intro w4 h4
+  subst h4
+  yul_run using henv
+  yul_vars
+  rename_i hgt
+  rw [bool_eq_zero, decide_eq_false_iff_not, BitVec.lt_def, Nat.not_lt, hadd, hlen] at hgt
+  refine allocate_zero_spec henv hcd hf fun m0 hF hF64 => ?_
+  rw [one_one]
+  intro w3 h3
+  subst h3
+  yul_run using henv
+  yul_vars
+  have hfm : free m = (m.load 64#256).toNat := rfl
+  have hFf := hF.free
+  have hl64 : len.toNat < 2 ^ 64 := by omega
+  have e5 := shl5_toNat hl64
+  have t32 := toNat_addLit (a := m.load 64#256) (k := 32) (by omega)
+  have es : values + start <<< 5 + 32#256 =
+      values + BitVec.ofNat 256 start.toNat <<< 5 + 32#256 := by
+    rw [BitVec.ofNat_toNat, BitVec.setWidth_eq]
+  have tS : (values + start <<< 5 + 32#256).toNat = values.toNat + 32 * start.toNat + 32 := by
+    rw [es]
+    exact elem_toNat (by omega)
+  have hlt : ((vs.drop start.toNat).take len.toNat).length = len.toNat := by
+    rw [List.length_take, List.length_drop]
+    omega
+  rw [e5, t32, tS]
+  refine h hgt _ ⟨?_, ?_, fun j hj => ?_⟩ ?_ ?_ fun i hi hn => ?_
+  · rw [Machine.load_write_ne _ _ (Or.inl (by omega)), hF.len, hlt]
+  · rw [hlt]
+    omega
+  · rw [hlt] at hj
+    have tq := elem_toNat (p := values) (j := start.toNat + j) (by omega)
+    rw [getD_take_drop vs hj,
+      load_copy m0 (q' := values + BitVec.ofNat 256 (start.toNat + j) <<< 5 + 32#256)
+        (k := 32 * j) (by rw [elem_toNat (by omega)]; omega) (by omega) (by omega),
+      load_kept fun i h1 h2 => hF.kept i (by omega) (by omega)]
+    exact hel (start.toNat + j) (by omega)
+  · show ((Machine.write _ _ _).load 64#256).toNat = _
+    rw [Machine.load_write_ne _ _
+      (Or.inl (by rw [show (64#256 : Word).toNat = 64 from rfl]; omega))]
+    exact hFf
+  · show ((Machine.write _ _ _).load 64#256).toNat < _
+    rw [Machine.load_write_ne _ _
+      (Or.inl (by rw [show (64#256 : Word).toNat = 64 from rfl]; omega))]
+    exact hF64
+  · rw [Machine.byte_write_ne _ _ (Or.inl (by omega))]
+    exact hF.kept i hi hn
+
+/-- `slice`, the other contracts' copy. -/
+theorem fun_slice_b_spec (henv : env.self.funs = funs) (hcd : env.calldata.size < 2 ^ 256)
+    (hf : 128 ≤ free m) {values start len : Word} {vs : List Word}
+    {Q : List Word → Machine → Prop} (hA : Arr m values vs)
+    (hv : 96 ≤ values.toNat ∧ values.toNat + 32 + 32 * vs.length ≤ free m)
+    (h : start.toNat + len.toNat ≤ vs.length → ∀ m',
+      Arr m' (m.load 64#256) ((vs.drop start.toNat).take len.toNat) →
+      free m' = free m + 32 + 32 * len.toNat → free m' < 2 ^ 64 →
+      (∀ i, i < free m → ¬(64 ≤ i ∧ i < 96) → m'.byte i = m.byte i) → Q [m.load 64#256] m') :
+    SCall R env fun_slice_b [values, start, len] m Q := by
+  obtain ⟨hlen, hfit, hel⟩ := hA
+  refine SCall.intro ?_
+  simp only [fun_slice_b, Nat.reduceSub, List.reduceReplicate, List.cons_append, List.nil_append]
+  yul_run using henv
+  refine checked_add_spec fun hadd => ?_
+  rw [one_one]
+  intro w4 h4
+  subst h4
+  yul_run using henv
+  yul_vars
+  rename_i hgt
+  rw [bool_eq_zero, decide_eq_false_iff_not, BitVec.lt_def, Nat.not_lt, hadd, hlen] at hgt
+  refine allocate_zero_b_spec henv hcd hf fun m0 hF hF64 => ?_
+  rw [one_one]
+  intro w3 h3
+  subst h3
+  yul_run using henv
+  yul_vars
+  have hfm : free m = (m.load 64#256).toNat := rfl
+  have hFf := hF.free
+  have hl64 : len.toNat < 2 ^ 64 := by omega
+  have e5 := shl5_toNat hl64
+  have t32 := toNat_addLit (a := m.load 64#256) (k := 32) (by omega)
+  have es : values + start <<< 5 + 32#256 =
+      values + BitVec.ofNat 256 start.toNat <<< 5 + 32#256 := by
+    rw [BitVec.ofNat_toNat, BitVec.setWidth_eq]
+  have tS : (values + start <<< 5 + 32#256).toNat = values.toNat + 32 * start.toNat + 32 := by
+    rw [es]
+    exact elem_toNat (by omega)
+  have hlt : ((vs.drop start.toNat).take len.toNat).length = len.toNat := by
+    rw [List.length_take, List.length_drop]
+    omega
+  rw [e5, t32, tS]
+  refine h hgt _ ⟨?_, ?_, fun j hj => ?_⟩ ?_ ?_ fun i hi hn => ?_
+  · rw [Machine.load_write_ne _ _ (Or.inl (by omega)), hF.len, hlt]
+  · rw [hlt]
+    omega
+  · rw [hlt] at hj
+    have tq := elem_toNat (p := values) (j := start.toNat + j) (by omega)
+    rw [getD_take_drop vs hj,
+      load_copy m0 (q' := values + BitVec.ofNat 256 (start.toNat + j) <<< 5 + 32#256)
+        (k := 32 * j) (by rw [elem_toNat (by omega)]; omega) (by omega) (by omega),
+      load_kept fun i h1 h2 => hF.kept i (by omega) (by omega)]
+    exact hel (start.toNat + j) (by omega)
+  · show ((Machine.write _ _ _).load 64#256).toNat = _
+    rw [Machine.load_write_ne _ _
+      (Or.inl (by rw [show (64#256 : Word).toNat = 64 from rfl]; omega))]
+    exact hFf
+  · show ((Machine.write _ _ _).load 64#256).toNat < _
+    rw [Machine.load_write_ne _ _
+      (Or.inl (by rw [show (64#256 : Word).toNat = 64 from rfl]; omega))]
+    exact hF64
+  · rw [Machine.byte_write_ne _ _ (Or.inl (by omega))]
+    exact hF.kept i hi hn
+
+/-- An element of a list with a part replaced. -/
+theorem getD_splice (ws l : List Word) {p : ℕ} (hp : p + l.length ≤ ws.length) (j : ℕ) :
+    (ws.take p ++ l ++ ws.drop (p + l.length)).getD j 0 =
+      if p ≤ j ∧ j < p + l.length then l.getD (j - p) 0 else ws.getD j 0 := by
+  simp only [List.getD_eq_getElem?_getD]
+  by_cases h1 : j < p
+  · rw [ite_eq_right (by omega), List.append_assoc,
+      List.getElem?_append_left (by rw [List.length_take]; omega), List.getElem?_take_of_lt h1]
+  · by_cases h2 : j < p + l.length
+    · rw [ite_eq_left ⟨by omega, h2⟩,
+        List.getElem?_append_left (by rw [List.length_append, List.length_take]; omega),
+        List.getElem?_append_right (by rw [List.length_take]; omega), List.length_take,
+        Nat.min_eq_left (by omega)]
+    · rw [ite_eq_right (by omega),
+        List.getElem?_append_right (by rw [List.length_append, List.length_take]; omega),
+        List.getElem?_drop, List.length_append, List.length_take, Nat.min_eq_left (by omega)]
+      congr 2
+      omega
+
+/-- Five words stored in a row are five elements of the array. -/
+theorem Arr.store5 {p pos : Word} {ws : List Word} (hA : Arr m p ws) (v0 v1 v2 v3 v4 : Word)
+    (hp : pos.toNat + 5 ≤ ws.length) :
+    Arr (((((m.store (p + pos <<< 5 + 32#256) v0).store (p + pos <<< 5 + 64#256) v1).store
+        (p + pos <<< 5 + 96#256) v2).store (p + pos <<< 5 + 128#256) v3).store
+        (p + pos <<< 5 + 160#256) v4) p
+      (ws.take pos.toNat ++ [v0, v1, v2, v3, v4] ++ ws.drop (pos.toNat + 5)) ∧
+    ∀ i, ¬(p.toNat + 32 + 32 * pos.toNat ≤ i ∧ i < p.toNat + 32 + 32 * (pos.toNat + 5)) →
+      (((((m.store (p + pos <<< 5 + 32#256) v0).store (p + pos <<< 5 + 64#256) v1).store
+        (p + pos <<< 5 + 96#256) v2).store (p + pos <<< 5 + 128#256) v3).store
+        (p + pos <<< 5 + 160#256) v4).byte i = m.byte i := by
+  obtain ⟨hlen, hfit, hel⟩ := hA
+  have ta : (p + pos <<< 5).toNat = p.toNat + 32 * pos.toNat := by
+    rw [BitVec.toNat_add, shl5_toNat (by omega), Nat.mod_eq_of_lt (by omega)]
+  have t0 := toNat_addLit (a := p + pos <<< 5) (k := 32) (by omega)
+  have t1 := toNat_addLit (a := p + pos <<< 5) (k := 64) (by omega)
+  have t2 := toNat_addLit (a := p + pos <<< 5) (k := 96) (by omega)
+  have t3 := toNat_addLit (a := p + pos <<< 5) (k := 128) (by omega)
+  have t4 := toNat_addLit (a := p + pos <<< 5) (k := 160) (by omega)
+  generalize p + pos <<< 5 = a at *
+  have hl : (ws.take pos.toNat ++ [v0, v1, v2, v3, v4] ++ ws.drop (pos.toNat + 5)).length =
+      ws.length := by
+    simp only [List.length_append, List.length_take, List.length_drop, List.length_cons,
+      List.length_nil]
+    omega
+  refine ⟨⟨?_, by rw [hl]; exact hfit, fun j hj => ?_⟩, fun i hi => ?_⟩
+  · rw [Machine.load_store_ne _ _ (by omega), Machine.load_store_ne _ _ (by omega),
+      Machine.load_store_ne _ _ (by omega), Machine.load_store_ne _ _ (by omega),
+      Machine.load_store_ne _ _ (by omega), hl]
+    exact hlen
+  · rw [hl] at hj
+    have tj := elem_toNat (p := p) (j := j) (by omega)
+    refine Eq.trans ?_ (getD_splice ws [v0, v1, v2, v3, v4] hp j).symm
+    show _ = if pos.toNat ≤ j ∧ j < pos.toNat + 5 then _ else _
+    by_cases hin : pos.toNat ≤ j ∧ j < pos.toNat + 5
+    · rw [ite_eq_left hin]
+      rcases (by omega : j = pos.toNat ∨ j = pos.toNat + 1 ∨ j = pos.toNat + 2 ∨
+        j = pos.toNat + 3 ∨ j = pos.toNat + 4) with e | e | e | e | e
+      · rw [show p + BitVec.ofNat 256 j <<< 5 + 32#256 = a + 32#256 from
+            BitVec.eq_of_toNat_eq (by rw [tj, t0]; omega),
+          Machine.load_store_ne _ _ (by omega), Machine.load_store_ne _ _ (by omega),
+          Machine.load_store_ne _ _ (by omega), Machine.load_store_ne _ _ (by omega),
+          Machine.load_store, show j - pos.toNat = 0 from by omega]
+        rfl
+      · rw [show p + BitVec.ofNat 256 j <<< 5 + 32#256 = a + 64#256 from
+            BitVec.eq_of_toNat_eq (by rw [tj, t1]; omega),
+          Machine.load_store_ne _ _ (by omega), Machine.load_store_ne _ _ (by omega),
+          Machine.load_store_ne _ _ (by omega),
+          Machine.load_store, show j - pos.toNat = 1 from by omega]
+        rfl
+      · rw [show p + BitVec.ofNat 256 j <<< 5 + 32#256 = a + 96#256 from
+            BitVec.eq_of_toNat_eq (by rw [tj, t2]; omega),
+          Machine.load_store_ne _ _ (by omega), Machine.load_store_ne _ _ (by omega),
+          Machine.load_store, show j - pos.toNat = 2 from by omega]
+        rfl
+      · rw [show p + BitVec.ofNat 256 j <<< 5 + 32#256 = a + 128#256 from
+            BitVec.eq_of_toNat_eq (by rw [tj, t3]; omega),
+          Machine.load_store_ne _ _ (by omega),
+          Machine.load_store, show j - pos.toNat = 3 from by omega]
+        rfl
+      · rw [show p + BitVec.ofNat 256 j <<< 5 + 32#256 = a + 160#256 from
+            BitVec.eq_of_toNat_eq (by rw [tj, t4]; omega),
+          Machine.load_store, show j - pos.toNat = 4 from by omega]
+        rfl
+    · rw [ite_eq_right hin, Machine.load_store_ne _ _ (by omega),
+        Machine.load_store_ne _ _ (by omega), Machine.load_store_ne _ _ (by omega),
+        Machine.load_store_ne _ _ (by omega), Machine.load_store_ne _ _ (by omega)]
+      exact hel j hj
+  · rw [Machine.byte_store_ne _ _ (by omega), Machine.byte_store_ne _ _ (by omega),
+      Machine.byte_store_ne _ _ (by omega), Machine.byte_store_ne _ _ (by omega),
+      Machine.byte_store_ne _ _ (by omega)]
+
+/-- `appendExtension` puts an element's five coefficients in the array from `pos`, and gives the
+place after them; it reverts on a word that is not an element, and if they do not fit. -/
+theorem fun_appendExtension_spec (henv : env.self.funs = funs) {encoded pos value : Word}
+    {ws : List Word} {Q : List Word → Machine → Prop} (hA : Arr m encoded ws)
+    (h : ∀ e : EF, value = packed e → pos.toNat + 5 ≤ ws.length → ∀ m',
+      Arr m' encoded (ws.take pos.toNat ++ (e.toList.map fun x => BitVec.ofNat 256 x.val) ++
+        ws.drop (pos.toNat + 5)) →
+      (∀ i, ¬(encoded.toNat + 32 + 32 * pos.toNat ≤ i ∧
+        i < encoded.toNat + 32 + 32 * (pos.toNat + 5)) → m'.byte i = m.byte i) →
+      Q [pos + 5#256] m') :
+    SCall R env fun_appendExtension [encoded, pos, value] m Q := by
+  refine SCall.intro ?_
+  simp only [fun_appendExtension, Nat.reduceSub, List.reduceReplicate, List.cons_append,
+    List.nil_append]
+  yul_run using henv
+  refine fun_validatePacked_spec fun hval => ?_
+  obtain ⟨e, rfl⟩ := validW_packed hval
+  yul_run using henv
+  all_goals yul_vars
+  · rename_i w4 w5 _ h4 h5 hne
+    subst h4
+    refine checked_sub_spec fun hsub => ?_
+    rw [one_one]
+    yul_run using henv
+    yul_vars
+    rename_i w5' h5' wa wr wo hok ha _ _ _ _ _ hr _ ho
+    subst ho hr ha h5'
+    rw [bool_eq_zero, decide_eq_false_iff_not, bool_eq_zero, decide_eq_false_iff_not, not_not,
+      bool_eq_zero, decide_eq_false_iff_not, BitVec.lt_def, Nat.not_lt,
+      show (5#256 : Word).toNat = 5 from rfl] at hok
+    have hp5 : pos.toNat + 5 ≤ ws.length := by
+      have := BitVec.toNat_sub (m.load encoded) pos
+      have := hA.1
+      omega
+    obtain ⟨hArr, hk⟩ := hA.store5 (pos := pos) (packed e >>> 224)
+      (packed e >>> 192 &&& 4294967295#256) (packed e >>> 160 &&& 4294967295#256)
+      (packed e >>> 128 &&& 4294967295#256) (packed e >>> 96 &&& 4294967295#256) hp5
+    have b0 := lt31 e.c0
+    have b1 := lt31 e.c1
+    have b2 := lt31 e.c2
+    have b3 := lt31 e.c3
+    have b4 := lt31 e.c4
+    obtain ⟨l0, l1, l2, l3, l4⟩ := lanes_read (x := packed e) (a0 := e.c0.val) (a1 := e.c1.val)
+      (a2 := e.c2.val) (a3 := e.c3.val) (a4 := e.c4.val) (packed_toNat e) (by omega) (by omega)
+      (by omega) (by omega)
+    rw [show packed e >>> 224 = BitVec.ofNat 256 e.c0.val from
+        BitVec.eq_of_toNat_eq (by rw [ofNat_toNat_lt (by omega)]; exact l0),
+      show packed e >>> 192 &&& 4294967295#256 = BitVec.ofNat 256 e.c1.val from
+        BitVec.eq_of_toNat_eq (by rw [ofNat_toNat_lt (by omega)]; exact l1),
+      show packed e >>> 160 &&& 4294967295#256 = BitVec.ofNat 256 e.c2.val from
+        BitVec.eq_of_toNat_eq (by rw [ofNat_toNat_lt (by omega)]; exact l2),
+      show packed e >>> 128 &&& 4294967295#256 = BitVec.ofNat 256 e.c3.val from
+        BitVec.eq_of_toNat_eq (by rw [ofNat_toNat_lt (by omega)]; exact l3),
+      show packed e >>> 96 &&& 4294967295#256 = BitVec.ofNat 256 e.c4.val from
+        BitVec.eq_of_toNat_eq (by rw [ofNat_toNat_lt (by omega)]; exact l4)] at hArr hk ⊢
+    exact h e rfl hp5 _ hArr hk
+  · rename_i hz hnz _ _ _ _ _ _ _ _ _
+    rw [bool_eq_zero, decide_eq_false_iff_not] at hnz
+    exact absurd hz hnz
+
+/-- `appendExtension` of zero. -/
+theorem fun_appendExtension_30537_spec (henv : env.self.funs = funs) {encoded pos : Word}
+    {ws : List Word} {Q : List Word → Machine → Prop} (hA : Arr m encoded ws)
+    (h : pos.toNat + 5 ≤ ws.length → ∀ m',
+      Arr m' encoded (ws.take pos.toNat ++ List.replicate 5 0 ++ ws.drop (pos.toNat + 5)) →
+      (∀ i, ¬(encoded.toNat + 32 + 32 * pos.toNat ≤ i ∧
+        i < encoded.toNat + 32 + 32 * (pos.toNat + 5)) → m'.byte i = m.byte i) →
+      Q [pos + 5#256] m') :
+    SCall R env fun_appendExtension_30537 [encoded, pos] m Q := by
+  refine SCall.intro ?_
+  simp only [fun_appendExtension_30537, Nat.reduceSub, List.reduceReplicate, List.cons_append,
+    List.nil_append]
+  yul_run using henv
+  refine fun_validatePacked_spec fun _ => ?_
+  yul_run using henv
+  all_goals yul_vars
+  · rename_i w4 w5 _ h4 h5 hne
+    subst h4
+    refine checked_sub_spec fun hsub => ?_
+    rw [one_one]
+    yul_run using henv
+    yul_vars
+    rename_i w5' h5' wa wr wo hok ha _ _ _ _ _ hr _ ho
+    subst ho hr ha h5'
+    rw [bool_eq_zero, decide_eq_false_iff_not, bool_eq_zero, decide_eq_false_iff_not, not_not,
+      bool_eq_zero, decide_eq_false_iff_not, BitVec.lt_def, Nat.not_lt,
+      show (5#256 : Word).toNat = 5 from rfl] at hok
+    have hp5 : pos.toNat + 5 ≤ ws.length := by
+      have := BitVec.toNat_sub (m.load encoded) pos
+      have := hA.1
+      omega
+    obtain ⟨hArr, hk⟩ := hA.store5 (pos := pos) 0 0 0 0 0 hp5
+    exact h hp5 _ hArr hk
+  · rename_i hz hnz _ _ _ _ _ _ _ _ _
+    rw [bool_eq_zero, decide_eq_false_iff_not] at hnz
+    exact absurd hz hnz
+
+/-- `matchPublicMemoryExtension` reverts unless the array's five values from `pos` are the five
+lanes of `value`, and gives the place after them. -/
+theorem fun_matchPublicMemoryExtension_spec (henv : env.self.funs = funs) {pm pos value : Word}
+    {ws : List Word} {Q : List Word → Machine → Prop} (hA : Arr m pm ws)
+    (h : pos.toNat + 5 ≤ ws.length →
+      (∀ k, k < 5 → ws.getD (pos.toNat + k) 0 =
+        value >>> (224 - 32 * k) &&& 4294967295#256) → Q [pos + 5#256] m) :
+    SCall R env fun_matchPublicMemoryExtension [pm, pos, value] m Q := by
+  refine SCall.intro ?_
+  simp only [fun_matchPublicMemoryExtension, Nat.reduceSub, List.reduceReplicate,
+    List.cons_append, List.nil_append]
+  yul_run using henv
+  all_goals yul_vars
+  · rename_i w4 w5 _ h4 h5 hne
+    subst h4
+    refine checked_sub_spec fun hsub => ?_
+    rw [one_one]
+    yul_run using henv
+    yul_vars
+    rename_i w5' h5' _ _ w6 h6 hok
+    subst h6 h5'
+    rw [bool_eq_zero, decide_eq_false_iff_not, bool_eq_zero, decide_eq_false_iff_not, not_not,
+      bool_eq_zero, decide_eq_false_iff_not, BitVec.lt_def, Nat.not_lt,
+      show (5#256 : Word).toNat = 5 from rfl] at hok
+    obtain ⟨hlen, hfit, hel⟩ := hA
+    have hp5 : pos.toNat + 5 ≤ ws.length := by
+      have := BitVec.toNat_sub (m.load pm) pos
+      omega
+    generalize Evm.bool (decide (Evm.bool (decide (m.load pm - pos < 5#256)) = 0)) = W5
+    refine SExecs.loop ?_
+    refine STurns.inv (fun l m1 => ∃ (i : ℕ) (x7 x8 : Word),
+      l = [pm, pos + BitVec.ofNat 256 i, value, 0, m.load pm, W5, BitVec.ofNat 256 i, x7, x8] ∧
+      i ≤ 5 ∧ (∀ k, k < i → ws.getD (pos.toNat + k) 0 =
+        value >>> (224 - 32 * k) &&& 4294967295#256) ∧ m1 = m) ?_ ?_
+    · exact ⟨0, 0, 0, by rw [BitVec.add_zero], Nat.zero_le _,
+        fun k hk => absurd hk (Nat.not_lt_zero _), rfl⟩
+    rintro l m1 ⟨i, x7, x8, rfl, hi, hmatch, rfl⟩
+    yul_run using henv
+    all_goals yul_vars
+    · rename_i wo hx ho
+      subst ho
+      rw [bool_eq_zero, decide_eq_false_iff_not, BitVec.lt_def, ofNat_toNat_lt (by omega),
+        show (5#256 : Word).toNat = 5 from rfl] at hx
+      have hie : i = 5 := by omega
+      subst hie
+      exact h hp5 hmatch
+    · rename_i w7 w8 hlt _ h7 _ h8
+      subst h7 h8
+      rw [bool_ne_zero, decide_eq_true_iff, BitVec.lt_def, ofNat_toNat_lt (by omega),
+        show (5#256 : Word).toNat = 5 from rfl] at hlt
+      refine increment_spec fun hinc => ?_
+      rw [one_one]
+      intro w1 h1
+      subst h1
+      yul_run using henv
+      yul_vars
+      refine index_dyn_spec fun _ => ?_
+      rw [one_one]
+      intro _
+      yul_run using henv
+      yul_vars
+      rename_i _ _ hidx _ heq wi hwi
+      rw [← BitVec.ofNat_add] at hwi
+      subst hwi
+      rw [bool_eq_zero, decide_eq_false_iff_not, bool_eq_zero, decide_eq_false_iff_not, not_not]
+        at heq
+      have ts : (224#256 - BitVec.ofNat 256 i <<< 5 : Word).toNat = 224 - 32 * i := by
+        interval_cases i <;> rfl
+      have tp : (pos + BitVec.ofNat 256 i).toNat = pos.toNat + i := toNat_addLit (by omega)
+      have ea : pm + (pos + BitVec.ofNat 256 i) <<< 5 + 32#256 =
+          pm + BitVec.ofNat 256 (pos.toNat + i) <<< 5 + 32#256 := by
+        rw [← tp, BitVec.ofNat_toNat, BitVec.setWidth_eq]
+      rw [ea, hel (pos.toNat + i) (by omega), ts] at heq
+      have e1 : pos + BitVec.ofNat 256 i + 1#256 = pos + BitVec.ofNat 256 (i + 1) := by
+        rw [BitVec.ofNat_add, BitVec.add_assoc]
+      rw [e1]
+      refine fun _ => ⟨i + 1, 224#256 - BitVec.ofNat 256 i <<< 5, pos + BitVec.ofNat 256 i, rfl,
+        by omega, fun k hk => ?_, trivial⟩
+      by_cases e : k = i
+      · subst e
+        exact heq
+      · exact hmatch k (by omega)
+  · rename_i hz hnz
+    rw [bool_eq_zero, decide_eq_false_iff_not] at hnz
+    exact absurd hz hnz
 
 end ZkEvm

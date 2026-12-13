@@ -83,14 +83,14 @@ theorem getD_map_packed {l : List EF} {j : ℕ} (h : j < l.length) :
     List.getD_eq_getElem _ _ h]
 
 /-- What the table's stores leave: its length, the free pointer, the memory below the table. -/
-def TabFr (m m0 m1 : Machine) (count : Word) : Prop :=
-  m1.load (m.load 64#256) = 1#256 <<< count.toNat ∧ m1.load 64#256 = m0.load 64#256 ∧
+def TabFr (m m0 m1 : Machine) (n : Word) : Prop :=
+  m1.load (m.load 64#256) = n ∧ m1.load 64#256 = m0.load 64#256 ∧
     ∀ b, b < free m → ¬(64 ≤ b ∧ b < 96) → m1.byte b = m.byte b
 
 /-- A store of an element of the table keeps `TabFr`. -/
-theorem TabFr.store {m m0 m1 : Machine} {count : Word} (v : Word) {a : ℕ}
-    (h : TabFr m m0 m1 count) (hf : 128 ≤ free m) (ha : free m + 32 * a + 32 < 2 ^ 64) :
-    TabFr m m0 (m1.store (m.load 64#256 + BitVec.ofNat 256 a <<< 5 + 32#256) v) count := by
+theorem TabFr.store {m m0 m1 : Machine} {n : Word} (v : Word) {a : ℕ}
+    (h : TabFr m m0 m1 n) (hf : 128 ≤ free m) (ha : free m + 32 * a + 32 < 2 ^ 64) :
+    TabFr m m0 (m1.store (m.load 64#256 + BitVec.ofNat 256 a <<< 5 + 32#256) v) n := by
   have hfm : free m = (m.load 64#256).toNat := rfl
   have hq := elem_toNat (p := m.load 64#256) (j := a) (by omega)
   exact ⟨(Machine.load_store_ne _ _ (by omega)).trans h.1,
@@ -153,8 +153,8 @@ theorem fun_eqTable_spec (henv : env.self.funs = funs) (hcd : env.calldata.size 
     have hFf := hF.free
     rw [hN] at hFf
     have hT0 : TabFr m m0 (m0.store (m.load 64#256 + 32#256)
-        26959946667150639794667015087019630673637144422540572481103610249216#256) count := by
-      have := TabFr.store (m1 := m0) (a := 0) (count := count)
+        26959946667150639794667015087019630673637144422540572481103610249216#256) (1#256 <<< count.toNat) := by
+      have := TabFr.store (m1 := m0) (a := 0) (n := 1#256 <<< count.toNat)
         26959946667150639794667015087019630673637144422540572481103610249216#256
         ⟨hF.len, rfl, hF.kept⟩ hf (by omega)
       rw [elemAddr] at this
@@ -167,7 +167,7 @@ theorem fun_eqTable_spec (henv : env.self.funs = funs) (hcd : env.calldata.size 
     generalize m0.store (m.load 64#256 + 32#256)
         26959946667150639794667015087019630673637144422540572481103610249216#256 = ma at *
     generalize Evm.bool (decide (Evm.bool (decide (m.load point < count)) = 0)) = W4
-    have hpl : ∀ (m1 : Machine), TabFr m m0 m1 count → ∀ i, i < ps.length →
+    have hpl : ∀ (m1 : Machine), TabFr m m0 m1 (1#256 <<< count.toNat) → ∀ i, i < ps.length →
         (m1.load point).toNat = ps.length ∧
         m1.load (point + BitVec.ofNat 256 i <<< 5 + 32#256) = packed (ps.getD i 0) := by
       intro m1 hT i hi
@@ -183,7 +183,7 @@ theorem fun_eqTable_spec (henv : env.self.funs = funs) (hcd : env.calldata.size 
         BitVec.ofNat 256 i, w8, w9, w10, w11, w12, w13, w14, w15, w16, w17, w18] ∧
       i ≤ count.toNat ∧
       (∀ idx, idx < 2 ^ i → m1.load (m.load 64#256 + BitVec.ofNat 256 idx <<< 5 + 32#256) =
-        packed ((evalEq (ps.take i)).getD idx 0)) ∧ TabFr m m0 m1 count) ?_ ?_
+        packed ((evalEq (ps.take i)).getD idx 0)) ∧ TabFr m m0 m1 (1#256 <<< count.toNat)) ?_ ?_
     · refine ⟨0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, rfl, Nat.zero_le _, fun idx hidx => ?_, hT0⟩
       obtain rfl : idx = 0 := by omega
       exact hE0
@@ -241,7 +241,7 @@ theorem fun_eqTable_spec (henv : env.self.funs = funs) (hcd : env.calldata.size 
           packed ((evalEq (ps.take i)).getD idx 0)) ∧
         (∀ idx, 2 * j ≤ idx → idx < 2 ^ (i + 1) →
           m2.load (m.load 64#256 + BitVec.ofNat 256 idx <<< 5 + 32#256) =
-            packed ((evalEq (ps.take (i + 1))).getD idx 0)) ∧ TabFr m m0 m2 count) ?_ ?_
+            packed ((evalEq (ps.take (i + 1))).getD idx 0)) ∧ TabFr m m0 m2 (1#256 <<< count.toNat)) ?_ ?_
       · exact ⟨2 ^ i, w11, w12, w13, w14, w15, w16, w17, w18, rfl, Nat.le_refl _, hTab,
           fun idx h1 h2 => absurd h2 (by rw [pow_succ]; omega), hT1⟩
       rintro l m2 ⟨j, w11, w12, w13, w14, w15, w16, w17, w18, rfl, hj, hlo, hhi, hT2⟩
@@ -650,8 +650,8 @@ theorem fun_evaluateBaseHypercube_spec (henv : env.self.funs = funs)
       rw [hN] at hFf
       have hfm1 : free m1 = (m1.load 64#256).toNat := rfl
       have hT0 : TabFr m1 m0 (m0.store (m1.load 64#256 + 32#256)
-          26959946667150639794667015087019630673637144422540572481103610249216#256) LV := by
-        have := TabFr.store (m1 := m0) (a := 0) (count := LV)
+          26959946667150639794667015087019630673637144422540572481103610249216#256) (1#256 <<< LV.toNat) := by
+        have := TabFr.store (m1 := m0) (a := 0) (n := 1#256 <<< LV.toNat)
           26959946667150639794667015087019630673637144422540572481103610249216#256
           ⟨hF.len, rfl, hF.kept⟩ hf1 (by omega)
         rw [elemAddr] at this
@@ -664,7 +664,7 @@ theorem fun_evaluateBaseHypercube_spec (henv : env.self.funs = funs)
       generalize m0.store (m1.load 64#256 + 32#256)
           26959946667150639794667015087019630673637144422540572481103610249216#256 = ma at *
       generalize Evm.bool (decide (Evm.bool (decide (m1.load point < HV + LV)) = 0)) = W12
-      have hpl : ∀ (mX : Machine), TabFr m1 m0 mX LV → ∀ i, i < ps.length →
+      have hpl : ∀ (mX : Machine), TabFr m1 m0 mX (1#256 <<< LV.toNat) → ∀ i, i < ps.length →
           (mX.load point).toNat = ps.length ∧
           mX.load (point + BitVec.ofNat 256 i <<< 5 + 32#256) = packed (ps.getD i 0) := by
         intro mX hT i hi
@@ -683,7 +683,7 @@ theorem fun_evaluateBaseHypercube_spec (henv : env.self.funs = funs)
           w16, w17, w18, w19, w20, w21, w22, w23, w24, w25, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0] ∧
         i ≤ LV.toNat ∧
         (∀ idx, idx < 2 ^ i → mX.load (m1.load 64#256 + BitVec.ofNat 256 idx <<< 5 + 32#256) =
-          packed ((evalEq ((ps.drop HV.toNat).take i)).getD idx 0)) ∧ TabFr m1 m0 mX LV) ?_ ?_
+          packed ((evalEq ((ps.drop HV.toNat).take i)).getD idx 0)) ∧ TabFr m1 m0 mX (1#256 <<< LV.toNat)) ?_ ?_
       · refine ⟨0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, rfl, Nat.zero_le _, fun idx hidx => ?_, hT0⟩
         obtain rfl : idx = 0 := by omega
         exact hE0
@@ -1165,7 +1165,7 @@ theorem fun_evaluateBaseHypercube_spec (henv : env.self.funs = funs)
           (∀ idx, 2 * j ≤ idx → idx < 2 ^ (i + 1) →
             m2.load (m1.load 64#256 + BitVec.ofNat 256 idx <<< 5 + 32#256) =
               packed ((evalEq ((ps.drop HV.toNat).take (i + 1))).getD idx 0)) ∧
-          TabFr m1 m0 m2 LV) ?_ ?_
+          TabFr m1 m0 m2 (1#256 <<< LV.toNat)) ?_ ?_
         · exact ⟨2 ^ i, w18, w19, w20, w21, w22, w23, w24, w25, rfl, Nat.le_refl _, hTab,
             fun idx h1 h2 => absurd h2 (by rw [pow_succ]; omega), hT1⟩
         rintro l m2 ⟨j, w18, w19, w20, w21, w22, w23, w24, w25, rfl, hj, hlo, hhi, hT2⟩
