@@ -663,6 +663,11 @@ info: 'ZkGuest.Node.Recursion.part21' depends on axioms: [propext, Classical.cho
 #guard_msgs in #print axioms ZkGuest.Node.Recursion.part21
 
 /--
+info: 'ZkGuest.Node.Recursion.recursion' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.Recursion.recursion
+
+/--
 info: 'ZkGuest.Node.Air.table_0' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs in #print axioms ZkGuest.Node.Air.table_0

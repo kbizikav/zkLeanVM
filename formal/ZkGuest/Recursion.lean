@@ -190,6 +190,16 @@ def Post (permute : List F → List F) (m : Memory) (fp : F) : Prop :=
     ∧ cell m (cell m (fp + 256) + 2) = cell m (fp + 83)
     ∧ Received permute m 1 (cell m (cell m (fp + 256) + 2)) (cell m (cell m (fp + 256) + 3)) (cell m (cell m (fp + 256) + 4))
 
+
+/-- The count of answers out of the domain at the commitment is one: the list's first. -/
+theorem hood {permute : List F → List F} {m : Memory} {fp : F} (h : Post permute m fp) :
+    cell m (fp + 39) = natToF 1 := by
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _,
+    hl, hp, hq, _⟩ := h
+  have := hl 0 (by decide)
+  rw [hp, show natToF 0 = (0 : F) from rfl, add_zero, hq] at this
+  exact this
+
 end Rec1
 
 namespace Rec2
@@ -3652,5 +3662,35 @@ def Post (_ : List F → List F) (m : Memory) (fp : F) : Prop :=
     ∧ ef m (cell m (fp + 7662)) = ef m (cell m (fp + 8792)) * ef m 32
 
 end Rec21
+
+namespace Rec
+
+/-- **What `recursion` leaves**: what its parts do, one after the other, in the one frame (the
+memory is written once: what a part knows where it ends holds where the function returns).
+`opened` is what the opening leaves, by the program's parameters. -/
+def Spec (permute : List F → List F) (m : Memory) (opened : F → Prop) (fp : F) : Prop :=
+    Rec1.Post permute m fp
+    ∧ Rec2.Post permute m fp
+    ∧ Rec3.Post permute m fp
+    ∧ Rec4.Post permute m fp
+    ∧ Rec5.Post permute m fp
+    ∧ Rec6.Post permute m fp
+    ∧ Rec7.Post permute m fp
+    ∧ Rec8.Post permute m fp
+    ∧ Rec9.Post permute m fp
+    ∧ Rec10.Post permute m fp
+    ∧ Rec11.Post permute m fp
+    ∧ Rec12.Post permute m fp
+    ∧ Rec13.Post permute m fp
+    ∧ Rec14.Post permute m fp
+    ∧ Rec15.Post permute m fp
+    ∧ Rec16.Post permute m fp
+    ∧ Rec17.Post permute m fp
+    ∧ Rec18.Post permute m opened fp
+    ∧ Rec19.Post permute m fp
+    ∧ Rec20.Post permute m fp
+    ∧ Rec21.Post permute m fp
+
+end Rec
 
 end ZkGuest

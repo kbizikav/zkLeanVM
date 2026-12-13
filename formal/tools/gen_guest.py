@@ -3113,7 +3113,8 @@ def recursion(code, labels, namespace):
         terms[f"compute_eq_mle_extension_n={k}"] = lambda c, k=k: (
             f"EqMle.eq_mle_{k} permute m h32", True)
     names = {pc: n[len("@function_"):] for n, pc in labels if n.startswith("@function_")}
-    part = 1
+    part, used = 1, []
+    opened = "(Open.Spec permute m _ _ _ _ _ _ _ _ (Open.shape_opens permute))"
 
     def parts(start):
         """The parts of the run from `start` up to its last call: each ends where a call
@@ -3133,9 +3134,9 @@ def recursion(code, labels, namespace):
                               and "c" in f["res"]}
                     callees.setdefault(call["to"], []).append(terms[names[call["to"]]](consts))
             # (what the opening leaves is by its parameters, which are the program's)
-            on = " permute m" + (" (Open.Spec permute m _ _ _ _ _ _ _ _ (Open.shape_opens permute))"
-                                 if at["@function_whir_open"] in callees else "")
-            text += seg(code, start, c["ret"], f"part{part}", f"Rec{part}", callees, hyps, on)
+            on = " permute m" + (f" {opened}" if at["@function_whir_open"] in callees else "")
+            text += seg(code, start, c["ret"], f"part{part}", f"Rec{part}", callees, hyps, on,
+                        used=used)
             start, last, part = c["ret"], t + 1, part + 1
         return text, start
 
@@ -3151,10 +3152,27 @@ def recursion(code, labels, namespace):
                      f"And.imp_right (And.imp_right (powers_le m {k} (by decide))))", True)
                  for k in range(1, 401)})
     join = next(t for kind, t in run(code, start, tables=[powers]) if kind == "table")["join"]
-    out += seg(code, start, join, f"part{part}", f"Rec{part}", {}, hyps, tables=[powers])
+    out += seg(code, start, join, f"part{part}", f"Rec{part}", {}, hyps, tables=[powers],
+               used=used)
     part += 1
     text, start = parts(join)  # then to the last call, and to the return
-    out += text + seg(code, start, None, f"part{part}", f"Rec{part}", {}, hyps)
+    out += text + seg(code, start, None, f"part{part}", f"Rec{part}", {}, hyps, used=used)
+    if PROBE:
+        return out + f"end {namespace}.Recursion\n"
+    # the parts, one after the other (`hood` is the first's to give)
+    steps = "".join(
+        f"  obtain ⟨_, l{k}, s, p{k}⟩ := part{k} permute m{''.join(' ' + n for n in ns)} s\n"
+        + ("  have hood := Rec1.hood p1\n" if k == 1 else "") for k, ns in enumerate(used, 1))
+    binders = "".join(f"({n} : {t}) " for n, t in hyps[:-1])
+    out += f"""/-- **`recursion`**: it returns to its caller, having done what its parts do. -/
+theorem recursion {{n d : ℕ}} {{fp : F}} {binders}
+    (s : After permute program m n d ⟨{at["@function_recursion"]}, fp⟩) :
+    ∃ d', d ≤ d' ∧ After permute program m n d' ⟨cell m fp, cell m (fp + 1)⟩
+      ∧ Rec.Spec permute m {opened} fp := by
+{steps}  exact ⟨_, by omega, s,
+    {lines([f"p{k}" for k in range(1, len(used) + 1)], 4, sep=",")}⟩
+
+"""
     return out + f"end {namespace}.Recursion\n"
 
 
