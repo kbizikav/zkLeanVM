@@ -27,11 +27,11 @@ derived, for each of the two step programs, by a finite tree of steps of its rul
 Two kinds of hypotheses, apart:
 
 * `Programs.Spec`, what the programs do, to be proved of their bytecode: what a valid execution of
-  each of the three, in which the functions its `main` calls return (`Calls`), says of the
-  proofs it read (`Verified`) and of the claims it reduced (`Reduced`).
+  each of the three says of the proofs it read (`Verified`) and of the claims it reduced
+  (`Reduced`).
 * `Programs.Ideal`, what is assumed and not proved, of a set of executions `E`: a proof read by
   one of them, of a program whose claim is true, is of a valid execution of that program, in `E`
-  and of lower rank; in each the functions a `main` calls return (**the layers compose**: the knowledge soundness of the verifier a program
+  and of lower rank (**the layers compose**: the knowledge soundness of the verifier a program
   runs, applied through the layers, the rank making the tree finite); a reduction one of them
   made passes on a wrong claim if one it met was wrong (`Chain/Claims.lean` gives it outside
   bad challenges, the program's transcript apart); the infos they hash into public inputs do
@@ -86,8 +86,6 @@ structure Programs (Claim : Type) where
   nodePair : Execution → Claim
   /-- An info the execution hashes. -/
   Reads : Execution → StepInfo Claim → Prop
-  /-- The functions the program's `main` calls return to it, in the execution. -/
-  Calls : Program → Execution → Prop
 
 variable {Claim : Type}
 
@@ -96,7 +94,7 @@ structure Programs.Spec (C : Programs Claim) : Prop where
   /-- A step: its children are read under its own capacity, it states what the rule gives of
   what they state, and with a child it passes on the reduction of, for each child, the claim
   the child passes on and the claim its proof leaves. -/
-  step : ∀ i e x, Execution.Valid Poseidon.permute (C.step i) x e → C.Calls (C.step i) e →
+  step : ∀ i e x, Execution.Valid Poseidon.permute (C.step i) x e →
     ∃ (info : StepInfo Claim) (children : List (StepInfo Claim × Claim)),
       C.hashStep info = x ∧ C.Reads e info ∧ children.length ≤ C.maxChildren i
       ∧ (∀ c ∈ children, c.1.cap = info.cap ∧ C.Reads e c.1
@@ -105,7 +103,7 @@ structure Programs.Spec (C : Programs Claim) : Prop where
       ∧ (children ≠ [] → C.Reduced e (children.flatMap fun c => [c.1.claim, c.2]) info.claim)
   /-- The lift: it reads a step under its own capacity, states what the step states, and passes
   on the reduction of the step's two claims. -/
-  lift : ∀ e x, Execution.Valid Poseidon.permute C.lift x e → C.Calls C.lift e →
+  lift : ∀ e x, Execution.Valid Poseidon.permute C.lift x e →
     ∃ (leaf step : StepInfo Claim) (c : Claim), C.hashLeaf leaf = x ∧ C.Reads e leaf
       ∧ C.Reads e step ∧ step.cap = leaf.cap
       ∧ step.statement = leaf.statement ∧ C.Verified e leaf.cap (C.hashStep step) c
@@ -114,7 +112,7 @@ structure Programs.Spec (C : Programs Claim) : Prop where
   the `i`-th step program's, both stating what it states; its claims are the reductions of the
   claims the lifts' proofs leave, and of the claims the lifts pass on as claims of the two
   step programs as one. -/
-  node : ∀ e st, Execution.Valid Poseidon.permute C.node st e → C.Calls C.node e →
+  node : ∀ e st, Execution.Valid Poseidon.permute C.node st e →
     ∃ (l : Fin 2 → StepInfo Claim) (c : Fin 2 → Claim),
       (∀ i, (l i).cap = C.capOf (C.step i) ∧ (l i).statement = st ∧ C.Reads e (l i)
         ∧ C.Verified e (C.capOf C.lift) (C.hashLeaf (l i)) (c i))
@@ -130,9 +128,6 @@ structure Programs.Ideal (C : Programs Claim) (E : Execution → Prop) (rank : E
   layer : ∀ e, E e → ∀ P x c, (P = C.lift ∨ ∃ i, P = C.step i) →
     C.Verified e (C.capOf P) x c → C.TrueOf P c →
     ∃ e', E e' ∧ rank e' < rank e ∧ Execution.Valid Poseidon.permute P x e'
-  /-- The functions a `main` calls return to it. -/
-  calls : ∀ e, E e → ∀ P x, (P = C.node ∨ P = C.lift ∨ ∃ i, P = C.step i) →
-    Execution.Valid Poseidon.permute P x e → C.Calls P e
   /-- A reduction passes on a wrong claim if one it met was wrong, of the lift, of a step
   program or of the two as one. -/
   reduced : ∀ e, E e → ∀ cs out, C.Reduced e cs out →
@@ -159,7 +154,6 @@ theorem derivable_of_verified (C : Programs Claim) {E : Execution → Prop} {ran
     obtain ⟨e', hE', hlt, hval⟩ :=
       hI.layer e hE (C.step i) _ c (.inr ⟨i, rfl⟩) (hcap ▸ hver) hc
     obtain ⟨info', children, hh, hread', hlen, hch, hrule, hred⟩ := hS.step i e' _ hval
-      (hI.calls e' hE' _ _ (.inr (.inr ⟨i, rfl⟩)) hval)
     obtain rfl : info' = info := hI.hashStep_inj e' e _ _ hE' hE hread' hread hh
     refine .step (by rw [List.length_map]; exact hlen) (fun s hs => ?_) hrule
     obtain ⟨ch, hmem, rfl⟩ := List.mem_map.mp hs
@@ -181,7 +175,6 @@ theorem chain_sound (C : Programs Claim) {E : Execution → Prop} {rank : Execut
     (hpair : C.TrueOf C.pair (C.nodePair e)) (i : Fin 2) :
     Derivable (C.rule i) (C.maxChildren i) st := by
   obtain ⟨l, c, hl, hredL, hredP⟩ := hS.node e st hv
-    (hI.calls e hE _ _ (.inl rfl) hv)
   have hc : C.TrueOf C.lift (c i) :=
     hI.reduced e hE _ _ hredL C.lift (.inl rfl) hlift _ (by fin_cases i <;> simp)
   have hli : C.TrueOf (C.step i) (l i).claim :=
@@ -190,7 +183,6 @@ theorem chain_sound (C : Programs Claim) {E : Execution → Prop} {rank : Execut
   obtain ⟨hcap, hst, hread, hver⟩ := hl i
   obtain ⟨e₁, hE₁, -, hval₁⟩ := hI.layer e hE C.lift _ (c i) (.inl rfl) hver hc
   obtain ⟨leaf, step, c', hh, hrl, hrs, hscap, hsst, hver', hred'⟩ := hS.lift e₁ _ hval₁
-    (hI.calls e₁ hE₁ _ _ (.inr (.inl rfl)) hval₁)
   obtain rfl : leaf = l i := hI.hashLeaf_inj e₁ e _ _ hE₁ hE hrl hread hh
   have ht := hI.reduced e₁ hE₁ _ _ hred' (C.step i) (.inr (.inr ⟨i, rfl⟩)) hli
   have h := derivable_of_verified C hS hI i (rank e₁) e₁ hE₁ le_rfl step c' hrs

@@ -47,24 +47,28 @@ import ZkGuest.Node.GenGkr
 import ZkGuest.Node.GenPiop
 import ZkGuest.Node.GenAir
 import ZkGuest.Node.GenReduce
+import ZkGuest.Node.GenZk
 import ZkGuest.Node.GenRecursion
 import ZkGuest.Lift.GenFinal
 import ZkGuest.Lift.GenGkr
 import ZkGuest.Lift.GenPiop
 import ZkGuest.Lift.GenAir
 import ZkGuest.Lift.GenReduce
+import ZkGuest.Lift.GenZk
 import ZkGuest.Lift.GenRecursion
 import ZkGuest.Step0.GenFinal
 import ZkGuest.Step0.GenGkr
 import ZkGuest.Step0.GenPiop
 import ZkGuest.Step0.GenAir
 import ZkGuest.Step0.GenReduce
+import ZkGuest.Step0.GenZk
 import ZkGuest.Step0.GenRecursion
 import ZkGuest.Step1.GenFinal
 import ZkGuest.Step1.GenGkr
 import ZkGuest.Step1.GenPiop
 import ZkGuest.Step1.GenAir
 import ZkGuest.Step1.GenReduce
+import ZkGuest.Step1.GenZk
 import ZkGuest.Step1.GenRecursion
 import ZkGuest.Node.GenOpen
 import ZkGuest.Lift.GenOpen
@@ -150,6 +154,41 @@ info: 'ZkGuest.step0_reduction_returns' depends on axioms: [propext, Classical.c
 info: 'ZkGuest.step1_reduction_returns' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs in #print axioms ZkGuest.step1_reduction_returns
+
+/--
+info: 'ZkGuest.lift_recursion_returns' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.lift_recursion_returns
+
+/--
+info: 'ZkGuest.step0_recursion_returns' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.step0_recursion_returns
+
+/--
+info: 'ZkGuest.step1_recursion_returns' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.step1_recursion_returns
+
+/--
+info: 'ZkGuest.Lift.Zk.zk_recursion_n_pads_1768' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Lift.Zk.zk_recursion_n_pads_1768
+
+/--
+info: 'ZkGuest.Step0.Zk.zk_recursion_n_pads_1768' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Step0.Zk.zk_recursion_n_pads_1768
+
+/--
+info: 'ZkGuest.Step1.Zk.zk_recursion_n_pads_1768' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Step1.Zk.zk_recursion_n_pads_1768
+
+/--
+info: 'ZkGuest.chunks_const' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.chunks_const
 
 /--
 info: 'ZkGuest.Lift.Reduce.reduce_bytecode_claims' depends on axioms: [propext, Classical.choice, Quot.sound]

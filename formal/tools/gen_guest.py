@@ -203,7 +203,8 @@ def read(path, callees=None, said=None, pieces=None, chunk=12, hyp="h", tag="c",
     `s : After ..` at the return, and the names it gives the facts, in order. A call is read
     by its function's theorem (`callees`: by address, the term and whether it gives a count of
     steps to take apart; `⟪k⟫` in the term is the fact that says what the new frame has at
-    `k`, for what the theorem asks of its frame; a third, the name of a lemma written by hand
+    `k`, for what the theorem asks of its frame; or what gives these of what the new frame is
+    given that is the code's; a third, the name of a lemma written by hand
     that shows what the theorem asks, of what is known so far: `⟪pre⟫` in the term), and what
     that says is named in `said`: (the call's place in the run,
     the name). `pieces` are the same Lean by where in the run each part ends, for a proof that
@@ -306,6 +307,10 @@ def read(path, callees=None, said=None, pieces=None, chunk=12, hyp="h", tag="c",
             if isinstance(entry, list):  # one for each place the function is called from
                 entry = entry[sum(kind == path[stop][0] and c["to"] == call["to"]
                                   for kind, c in path[:stop])]
+            if callable(entry):  # or by what the new frame is given that is the code's
+                entry = entry({c["s1"]: c["res"]["c"] for kind, c in path[:stop]
+                               if kind == "fact" and c["op"] == "deref"
+                               and c["s0"] == call["frame"] and "c" in c["res"]})
             term, counted, *pre = entry
 
             def written(s1):  # the fact that says what the new frame has there
@@ -1720,23 +1725,26 @@ def fn(code, pc, name, lemma, callees, hyps=(), on=" m", tables=(), mem=False,
         args = lines([n for n, _ in hyps + kept] + [n for _, n in known], 4, sep="")
         return more + PROBE + f"  exact ⟨_, by omega, s, {lemma}.of{'_' + way if way else ''}{on}\n    {args}⟩\n"
     index, join = by_hand(lemma, on, hyps + kept, joins)
-    binders = "".join(f"({n} : {t}) " for n, t in hyps + kept)
     path = run(code, pc, tables=tables, joins=bool(joins), panics=True)
+    proof = tree(path, callees, leaf, index, mem, join=join)
+    binders = "".join(f"({n} : {t}) " for n, t in hyps + kept)
     return texts(path) + f"""theorem {name} {{n d : ℕ}} {{fp : F}} {binders}
     (h : After permute program m n d ⟨{pc}, fp⟩) :
     ∃ d', d ≤ d' ∧ After permute program m n d' ⟨cell m fp, cell m (fp + 1)⟩
       ∧ {"True" if plain else f"{lemma}.Spec{on} fp"} := by
-{start}{tree(path, callees, leaf, index, mem, join=join)}
+{start}{proof}
 """
 
 
 def seg(code, start, stop, name, lemma, callees, hyps=(), on=" permute m", tables=(),
-        bundle=lambda kind, known, way: ("", known), used=None):
+        bundle=lambda kind, known, way: ("", known), used=None, plain=False):
     """A part of a function, from `start` until the run is at `stop`, in its frame: what is
     known there, as it is, is `{lemma}.Post` (which `lemma_skel.py --post` writes, from the
     run). Of `hyps` the theorem has those its proof names: `used` is given their names."""
     def leaf(kind, last, known, way):
         more, known = bundle(kind, known, way)
+        if plain:  # (that the run is there, and no more)
+            return more + "  exact ⟨_, by omega, s, trivial⟩\n"
         if PROBE:  # (for `lemma_skel.py`: what is known, by name)
             args = lines([n for n, _ in hyps] + [n for _, n in known], 4, sep="")
             return more + PROBE + f"  exact ⟨_, by omega, s, {lemma}.of{on}\n    {args}⟩\n"
@@ -1752,7 +1760,7 @@ def seg(code, start, stop, name, lemma, callees, hyps=(), on=" permute m", table
     return texts(path) + f"""theorem {name} {{n d : ℕ}} {{fp : F}} {binders}
     (h : After permute program m n d ⟨{start}, fp⟩) :
     ∃ d', d ≤ d' ∧ After permute program m n d' {there}
-      ∧ {lemma}.Post{on} fp := by
+      ∧ {"True" if plain else f"{lemma}.Post{on} fp"} := by
 {proof}
 """
 
@@ -3093,19 +3101,9 @@ def reduce(code, labels, namespace):
     return out + f"end {namespace}.Reduce\n"
 
 
-def recursion(code, labels, namespace):
-    """`recursion` (recursion.py), the terminal node's: the verifier of the proof system, in
-    parts."""
-    out = header(namespace, "Recursion", "`recursion`: the proof system's verifier, in parts",
-                 ["Piop", "Receive", "Sample", "Params", "Commit", "EqMle", "Gkr", "Powers",
-                  "Eq", "Air", "Dot", "Open", "NextMle"], ["ZkGuest.Recursion"])
-    at = dict(map(tuple, labels))
-    if "@function_recursion" not in at:  # (the others verify the masked protocol)
-        return out + f"end {namespace}.Recursion\n"
-    # (`hood`: the count of answers out of the domain at the commitment, which the first part
-    # reads of the parameters)
-    hyps = [("hm", "m.size ≤ 2 ^ 26"), ("hones", "Ones m"), ("h32", "ef m 32 = 1"),
-            ("h8", "ef m 8 = 0"), ("hood", "cell m (fp + 39) = natToF 1")]
+def terms_of(labels):
+    """The theorems of the functions the readers of a proof call, by name: of what the frame
+    is given that is the code's, the term and whether it gives a count of steps."""
     given = lambda k: f"(by rw [⟪{k}⟫]; rfl)"  # what a frame is given that is the code's
     terms = {  # the calls' theorems, by what the frame is given that is the code's
         "fs_observe_length=8": lambda c: ("Piop.observe_8 permute m", True),
@@ -3160,6 +3158,23 @@ def recursion(code, labels, namespace):
     for k, pc in members(labels, "@function_compute_eq_mle_extension_n="):
         terms[f"compute_eq_mle_extension_n={k}"] = lambda c, k=k: (
             f"EqMle.eq_mle_{k} permute m h32", True)
+    return terms
+
+
+def recursion(code, labels, namespace):
+    """`recursion` (recursion.py), the terminal node's: the verifier of the proof system, in
+    parts."""
+    out = header(namespace, "Recursion", "`recursion`: the proof system's verifier, in parts",
+                 ["Piop", "Receive", "Sample", "Params", "Commit", "EqMle", "Gkr", "Powers",
+                  "Eq", "Air", "Dot", "Open", "NextMle"], ["ZkGuest.Recursion"])
+    at = dict(map(tuple, labels))
+    if "@function_recursion" not in at:  # (the others verify the masked protocol)
+        return out + f"end {namespace}.Recursion\n"
+    # (`hood`: the count of answers out of the domain at the commitment, which the first part
+    # reads of the parameters)
+    hyps = [("hm", "m.size ≤ 2 ^ 26"), ("hones", "Ones m"), ("h32", "ef m 32 = 1"),
+            ("h8", "ef m 8 = 0"), ("hood", "cell m (fp + 39) = natToF 1")]
+    terms = terms_of(labels)
     names = {pc: n[len("@function_"):] for n, pc in labels if n.startswith("@function_")}
     part, used = 1, []
     opened = "(Open.Spec permute m _ _ _ _ _ _ _ _ (Open.shape_opens permute))"
@@ -3224,11 +3239,167 @@ theorem recursion {{n d : ℕ}} {{fp : F}} {binders}
     return out + f"end {namespace}.Recursion\n"
 
 
+def zk(code, labels, namespace):
+    """The reader of a masked proof (zk_piop.py, zk_whir.py), the lift's and the steps': that
+    it returns to its caller. Its counts are the code's, and so are the functions here that
+    are not read elsewhere: each a theorem that it returns, and no more."""
+    out = header(namespace, "Zk", "`zk_recursion`: the reader of a masked proof returns",
+                 ["Piop", "Receive", "Sample", "EqMle", "Powers", "Eq", "Air", "NextMle", "Grinding",
+                  "Decompose", "Merkle", "Sumloop", "Expand", "Final", "ReceiveEf"],
+                 ["ZkGuest.Stir"])
+    at = dict(map(tuple, labels))
+    top = [pc for n, pc in labels if n.startswith("@function_zk_recursion_n_pads=")]
+    if not top:  # (the node reads proofs that are not masked)
+        return out + f"end {namespace}.Zk\n"
+    names = {pc: n[len("@function_"):] for n, pc in labels if n.startswith("@function_")}
+    given = lambda k: f"(by rw [⟪{k}⟫]; rfl)"
+    terms = terms_of(labels)
+    terms.update({
+        "fs_grinding": lambda c: (
+            f"(fun s => Grinding.grinding permute m hm {c[3]} (by decide) s {given(3)})", True),
+        "checked_decompose_bits_small_value_const_n_bits=9": lambda c: (
+            "Decompose.decompose_9 permute m", True),
+        "sumcheck_verify_degree=2": lambda c: ("Sumloop.sumcheck permute m hones h32", True),
+        "sumcheck_verify_with_grinding_degree=2": lambda c: (
+            f"Sumloop.ground permute m hm hones h32 {c[5]} (by decide) {given(5)}", True)})
+    for name in names.values():
+        k = re.findall(r"\d+", name)
+        if name.startswith("decompose_and_verify_merkle_batch_const_height="):
+            terms[name] = lambda c, k=k: (f"Merkle.batch_{k[0]}_{k[1]} permute m hm", True)
+        elif name.startswith("expand_from_univariate_ext_const_n="):
+            terms[name] = lambda c, k=k: (f"Expand.ext_{k[0]} permute m h32", True)
+        elif name.startswith("expand_from_univariate_base_const_n="):
+            terms[name] = lambda c, k=k: (f"Expand.base_{k[0]} permute m", True)
+        elif name.startswith("eval_multilinear_coeffs_rev_n="):
+            terms[name] = lambda c, k=k: (f"Final.coeffs_{k[0]} permute m h32", True)
+        elif name.startswith("fs_receive_ef_n="):
+            terms[name] = lambda c, k=k: (f"ReceiveEf.receive_ef_{k[0]} permute m", True)
+        elif name.startswith("fs_sample_chunks_n_chunks=") and int(k[0]) < 2:
+            terms[name] = lambda c, k=k: (f"Sample.sample_{k[0]} permute m", False)
+    # what the theorems elsewhere ask: of the memory, and of what `main` lays
+    asked = {"hm": "H.1", "hones": "H.2.1", "h32": "H.2.2.1", "h8": "H.2.2.2"}
+    held = [("H", "m.size ≤ 2 ^ 26 ∧ Ones m ∧ ef m 32 = 1 ∧ ef m 8 = 0")]
+    where = {id(c): pc for pc, c in enumerate(code)}
+    done = {}  # the functions read here, by address: the term
+
+    def entry(to, consts):
+        if names[to] in terms:
+            term, counted = terms[names[to]](consts)
+            return re.sub(r"\b(hm|hones|h32|h8)\b", lambda x: asked[x.group(1)], term), counted
+        return done[to], True
+
+    def flat(path):
+        for kind, c in path:
+            if kind == "branch":
+                yield from flat(c["zero"])
+                yield from flat(c["one"])
+            else:
+                yield kind, c
+
+    def exact(make, lean):  # with the hypothesis if a proof names it, but to hand it on
+        text = make(held)
+        uses = re.sub(rf"{lean}_(step|chunks_\d+) permute m H", "", text)
+        if len(re.findall(r"\bH\b", uses)) > text.count("(H : "):
+            return text, " H"
+        return make([]), ""
+
+    def read_fn(pc):
+        nonlocal out
+        name = names[pc]
+        lean = f"turns_{pc}" if name.startswith("@loop_") else re.sub(r"\W+", "_", name).strip("_")
+        whole, tables = list(flat(run(code, pc))), []
+        if whole[-1][0] == "ret" and whole[-1][1]["dest"] != {"m": 0}:
+            # the queries' chunks, a table by their count: the code's
+            dec = max(t for t, (kind, c) in enumerate(whole) if kind == "call"
+                      and names[c["to"]].startswith("checked_decompose_bits_small_value"))
+            count, = [c["res"]["c"] for kind, c in whole[:dec] if kind == "fact"
+                      and c["op"] == "deref" and (c["s0"], c["s1"]) == (whole[dec][1]["frame"], 2)]
+            chunks = (count + 7) // 8
+
+            def index(t, items):
+                said = max(i for i, (c, n) in enumerate(items) if c is None)
+                two = next(n for c, n in reversed(items[:said]) if c and c["op"] == "deref"
+                           and c["s1"] == 2 and c["res"] == {"c": count})
+                facts = [n for _, n in items[said:said + 28]]
+                return (f"(⟨{chunks}, {'le_rfl, ' if chunks else ''}by decide, "
+                        f"ZkGuest.chunks_const {count} (by decide) ({two}.trans rfl)\n      "
+                        f"{lines(facts, 6, sep='')}⟩ :\n      ∃ k, "
+                        f"{f'{chunks} ≤ k ∧ ' if chunks else ''}k < {chunks + 1} ∧ "
+                        f"cell m (fp + {t['arg']}) = natToF k)")
+            sample = entry(at[f"@function_fs_sample_chunks_n_chunks={chunks}"], {})[0]
+            tables = [lambda *a, hyps=held: dict(
+                name=f"{lean}_chunks", spec=lambda k, c: "True", hyps=lambda k: hyps, index=index,
+                callees={chunks: (f"(fun s => ({sample} s).imp_right fun _ => trivial)", False)})]
+            whole = list(flat(run(code, pc, tables=tables)))
+        calls = [(t, c) for t, (kind, c) in enumerate(whole) if kind == "call"]
+        for _, c in calls:
+            if names[c["to"]] not in terms and c["to"] not in done:
+                read_fn(c["to"])
+        callees = {c["to"]: (lambda consts, to=c["to"]: entry(to, consts)) for _, c in calls}
+        tabled = lambda hyps: [lambda *a, t=t: t(*a, hyps=hyps) for t in tables]
+        facts = sum(kind == "fact" for kind, _ in whole)
+        if any(kind == "tail" for kind, _ in whole):
+            text, h = exact(lambda hyps: loop(code, pc, lean, None, callees, hyps, plain=True),
+                            lean)
+        elif facts <= 250:
+            text, h = exact(lambda hyps: fn(code, pc, lean, None, callees, hyps,
+                                            tables=tabled(hyps), plain=True), lean)
+        else:
+            # in parts, each some hundred and fifty instructions: cut where no call or jump
+            # by an index after it has what it reads before it, and not from the count of
+            # the queries on
+            first = {}
+            for t, c in calls:
+                u = first[t] = t
+                while u and not (whole[u - 1][0] == "call"
+                                 and whole[u - 1][1]["frame"] == c["frame"]):
+                    u -= 1
+                    if whole[u][0] == "fact" and whole[u][1].get("s0") == c["frame"]:
+                        first[t] = u
+            for t, (kind, c) in enumerate(whole):
+                if kind == "switch":
+                    first[t] = min(c["add"], c["idx"])
+            if tables:
+                first[len(whole)] = first[dec]
+            cuts, last, start = [], 0, pc
+            for t in range(len(whole) - 1):
+                if sum(kind == "fact" for kind, _ in whole[last:t + 1]) < 150 or any(
+                        u <= t < v for v, u in first.items()):
+                    continue
+                if whole[t][0] == "call":
+                    stop = whole[t][1]["ret"]
+                elif whole[t][0] == "fact" and whole[t + 1][0] == "fact":
+                    stop = where[id(whole[t + 1][1])]
+                else:
+                    continue
+                cuts.append((start, stop))
+                start, last = stop, t + 1
+            text, used = "", []
+            for i, (a, b) in enumerate(cuts + [(start, None)], 1):
+                text += seg(code, a, b, f"{lean}_{i}", None, callees, held,
+                            tables=tabled(held) if b is None else (), used=used, plain=True)
+            h = " H" if any(used) else ""
+            steps = "".join(f"  obtain ⟨_, l{i}, s, -⟩ := {lean}_{i} permute m{' H' if u else ''} s\n"
+                            for i, u in enumerate(used, 1))
+            text += f"""theorem {lean} {{n d : ℕ}} {{fp : F}} {f"({held[0][0]} : {held[0][1]})" if h else ""}
+    (s : After permute program m n d ⟨{pc}, fp⟩) :
+    ∃ d', d ≤ d' ∧ After permute program m n d' ⟨cell m fp, cell m (fp + 1)⟩ ∧ True := by
+{steps}  exact ⟨_, by omega, s, trivial⟩
+
+"""
+        out += text
+        done[pc] = f"{lean} permute m{h}"
+
+    for pc in top:
+        read_fn(pc)
+    return out + f"end {namespace}.Zk\n"
+
+
 FAMILIES = {"Receive": receive, "Sample": sample, "Trailing": trailing, "Grinding": grinding,
             "Sumcheck": sumcheck, "Commit": commit, "Powers": powers, "Expand": expand,
             "Decompose": decompose, "Log2": log2, "EqMle": eqmle,
             "NextMle": nextmle, "Absorb": absorb, "Eq": eqs, "Hashing": hashing,
-            "Merkle": merkle, "Dot": dots, "Stir": stir, "Sumloop": sumloop, "ReceiveEf": receive_ef, "Final": final, "Params": params, "Whir": whir, "Open": opening, "Gkr": gkr, "Piop": piop, "Air": air, "Reduce": reduce, "Recursion": recursion}
+            "Merkle": merkle, "Dot": dots, "Stir": stir, "Sumloop": sumloop, "ReceiveEf": receive_ef, "Final": final, "Params": params, "Whir": whir, "Open": opening, "Gkr": gkr, "Piop": piop, "Air": air, "Reduce": reduce, "Zk": zk, "Recursion": recursion}
 
 if __name__ == "__main__":
     program, namespace, directory = sys.argv[1:4]  # then, to write some only: their names

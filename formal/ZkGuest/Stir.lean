@@ -140,6 +140,37 @@ theorem chunks_of {s b0 b1 b2 b3 b4 b5 b6 b7 b8 x20 x22 x23 x25 x26 x28 x29 x31 
   rw [nv, e, a44]
   exact (Nat.mod_eq_of_lt (by unfold P; omega)).symm
 
+/-- **The chunks to squeeze for a count of queries that is the code's** (`fs_sample_queries`
+of a constant): the facts a run leaves, in its order. -/
+theorem chunks_const {m : Memory} {f p b0 b1 b2 b3 b4 b5 b6 b7 b8 x20 x22 x23 x25 x26 x28 x29 x31
+    x32 x34 x36 x38 x39 x41 x42 x43 x44 : F} (N : ℕ) (hN : N < 512)
+    (s2 : cell m (f + 2) = natToF N)
+    (dec : Dec (cells m (cell m (f + 3)) 9) (cell m (f + 2)))
+    (s3 : cell m (f + 3) = p)
+    (d0 : cell m p = b0) (e20 : x20 = 32 * b0)
+    (d1 : cell m (p + 1) = b1) (e22 : x22 = 16 * b1) (e23 : x23 = x20 + x22)
+    (d2 : cell m (p + 2) = b2) (e25 : x25 = 8 * b2) (e26 : x26 = x23 + x25)
+    (d3 : cell m (p + 3) = b3) (e28 : x28 = 4 * b3) (e29 : x29 = x26 + x28)
+    (d4 : cell m (p + 4) = b4) (e31 : x31 = 2 * b4) (e32 : x32 = x29 + x31)
+    (d5 : cell m (p + 5) = b5) (e34 : x34 = x32 + b5)
+    (d6 : cell m (p + 6) = b6) (e36 : 1 = x36 + b6)
+    (d7 : cell m (p + 7) = b7) (e38 : 1 = x38 + b7) (e39 : x39 = x36 * x38)
+    (d8 : cell m (p + 8) = b8) (e41 : 1 = x41 + b8) (e42 : x42 = x39 * x41)
+    (e43 : 1 = x43 + x42) (e44 : x44 = x34 + x43) :
+    x44 = natToF ((N + 7) / 8) := by
+  rw [s3, s2] at dec
+  have e9 : cells m p 9 = [cell m p, cell m (p + 1), cell m (p + 2), cell m (p + 3),
+      cell m (p + 4), cell m (p + 5), cell m (p + 6), cell m (p + 7), cell m (p + 8)] := by
+    simp only [cells, List.range_succ, List.range_zero, List.nil_append, List.cons_append,
+      List.map_cons, List.map_nil, show natToF 0 = 0 from rfl, show natToF 1 = 1 from rfl,
+      show natToF 2 = 2 from rfl, show natToF 3 = 3 from rfl, show natToF 4 = 4 from rfl,
+      show natToF 5 = 5 from rfl, show natToF 6 = 6 from rfl, show natToF 7 = 7 from rfl,
+      show natToF 8 = 8 from rfl, add_zero]
+  rw [e9, d0, d1, d2, d3, d4, d5, d6, d7, d8] at dec
+  obtain ⟨-, e⟩ := chunks_of dec e20 e22 e23 e25 e26 e28 e29 e31 e32 e34 e36 e38 e39 e41 e42 e43
+    e44
+  rw [e, show (natToF N).val = N % P from rfl, Nat.mod_eq_of_lt (by unfold P; omega)]
+
 namespace Stir
 
 /-! ## Where the function's sides meet
