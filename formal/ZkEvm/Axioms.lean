@@ -10,6 +10,7 @@ import ZkEvm.Observe
 import ZkEvm.Extension
 import ZkEvm.Eq
 import ZkEvm.Merkle
+import ZkEvm.Path
 
 /-!
 # The axioms the theorems of the contracts depend on
@@ -252,3 +253,13 @@ info: 'ZkEvm.usr_hashRows_spec' depends on axioms: [propext, Classical.choice, Q
 info: 'ZkEvm.usr_hashRows_41053_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs in #print axioms ZkEvm.usr_hashRows_41053_spec
+
+/--
+info: 'ZkEvm.runK_verifyPath' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkEvm.runK_verifyPath
+
+/--
+info: 'ZkEvm.rowOk_scalars' depends on axioms: [propext, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkEvm.rowOk_scalars
