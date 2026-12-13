@@ -23,6 +23,7 @@ import ZkEvm.Sumcheck
 import ZkEvm.Table
 import ZkEvm.Parts
 import ZkEvm.Quintic
+import ZkEvm.Statement
 
 /-!
 # The axioms the theorems of the contracts depend on
@@ -615,3 +616,13 @@ info: 'ZkEvm.quintic_eq' depends on axioms: [propext, Classical.choice, Quot.sou
 info: 'ZkEvm.fun_quinticProduct_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs in #print axioms ZkEvm.fun_quinticProduct_spec
+
+/--
+info: 'ZkEvm.nextAt_full' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkEvm.nextAt_full
+
+/--
+info: 'ZkEvm.fun_statementCommon_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkEvm.fun_statementCommon_spec
