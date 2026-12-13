@@ -19,6 +19,7 @@ import ZkEvm.Fold
 import ZkEvm.Dot
 import ZkEvm.Leaf
 import ZkEvm.Stir
+import ZkEvm.Sumcheck
 
 /-!
 # The axioms the theorems of the contracts depend on
@@ -476,3 +477,23 @@ info: 'ZkEvm.stir_points' depends on axioms: [propext, Classical.choice, Quot.so
 info: 'ZkEvm.stir_indices' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs in #print axioms ZkEvm.stir_indices
+
+/--
+info: 'ZkEvm.fun_hornerFrom_b_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkEvm.fun_hornerFrom_b_spec
+
+/--
+info: 'ZkEvm.fun_sumcheck_40851_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkEvm.fun_sumcheck_40851_spec
+
+/--
+info: 'ZkEvm.fun_sumcheck_b_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkEvm.fun_sumcheck_b_spec
+
+/--
+info: 'ZkEvm.fun_sumcheck_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkEvm.fun_sumcheck_spec
