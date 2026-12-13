@@ -24,6 +24,7 @@ import ZkEvm.Table
 import ZkEvm.Parts
 import ZkEvm.Quintic
 import ZkEvm.Statement
+import ZkEvm.Selector
 
 /-!
 # The axioms the theorems of the contracts depend on
@@ -646,3 +647,18 @@ info: 'ZkEvm.fun_validInitialStatements_spec' depends on axioms: [propext, Class
 info: 'ZkEvm.fun_interleavedSelectors_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs in #print axioms ZkEvm.fun_interleavedSelectors_spec
+
+/--
+info: 'ZkEvm.eqAtIndex_succ' depends on axioms: [propext, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkEvm.eqAtIndex_succ
+
+/--
+info: 'ZkEvm.SelCache.store' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkEvm.SelCache.store
+
+/--
+info: 'ZkEvm.fun_selector_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkEvm.fun_selector_spec
