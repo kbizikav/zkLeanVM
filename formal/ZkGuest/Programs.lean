@@ -1,6 +1,7 @@
 module
 
 public import ZkGuest.Node.Main
+public import ZkGuest.Node.GenRecursion
 public import ZkGuest.Lift.Main
 public import ZkGuest.Step0.Main
 public import ZkGuest.Step1.Main
@@ -15,8 +16,9 @@ public import ZkLeanVM.Sound
 The node, the lift and the two step programs of the vectors are a chain's programs
 (`programs`): a proof is read, claims are reduced and a rule is asked where a run of one of them
 calls the function that does it. What `Chain.Programs.Spec` asks of them is what their `main`s
-do (`spec`), in an execution where the functions the `main`s call return (`calls`). The node's
-two
+do (`spec`), in an execution where the functions the `main`s call return (`calls`: but the
+node's reader of a proof, `recursion`, which is read to its return, `node_recursion_returns`).
+The node's two
 claims are the ones its region has (`Node.region`), its instructions are well formed
 (`node_wellFormed`), and the tables are of the sizes the fixed polynomial has.
 
@@ -34,12 +36,24 @@ namespace ZkGuest
 open ZkStatement ZkStatement.Verifier ZkLeanVM ZkLeanVM.Guest ZkLeanVM.Chain ZkLeanVM.Whir
 open ZkLeanVM.Terminal ZkLeanVM.Fs ZkStatement.Rpm
 
+/-- **The node's reader of a proof returns to its caller**, in a valid execution: `recursion`,
+read from its first instruction to its return, on the memory `main` laid its constants in. -/
+theorem node_recursion_returns {x : List F} {e : Execution}
+    (h : e.Valid Poseidon.permute Node.program x) :
+    Returns Poseidon.permute Node.program e.memory e.steps 40198 := by
+  obtain ⟨-, -, h8, h32, hones⟩ := Node.start Poseidon.permute h
+  obtain ⟨⟨κ, hκ, -, hle⟩, -⟩ := h
+  intro d fp s
+  obtain ⟨d', -, s', -⟩ := Node.Recursion.recursion Poseidon.permute e.memory
+    (by rw [hκ]; exact Nat.pow_le_pow_right (by decide) hle) hones h32 h8 s
+  exact ⟨d', s'⟩
+
 /-- **The functions a program's `main` calls return to it, in an execution**: the reader of a
 proof and the reductions. Of an execution: of all it could be false, a reduction jumping by
-the count of the claims it is given. Not proved of any. -/
+the count of the claims it is given. Not proved of any but the node's reader
+(`node_recursion_returns`), which is not asked here. -/
 def calls (P : Program) (e : Execution) : Prop :=
-  (P = Node.program → Returns Poseidon.permute Node.program e.memory e.steps 40198
-    ∧ Returns Poseidon.permute Node.program e.memory e.steps 40216
+  (P = Node.program → Returns Poseidon.permute Node.program e.memory e.steps 40216
     ∧ Returns Poseidon.permute Node.program e.memory e.steps 40254)
   ∧ (P = Lift.program → Returns Poseidon.permute Lift.program e.memory e.steps 41421
     ∧ Returns Poseidon.permute Lift.program e.memory e.steps 40862)
@@ -123,7 +137,7 @@ theorem spec : programs.Spec where
     exact ⟨leaf, step, c, h1, hr, hr', h2, h3, .inr (.inl h4), .inr (.inl h5)⟩
   node := fun e st h hc => by
     obtain ⟨l, c, h1, h2, h3⟩ :=
-      Node.node_spec Poseidon.permute (hc.1 rfl).1 (hc.1 rfl).2.1 (hc.1 rfl).2.2 h
+      Node.node_spec Poseidon.permute (node_recursion_returns h) (hc.1 rfl).1 (hc.1 rfl).2 h
     refine ⟨l, c, fun i => ⟨(h1 i).1.trans (capOf_step i).symm, (h1 i).2.1, (h1 i).2.2.1, ?_⟩,
       .inl h2, .inl h3⟩
     rw [capOf_lift]

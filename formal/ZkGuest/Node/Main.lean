@@ -275,7 +275,7 @@ theorem node_spec {st : List F} {e : Execution}
         ∧ Verified permute e liftCap (hashLeaf permute (l i)) (c i))
       ∧ Reduced permute e [c 0, c 1] (nodeLift e)
       ∧ Reduced permute e [halfClaim 0 (l 0).claim, halfClaim 1 (l 1).claim] (nodePair e) := by
-  obtain ⟨⟨d0, s⟩, h4096, h8, h32⟩ := start permute h
+  obtain ⟨⟨d0, s⟩, h4096, h8, h32, -⟩ := start permute h
   have hst := cells_publicInput permute _ h
   -- the first lift
   obtain ⟨s, h7, h10, hcap, h15, h18, h11, h160, hh0, a0, a1, a2⟩ :=
