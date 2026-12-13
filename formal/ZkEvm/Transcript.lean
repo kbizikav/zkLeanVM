@@ -13,6 +13,8 @@ absorbed, the digest being read, the number of its bytes left) off the memory, a
 draws are then that verifier's, run with Keccak-256 (`runK`): `sampleUint32` is `drawU32`
 (`sampleUint32_run`), `sampleBitsUnchecked` its low bits (`fun_sampleBitsUnchecked_spec`), and
 `sampleBase` is `drawBaseFuel` (`fun_sampleBase_spec`).
+`observeBase` absorbs an element's four bytes, the least significant first, as the Lean
+verifier's `absorb` does (`fun_observeBase_spec`).
 
 The contract draws an element until it has one; the Lean verifier gives up after `2^20` draws
 that are none. So what is proved of `sampleBase` is the Lean draw with some fuel, not with that
@@ -299,5 +301,250 @@ theorem fun_sampleBase_spec (henv : env.self.funs = funs) {self : Word} {s : KSt
     refine ⟨s2, _, _, rfl, hr2, hst1.trans hst2, fun fuel x s' hf => hI (fuel + 1) x s' ?_⟩
     rw [runK_drawBaseFuel_succ, hrun]
     exact (ite_eq_right hge').trans hf
+
+/-! ## Absorbing -/
+
+theorem readBytes_add (a : Array UInt8) (p n1 n2 : Nat) :
+    readBytes a p (n1 + n2) = readBytes a p n1 ++ readBytes a (p + n1) n2 := by
+  simp only [readBytes, List.range_add, List.map_append, List.map_map]
+  congr 1
+  refine List.map_congr_left fun i _ => ?_
+  simp only [Function.comp, Nat.add_assoc]
+
+theorem readBytes_take (a : Array UInt8) (p : Nat) {k n : Nat} (h : k ≤ n) :
+    (readBytes a p n).take k = readBytes a p k := by
+  rw [readBytes, ← List.map_take, List.take_range, Nat.min_eq_left h]
+  rfl
+
+/-- A 32-bit number's bytes, the least significant first, as the top of a word. -/
+theorem bswap_nat {n : ℕ} (h : n < 2 ^ 32) :
+    ((((n <<< 24) % 2 ^ 256 &&& 4278190080) ||| ((n <<< 8) % 2 ^ 256 &&& 16711680)) |||
+      (n >>> 8 &&& 65280)) ||| (n >>> 24 &&& 255) =
+      2 ^ 24 * (n % 256) + 2 ^ 16 * (n / 256 % 256) + 2 ^ 8 * (n / 65536 % 256) +
+        n / 16777216 % 256 := by
+  have e1 : (n <<< 24) % 2 ^ 256 &&& 4278190080 = 2 ^ 24 * (n % 256) := by
+    rw [Nat.shiftLeft_eq, Nat.mod_eq_of_lt (by omega), and_split 24,
+      show 4278190080 % 2 ^ 24 = 0 from by norm_num, show 4278190080 / 2 ^ 24 = 2 ^ 8 - 1 from by norm_num,
+      Nat.and_zero, Nat.and_two_pow_sub_one_eq_mod, Nat.mul_div_cancel _ (by norm_num)]
+    omega
+  have e2 : (n <<< 8) % 2 ^ 256 &&& 16711680 = 2 ^ 16 * (n / 256 % 256) := by
+    rw [Nat.shiftLeft_eq, Nat.mod_eq_of_lt (by omega), and_split 16,
+      show 16711680 % 2 ^ 16 = 0 from by norm_num, show 16711680 / 2 ^ 16 = 2 ^ 8 - 1 from by norm_num,
+      Nat.and_zero, Nat.and_two_pow_sub_one_eq_mod]
+    omega
+  have e3 : n >>> 8 &&& 65280 = 2 ^ 8 * (n / 65536 % 256) := by
+    rw [Nat.shiftRight_eq_div_pow, and_split 8,
+      show 65280 % 2 ^ 8 = 0 from by norm_num, show 65280 / 2 ^ 8 = 2 ^ 8 - 1 from by norm_num,
+      Nat.and_zero, Nat.and_two_pow_sub_one_eq_mod]
+    omega
+  have e4 : n >>> 24 &&& 255 = n / 16777216 % 256 := by
+    rw [Nat.shiftRight_eq_div_pow]
+    exact Nat.and_two_pow_sub_one_eq_mod _ 8
+  rw [e1, e2, e3, e4, or_disj 24 _ _ (by omega),
+    show 2 ^ 24 * (n % 256) + 2 ^ 16 * (n / 256 % 256) = 2 ^ 16 * (2 ^ 8 * (n % 256) + n / 256 % 256) by omega,
+    or_disj 16 _ _ (by omega),
+    show 2 ^ 16 * (2 ^ 8 * (n % 256) + n / 256 % 256) + 2 ^ 8 * (n / 65536 % 256) =
+      2 ^ 8 * (2 ^ 16 * (n % 256) + 2 ^ 8 * (n / 256 % 256) + n / 65536 % 256) by omega,
+    or_disj 8 _ _ (by omega)]
+
+/-- A base element's four bytes, the least significant first, at the top of a word: what the
+contract stores to absorb it. -/
+def leWord (v : Word) : Word :=
+  ((((v <<< 24 &&& 4278190080#256) ||| (v <<< 8 &&& 16711680#256)) |||
+    (v >>> 8 &&& 65280#256)) ||| (v >>> 24 &&& 255#256)) <<< 224
+
+theorem leWord_toNat {v : Word} (h : v.toNat < 2 ^ 32) :
+    (leWord v).toNat = (2 ^ 24 * (v.toNat % 256) + 2 ^ 16 * (v.toNat / 256 % 256) +
+      2 ^ 8 * (v.toNat / 65536 % 256) + v.toNat / 16777216 % 256) * 2 ^ 224 := by
+  rw [leWord, BitVec.toNat_shiftLeft, BitVec.toNat_or, BitVec.toNat_or, BitVec.toNat_or,
+    BitVec.toNat_and, BitVec.toNat_and, BitVec.toNat_and, BitVec.toNat_and,
+    BitVec.toNat_shiftLeft, BitVec.toNat_shiftLeft, BitVec.toNat_ushiftRight,
+    BitVec.toNat_ushiftRight,
+    show (4278190080#256 : Word).toNat = 4278190080 from rfl,
+    show (16711680#256 : Word).toNat = 16711680 from rfl,
+    show (65280#256 : Word).toNat = 65280 from rfl, show (255#256 : Word).toNat = 255 from rfl,
+    bswap_nat h, Nat.shiftLeft_eq]
+  exact Nat.mod_eq_of_lt (by omega)
+
+theorem digits4 {b0 b1 b2 b3 : ℕ} (h0 : b0 < 256) (h1 : b1 < 256) (h2 : b2 < 256)
+    (h3 : b3 < 256) :
+    (2 ^ 24 * b0 + 2 ^ 16 * b1 + 2 ^ 8 * b2 + b3) / 2 ^ 24 % 256 = b0 ∧
+    (2 ^ 24 * b0 + 2 ^ 16 * b1 + 2 ^ 8 * b2 + b3) / 2 ^ 16 % 256 = b1 ∧
+    (2 ^ 24 * b0 + 2 ^ 16 * b1 + 2 ^ 8 * b2 + b3) / 2 ^ 8 % 256 = b2 ∧
+    (2 ^ 24 * b0 + 2 ^ 16 * b1 + 2 ^ 8 * b2 + b3) / 2 ^ 0 % 256 = b3 := by
+  refine ⟨?_, ?_, ?_, ?_⟩
+  · rw [show 2 ^ 24 * b0 + 2 ^ 16 * b1 + 2 ^ 8 * b2 + b3 =
+      2 ^ 24 * b0 + (2 ^ 16 * b1 + 2 ^ 8 * b2 + b3) by omega, Nat.mul_add_div (by norm_num),
+      Nat.div_eq_of_lt (by omega), add_zero]
+    exact Nat.mod_eq_of_lt h0
+  · rw [show 2 ^ 24 * b0 + 2 ^ 16 * b1 + 2 ^ 8 * b2 + b3 =
+      2 ^ 16 * (256 * b0 + b1) + (2 ^ 8 * b2 + b3) by omega, Nat.mul_add_div (by norm_num),
+      Nat.div_eq_of_lt (by omega), add_zero, Nat.mul_add_mod]
+    exact Nat.mod_eq_of_lt h1
+  · rw [show 2 ^ 24 * b0 + 2 ^ 16 * b1 + 2 ^ 8 * b2 + b3 =
+      2 ^ 8 * (256 * (256 * b0 + b1) + b2) + b3 by omega, Nat.mul_add_div (by norm_num),
+      Nat.div_eq_of_lt (by omega), add_zero, Nat.mul_add_mod]
+    exact Nat.mod_eq_of_lt h2
+  · rw [pow_zero, Nat.div_one, show 2 ^ 24 * b0 + 2 ^ 16 * b1 + 2 ^ 8 * b2 + b3 =
+      256 * (256 * (256 * b0 + b1) + b2) + b3 by omega, Nat.mul_add_mod]
+    exact Nat.mod_eq_of_lt h3
+
+/-- The first four bytes of that word are the element's, as the Lean verifier absorbs them. -/
+theorem leWord_bytes (x : F) :
+    (bytesOfWord (leWord (BitVec.ofNat 256 x.val))).take 4 = leBytes x := by
+  have hx : x.val < 2 ^ 32 := lt_trans x.isLt (by decide)
+  have hv : (BitVec.ofNat 256 x.val).toNat = x.val := by
+    rw [BitVec.toNat_ofNat]; exact Nat.mod_eq_of_lt (by omega)
+  have hW := leWord_toNat (v := BitVec.ofNat 256 x.val) (by rw [hv]; exact hx)
+  rw [hv] at hW
+  show _ = (List.range 4).map fun k => UInt8.ofNat (x.val / 256 ^ k % 256)
+  apply List.ext_getElem
+  · rw [List.length_take, bytesOfWord_length, List.length_map, List.length_range]
+    rfl
+  · intro i h1 h2
+    rw [List.length_map, List.length_range] at h2
+    have e := getD_bytesOfWord (leWord (BitVec.ofNat 256 x.val)) i (by omega)
+    rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem (by rw [bytesOfWord_length]; omega),
+      Option.getD_some] at e
+    rw [List.getElem_take, e, List.getElem_map, List.getElem_range, hW]
+    apply UInt8.toNat_inj.mp
+    rw [UInt8.toNat_ofNat', UInt8.toNat_ofNat', Nat.shiftRight_eq_div_pow]
+    obtain ⟨d0, d1, d2, d3⟩ := digits4 (b0 := x.val % 256) (b1 := x.val / 256 % 256)
+      (b2 := x.val / 65536 % 256) (b3 := x.val / 16777216 % 256) (Nat.mod_lt _ (by norm_num))
+      (Nat.mod_lt _ (by norm_num)) (Nat.mod_lt _ (by norm_num)) (Nat.mod_lt _ (by norm_num))
+    have h4 : i = 0 ∨ i = 1 ∨ i = 2 ∨ i = 3 := by omega
+    rcases h4 with rfl | rfl | rfl | rfl
+    · rw [show 8 * (31 - 0) = 24 + 224 from rfl, pow_add,
+        Nat.mul_div_mul_right _ _ (by positivity)]
+      omega
+    · rw [show 8 * (31 - 1) = 16 + 224 from rfl, pow_add,
+        Nat.mul_div_mul_right _ _ (by positivity)]
+      omega
+    · rw [show 8 * (31 - 2) = 8 + 224 from rfl, pow_add,
+        Nat.mul_div_mul_right _ _ (by positivity)]
+      omega
+    · rw [show 8 * (31 - 3) = 0 + 224 from rfl, pow_add,
+        Nat.mul_div_mul_right _ _ (by positivity)]
+      omega
+
+/-- A word stored past the bytes absorbed, `k` of its bytes taken as absorbed: the buffer holds
+the whole word, and what is left of the digest is dropped. -/
+theorem append_word {m : Machine} {self b len : Word} {input : List UInt8} {out idx : Word}
+    (W : Word) {k : Nat} (hk : k ≤ 32) (hc : Chal m self input out idx) (hb : m.load self = b)
+    (hlen : len.toNat = input.length) (hcap : input.length + 32 ≤ (m.load b).toNat)
+    (htop : b.toNat + 64 + input.length ≤ 2 ^ 32) :
+    Chal (((m.store (b + len + 32#256) W).store (self + 32#256) (len + BitVec.ofNat 256 k)).store
+      (self + 96#256) 0#256) self (input ++ (bytesOfWord W).take k) out 0#256 ∧
+    Step m (((m.store (b + len + 32#256) W).store (self + 32#256)
+      (len + BitVec.ofNat 256 k)).store (self + 96#256) 0#256) self := by
+  subst hb
+  have hlo := hc.lo
+  have hhi := hc.hi
+  have hF : free m < 2 ^ 256 := (m.load 64#256).isLt
+  have c64 := c64
+  have a32 : (self + 32#256).toNat = self.toNat + 32 := toNat_addLit (by omega)
+  have a64 : (self + 64#256).toNat = self.toNat + 64 := toNat_addLit (by omega)
+  have a96 : (self + 96#256).toNat = self.toNat + 96 := toNat_addLit (by omega)
+  have e1 : (m.load self + len).toNat = (m.load self).toNat + input.length := by
+    rw [BitVec.toNat_add, hlen]; exact Nat.mod_eq_of_lt (by omega)
+  have ad : (m.load self + len + 32#256).toNat = (m.load self).toNat + input.length + 32 := by
+    rw [toNat_addLit (by omega), e1]
+  have lenk : (len + BitVec.ofNat 256 k).toNat = input.length + k := by
+    rw [toNat_addLit (by omega), hlen]
+  have hb2 : 128 ≤ (m.load self).toNat ∧
+      (m.load self).toNat + 32 + (m.load (m.load self)).toNat ≤ free m ∧
+      ((m.load self).toNat + 32 + (m.load (m.load self)).toNat ≤ self.toNat ∨
+        self.toNat + 128 ≤ (m.load self).toNat) := by
+    rcases hc.buf with h | h
+    · exact absurd h.2 (by omega)
+    · exact h
+  have hl : (input ++ (bytesOfWord W).take k).length = input.length + k := by
+    rw [List.length_append, List.length_take, bytesOfWord_length, Nat.min_eq_left hk]
+  generalize hm' : ((m.store (m.load self + len + 32#256) W).store (self + 32#256)
+    (len + BitVec.ofNat 256 k)).store (self + 96#256) 0#256 = m'
+  have kept : ∀ i, ¬((m.load self).toNat + input.length + 32 ≤ i ∧
+      i < (m.load self).toNat + input.length + 64) →
+      ¬(self.toNat + 32 ≤ i ∧ i < self.toNat + 64) →
+      ¬(self.toNat + 96 ≤ i ∧ i < self.toNat + 128) → m'.byte i = m.byte i := by
+    intro i h1 h2 h3
+    rw [← hm', Machine.byte_store_ne _ _ (by omega), Machine.byte_store_ne _ _ (by omega),
+      Machine.byte_store_ne _ _ (by omega)]
+  have e0 : m'.load self = m.load self :=
+    load_kept fun i h1 h2 => kept i (by omega) (by omega) (by omega)
+  have e2 : m'.load (m.load self) = m.load (m.load self) :=
+    load_kept fun i h1 h2 => kept i (by omega) (by omega) (by omega)
+  have ef : free m' = free m := by
+    show (m'.load 64#256).toNat = (m.load 64#256).toNat
+    rw [load_kept fun i h1 h2 => kept i (by omega) (by omega) (by omega)]
+  refine ⟨⟨hlo, by omega, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩, ⟨by omega, ?_, ?_⟩⟩
+  · rw [← hm', Machine.load_store_ne _ _ (by omega), Machine.load_store, lenk, hl]
+  · rw [load_kept (m := m) (q := self + 64#256) fun i h1 h2 =>
+      kept i (by omega) (by omega) (by omega)]
+    exact hc.block
+  · rw [← hm', Machine.load_store]
+  · rw [e0, e2, hl]; omega
+  · rw [e0, hl, readBytes_add]
+    refine congrArg₂ (· ++ ·) ?_ ?_
+    · exact (Machine.read_congr fun i hi => kept _ (by omega) (by omega) (by omega)).trans
+        hc.bytes
+    · rw [← readBytes_take _ _ hk, ← Machine.read_store m (m.load self + len + 32#256) W, ad,
+        ← hm']
+      refine congrArg (List.take k) (Machine.read_congr fun i hi => ?_)
+      rw [Machine.byte_store_ne _ _ (by omega), Machine.byte_store_ne _ _ (by omega)]
+      exact congrArg (Machine.byte _) (by omega)
+  · rw [e0, hl]; omega
+  · rw [e0, e2, ef]; exact Or.inr hb2
+  · intro i hi hs hf hb
+    exact kept i (fun h => hb ⟨by omega, by omega⟩) (by omega) (by omega)
+  · exact fun i hi => moved_of_kept (fun j hj => kept j (by omega) (by omega) (by omega)) i hi
+      |> Or.inl
+
+/-- `observeBase` absorbs an element's four bytes: the Lean verifier's `absorb` of it. -/
+theorem fun_observeBase_spec (henv : env.self.funs = funs) {self value : Word} {s : KState}
+    {Q : List Word → Machine → Prop} (hr : KRel m self s)
+    (h : ∀ m' (x : F), value = BitVec.ofNat 256 x.val →
+      KRel m' self { s with input := s.input ++ leBytes x, remaining := 0 } → Step m m' self →
+      Q [] m') :
+    SCall R env fun_observeBase [self, value] m Q := by
+  have hlen := hr.chal.len
+  have htop := hr.chal.top
+  have l32 : (m.load (self + 32#256) + 32#256).toNat = s.input.length + 32 := by
+    rw [toNat_addLit (by omega), hlen]
+  refine SCall.intro ?_
+  simp only [fun_observeBase, Nat.reduceSub, List.reduceReplicate, List.cons_append,
+    List.nil_append]
+  yul_run using henv
+  yul_vars
+  subst_vars
+  have hlt : Evm.bool (decide (Evm.bool (decide (value < 2130706433#256)) = 0)) = 0 := by
+    with_reducible assumption
+  rw [bool_eq_zero, decide_eq_false_iff_not, bool_eq_zero, decide_eq_false_iff_not, not_not,
+    BitVec.lt_def] at hlt
+  refine fun_ensureCapacity_spec hr.chal fun m1 hG => ?_
+  have hG' := hG (by rw [l32]; omega)
+  have hcap := hG'.cap
+  have htop1 := hG'.chal.top
+  rw [l32] at hcap
+  yul_run
+  yul_vars
+  subst_vars
+  have t1 : tooFar (m1.load self + m.load (self + 32#256) + 32#256) 32 = false := by
+    with_reducible assumption
+  have ad : (m1.load self + m.load (self + 32#256) + 32#256).toNat =
+      (m1.load self).toNat + s.input.length + 32 := by
+    have e1 : (m1.load self + m.load (self + 32#256)).toNat =
+        (m1.load self).toNat + s.input.length := by
+      rw [BitVec.toNat_add, hlen]; exact Nat.mod_eq_of_lt (by omega)
+    rw [toNat_addLit (by omega), e1]
+  have t1' := tooFar32 t1
+  obtain ⟨hC, hS⟩ := append_word (leWord value) (k := 4) (by decide) hG'.chal rfl hlen hcap
+    (by omega)
+  have hv : value = BitVec.ofNat 256 value.toNat := word_eq_ofNat rfl
+  have hb : (bytesOfWord (leWord value)).take 4 = leBytes (⟨value.toNat, hlt⟩ : F) := by
+    have := leWord_bytes (⟨value.toNat, hlt⟩ : F)
+    rwa [show BitVec.ofNat 256 (⟨value.toNat, hlt⟩ : F).val = value from hv.symm] at this
+  rw [hb] at hC
+  exact h _ ⟨value.toNat, hlt⟩ hv ⟨hC, rfl, Nat.zero_le _, fun h0 => absurd rfl h0⟩
+    (hG'.step.trans hS)
 
 end ZkEvm

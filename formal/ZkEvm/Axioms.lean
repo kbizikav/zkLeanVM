@@ -125,3 +125,8 @@ info: 'ZkEvm.fun_sampleBitsUnchecked_spec' depends on axioms: [propext, Classica
 info: 'ZkEvm.fun_sampleBase_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs in #print axioms ZkEvm.fun_sampleBase_spec
+
+/--
+info: 'ZkEvm.fun_observeBase_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkEvm.fun_observeBase_spec
