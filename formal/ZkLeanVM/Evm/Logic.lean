@@ -329,6 +329,15 @@ theorem SEval1.divLit {k : Nat} {e : Expr} {Q : Word → Machine → Prop}
   SEval1.pure2 (fun _ _ => rfl) (SEval1.lit (h.mono fun a m' hq => by
     simp only [hk, ite_false]; exact hq))
 
+/-- A product's remainder, the factor and the modulus constants. -/
+theorem SEval1.mulmodLit {s k : Nat} {e : Expr} {Q : Word → Machine → Prop} (hs : s < 2 ^ 256)
+    (hk : k < 2 ^ 256) (hk0 : BitVec.ofNat 256 k ≠ 0)
+    (h : SEval1 R env e l m fun a m' => Q (BitVec.ofNat 256 (a.toNat * s % k)) m') :
+    SEval1 R env (.op .mulmod [e, .lit s, .lit k]) l m Q :=
+  SEval1.pure3 (fun _ _ _ => rfl) (SEval1.lit (SEval1.lit (h.mono fun a m' hq => by
+    simp only [hk0, ite_false, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hs, Nat.mod_eq_of_lt hk]
+    exact hq)))
+
 theorem SEval1.mload {e : Expr} {Q : Word → Machine → Prop}
     (h : SEval1 R env e l m fun p m' => tooFar p 32 = false → Q (m'.load p) m') :
     SEval1 R env (.op .mload [e]) l m Q :=
@@ -681,6 +690,9 @@ theorem run_returned {world : Word → Option Contract} {c : Contract} {data : A
 
 /-! ## Reading code -/
 
+theorem bool_ne_zero {b : Bool} : bool b ≠ 0 ↔ b = true := by cases b <;> decide
+theorem bool_eq_zero {b : Bool} : bool b = 0 ↔ b = false := by cases b <;> decide
+
 @[simp] theorem andThen_next {ss : List Stmt} {Q : Flow → List Word → Machine → Prop} :
     andThen R env ss Q .next l m = SExecs R env ss l m Q := rfl
 @[simp] theorem andThen_brk {ss : List Stmt} {Q : Flow → List Word → Machine → Prop} :
@@ -715,6 +727,7 @@ macro "yul_step" : tactic => `(tactic| first
   | refine SEval1.lit ?_ | refine SEval1.var ?_ | refine SEval1.imm ?_
   | refine SEval1.shlLit (by decide) ?_ | refine SEval1.shrLit (by decide) ?_
   | refine SEval1.modLit (by decide) ?_ | refine SEval1.divLit (by decide) ?_
+  | refine SEval1.mulmodLit (by decide) (by decide) (by decide) ?_
   | refine SEval1.pure2 (fun _ _ => rfl) ?_ | refine SEval1.pure1 (fun _ => rfl) ?_
   | refine SEval1.pure3 (fun _ _ _ => rfl) ?_
   | refine SEval1.mload ?_ | refine SEval1.keccak256 ?_ | refine SEval1.calldataload ?_
@@ -733,10 +746,10 @@ macro "yul_step" : tactic => `(tactic| first
   | intro _ (_ : _ = _))
 
 /-- Code that calls no function. -/
-macro "yul_run" : tactic => `(tactic| repeat yul_step)
+macro "yul_run" : tactic => `(tactic| repeat' yul_step)
 
 /-- Code whose calls of functions are of the contract's (`h`): up to each call's values. -/
-macro "yul_run" " using " h:ident : tactic => `(tactic| repeat (first
+macro "yul_run" " using " h:ident : tactic => `(tactic| repeat' (first
   | yul_step
   | refine SEval1.call (congrFun $h _) ?_
   | refine SExecs.setCall (congrFun $h _) ?_

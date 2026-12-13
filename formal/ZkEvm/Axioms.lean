@@ -1,0 +1,90 @@
+module
+
+import ZkEvm.Field
+
+/-!
+# The axioms the theorems of the contracts depend on
+
+Each theorem below depends on Lean's standard axioms and nothing else: the build fails otherwise.
+-/
+
+/-- info: 'ZkEvm.mulW_packed' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.mulW_packed
+
+/-- info: 'ZkEvm.addW_packed' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.addW_packed
+
+/-- info: 'ZkEvm.subW_packed' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.subW_packed
+
+/-- info: 'ZkEvm.fun_mulPacked_spec' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.fun_mulPacked_spec
+
+/-- info: 'ZkEvm.usr_addLanes_spec' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.usr_addLanes_spec
+
+/-- info: 'ZkEvm.usr_subLanes_spec' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.usr_subLanes_spec
+
+/-- info: 'ZkEvm.usr_addLanes_47876_spec' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.usr_addLanes_47876_spec
+
+/-- info: 'ZkEvm.usr_addLanes_53450_spec' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.usr_addLanes_53450_spec
+
+/-- info: 'ZkEvm.usr_addLanes_40873_spec' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.usr_addLanes_40873_spec
+
+/-- info: 'ZkEvm.usr_subLanes_48210_spec' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.usr_subLanes_48210_spec
+
+/-- info: 'ZkEvm.usr_subLanes_54318_spec' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.usr_subLanes_54318_spec
+
+/-- info: 'ZkEvm.usr_subLanes_47875_spec' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.usr_subLanes_47875_spec
+
+/-- info: 'ZkEvm.scalarW_packed' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.scalarW_packed
+
+/-- info: 'ZkEvm.fun_mulBase_53359_spec' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.fun_mulBase_53359_spec
+
+/-- info: 'ZkEvm.fun_mulBase_spec' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.fun_mulBase_spec
+
+/-- info: 'ZkEvm.fun_mulBase_53363_spec' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.fun_mulBase_53363_spec
+
+/-- info: 'ZkEvm.fun_mulBase_53366_spec' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.fun_mulBase_53366_spec
+
+/-- info: 'ZkEvm.fun_mulBase_53419_spec' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.fun_mulBase_53419_spec
+
+/-- info: 'ZkEvm.fun_mulBase_53421_spec' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.fun_mulBase_53421_spec
+
+/-- info: 'ZkEvm.fun_mulBase_53489_spec' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.fun_mulBase_53489_spec
+
+/-- info: 'ZkEvm.fun_fromBase_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.fun_fromBase_spec
+
+/-- info: 'ZkEvm.fromBase_packed' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.fromBase_packed
+
+/-- info: 'ZkEvm.fun_validatePacked_spec' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.fun_validatePacked_spec
+
+/-- info: 'ZkEvm.validW_packed' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.validW_packed
+
+/-- info: 'ZkEvm.squareW_eq' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.squareW_eq
+
+/-- info: 'ZkEvm.squareW_packed' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.squareW_packed
+
+/-- info: 'ZkEvm.fun_squarePacked_spec' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.fun_squarePacked_spec
