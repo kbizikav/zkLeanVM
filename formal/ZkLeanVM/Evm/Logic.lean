@@ -743,7 +743,8 @@ macro "yul_step" : tactic => `(tactic| first
   | exact trivial
   | refine And.intro (fun _ => ?_) (fun _ => ?_)
   | intro (_ : tooFar _ _ = false)
-  | intro _ (_ : _ = _))
+  | intro _ (_ : _ = _)
+  | rw [andThen_next])
 
 /-- Code that calls no function. -/
 macro "yul_run" : tactic => `(tactic| repeat' yul_step)

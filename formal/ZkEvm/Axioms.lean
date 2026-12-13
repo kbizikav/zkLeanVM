@@ -1,6 +1,7 @@
 module
 
 import ZkEvm.Field
+import ZkEvm.Challenger
 
 /-!
 # The axioms the theorems of the contracts depend on
@@ -88,3 +89,18 @@ Each theorem below depends on Lean's standard axioms and nothing else: the build
 
 /-- info: 'ZkEvm.fun_squarePacked_spec' depends on axioms: [propext, Quot.sound] -/
 #guard_msgs in #print axioms ZkEvm.fun_squarePacked_spec
+
+/--
+info: 'ZkLeanVM.Evm.byteAt_writeBytes' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkLeanVM.Evm.byteAt_writeBytes
+
+/--
+info: 'ZkLeanVM.Evm.Machine.load_store' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkLeanVM.Evm.Machine.load_store
+
+/--
+info: 'ZkEvm.fun_ensureCapacity_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkEvm.fun_ensureCapacity_spec
