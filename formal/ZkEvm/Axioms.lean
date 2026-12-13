@@ -594,3 +594,13 @@ info: 'ZkEvm.fun_appendExtension_30537_spec' depends on axioms: [propext, Classi
 info: 'ZkEvm.fun_matchPublicMemoryExtension_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs in #print axioms ZkEvm.fun_matchPublicMemoryExtension_spec
+
+/--
+info: 'ZkEvm.fun_flattenClaim_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkEvm.fun_flattenClaim_spec
+
+/--
+info: 'ZkEvm.fun_consecutive_47835_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkEvm.fun_consecutive_47835_spec

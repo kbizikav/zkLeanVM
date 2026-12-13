@@ -2,6 +2,7 @@ module
 
 public import ZkEvm.Table
 public import ZkEvm.Eq
+public import ZkLeanVM.Terminal.Bytes
 
 @[expose] public section
 
@@ -11,9 +12,10 @@ public import ZkEvm.Eq
 The constants of the tables (`groups`, `columns`), the word `storeForm` stores (`spreadLo`), the
 list the AIR's constraints are put in (`Evl`: `_zero` adds a value, `_bus` a multiplicity and a
 fingerprint, `_finish` gives the list when it is full), LogUp's fingerprint, and the digest of
-eight limbs of 30 bits (`packLimbs`); and the arrays the statements are built of: `consecutive`,
+eight limbs of 30 bits (`pack4`); and the arrays the statements are built of: `consecutive`,
 `single`, `slice`, an element's coefficients put in an array (`appendExtension`) or matched against
-one (`matchPublicMemoryExtension`).
+one (`matchPublicMemoryExtension`), a claim's point and value as base-field values
+(`flattenClaim`).
 -/
 
 namespace ZkEvm
@@ -340,25 +342,22 @@ theorem fun_bus_spec (henv : env.self.funs = funs) {e V beta mult dom a b c : Wo
   rw [List.append_assoc] at hE2
   exact h hlt2 m2 hE2 fun i h1 h2 => (hk2 i h1 h2).trans (hk1 i h1 h2)
 
-/-- Limbs of 30 bits as one number, the first the most significant. -/
-def packLimbs (l : List F) : ℕ := l.foldl (fun acc x => 2 ^ 30 * acc + x.val) 0
-
 /-- One more limb. -/
-theorem packLimbs_snoc (l : List F) (x : F) :
-    packLimbs (l ++ [x]) = 2 ^ 30 * packLimbs l + x.val := by
-  unfold packLimbs
+theorem pack4_snoc (l : List F) (x : F) :
+    pack4 (l ++ [x]) = 2 ^ 30 * pack4 l + x.val := by
+  unfold pack4
   rw [List.foldl_append]
   rfl
 
 /-- Limbs below `2 ^ 30` fill 30 bits each. -/
-theorem packLimbs_lt (l : List F) (h : ∀ x ∈ l, x.val < 2 ^ 30) :
-    packLimbs l < 2 ^ (30 * l.length) := by
+theorem pack4_lt (l : List F) (h : ∀ x ∈ l, x.val < 2 ^ 30) :
+    pack4 l < 2 ^ (30 * l.length) := by
   induction l using List.reverseRecOn with
   | nil => exact Nat.one_pos
   | append_singleton l x ih =>
     have h1 := ih fun y hy => h y (List.mem_append_left _ hy)
     have h2 := h x (List.mem_append_right _ (List.mem_singleton_self x))
-    rw [packLimbs_snoc, List.length_append, List.length_singleton, Nat.mul_add, pow_add]
+    rw [pack4_snoc, List.length_append, List.length_singleton, Nat.mul_add, pow_add]
     omega
 
 /-- A limb put below a number shifted by 30 bits. -/
@@ -376,7 +375,7 @@ length or a larger limb. -/
 theorem fun_digest_spec (henv : env.self.funs = funs) {p : Word} {xs : List F}
     {Q : List Word → Machine → Prop} (hA : Arr m p (xs.map fun x => BitVec.ofNat 256 x.val))
     (h : xs.length = 8 → (∀ x ∈ xs, x.val < 2 ^ 30) →
-      Q [BitVec.ofNat 256 (packLimbs xs) <<< 16] m) :
+      Q [BitVec.ofNat 256 (pack4 xs) <<< 16] m) :
     SCall R env fun_digest [p] m Q := by
   obtain ⟨hlen, hfit, hel⟩ := hA
   rw [List.length_map] at hlen hfit
@@ -393,7 +392,7 @@ theorem fun_digest_spec (henv : env.self.funs = funs) {p : Word} {xs : List F}
     rfl
   refine SExecs.loop ?_
   refine STurns.inv (fun l m' => ∃ (i : ℕ),
-    l = [p, 0, BitVec.ofNat 256 (packLimbs (xs.take i)), BitVec.ofNat 256 i] ∧ i ≤ 8 ∧
+    l = [p, 0, BitVec.ofNat 256 (pack4 (xs.take i)), BitVec.ofNat 256 i] ∧ i ≤ 8 ∧
     (∀ x ∈ xs.take i, x.val < 2 ^ 30) ∧ m' = m) ?_ ?_
   · exact ⟨0, rfl, Nat.zero_le _, fun x hx => absurd hx (List.not_mem_nil), rfl⟩
   rintro l m' ⟨i, rfl, hi, hall, rfl⟩
@@ -433,11 +432,11 @@ theorem fun_digest_spec (henv : env.self.funs = funs) {p : Word} {xs : List F}
     yul_vars
     rename_i wa wi hwa hwi
     have htk : xs.take (i + 1) = xs.take i ++ [xs[i]] := List.take_succ_eq_append_getElem hix
-    have hlt210 : packLimbs (xs.take i) < 2 ^ 210 := by
-      have := packLimbs_lt _ hall
+    have hlt210 : pack4 (xs.take i) < 2 ^ 210 := by
+      have := pack4_lt _ hall
       rw [List.length_take, Nat.min_eq_left (by omega)] at this
       exact lt_of_lt_of_le this (Nat.pow_le_pow_right (by omega) (by omega))
-    rw [shl30_or hlt210 hok, ← packLimbs_snoc, ← htk] at hwa
+    rw [shl30_or hlt210 hok, ← pack4_snoc, ← htk] at hwa
     rw [← BitVec.ofNat_add] at hwi
     subst hwa hwi
     refine fun _ => ⟨i + 1, rfl, by omega, fun x hx => ?_, trivial⟩
@@ -1028,5 +1027,371 @@ theorem fun_matchPublicMemoryExtension_spec (henv : env.self.funs = funs) {pm po
   · rename_i hz hnz
     rw [bool_eq_zero, decide_eq_false_iff_not] at hnz
     exact absurd hz hnz
+
+/-! ## A claim as base-field values -/
+
+/-- An element's five coefficients, as the contracts hold base-field values. -/
+def coeffWords (e : EF) : List Word := e.toList.map fun x => BitVec.ofNat 256 x.val
+
+/-- Five words an element. -/
+theorem length_flatMap_coeffWords (l : List EF) : (l.flatMap coeffWords).length = 5 * l.length := by
+  induction l with
+  | nil => rfl
+  | cons a l ih =>
+    rw [List.flatMap_cons, List.length_append, ih, List.length_cons]
+    show 5 + _ = _
+    omega
+
+/-- A new array holds zeros. -/
+theorem Fresh.arr {m m' : Machine} {n : Word} (hF : Fresh m m' n)
+    (hlt : ZkEvm.free m + 32 + 32 * n.toNat < 2 ^ 64) :
+    Arr m' (m.load 64#256) (List.replicate n.toNat 0) := by
+  have hfm : ZkEvm.free m = (m.load 64#256).toNat := rfl
+  refine ⟨by rw [hF.len, List.length_replicate], by rw [List.length_replicate]; omega,
+    fun j hj => ?_⟩
+  rw [List.length_replicate] at hj
+  rw [List.getD_eq_getElem _ _ (by rw [List.length_replicate]; exact hj), List.getElem_replicate]
+  have tj := elem_toNat (p := m.load 64#256) (j := j) (by omega)
+  exact load_zero fun i hi => hF.zero _ (by omega) (by omega)
+
+/-- A word rounded down to a multiple of eight. -/
+theorem round8 (n : Word) : (n &&& 115792089237316195423570985008687907853269984665640564039457584007913129639928#256).toNat = n.toNat / 8 * 8 := by
+  have e : (n &&& 115792089237316195423570985008687907853269984665640564039457584007913129639928#256).toNat = n.toNat &&& 115792089237316195423570985008687907853269984665640564039457584007913129639928 := by
+    rw [BitVec.toNat_and]
+    rfl
+  rw [e, and_split 3, show 115792089237316195423570985008687907853269984665640564039457584007913129639928 % 2 ^ 3 = 0 from by norm_num,
+    show 115792089237316195423570985008687907853269984665640564039457584007913129639928 / 2 ^ 3 = 2 ^ 253 - 1 from by norm_num, Nat.and_zero,
+    Nat.and_two_pow_sub_one_eq_mod]
+  have := n.isLt
+  omega
+
+/-- A part of the zeros after a list, replaced. -/
+theorem splice_fill (A l : List Word) (k : ℕ) :
+    (A ++ List.replicate k 0).take A.length ++ l ++
+        (A ++ List.replicate k 0).drop (A.length + l.length) =
+      A ++ l ++ List.replicate (k - l.length) 0 := by
+  rw [List.take_left' rfl, List.drop_append, List.drop_replicate,
+    List.drop_eq_nil_of_le (by omega), List.nil_append,
+    show A.length + l.length - A.length = l.length from by omega]
+
+/-- `splice_fill` for five words. -/
+theorem splice_fill5 (A : List Word) (v0 v1 v2 v3 v4 : Word) (k : ℕ) {n : ℕ}
+    (hn : A.length = n) :
+    (A ++ List.replicate k 0).take n ++ [v0, v1, v2, v3, v4] ++
+        (A ++ List.replicate k 0).drop (n + 5) =
+      A ++ [v0, v1, v2, v3, v4] ++ List.replicate (k - 5) 0 := by
+  subst hn
+  exact splice_fill A [v0, v1, v2, v3, v4] k
+
+/-- The lanes of an element's word are its coefficients. -/
+theorem lanes_packed (e : EF) :
+    packed e >>> 224 = BitVec.ofNat 256 e.c0.val ∧
+    packed e >>> 192 &&& 4294967295#256 = BitVec.ofNat 256 e.c1.val ∧
+    packed e >>> 160 &&& 4294967295#256 = BitVec.ofNat 256 e.c2.val ∧
+    packed e >>> 128 &&& 4294967295#256 = BitVec.ofNat 256 e.c3.val ∧
+    packed e >>> 96 &&& 4294967295#256 = BitVec.ofNat 256 e.c4.val := by
+  have b0 := lt31 e.c0
+  have b1 := lt31 e.c1
+  have b2 := lt31 e.c2
+  have b3 := lt31 e.c3
+  have b4 := lt31 e.c4
+  obtain ⟨l0, l1, l2, l3, l4⟩ := lanes_read (x := packed e) (a0 := e.c0.val) (a1 := e.c1.val)
+    (a2 := e.c2.val) (a3 := e.c3.val) (a4 := e.c4.val) (packed_toNat e) (by omega) (by omega)
+    (by omega) (by omega)
+  exact ⟨BitVec.eq_of_toNat_eq (by rw [ofNat_toNat_lt (by omega)]; exact l0),
+    BitVec.eq_of_toNat_eq (by rw [ofNat_toNat_lt (by omega)]; exact l1),
+    BitVec.eq_of_toNat_eq (by rw [ofNat_toNat_lt (by omega)]; exact l2),
+    BitVec.eq_of_toNat_eq (by rw [ofNat_toNat_lt (by omega)]; exact l3),
+    BitVec.eq_of_toNat_eq (by rw [ofNat_toNat_lt (by omega)]; exact l4)⟩
+
+/-- One more of a list's elements. -/
+theorem take_succ_getD (l : List Word) {i : ℕ} (h : i < l.length) :
+    l.take (i + 1) = l.take i ++ [l.getD i 0] := by
+  rw [List.getD_eq_getElem _ _ h]
+  exact List.take_succ_eq_append_getElem h
+
+/-- `flattenClaim`: a new array of the coefficients of a point's elements and of a value, five
+each, then zeros up to a multiple of eight; it reverts on a word that is not an element. -/
+theorem fun_flattenClaim_spec (henv : env.self.funs = funs) (hcd : env.calldata.size < 2 ^ 256)
+    (hf : 128 ≤ free m) {point value : Word} {ws : List Word}
+    {Q : List Word → Machine → Prop} (hA : Arr m point ws)
+    (hp : 96 ≤ point.toNat ∧ point.toNat + 32 + 32 * ws.length ≤ free m)
+    (h : ∀ (es : List EF) (e : EF), ws = es.map packed → value = packed e → ∀ m',
+      Arr m' (m.load 64#256) ((es ++ [e]).flatMap coeffWords ++
+        List.replicate ((5 * (ws.length + 1) + 7) / 8 * 8 - 5 * (ws.length + 1)) 0) →
+      free m' = free m + 32 + 32 * ((5 * (ws.length + 1) + 7) / 8 * 8) → free m' < 2 ^ 64 →
+      (∀ i, i < free m → ¬(64 ≤ i ∧ i < 96) → m'.byte i = m.byte i) → Q [m.load 64#256] m') :
+    SCall R env fun_flattenClaim [point, value] m Q := by
+  obtain ⟨hlen, hfit, hel⟩ := hA
+  refine SCall.intro ?_
+  simp only [fun_flattenClaim, Nat.reduceSub, List.reduceReplicate, List.cons_append,
+    List.nil_append]
+  yul_run using henv
+  yul_vars
+  rename_i w3 w4 w5 w6 _ h3 h4 _ h5 _ h6 _
+  subst h3
+  have t4 : w4.toNat = ws.length + 1 := by rw [h4, toNat_addLit (by omega), hlen]
+  have t5 : w5.toNat = 5 * (ws.length + 1) := by
+    rw [h5, BitVec.toNat_mul, t4, show (5#256 : Word).toNat = 5 from rfl]
+    omega
+  have t6 : w6.toNat = 5 * (ws.length + 1) + 7 := by rw [h6, toNat_addLit (by omega), t5]
+  have tL := round8 w6
+  rw [t6] at tL
+  generalize w6 &&& 115792089237316195423570985008687907853269984665640564039457584007913129639928#256 = LW at *
+  refine allocate_zero_spec henv hcd hf fun m0 hF hF64 => ?_
+  rw [one_one]
+  intro w2 h2
+  subst h2
+  yul_run using henv
+  yul_vars
+  rename_i _ _ w7 h7
+  subst h7
+  have hfm : free m = (m.load 64#256).toNat := rfl
+  have hFf := hF.free
+  rw [tL] at hFf
+  have hArr0 := hF.arr (by omega)
+  rw [tL] at hArr0
+  have hpt : ∀ m1 : Machine, (∀ b, b < free m → ¬(64 ≤ b ∧ b < 96) → m1.byte b = m.byte b) →
+      m1.load point = m.load point :=
+    fun m1 hk => load_kept fun i h1 h2 => hk i (by omega) (by omega)
+  refine SExecs.loop ?_
+  refine STurns.inv (fun l m1 => ∃ (i : ℕ) (els : List EF) (x8 x9 x10 x11 : Word),
+    l = [point, value, m.load 64#256, m.load point, w4, w5, w6, BitVec.ofNat 256 i, x8, x9, x10,
+      x11] ∧ i ≤ ws.length + 1 ∧ els.length = i ∧
+    els.map packed = (ws ++ [value]).take i ∧
+    Arr m1 (m.load 64#256) (els.flatMap coeffWords ++
+      List.replicate ((5 * (ws.length + 1) + 7) / 8 * 8 - 5 * i) 0) ∧
+    m1.load 64#256 = m0.load 64#256 ∧
+    ∀ b, b < free m → ¬(64 ≤ b ∧ b < 96) → m1.byte b = m.byte b) ?_ ?_
+  · exact ⟨0, [], 0, 0, 0, 0, rfl, Nat.zero_le _, rfl, rfl, hArr0, rfl, hF.kept⟩
+  rintro l m1 ⟨i, els, x8, x9, x10, x11, rfl, hi, hell, hmap, hArr, h64, hk⟩
+  yul_run using henv
+  all_goals yul_vars
+  · rename_i hc
+    exact absurd hc (by decide)
+  · rename_i _ w8 _ h8 hgt
+    subst h8
+    rw [hpt m1 hk, bool_ne_zero, decide_eq_true_iff, BitVec.lt_def, hlen,
+      ofNat_toNat_lt (by omega)] at hgt
+    have hie : i = ws.length + 1 := by omega
+    subst hie
+    rw [List.take_of_length_le (by rw [List.length_append, List.length_singleton]),
+      List.map_eq_append_iff] at hmap
+    obtain ⟨es, l2, rfl, hes, hl2⟩ := hmap
+    obtain ⟨e, rfl, hev⟩ := List.map_eq_singleton_iff.mp hl2
+    refine h es e hes.symm hev.symm m1 hArr ?_ ?_ hk
+    · show (m1.load 64#256).toNat = _
+      rw [h64]
+      exact hFf
+    · show (m1.load 64#256).toNat < _
+      rw [h64]
+      exact hF64
+  · rename_i _ w8 w9z h9z w10 _ h8 hle h10 hne
+    subst h8 h10
+    rw [hpt m1 hk] at hle hne
+    rw [bool_eq_zero, decide_eq_false_iff_not, BitVec.lt_def, hlen, ofNat_toNat_lt (by omega)]
+      at hle
+    rw [bool_ne_zero, decide_eq_true_iff, bool_eq_zero', decide_eq_false_iff_not] at hne
+    have hin : i < ws.length := by
+      rcases Nat.lt_or_ge i ws.length with h' | h'
+      · exact h'
+      · exact absurd (BitVec.eq_of_toNat_eq (by rw [ofNat_toNat_lt (by omega), hlen]; omega)) hne
+    refine index_dyn_spec fun _ => ?_
+    rw [one_one]
+    intro _ w9 h9
+    have hkl : m1.load (point + BitVec.ofNat 256 i <<< 5 + 32#256) = ws.getD i 0 := by
+      have tj := elem_toNat (p := point) (j := i) (by omega)
+      rw [load_kept fun b h1 h2 => hk b (by omega) (by omega)]
+      exact hel i hin
+    rw [hkl] at h9
+    have hnext : (ws ++ [value]).take (i + 1) = (ws ++ [value]).take i ++ [w9] := by
+      rw [take_succ_getD _ (by rw [List.length_append, List.length_singleton]; omega),
+        List.getD_append _ _ _ _ hin, h9]
+    yul_run using henv
+    refine fun_validatePacked_spec fun hval => ?_
+    obtain ⟨e, he⟩ := validW_packed hval
+    subst he
+    yul_run using henv
+    yul_vars
+    rename_i w11 h11 _ _ _ _ _
+    have e160 : BitVec.ofNat 256 i * 160#256 = BitVec.ofNat 256 (5 * i) <<< 5 := by
+      apply BitVec.eq_of_toNat_eq
+      rw [BitVec.toNat_mul, BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, ofNat_toNat_lt (by omega),
+        ofNat_toNat_lt (by omega), ofNat_toNat_lt (by omega)]
+      omega
+    rw [e160] at h11
+    subst h11
+    have hA5 : (els.flatMap coeffWords).length = 5 * i := by rw [length_flatMap_coeffWords, hell]
+    have hXl : (els.flatMap coeffWords ++ List.replicate (((5 * (ws.length + 1) + 7) / 8 * 8) - 5 * i) 0).length = ((5 * (ws.length + 1) + 7) / 8 * 8) := by
+      rw [List.length_append, hA5, List.length_replicate]
+      omega
+    obtain ⟨q0, q1, q2, q3, q4⟩ := lanes_packed e
+    rw [q0, q1, q2, q3, q4]
+    have hst := hArr.store5 (pos := BitVec.ofNat 256 (5 * i)) (BitVec.ofNat 256 e.c0.val)
+      (BitVec.ofNat 256 e.c1.val) (BitVec.ofNat 256 e.c2.val) (BitVec.ofNat 256 e.c3.val)
+      (BitVec.ofNat 256 e.c4.val) (by rw [ofNat_toNat_lt (by omega), hXl]; omega)
+    rw [ofNat_toNat_lt (by omega)] at hst
+    obtain ⟨hArr', hk'⟩ := hst
+    rw [splice_fill5 _ _ _ _ _ _ _ hA5] at hArr'
+    refine increment_spec fun hinc => ?_
+    rw [one_one]
+    intro w7 h7
+    rw [← BitVec.ofNat_add] at h7
+    subst h7
+    yul_run using henv
+    refine fun _ => ⟨i + 1, els ++ [e], m1.load point, packed e,
+      Evm.bool (decide (BitVec.ofNat 256 i = m1.load point)),
+      m.load 64#256 + BitVec.ofNat 256 (5 * i) <<< 5, rfl, by omega,
+      by rw [List.length_append, hell]; rfl, ?_, ?_, ?_,
+      fun b hb hn => (hk' b (by omega)).trans (hk b hb hn)⟩
+    · rw [List.map_append, hmap, hnext]
+      rfl
+    · rw [List.flatMap_append, List.flatMap_cons, List.flatMap_nil, List.append_nil,
+        show ((5 * (ws.length + 1) + 7) / 8 * 8) - 5 * (i + 1) = ((5 * (ws.length + 1) + 7) / 8 * 8) - 5 * i - 5 from by omega]
+      exact hArr'
+    · rw [load_kept fun b h1 h2 => hk' b
+        (by rw [show (64#256 : Word).toNat = 64 from rfl] at h1 h2; omega)]
+      exact h64
+  · rename_i _ w8 w9z h9z w10 w9 _ h8 hle h10 heq h9
+    subst h8 h10
+    rw [hpt m1 hk] at hle heq
+    rw [bool_eq_zero, decide_eq_false_iff_not, bool_eq_zero', decide_eq_false_iff_not, not_not]
+      at heq
+    have hin : i = ws.length := by
+      have := congrArg BitVec.toNat heq
+      rw [ofNat_toNat_lt (by omega), hlen] at this
+      exact this
+    have hnext : (ws ++ [value]).take (i + 1) = (ws ++ [value]).take i ++ [w9] := by
+      rw [take_succ_getD _ (by rw [List.length_append, List.length_singleton]; omega),
+        List.getD_append_right _ _ _ _ (by omega), hin, Nat.sub_self, h9]
+      rfl
+    refine fun_validatePacked_spec fun hval => ?_
+    obtain ⟨e, he⟩ := validW_packed hval
+    subst he
+    yul_run using henv
+    yul_vars
+    rename_i w11 h11 _ _ _ _ _
+    have e160 : BitVec.ofNat 256 i * 160#256 = BitVec.ofNat 256 (5 * i) <<< 5 := by
+      apply BitVec.eq_of_toNat_eq
+      rw [BitVec.toNat_mul, BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, ofNat_toNat_lt (by omega),
+        ofNat_toNat_lt (by omega), ofNat_toNat_lt (by omega)]
+      omega
+    rw [e160] at h11
+    subst h11
+    have hA5 : (els.flatMap coeffWords).length = 5 * i := by rw [length_flatMap_coeffWords, hell]
+    have hXl : (els.flatMap coeffWords ++ List.replicate (((5 * (ws.length + 1) + 7) / 8 * 8) - 5 * i) 0).length = ((5 * (ws.length + 1) + 7) / 8 * 8) := by
+      rw [List.length_append, hA5, List.length_replicate]
+      omega
+    obtain ⟨q0, q1, q2, q3, q4⟩ := lanes_packed e
+    rw [q0, q1, q2, q3, q4]
+    have hst := hArr.store5 (pos := BitVec.ofNat 256 (5 * i)) (BitVec.ofNat 256 e.c0.val)
+      (BitVec.ofNat 256 e.c1.val) (BitVec.ofNat 256 e.c2.val) (BitVec.ofNat 256 e.c3.val)
+      (BitVec.ofNat 256 e.c4.val) (by rw [ofNat_toNat_lt (by omega), hXl]; omega)
+    rw [ofNat_toNat_lt (by omega)] at hst
+    obtain ⟨hArr', hk'⟩ := hst
+    rw [splice_fill5 _ _ _ _ _ _ _ hA5] at hArr'
+    refine increment_spec fun hinc => ?_
+    rw [one_one]
+    intro w7 h7
+    rw [← BitVec.ofNat_add] at h7
+    subst h7
+    yul_run using henv
+    refine fun _ => ⟨i + 1, els ++ [e], m1.load point, packed e,
+      Evm.bool (decide (BitVec.ofNat 256 i = m1.load point)),
+      m.load 64#256 + BitVec.ofNat 256 (5 * i) <<< 5, rfl, by omega,
+      by rw [List.length_append, hell]; rfl, ?_, ?_, ?_,
+      fun b hb hn => (hk' b (by omega)).trans (hk b hb hn)⟩
+    · rw [List.map_append, hmap, hnext]
+      rfl
+    · rw [List.flatMap_append, List.flatMap_cons, List.flatMap_nil, List.append_nil,
+        show ((5 * (ws.length + 1) + 7) / 8 * 8) - 5 * (i + 1) = ((5 * (ws.length + 1) + 7) / 8 * 8) - 5 * i - 5 from by omega]
+      exact hArr'
+    · rw [load_kept fun b h1 h2 => hk' b
+        (by rw [show (64#256 : Word).toNat = 64 from rfl] at h1 h2; omega)]
+      exact h64
+
+/-- `consecutive` of eight. -/
+theorem fun_consecutive_47835_spec (henv : env.self.funs = funs)
+    (hcd : env.calldata.size < 2 ^ 256) (hf : 128 ≤ free m) {start : Word}
+    {Q : List Word → Machine → Prop}
+    (h : start.toNat + 8 ≤ 2 ^ 256 → ∀ m',
+      Arr m' (m.load 64#256) ((List.range 8).map fun i => start + BitVec.ofNat 256 i) →
+      free m' = free m + 288 → free m' < 2 ^ 64 →
+      (∀ i, i < free m → ¬(64 ≤ i ∧ i < 96) → m'.byte i = m.byte i) → Q [m.load 64#256] m') :
+    SCall R env fun_consecutive_47835 [start] m Q := by
+  refine SCall.intro ?_
+  simp only [fun_consecutive_47835, Nat.reduceSub, List.reduceReplicate, List.cons_append,
+    List.nil_append]
+  yul_run using henv
+  yul_vars
+  rename_i w3 h3 _ wp hwp
+  subst hwp h3
+  refine finalize_allocation_spec fun hA hB => ?_
+  yul_run using henv
+  yul_vars
+  rename_i h6 _ h2' h5' _ h1'
+  subst h6 h2' h5' h1'
+  obtain ⟨hF, hlt⟩ := alloc_fresh (m := m) (n := 8#256) hcd hf (by decide)
+    (Nat.lt_succ_of_le hA) hB
+  have hfm : free m = (m.load 64#256).toNat := rfl
+  have hFf := hF.free
+  rw [show (8#256 : Word).toNat = 8 from rfl] at hFf hlt
+  generalize Machine.write _ _ _ = m0 at hF hFf ⊢
+  refine SExecs.loop ?_
+  refine STurns.inv (fun l m1 => ∃ i : ℕ,
+    l = [start, m.load 64#256, m.load 64#256, 8#256 <<< 5 + 32#256, m.load 64#256,
+      8#256 <<< 5 + 32#256, BitVec.ofNat 256 i] ∧ i ≤ 8 ∧ start.toNat + i ≤ 2 ^ 256 ∧
+    (∀ j, j < i → m1.load (m.load 64#256 + BitVec.ofNat 256 j <<< 5 + 32#256) =
+      start + BitVec.ofNat 256 j) ∧ TabFr m m0 m1 8#256) ?_ ?_
+  · exact ⟨0, rfl, Nat.zero_le _, by omega, fun j hj => absurd hj (Nat.not_lt_zero _),
+      hF.len, rfl, hF.kept⟩
+  rintro l m1 ⟨i, rfl, hi, hov, hel, hT⟩
+  yul_run using henv
+  all_goals yul_vars
+  · rename_i hx
+    rw [bool_eq_zero, decide_eq_false_iff_not, BitVec.lt_def, ofNat_toNat_lt (by omega),
+      show (8#256 : Word).toNat = 8 from rfl] at hx
+    have hie : i = 8 := by omega
+    subst hie
+    refine h hov m1 ⟨?_, ?_, fun j hj => ?_⟩ ?_ ?_ hT.2.2
+    · rw [hT.1, List.length_map, List.length_range]
+      rfl
+    · rw [List.length_map, List.length_range]
+      omega
+    · rw [List.length_map, List.length_range] at hj
+      rw [hel j hj, List.getD_eq_getElem _ _ (by rw [List.length_map, List.length_range]; exact hj),
+        List.getElem_map, List.getElem_range]
+    · show (m1.load 64#256).toNat = _
+      rw [hT.2.1]
+      exact hFf
+    · show (m1.load 64#256).toNat < _
+      rw [hT.2.1]
+      show free m0 < _
+      omega
+  · rename_i hx
+    rw [bool_ne_zero, decide_eq_true_iff, BitVec.lt_def, ofNat_toNat_lt (by omega),
+      show (8#256 : Word).toNat = 8 from rfl] at hx
+    refine checked_add_spec fun hadd => ?_
+    rw [one_one]
+    yul_run using henv
+    yul_vars
+    refine index_dyn_spec fun _ => ?_
+    rw [one_one]
+    intro _
+    yul_run using henv
+    yul_vars
+    rename_i wi hwi
+    rw [← BitVec.ofNat_add] at hwi
+    subst hwi
+    rw [ofNat_toNat_lt (by omega)] at hadd
+    have hBv := hadd ▸ (start + BitVec.ofNat 256 i).isLt
+    have hb : ∀ idx, idx < 8 → (m.load 64#256).toNat + 32 * idx + 32 < 2 ^ 64 :=
+      fun idx hidx => by omega
+    refine fun _ => ⟨i + 1, rfl, by omega, by omega, fun j hj => ?_, hT.store _ hf (by omega)⟩
+    by_cases e : j = i
+    · subst e
+      exact Machine.load_store _ _ _
+    · rw [load_store_elem _ _ (hb _ (by omega)) (hb _ (by omega)) (fun e' => e e'.symm)]
+      exact hel j (by omega)
 
 end ZkEvm
