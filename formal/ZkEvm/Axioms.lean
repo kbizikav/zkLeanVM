@@ -12,6 +12,8 @@ import ZkEvm.Eq
 import ZkEvm.Merkle
 import ZkEvm.Path
 import ZkEvm.Sorted
+import ZkEvm.Walk3
+import ZkEvm.Util
 
 /-!
 # The axioms the theorems of the contracts depend on
@@ -269,3 +271,33 @@ info: 'ZkEvm.rowOk_scalars' depends on axioms: [propext, Quot.sound]
 info: 'ZkEvm.fun_sortedUnique_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs in #print axioms ZkEvm.fun_sortedUnique_spec
+
+/--
+info: 'ZkEvm.levels3_proj' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkEvm.levels3_proj
+
+/--
+info: 'ZkEvm.usr_walk3_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkEvm.usr_walk3_spec
+
+/--
+info: 'ZkEvm.checked_sub_spec' depends on axioms: [propext, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkEvm.checked_sub_spec
+
+/--
+info: 'ZkEvm.checked_mul_spec' depends on axioms: [propext, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkEvm.checked_mul_spec
+
+/--
+info: 'ZkEvm.allocate_memory_spec' depends on axioms: [propext, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkEvm.allocate_memory_spec
+
+/--
+info: 'ZkEvm.memory_array_index_access_uint256_dyn_54313_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkEvm.memory_array_index_access_uint256_dyn_54313_spec
