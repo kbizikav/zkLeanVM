@@ -29,6 +29,7 @@ import ZkEvm.Shared
 import ZkEvm.Alloc
 import ZkEvm.Fractions
 import ZkEvm.Abi
+import ZkEvm.Evaluate
 
 /-!
 # The axioms the theorems of the contracts depend on
@@ -816,3 +817,63 @@ info: 'ZkEvm.abi_decode_array_array_uint256_dyn_spec' depends on axioms: [propex
 info: 'ZkEvm.abi_decode_struct_Round_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs in #print axioms ZkEvm.abi_decode_struct_Round_spec
+
+/--
+info: 'ZkEvm.Within.mono' does not depend on any axioms
+-/
+#guard_msgs in #print axioms ZkEvm.Within.mono
+
+/--
+info: 'ZkEvm.Fixed.kept' depends on axioms: [propext, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkEvm.Fixed.kept
+
+/--
+info: 'ZkEvm.Dyn.kept' depends on axioms: [propext, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkEvm.Dyn.kept
+
+/--
+info: 'ZkEvm.words_kept' depends on axioms: [propext, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkEvm.words_kept
+
+/--
+info: 'ZkEvm.addLit_succ' depends on axioms: [propext, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkEvm.addLit_succ
+
+/--
+info: 'ZkEvm.load64_eq' depends on axioms: [propext]
+-/
+#guard_msgs in #print axioms ZkEvm.load64_eq
+
+/--
+info: 'ZkEvm.ConsLay.same' depends on axioms: [propext, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkEvm.ConsLay.same
+
+/--
+info: 'ZkEvm.cons_pre_lay' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkEvm.cons_pre_lay
+
+/--
+info: 'ZkEvm.cons_pre_cl' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkEvm.cons_pre_cl
+
+/--
+info: 'ZkEvm.ConsCl.same' depends on axioms: [propext, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkEvm.ConsCl.same
+
+/--
+info: 'ZkEvm.cons_pre_ch' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkEvm.cons_pre_ch
+
+/--
+info: 'ZkEvm.cons_pre' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkEvm.cons_pre
