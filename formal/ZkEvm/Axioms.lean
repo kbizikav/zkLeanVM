@@ -18,6 +18,7 @@ import ZkEvm.Pow
 import ZkEvm.Fold
 import ZkEvm.Dot
 import ZkEvm.Leaf
+import ZkEvm.Stir
 
 /-!
 # The axioms the theorems of the contracts depend on
@@ -430,3 +431,33 @@ info: 'ZkEvm.fun_foldLeaf_ext' depends on axioms: [propext, Classical.choice, Qu
 info: 'ZkEvm.fun_foldLeaf_40869_base' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs in #print axioms ZkEvm.fun_foldLeaf_40869_base
+
+/--
+info: 'ZkEvm.rowW_of' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkEvm.rowW_of
+
+/--
+info: 'ZkEvm.radW_of' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkEvm.radW_of
+
+/--
+info: 'ZkEvm.fun_foldLeaf_ext_any' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkEvm.fun_foldLeaf_ext_any
+
+/--
+info: 'ZkEvm.allocate_Queries_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkEvm.allocate_Queries_spec
+
+/--
+info: 'ZkEvm.allocate_bytes_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkEvm.allocate_bytes_spec
+
+/--
+info: 'ZkLeanVM.Evm.SExecs.append' depends on axioms: [propext, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkLeanVM.Evm.SExecs.append

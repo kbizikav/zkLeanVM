@@ -27,6 +27,10 @@ For any other width `foldLeaf` copies the row into a new array and folds it by o
 the point after another, each value of the first half going toward its partner in the second
 (`foldTop`, `eval_foldTop`); it returns the same fold (`fun_foldLeaf_base`, `fun_foldLeaf_ext`,
 `fun_foldLeaf_40869_base`), having checked that the width is two to the number of coordinates.
+
+The weights are in the memory after `computeDim4EqWeights` and `prepareRowWeights` or
+`prepareBaseRadix80` (`rowW_of`, `radW_of`), so for rows of extension elements the three cases
+are one theorem (`fun_foldLeaf_ext_any`).
 -/
 
 namespace ZkEvm
@@ -1536,5 +1540,136 @@ theorem fun_foldLeaf_40869_base (henv : env.self.funs = funs) (hcd : env.calldat
           exact hlen1
         · rw [Machine.byte_store_ne _ _ (by omega)]
           exact hk1 k hk0 hn
+
+/-! ## The weights in the memory, and `foldLeaf` whatever the width -/
+
+theorem shl5 (i : ℕ) : (BitVec.ofNat 256 i <<< 5 : Word) = BitVec.ofNat 256 (32 * i) := by
+  apply BitVec.eq_of_toNat_eq
+  rw [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, BitVec.toNat_ofNat, BitVec.toNat_ofNat]
+  omega
+
+theorem dim4E_length (p0 p1 p2 p3 : EF) : (dim4E p0 p1 p2 p3).length = 16 := rfl
+
+/-- The words `computeDim4EqWeights` leaves are the point's weights. -/
+theorem dim4_src {m : Machine} {src : Word} {p0 p1 p2 p3 : EF}
+    (hsrc : ∀ i, i < 16 → m.load (src + BitVec.ofNat 256 (32 * i)) =
+      (dim4W (packed p0) (packed p1) (packed p2) (packed p3)).getD i 0) (i : ℕ) (hi : i < 16) :
+    m.load (src + BitVec.ofNat 256 i <<< 5) = packed ((dim4E p0 p1 p2 p3).getD i 0) := by
+  rw [shl5 i, hsrc i hi, dim4W_packed,
+    List.getD_eq_getElem _ _ (by rw [List.length_map, dim4E_length]; exact hi), List.getElem_map,
+    List.getD_eq_getElem _ _ (by rw [dim4E_length]; exact hi)]
+
+/-- `prepareRowWeights` after `computeDim4EqWeights`: the point's weights, laid out for rows of
+extension elements. -/
+theorem rowW_of {m1 m2 : Machine} {src ptr : Word} {p0 p1 p2 p3 : EF}
+    (hsrc : ∀ i, i < 16 → m1.load (src + BitVec.ofNat 256 (32 * i)) =
+      (dim4W (packed p0) (packed p1) (packed p2) (packed p3)).getD i 0)
+    (hrow : ∀ i, i < 16 →
+      m2.load (ptr + BitVec.ofNat 256 (96 * i)) = rowLo (m1.load (src + BitVec.ofNat 256 i <<< 5)) ∧
+      m2.load (ptr + BitVec.ofNat 256 (96 * i) + 32#256) =
+        rowHi (m1.load (src + BitVec.ofNat 256 i <<< 5)) ∧
+      m2.load (ptr + BitVec.ofNat 256 (96 * i) + 64#256) =
+        rowLo (m1.load (src + BitVec.ofNat 256 i <<< 5)) +
+          rowHi (m1.load (src + BitVec.ofNat 256 i <<< 5))) :
+    RowW m2 ptr p0 p1 p2 p3 := by
+  intro j hj
+  have h := hrow j hj
+  rw [dim4_src hsrc j hj] at h
+  match j, hj, h with
+  | 0, _, h => simp only [Nat.reduceMul, BitVec.add_zero] at h; exact h
+  | 1, _, h => simp only [Nat.reduceMul] at h; exact h
+  | 2, _, h => simp only [Nat.reduceMul] at h; exact h
+  | 3, _, h => simp only [Nat.reduceMul] at h; exact h
+  | 4, _, h => simp only [Nat.reduceMul] at h; exact h
+  | 5, _, h => simp only [Nat.reduceMul] at h; exact h
+  | 6, _, h => simp only [Nat.reduceMul] at h; exact h
+  | 7, _, h => simp only [Nat.reduceMul] at h; exact h
+  | 8, _, h => simp only [Nat.reduceMul] at h; exact h
+  | 9, _, h => simp only [Nat.reduceMul] at h; exact h
+  | 10, _, h => simp only [Nat.reduceMul] at h; exact h
+  | 11, _, h => simp only [Nat.reduceMul] at h; exact h
+  | 12, _, h => simp only [Nat.reduceMul] at h; exact h
+  | 13, _, h => simp only [Nat.reduceMul] at h; exact h
+  | 14, _, h => simp only [Nat.reduceMul] at h; exact h
+  | 15, _, h => simp only [Nat.reduceMul] at h; exact h
+  | j + 16, hj, _ => exact absurd hj (by omega)
+
+/-- `prepareBaseRadix80` after `computeDim4EqWeights`: the point's weights, laid out for rows of
+base-field elements. -/
+theorem radW_of {m1 m2 : Machine} {src ptr : Word} {p0 p1 p2 p3 : EF}
+    (hsrc : ∀ i, i < 16 → m1.load (src + BitVec.ofNat 256 (32 * i)) =
+      (dim4W (packed p0) (packed p1) (packed p2) (packed p3)).getD i 0)
+    (hrad : ∀ i, i < 16 →
+      m2.load (ptr + BitVec.ofNat 256 (64 * i)) = radLo (m1.load (src + BitVec.ofNat 256 i <<< 5)) ∧
+      m2.load (ptr + BitVec.ofNat 256 (64 * i) + 32#256) =
+        radHi (m1.load (src + BitVec.ofNat 256 i <<< 5))) :
+    RadW m2 ptr p0 p1 p2 p3 := by
+  intro j hj
+  have h := hrad j hj
+  rw [dim4_src hsrc j hj] at h
+  match j, hj, h with
+  | 0, _, h => simp only [Nat.reduceMul, BitVec.add_zero] at h; exact h
+  | 1, _, h => simp only [Nat.reduceMul] at h; exact h
+  | 2, _, h => simp only [Nat.reduceMul] at h; exact h
+  | 3, _, h => simp only [Nat.reduceMul] at h; exact h
+  | 4, _, h => simp only [Nat.reduceMul] at h; exact h
+  | 5, _, h => simp only [Nat.reduceMul] at h; exact h
+  | 6, _, h => simp only [Nat.reduceMul] at h; exact h
+  | 7, _, h => simp only [Nat.reduceMul] at h; exact h
+  | 8, _, h => simp only [Nat.reduceMul] at h; exact h
+  | 9, _, h => simp only [Nat.reduceMul] at h; exact h
+  | 10, _, h => simp only [Nat.reduceMul] at h; exact h
+  | 11, _, h => simp only [Nat.reduceMul] at h; exact h
+  | 12, _, h => simp only [Nat.reduceMul] at h; exact h
+  | 13, _, h => simp only [Nat.reduceMul] at h; exact h
+  | 14, _, h => simp only [Nat.reduceMul] at h; exact h
+  | 15, _, h => simp only [Nat.reduceMul] at h; exact h
+  | j + 16, hj, _ => exact absurd hj (by omega)
+
+/-- The weights prepared for rows of extension elements folded at a point: for four coordinates
+the point's, for five those of all but the first, otherwise none. -/
+def PrepRow (m : Machine) (ptr : Word) (ps : List EF) : Prop :=
+  (∀ p0 p1 p2 p3, ps = [p0, p1, p2, p3] → RowW m ptr p0 p1 p2 p3) ∧
+    ∀ p0 p1 p2 p3 p4, ps = [p0, p1, p2, p3, p4] → RowW m ptr p1 p2 p3 p4
+
+/-- `foldLeaf` of a row of extension elements, whatever the width: the Lean verifier's fold of
+the row at the point. -/
+theorem fun_foldLeaf_ext_any (henv : env.self.funs = funs) (hcd : env.calldata.size < 2 ^ 256)
+    (hf : 128 ≤ free m) {row len off width point ptr : Word} {ps : List EF}
+    {Q : List Word → Machine → Prop}
+    (hpt : Arr m point (ps.map packed)) (hp96 : 96 ≤ point.toNat)
+    (hpf : point.toNat + 32 + 32 * ps.length ≤ free m)
+    (hw : width.toNat = 2 ^ ps.length) (hprep : PrepRow m ptr ps)
+    (hrow : row.toNat + len.toNat < 2 ^ 256) (hoff : off.toNat + 20 * width.toNat ≤ len.toNat)
+    (hok : rowOk env.calldata (row.toNat + off.toNat) (5 * width.toNat))
+    (h : ∀ m', m'.load 64#256 = m.load 64#256 →
+      (∀ i, i < free m → ¬(64 ≤ i ∧ i < 96) → m'.byte i = m.byte i) →
+      Q [packed (evalMultilinearByEvals
+        (extRow env.calldata (row.toNat + off.toNat) width.toNat) ps)] m') :
+    SCall R env fun_foldLeaf [row, len, off, width, point, 0#256, ptr] m Q := by
+  by_cases h4 : ps.length = 4
+  · have hw16 : width = 16#256 := BitVec.eq_of_toNat_eq (by rw [hw, h4]; rfl)
+    subst hw16
+    match ps, h4 with
+    | [p0, p1, p2, p3], _ =>
+      exact fun_foldLeaf_ext16 henv (hprep.1 p0 p1 p2 p3 rfl) hrow fun _ => h m rfl fun _ _ _ => rfl
+  by_cases h5 : ps.length = 5
+  · have hw32 : width = 32#256 := BitVec.eq_of_toNat_eq (by rw [hw, h5]; rfl)
+    subst hw32
+    match ps, h5 with
+    | [p0, p1, p2, p3, p4], _ =>
+      have hx : m.load (point + 32#256) = packed p0 := by
+        have e := hpt.2.2 0 (by simp)
+        rw [show (BitVec.ofNat 256 0 <<< 5 : Word) = 0#256 from rfl, BitVec.add_zero] at e
+        exact e
+      exact fun_foldLeaf_ext32 henv (hprep.2 p0 p1 p2 p3 p4 rfl) hx hrow
+        fun _ => h m rfl fun _ _ _ => rfl
+  · have h16 : width ≠ 16#256 := fun e => h4 (by
+      rw [e] at hw
+      exact (Nat.pow_right_injective (Nat.le_refl 2) (hw.symm.trans (by rfl : (16#256 : Word).toNat = 2 ^ 4))))
+    have h32 : width ≠ 32#256 := fun e => h5 (by
+      rw [e] at hw
+      exact (Nat.pow_right_injective (Nat.le_refl 2) (hw.symm.trans (by rfl : (32#256 : Word).toNat = 2 ^ 5))))
+    exact fun_foldLeaf_ext henv hcd hf h16 h32 hpt hp96 hpf (by omega) hok fun m' _ => h m'
 
 end ZkEvm
