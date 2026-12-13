@@ -508,3 +508,8 @@ info: 'ZkEvm.fun_sumcheck_spec' depends on axioms: [propext, Classical.choice, Q
 info: 'ZkEvm.fun_eqTable_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs in #print axioms ZkEvm.fun_eqTable_spec
+
+/--
+info: 'ZkEvm.fun_evaluateBaseHypercube_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkEvm.fun_evaluateBaseHypercube_spec
