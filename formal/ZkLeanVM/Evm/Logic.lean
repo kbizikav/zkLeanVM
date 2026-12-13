@@ -14,9 +14,10 @@ model's (`Yul.lean`) one step at a time, the fuel gone from them: an expression,
 a statement and the ones after it, a call of a function, a loop by what its turns keep. The
 variables are a list, so that a rule's reading or setting of one computes.
 
-`yul_run h` applies them as far as they go without a choice (`h`: the functions the code calls
-are the contract's): it stops at a call of a function, whose rule is the theorem proved of that
-function, and at a loop, which asks what its turns keep.
+`yul_run` applies them as far as they go without a choice; `yul_run using h` also enters a call
+of a function (`h`: the functions the code calls are the contract's), up to the call's values,
+where the rule is the theorem proved of that function. Both stop at a loop, which asks what its
+turns keep.
 -/
 
 namespace ZkLeanVM.Evm
@@ -301,6 +302,32 @@ theorem SEval1.pure3 {o : Op} {e1 e2 e3 : Expr} {f : Word → Word → Word → 
     SEval1 R env (.op o [e1, e2, e3]) l m Q :=
   spec_op (SArgs.cons (SArgs.cons (SArgs.cons (SArgs.nil (h.mono fun c m' h1 =>
     h1.mono fun b m'' h2 => h2.mono fun a m3 hq => by simp only [OpSpec, ho]; exact hq)))))
+
+/-- A shift by a constant. -/
+theorem SEval1.shlLit {k : Nat} {e : Expr} {Q : Word → Machine → Prop} (hk : k < 2 ^ 256)
+    (h : SEval1 R env e l m fun a m' => Q (a <<< k) m') :
+    SEval1 R env (.op .shl [.lit k, e]) l m Q :=
+  SEval1.pure2 (fun _ _ => rfl) (h.mono fun a m' hq => SEval1.lit (by
+    rwa [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hk]))
+
+theorem SEval1.shrLit {k : Nat} {e : Expr} {Q : Word → Machine → Prop} (hk : k < 2 ^ 256)
+    (h : SEval1 R env e l m fun a m' => Q (a >>> k) m') :
+    SEval1 R env (.op .shr [.lit k, e]) l m Q :=
+  SEval1.pure2 (fun _ _ => rfl) (h.mono fun a m' hq => SEval1.lit (by
+    rwa [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hk]))
+
+/-- A remainder by a constant that is not zero. -/
+theorem SEval1.modLit {k : Nat} {e : Expr} {Q : Word → Machine → Prop}
+    (hk : BitVec.ofNat 256 k ≠ 0) (h : SEval1 R env e l m fun a m' => Q (a % BitVec.ofNat 256 k) m') :
+    SEval1 R env (.op .mod [e, .lit k]) l m Q :=
+  SEval1.pure2 (fun _ _ => rfl) (SEval1.lit (h.mono fun a m' hq => by
+    simp only [hk, ite_false]; exact hq))
+
+theorem SEval1.divLit {k : Nat} {e : Expr} {Q : Word → Machine → Prop}
+    (hk : BitVec.ofNat 256 k ≠ 0) (h : SEval1 R env e l m fun a m' => Q (a / BitVec.ofNat 256 k) m') :
+    SEval1 R env (.op .div [e, .lit k]) l m Q :=
+  SEval1.pure2 (fun _ _ => rfl) (SEval1.lit (h.mono fun a m' hq => by
+    simp only [hk, ite_false]; exact hq))
 
 theorem SEval1.mload {e : Expr} {Q : Word → Machine → Prop}
     (h : SEval1 R env e l m fun p m' => tooFar p 32 = false → Q (m'.load p) m') :
@@ -683,18 +710,18 @@ macro "yul_end" : tactic => `(tactic| simp only [andThen_next, andThen_brk, andT
 macro "yul_vars" : tactic => `(tactic| simp only [List.getD_cons_succ, List.getD_cons_zero,
   List.set_cons_succ, List.set_cons_zero, List.map_cons, List.map_nil] at *)
 
-/-- One rule, where there is no choice. -/
-macro "yul_step" h:ident : tactic => `(tactic| first
+/-- One rule, where there is no choice and no call of a function. -/
+macro "yul_step" : tactic => `(tactic| first
   | refine SEval1.lit ?_ | refine SEval1.var ?_ | refine SEval1.imm ?_
+  | refine SEval1.shlLit (by decide) ?_ | refine SEval1.shrLit (by decide) ?_
+  | refine SEval1.modLit (by decide) ?_ | refine SEval1.divLit (by decide) ?_
   | refine SEval1.pure2 (fun _ _ => rfl) ?_ | refine SEval1.pure1 (fun _ => rfl) ?_
   | refine SEval1.pure3 (fun _ _ _ => rfl) ?_
   | refine SEval1.mload ?_ | refine SEval1.keccak256 ?_ | refine SEval1.calldataload ?_
   | refine SEval1.calldatasize ?_ | refine SEval1.returndatasize ?_ | refine SEval1.callvalue ?_
   | refine SEval1.gas ?_ | refine SEval1.staticcall ?_
-  | refine SEval1.call (congrFun $h _) ?_
   | refine SArgs.nil ?_ | refine SArgs.cons ?_
-  | refine SExecs.set1 ?_ | refine SExecs.setCall (congrFun $h _) ?_
-  | refine SExecs.call0 (congrFun $h _) ?_
+  | refine SExecs.set1 ?_
   | refine SExecs.mstore ?_ | refine SExecs.mstore8 ?_ | refine SExecs.mcopy ?_
   | refine SExecs.calldatacopy ?_ | refine SExecs.returndatacopy ?_ | refine SExecs.pop ?_
   | refine SExecs.revert ?_ | refine SExecs.ret ?_ | refine SExecs.ite ?_
@@ -705,6 +732,14 @@ macro "yul_step" h:ident : tactic => `(tactic| first
   | intro (_ : tooFar _ _ = false)
   | intro _ (_ : _ = _))
 
-macro "yul_run" h:ident : tactic => `(tactic| repeat yul_step $h)
+/-- Code that calls no function. -/
+macro "yul_run" : tactic => `(tactic| repeat yul_step)
+
+/-- Code whose calls of functions are of the contract's (`h`): up to each call's values. -/
+macro "yul_run" " using " h:ident : tactic => `(tactic| repeat (first
+  | yul_step
+  | refine SEval1.call (congrFun $h _) ?_
+  | refine SExecs.setCall (congrFun $h _) ?_
+  | refine SExecs.call0 (congrFun $h _) ?_))
 
 end ZkLeanVM.Evm
