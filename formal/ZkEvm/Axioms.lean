@@ -30,6 +30,7 @@ import ZkEvm.Alloc
 import ZkEvm.Fractions
 import ZkEvm.Abi
 import ZkEvm.Evaluate
+import ZkEvm.Air
 
 /-!
 # The axioms the theorems of the contracts depend on
@@ -877,3 +878,138 @@ info: 'ZkEvm.cons_pre_ch' depends on axioms: [propext, Classical.choice, Quot.so
 info: 'ZkEvm.cons_pre' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs in #print axioms ZkEvm.cons_pre
+
+/--
+info: 'ZkEvm.STurns.unroll' depends on axioms: [propext, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkEvm.STurns.unroll
+
+/--
+info: 'ZkEvm.add_lit_lit' depends on axioms: [propext]
+-/
+#guard_msgs in #print axioms ZkEvm.add_lit_lit
+
+/--
+info: 'ZkEvm.scalarW2' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkEvm.scalarW2
+
+/--
+info: 'ZkEvm.scalarW4' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkEvm.scalarW4
+
+/--
+info: 'ZkEvm.scalarWh' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkEvm.scalarWh
+
+/--
+info: 'ZkEvm.oneSubW' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkEvm.oneSubW
+
+/--
+info: 'ZkEvm.subOneW' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkEvm.subOneW
+
+/--
+info: 'ZkEvm.addOneW' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkEvm.addOneW
+
+/--
+info: 'ZkEvm.Evl.kept' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkEvm.Evl.kept
+
+/--
+info: 'ZkEvm.AirSt.frame' depends on axioms: [propext, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkEvm.AirSt.frame
+
+/--
+info: 'ZkEvm.AirSt.zero' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkEvm.AirSt.zero
+
+/--
+info: 'ZkEvm.AirSt.bus' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkEvm.AirSt.bus
+
+/--
+info: 'ZkEvm.AirSt.finish' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkEvm.AirSt.finish
+
+/--
+info: 'ZkEvm.AirSt.locAt' depends on axioms: [propext, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkEvm.AirSt.locAt
+
+/--
+info: 'ZkEvm.AirSt.store' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkEvm.AirSt.store
+
+/--
+info: 'ZkEvm.AirSt.inAt' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkEvm.AirSt.inAt
+
+/--
+info: 'ZkEvm.AirSt.slot' depends on axioms: [propext, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkEvm.AirSt.slot
+
+/--
+info: 'ZkEvm.SExecs.withMem' depends on axioms: [propext, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkEvm.SExecs.withMem
+
+/--
+info: 'ZkEvm.SExecs.mstore'' depends on axioms: [propext, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkEvm.SExecs.mstore'
+
+/--
+info: 'ZkEvm.Stored.intro' depends on axioms: [propext, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkEvm.Stored.intro
+
+/--
+info: 'ZkEvm.AirSt.stored' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkEvm.AirSt.stored
+
+/--
+info: 'ZkEvm.SExecs.one' depends on axioms: [propext, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkEvm.SExecs.one
+
+/--
+info: 'ZkEvm.Evl.arr' depends on axioms: [propext, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkEvm.Evl.arr
+
+/--
+info: 'ZkEvm.getLastD16' depends on axioms: [propext]
+-/
+#guard_msgs in #print axioms ZkEvm.getLastD16
+
+/--
+info: 'ZkEvm.list_eq_range' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkEvm.list_eq_range
+
+/--
+info: 'ZkEvm.vars493' does not depend on any axioms
+-/
+#guard_msgs in #print axioms ZkEvm.vars493
+
+/--
+info: 'ZkEvm.air_exec' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkEvm.air_exec
