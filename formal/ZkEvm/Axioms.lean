@@ -471,3 +471,8 @@ info: 'ZkEvm.stir_folds' depends on axioms: [propext, Classical.choice, Quot.sou
 info: 'ZkEvm.stir_points' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs in #print axioms ZkEvm.stir_points
+
+/--
+info: 'ZkEvm.stir_indices' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkEvm.stir_indices
