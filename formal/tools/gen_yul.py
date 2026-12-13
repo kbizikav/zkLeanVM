@@ -1,11 +1,15 @@
 #!/usr/bin/env python3
-"""A contract's optimized Yul (`forge inspect <contract> irOptimized`) as Lean: the code the
-contract is deployed with, in the terms of `ZkLeanVM/Evm/Yul.lean`.
+"""Contracts' optimized Yul (`forge inspect <contract> irOptimized`) as Lean: the code the
+contracts are deployed with, in the terms of `ZkLeanVM/Evm/Yul.lean`.
 
-    gen_yul.py <contract.yul> <namespace> <out.lean>
+    gen_yul.py <out.lean> <Name>=<contract.yul> ...
 
-Every declaration gets its own variable, numbered within its function (the parameters first),
-so blocks are flattened and a loop's initialization goes before it. `memoryguard(x)` is `x`.
+A function is a definition of its name (`$` as `_`) and is called by its number, among all the
+contracts' functions: one that several contracts have (the same text, calling the same) is
+written once. Every
+declaration gets its own variable, numbered within its function (the parameters first),
+so blocks are flattened and a loop's initialization goes before it; a `switch` is a chain of
+`if`s on a variable of its own. `memoryguard(x)` is `x`.
 """
 import re
 import sys
@@ -116,18 +120,23 @@ class Parser:
             self.take()
             c, body = self.expr(scope), []
             self.block(scope, fresh, body)
-            out.append(f".cond {c} {listed(body)}")
+            out.append(f".ite {c} {listed(body)} []")
         elif tok == "switch":
             self.take()
-            c, cases, dflt = self.expr(scope), [], []
+            # a chain of `if`s on a variable of its own
+            c, cases, chain = self.expr(scope), [], []
+            at = fresh(f"switch {self.i}", scope)
+            out.append(f".set [{at}] {c}")
             while self.peek() in ("case", "default"):
                 if self.take() == "case":
                     k, body = literal(self.take()), []
                     self.block(scope, fresh, body)
-                    cases.append(f"({k}, {listed(body)})")
+                    cases.append((k, body))
                 else:
-                    self.block(scope, fresh, dflt)
-            out.append(f".switch {c} {listed(cases)} {listed(dflt)}")
+                    self.block(scope, fresh, chain)
+            for k, body in reversed(cases):
+                chain = [f".ite (.op .eq [(.var {at}), (.lit {k})]) {listed(body)} {listed(chain)}"]
+            out += chain
         elif tok == "for":
             self.take()
             inner = dict(scope)
@@ -206,8 +215,9 @@ def wrapped(text, indent=4, width=100):
     return ("\n" + " " * indent).join(out + [line])
 
 
-def main():
-    path, namespace, dest = sys.argv[1:]
+def parse(path):
+    """A contract's deployed code: its functions by their number in it, its own statements,
+    the number of its variables, its immutables' names."""
     text = open(path).read()
     # (the names of the immutables: what the constructor sets them from)
     named = dict(re.findall(r'setimmutable\(\w+, "(\d+)", mload\(/\*\* @src [-\d:]+\s+"(\w+) = ', text))
@@ -224,6 +234,16 @@ def main():
     body = []
     p.block({}, fresh, body)
     assert len(p.defs) == len(p.funs)
+    return p.defs, body, count[0], [named.get(i, i) for i in p.imms]
+
+
+CALL = re.compile(r"\(\.call (\d+) \[")
+
+
+def main():
+    dest, contracts = sys.argv[1], [c.split("=") for c in sys.argv[2:]]
+    funs = {}  # a function's text, its calls by the callees' texts: (number, name, its Lean)
+    taken = {"funs"}
     out = f"""module
 
 public import ZkLeanVM.Evm.Yul
@@ -231,32 +251,51 @@ public import ZkLeanVM.Evm.Yul
 @[expose] public section
 
 /-!
-# `{namespace.split('.')[-1]}`, as deployed
+# The terminal verifier's contracts, as deployed
 
 Written by `tools/gen_yul.py` (`./check-all.sh evm`) from the Solidity compiler's optimized Yul.
+A function that several contracts have is here once, and the contracts share one table of
+functions (`funs`): each calls only its own.
 -/
 
-namespace {namespace}
+namespace ZkEvm
 
 open ZkLeanVM.Evm
 
 set_option maxRecDepth 65536
 
 """
-    for k in sorted(p.defs):
-        name, params, rets, nvars, stmts = p.defs[k]
-        out += f"/-- `{name}` -/\ndef f{k} : Fun := ⟨{params}, {rets}, {nvars},\n    {wrapped(listed(stmts))}⟩\n\n"
+    mains = ""
+    for contract, path in contracts:
+        defs, body, nvars, imms = parse(path)
+        texts = {}
+
+        def number(k):
+            """The function's number among all the contracts' (it is written out when first met)."""
+            if k not in texts:
+                name, params, rets, nvars, stmts = defs[k]
+                lean = CALL.sub(lambda c: f"(.call {number(int(c.group(1)))} [", listed(stmts))
+                texts[k] = f"⟨{params}, {rets}, {nvars},\n    {wrapped(lean)}⟩"
+                if texts[k] not in funs:
+                    base = re.sub(r"\W", "_", name)
+                    lean_name = next(n for n in [base] + [f"{base}_{c}" for c in "bcdefgh"]
+                                     if n not in taken)
+                    taken.add(lean_name)
+                    funs[texts[k]] = (len(funs), name, lean_name)
+            return funs[texts[k]][0]
+        for k in sorted(defs):
+            number(k)
+        main_ = CALL.sub(lambda c: f"(.call {number(int(c.group(1)))} [", listed(body))
+        mains += f"namespace {contract}\n\ndef main : List Stmt :=\n    {wrapped(main_)}\n\n"
+        mains += "/-- The values the constructor fixes, by number: what they are named. -/\n"
+        mains += "def immutables : List String :=\n    " + listed([f'"{i}"' for i in imms]) + "\n\n"
+        mains += f"def contract (imm : Nat → Word) : Contract := ⟨{nvars}, main, funs, imm⟩\n\n"
+        mains += f"end {contract}\n\n"
+    for text, (k, name, lean) in funs.items():
+        out += f"/-- `{name}` -/\ndef {lean} : Fun := {text}\n\n"
     out += "def funs : Nat → Option Fun\n"
-    out += "".join(f"  | {k} => some f{k}\n" for k in sorted(p.defs)) + "  | _ => none\n\n"
-    out += f"def main : List Stmt :=\n    {wrapped(listed(body))}\n\n"
-    out += "/-- The functions' names, by number. -/\ndef names : List String :=\n    "
-    out += wrapped(listed([f'"{p.defs[k][0]}"' for k in sorted(p.defs)])) + "\n\n"
-    out += "/-- The values the constructor fixes, by number: what they are named. -/\n"
-    out += "def immutables : List String :=\n    "
-    out += listed([f'"{named.get(i, i)}"' for i in p.imms]) + "\n\n"
-    out += f"def contract (imm : Nat → Word) : Contract := ⟨{count[0]}, main, funs, imm⟩\n\n"
-    out += f"end {namespace}\n"
-    open(dest, "w").write(out)
+    out += "".join(f"  | {k} => some {lean}\n" for k, _, lean in funs.values()) + "  | _ => none\n\n"
+    open(dest, "w").write(out + mains + "end ZkEvm\n")
 
 
 if __name__ == "__main__":

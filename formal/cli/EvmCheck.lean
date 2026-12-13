@@ -1,9 +1,6 @@
 module
 
-public import ZkEvm.Verifier.Code
-public import ZkEvm.Claims.Code
-public import ZkEvm.Constraints.Code
-public import ZkEvm.Rounds.Code
+public import ZkEvm.Code
 
 @[expose] public section
 
@@ -13,7 +10,7 @@ public import ZkEvm.Rounds.Code
   lake exe evm-check CALLDATA
 
 The model of Yul (`ZkLeanVM/Evm/Yul.lean`) runs the four contracts as the Solidity compiler
-wrote them (`ZkEvm/*/Code.lean`) on a call of `verify` (`verifier/testdata/lean_node/calldata.bin`,
+wrote them (`ZkEvm/Code.lean`) on a call of `verify` (`verifier/testdata/lean_node/calldata.bin`,
 which `./check-all.sh vectors` writes and the contracts accept under forge): it returns a word,
 and reverts with a bit of the call changed, at each of twelve places.
 -/

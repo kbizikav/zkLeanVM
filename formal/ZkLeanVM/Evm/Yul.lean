@@ -49,8 +49,8 @@ inductive Stmt where
   /-- A declaration or an assignment: of as many variables as the expression gives values. -/
   | set (xs : List Nat) (e : Expr)
   | expr (e : Expr)
-  | cond (c : Expr) (body : List Stmt)
-  | switch (c : Expr) (cases : List (Nat × List Stmt)) (dflt : List Stmt)
+  /-- `if`, with what is done otherwise: a `switch` is a chain of these on a variable. -/
+  | ite (c : Expr) (yes no : List Stmt)
   /-- A loop, its initialization before it. -/
   | loop (c : Expr) (post body : List Stmt)
   | brk | cont | leave
@@ -175,6 +175,11 @@ def memOp (env : Env) (m : Machine) : Op → List Word → Option (Except Halt (
     else .error (.reverted (readBytes m.memory p.toNat n.toNat).toArray)
   | _, _ => none
 
+/-- The machine after a call of another contract: what it returned, and as much of it as was
+asked for in the memory. -/
+def called (m : Machine) (outAt outSize : Word) (out : Array UInt8) : Machine :=
+  { memory := writeBytes m.memory outAt.toNat (out.toList.take outSize.toNat), returndata := out }
+
 def setVars (vars : Array Word) : List Nat → List Word → Option (Array Word)
   | [], [] => some vars
   | x :: xs, v :: vs => setVars (vars.setIfInBounds x v) xs vs
@@ -200,27 +205,28 @@ def eval : Nat → Env → Expr → Array Word → Machine → Except Halt (List
         match o, vs with
         | .staticcall, [_, address, inAt, inSize, outAt, outSize] =>
           if tooFar inAt inSize || tooFar outAt outSize then .error (.reverted #[]) else
-          let data := (readBytes m.memory inAt.toNat inSize.toNat).toArray
           -- (an address with no code: the call succeeds and returns nothing)
-          let (ok, out) ← match env.world address with
-            | none => pure (true, #[])
-            | some callee =>
-              match run fuel env.world callee data with
-              | .returned out => pure (true, out)
-              | .reverted out => pure (false, out)
-              | h => .error h
-          let memory := writeBytes m.memory outAt.toNat (out.toList.take outSize.toNat)
-          .ok ([bool ok], { memory := memory, returndata := out })
+          match env.world address with
+          | none => .ok ([1], called m outAt outSize #[])
+          | some callee =>
+            match run fuel env.world callee (readBytes m.memory inAt.toNat inSize.toNat).toArray with
+            | .returned out => .ok ([1], called m outAt outSize out)
+            | .reverted out => .ok ([0], called m outAt outSize out)
+            | h => .error h
         | _, _ => .error .bad
   | fuel + 1, env, .call f args, vars, m => do
     let (vs, m) ← evalArgs fuel env args vars m
     match env.self.funs f with
     | none => .error .bad
-    | some g =>
-      if vs.length ≠ g.params then .error .bad else
-      let locals := (vs ++ List.replicate (g.vars - g.params) 0).toArray
-      let (_, locals, m) ← execs fuel env g.body locals m
-      .ok (g.rets.map fun x => locals.getD x 0, m)
+    | some g => call fuel env g vs m
+
+/-- A function on its arguments: its values. -/
+def call : Nat → Env → Fun → List Word → Machine → Except Halt (List Word × Machine)
+  | 0, _, _, _, _ => .error .fuel
+  | fuel + 1, env, g, vs, m =>
+    if vs.length ≠ g.params then .error .bad else do
+    let (_, locals, m) ← execs fuel env g.body (vs ++ List.replicate (g.vars - g.params) 0).toArray m
+    .ok (g.rets.map fun x => locals.getD x 0, m)
 
 /-- Arguments, the last evaluated first; each gives one value. -/
 def evalArgs : Nat → Env → List Expr → Array Word → Machine → Except Halt (List Word × Machine)
@@ -242,16 +248,9 @@ def exec : Nat → Env → Stmt → Array Word → Machine → Except Halt (Flow
   | fuel + 1, env, .expr e, vars, m => do
     let (_, m) ← eval fuel env e vars m
     .ok (.next, vars, m)
-  | fuel + 1, env, .cond c body, vars, m => do
+  | fuel + 1, env, .ite c yes no, vars, m => do
     match ← eval fuel env c vars m with
-    | ([v], m) => if v = 0 then .ok (.next, vars, m) else execs fuel env body vars m
-    | _ => .error .bad
-  | fuel + 1, env, .switch c cases dflt, vars, m => do
-    match ← eval fuel env c vars m with
-    | ([v], m) =>
-      match cases.find? (fun k => BitVec.ofNat 256 k.1 = v) with
-      | some k => execs fuel env k.2 vars m
-      | none => execs fuel env dflt vars m
+    | ([v], m) => if v = 0 then execs fuel env no vars m else execs fuel env yes vars m
     | _ => .error .bad
   | fuel + 1, env, .loop c post body, vars, m => turns fuel env c post body vars m
   | _ + 1, _, .brk, vars, m => .ok (.brk, vars, m)

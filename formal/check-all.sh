@@ -14,7 +14,7 @@
 #          repository), with the proofs of their families of functions (ZkGuest/*/Gen*.lean,
 #          tools/gen_guest.py), and what is proved of their executions builds (ZkGuest/).
 # evm:     the terminal verifier's four contracts as the Solidity compiler wrote them (needs
-#          forge: the optimized Yul of the deployable build) become Lean code (ZkEvm/*/Code.lean,
+#          forge: the optimized Yul of the deployable build) become Lean code (ZkEvm/Code.lean,
 #          not in the repository, tools/gen_yul.py), and the model of Yul runs them on the
 #          node's proof (`vectors` writes the call): it accepts it, and not with a bit changed.
 set -euo pipefail
@@ -83,14 +83,15 @@ for target in "$@"; do
   evm)
     step "the terminal verifier's contracts, as the Solidity compiler wrote them"
     mkdir -p "$target_dir"/lean_evm
+    yul=()
     for pair in Verifier:src/leanvm/LeanVmGroupedTerminalVerifier.sol:LeanVmGroupedTerminalVerifier \
         Claims:LeanVmExecutionClaims Constraints:LeanVmConstraints Rounds:LeanVmWhirRounds; do
       name=${pair%%:*}
       (cd ../verifier && FOUNDRY_PROFILE=deploy forge inspect "${pair#*:}" irOptimized) \
         > "$target_dir"/lean_evm/$name.yul
-      mkdir -p ZkEvm/$name
-      python3 -I tools/gen_yul.py "$target_dir"/lean_evm/$name.yul ZkEvm.$name ZkEvm/$name/Code.lean
+      yul+=("$name=$target_dir/lean_evm/$name.yul")
     done
+    python3 -I tools/gen_yul.py ZkEvm/Code.lean "${yul[@]}"
     step "no proof escape"
     python3 -I tools/escape-scan.py ZkEvm
     step "what is proved of the contracts"
