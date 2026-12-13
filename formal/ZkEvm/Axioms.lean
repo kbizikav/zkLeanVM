@@ -9,6 +9,7 @@ import ZkEvm.Reader
 import ZkEvm.Observe
 import ZkEvm.Extension
 import ZkEvm.Eq
+import ZkEvm.Merkle
 
 /-!
 # The axioms the theorems of the contracts depend on
@@ -231,3 +232,23 @@ info: 'ZkEvm.fun_eq_spec' depends on axioms: [propext, Quot.sound]
 info: 'ZkEvm.eqW_packed' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs in #print axioms ZkEvm.eqW_packed
+
+/--
+info: 'ZkEvm.levels_opens' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkEvm.levels_opens
+
+/--
+info: 'ZkEvm.usr_walk_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkEvm.usr_walk_spec
+
+/--
+info: 'ZkEvm.usr_hashRows_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkEvm.usr_hashRows_spec
+
+/--
+info: 'ZkEvm.usr_hashRows_41053_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkEvm.usr_hashRows_41053_spec
