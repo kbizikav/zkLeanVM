@@ -132,6 +132,113 @@ theorem fun_hornerFrom_b_spec (henv : env.self.funs = funs) {p x : Word} {cs : L
       refine fun _ => ⟨k, m1.load (p + BitVec.ofNat 256 (32 * k + 32)), trivial, by omega, ?_⟩
       rw [hld k (by omega), addW_packed, hdrop k (by omega), add_comm]
 
+/-- `hornerFrom`: the array's coefficients folded from the last to the first, from a given value. -/
+theorem fun_hornerFrom_spec (henv : env.self.funs = funs) {p x a : Word} {cs : List EF}
+    {y acc : EF} {Q : List Word → Machine → Prop} (hA : Arr m p (cs.map packed))
+    (hx : x = packed y) (ha : a = packed acc)
+    (h : Q [packed (cs.foldr (fun c r => r * y + c) acc)] m) :
+    SCall R env fun_hornerFrom [p, x, a] m Q := by
+  subst hx ha
+  obtain ⟨hlen, hfit, hel⟩ := hA
+  rw [List.length_map] at hlen hfit
+  have hld : ∀ j, j < cs.length →
+      m.load (p + BitVec.ofNat 256 (32 * j + 32)) = packed (cs.getD j 0) := fun j hj => by
+    rw [← elemAddr, hel j (by rw [List.length_map]; exact hj),
+      List.getD_eq_getElem _ _ (by rw [List.length_map]; exact hj), List.getElem_map,
+      List.getD_eq_getElem _ _ hj]
+  have hdrop : ∀ j, j < cs.length → (cs.drop j).foldr (fun c r => r * y + c) acc =
+      (cs.drop (j + 1)).foldr (fun c r => r * y + c) acc * y + cs.getD j 0 := fun j hj => by
+    rw [List.drop_eq_getElem_cons hj, List.getD_eq_getElem _ _ hj]
+    rfl
+  have eb : ∀ k, p + BitVec.ofNat 256 (32 * (k + 1) + 32) +
+      115792089237316195423570985008687907853269984665640564039457584007913129639904#256 =
+      p + BitVec.ofNat 256 (32 * k + 32) := fun k => by
+    rw [show 32 * (k + 1) + 32 = (32 * k + 32) + 32 from by ring, BitVec.ofNat_add,
+      ← BitVec.add_assoc, back32]
+  have e7 : p + m.load p <<< 5 + 32#256 = p + BitVec.ofNat 256 (32 * cs.length + 32) := by
+    rw [← hlen, BitVec.ofNat_add, ← BitVec.add_assoc]
+    congr 2
+    apply BitVec.eq_of_toNat_eq
+    rw [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, BitVec.toNat_ofNat]
+    omega
+  have loop : ∀ (j : ℕ) (w7 w8 : Word), j ≤ cs.length →
+      SExecs R env (fun_hornerFrom.body.drop 8)
+        [p, packed y, packed ((cs.drop j).foldr (fun c r => r * y + c) acc), 0#256, m.load p,
+          p + BitVec.ofNat 256 (32 * j + 32), p + 32#256, w7, w8] m
+        (fun _ l' m' => Q [l'.getD 3 0] m') := by
+    intro j w7 w8 hj
+    simp only [fun_hornerFrom, List.drop_succ_cons, List.drop_zero]
+    refine SExecs.loop ?_
+    refine STurns.inv (fun l m1 => ∃ (j : ℕ) (w8 : Word), m1 = m ∧ j ≤ cs.length ∧
+      l = [p, packed y, packed ((cs.drop j).foldr (fun c r => r * y + c) acc), 0#256, m.load p,
+        p + BitVec.ofNat 256 (32 * j + 32), p + 32#256, w7, w8]) ?_ ?_
+    · exact ⟨j, w8, rfl, hj, rfl⟩
+    rintro l m1 ⟨j, w8, rfl, hj, rfl⟩
+    yul_run using henv
+    all_goals yul_vars
+    · rename_i w hc hw
+      subst hw
+      rw [bool_eq_zero, decide_eq_false_iff_not, bool_eq_zero, decide_eq_false_iff_not,
+        not_not] at hc
+      have hj0 : j = 0 := by
+        have e := congrArg BitVec.toNat hc
+        rw [BitVec.toNat_add, BitVec.toNat_add, BitVec.toNat_ofNat,
+          show (32#256 : Word).toNat = 32 from rfl] at e
+        omega
+      subst hj0
+      exact h
+    · rename_i w5 w8' hc h5 _ h8
+      subst h5 h8
+      rw [bool_ne_zero, decide_eq_true_iff, bool_eq_zero, decide_eq_false_iff_not] at hc
+      obtain ⟨k, rfl⟩ : ∃ k, j = k + 1 := Nat.exists_eq_succ_of_ne_zero (fun h0 => hc (by rw [h0]))
+      rw [eb]
+      refine fun_mulPacked_spec ?_
+      rw [one_one, mulW_packed]
+      yul_run using henv
+      yul_vars
+      refine usr_addLanes_spec ?_
+      rw [one_one]
+      intro w hw
+      subst hw
+      yul_run using henv
+      refine fun _ => ⟨k, m1.load (p + BitVec.ofNat 256 (32 * k + 32)), trivial, by omega, ?_⟩
+      rw [hld k (by omega), addW_packed, hdrop k (by omega), add_comm]
+  refine SCall.intro ?_
+  simp only [fun_hornerFrom, Nat.reduceSub, List.reduceReplicate, List.cons_append,
+    List.nil_append]
+  have loop' : ∀ (j : ℕ) (w7 w8 : Word), j ≤ cs.length → _ := fun j w7 w8 hj => by
+    have := loop j w7 w8 hj
+    simp only [fun_hornerFrom, List.drop_succ_cons, List.drop_zero] at this
+    exact this
+  yul_run using henv
+  all_goals yul_vars
+  · rename_i w3 h3 wl w _ hl hz hw
+    subst hw hl
+    rw [bool_ne_zero, decide_eq_true_iff] at hz
+    have hn : cs = [] := List.eq_nil_of_length_eq_zero (by rw [← hlen, hz]; rfl)
+    rw [hn] at h
+    exact h
+  · rename_i w3 h3 wl w5a h5a w6 w7 w5b w5 w2 _ hl hz h6 h7 h5b hc h5 _ h2
+    subst h3 h5a h2 h5 h5b h7 h6 hl
+    rw [bool_eq_zero, decide_eq_false_iff_not] at hz
+    rw [bool_ne_zero, decide_eq_true_iff] at hc
+    have ha0 : acc = 0 := packed_inj (hc.trans packed_zero.symm)
+    have hn0 : cs.length ≠ 0 := fun hc => hz (BitVec.eq_of_toNat_eq (by rw [hlen, hc]; rfl))
+    have e7b : p + m.load p <<< 5 = p + BitVec.ofNat 256 (32 * (cs.length - 1) + 32) := by
+      apply BitVec.eq_of_toNat_eq
+      rw [BitVec.toNat_add, BitVec.toNat_add, BitVec.toNat_shiftLeft, Nat.shiftLeft_eq,
+        BitVec.toNat_ofNat, hlen]
+      omega
+    have := loop' (cs.length - 1) (p + m.load p <<< 5) 0 (by omega)
+    rw [hdrop _ (by omega), show cs.length - 1 + 1 = cs.length from by omega, List.drop_length,
+      List.foldr_nil, ha0, zero_mul, zero_add, ← hld _ (by omega), ← e7b] at this
+    exact this
+  · rename_i w3 h3 wl w5a h5a w6 w7 w5 _ hl hz h6 h7 h5 hc
+    subst h3 h5a h5 h7 h6 hl
+    have := loop' cs.length (p + m.load p <<< 5) 0 (Nat.le_refl _)
+    rw [List.drop_length, List.foldr_nil, ← e7] at this
+    exact this
+
 /-- The sum with one more element. -/
 theorem sum_snoc (l : List EF) (x : EF) : sum (l ++ [x]) = sum l + x := by
   rw [sum, List.foldl_append]
