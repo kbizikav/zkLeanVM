@@ -16,6 +16,7 @@ import ZkEvm.Walk3
 import ZkEvm.Util
 import ZkEvm.Pow
 import ZkEvm.Fold
+import ZkEvm.Dot
 
 /-!
 # The axioms the theorems of the contracts depend on
@@ -328,3 +329,18 @@ info: 'ZkEvm.fun_prepareRowWeights_spec' depends on axioms: [propext, Classical.
 info: 'ZkEvm.fun_prepareBaseRadix80_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs in #print axioms ZkEvm.fun_prepareBaseRadix80_spec
+
+/--
+info: 'ZkEvm.fun_fold16_base_spec' depends on axioms: [propext, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkEvm.fun_fold16_base_spec
+
+/--
+info: 'ZkEvm.baseOut_packed' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkEvm.baseOut_packed
+
+/--
+info: 'ZkEvm.fun_fold16_ext_spec' depends on axioms: [propext, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkEvm.fun_fold16_ext_spec
