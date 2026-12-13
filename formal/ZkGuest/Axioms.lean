@@ -137,6 +137,36 @@ info: 'ZkGuest.Node.Reduce.reduce_original_bytecode_claims' depends on axioms: [
 #guard_msgs in #print axioms ZkGuest.Node.Reduce.reduce_original_bytecode_claims
 
 /--
+info: 'ZkGuest.lift_reduction_returns' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.lift_reduction_returns
+
+/--
+info: 'ZkGuest.step0_reduction_returns' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.step0_reduction_returns
+
+/--
+info: 'ZkGuest.step1_reduction_returns' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.step1_reduction_returns
+
+/--
+info: 'ZkGuest.Lift.Reduce.reduce_bytecode_claims' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Lift.Reduce.reduce_bytecode_claims
+
+/--
+info: 'ZkGuest.Step0.Reduce.reduce_bytecode_claims' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Step0.Reduce.reduce_bytecode_claims
+
+/--
+info: 'ZkGuest.Step1.Reduce.reduce_bytecode_claims' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Step1.Reduce.reduce_bytecode_claims
+
+/--
 info: 'ZkGuest.Node.Sample.sample' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs in #print axioms ZkGuest.Node.Sample.sample

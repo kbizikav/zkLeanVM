@@ -46,21 +46,25 @@ def Reduced (e : Execution) (cs : List BClaim) (out : BClaim) : Prop :=
   ReducedAt permute program 40819 21 e cs out
 
 /-- **`main`'s first frame**: the constants, of which zero and one as extension elements at `8`
-and `32`. -/
+and `32`, and thirty-two ones from `37`. -/
 theorem start {publicInput : List F} {e : Execution} (h : e.Valid permute program publicInput) :
     After permute program e.memory e.steps 66 ⟨66, e.fp⟩ ∧ ef e.memory 8 = 0
-      ∧ ef e.memory 32 = 1 := by
+      ∧ ef e.memory 32 = 1 ∧ ∀ i < 32, cell e.memory (37 + natToF i) = 1 := by
   have s := sem_of_after permute program e.memory size_le _ 66 _ _ _
     (after_of_valid permute program h)
   sem_simp at s
   sem_split s
   rw [← e1] at e2 e3 e4 e5 e6
   rw [← e27] at e28 e29 e30 e31 e32
-  refine ⟨s, ?_, ?_⟩
+  rw [← e33] at e34 e35 e36 e37 e38 e39 e40 e41 e42 e43 e44 e45 e46 e47 e48 e49 e50 e51 e52 e53 e54 e55 e56 e57 e58 e59 e60 e61 e62 e63 e64 e65
+  refine ⟨s, ?_, ?_, ?_⟩
   · simp only [ef, e2, e3, e4, e5, e6]
     rfl
   · simp only [ef, e28, e29, e30, e31, e32]
     rfl
+  · intro i hi
+    interval_cases i
+    exacts [e34, e35, e36, e37, e38, e39, e40, e41, e42, e43, e44, e45, e46, e47, e48, e49, e50, e51, e52, e53, e54, e55, e56, e57, e58, e59, e60, e61, e62, e63, e64, e65]
 
 /-- The padding, and the code that never runs: `runtime_zero` returns zero. -/
 theorem head {n d : ℕ} {fp : F} (h : After permute program m n d ⟨66, fp⟩) :
@@ -371,7 +375,11 @@ theorem stated (h8 : ef m 8 = 0) (h32 : ef m 32 = 1) {n d : ℕ} {fp : F}
   exact ⟨_, _, _, s3, s2, e3, e4, g4, hz⟩
 
 /-- With a child, the claims are reduced into the step's info. -/
-theorem reduce {n : ℕ} (hred : Returns permute program m n 40819) {d : ℕ} {fp : F}
+theorem reduce {n : ℕ}
+    (hred : ∀ d fp, After permute program m n d ⟨40819, fp⟩ →
+      (∃ K, 2 ≤ K ∧ K ≤ 4 ∧ cell m (fp + 3) = natToF K) →
+      ∃ d', After permute program m n d' ⟨cell m fp, cell m (fp + 1)⟩)
+    {d : ℕ} {fp : F} (hk : (cell m (fp + 155)).val ≤ 2)
     (h : After permute program m n d ⟨49024, fp⟩) :
     ∃ d', After permute program m n d' ⟨45844, fp⟩ ∧ (cell m (fp + 155) ≠ 0 →
       ∃ d'' R, After permute program m n d'' ⟨40819, R⟩
@@ -381,16 +389,22 @@ theorem reduce {n : ℕ} (hred : Returns permute program m n 40819) {d : ℕ} {f
   sem_simp at s
   sem_split s
   obtain ⟨-, hnz⟩ := nonzero_test e1 e2 e3
-  rcases s with ⟨h0, s⟩ | ⟨-, s⟩
+  rcases s with ⟨h0, s⟩ | ⟨h1, s⟩
   · have s2 := sem_of_after' permute program m size_le s 2
     sem_simp at s2
     refine ⟨_, s2, fun hne => ?_⟩
     rw [hnz (by rwa [← e0])] at h0
     exact absurd h0 one_ne_zero
-  · have s2 := sem_of_after' permute program m size_le s 9
+  · have hne : (cell m (fp + 155)).val ≠ 0 := fun hv =>
+      zero_ne_one (α := F) (((nonzero_test e1 e2 e3).1 (by
+        rw [← e0, ← natToF_val_self (cell m (fp + 155)), hv]
+        rfl)).symm.trans h1)
+    have s2 := sem_of_after' permute program m size_le s 9
     sem_simp at s2
     sem_split s2
-    obtain ⟨d1, s3⟩ := hred _ _ s2
+    obtain ⟨d1, s3⟩ := hred _ _ s2 ⟨2 * (cell m (fp + 155)).val, by omega, by omega, by
+      rw [natToF_two_mul, natToF_val_self]
+      exact e5.trans e0⟩
     rw [e2, e3] at s3
     have s4 := sem_of_after' permute program m size_le s3 1
     sem_simp at s4
@@ -429,10 +443,12 @@ public input is the hash of its info; it reads at most two proofs under its info
 the hashes of infos with that capacity; it asks its rule what it states, of what the children
 state; and with a child, it reduces the claims the children pass on and the ones their proofs
 leave to the one its info has. The two functions that are not read here return to their
-caller in the run (`hrec`, `hred`). -/
+caller in the run (`hrec`; `hred`: the reduction, on the two or four claims it is given). -/
 theorem step_spec {x : List F} {e : Execution}
     (hrec : Returns permute program e.memory e.steps 41382)
-    (hred : Returns permute program e.memory e.steps 40819)
+    (hred : ∀ d fp, After permute program e.memory e.steps d ⟨40819, fp⟩ →
+      (∃ K, 2 ≤ K ∧ K ≤ 4 ∧ cell e.memory (fp + 3) = natToF K) →
+      ∃ d', After permute program e.memory e.steps d' ⟨cell e.memory fp, cell e.memory (fp + 1)⟩)
     (h : e.Valid permute program x) :
     ∃ (info : StepInfo BClaim) (children : List (StepInfo BClaim × BClaim)),
       hashStep permute info = x ∧ ReadsInfo e info ∧ children.length ≤ 2
@@ -441,7 +457,7 @@ theorem step_spec {x : List F} {e : Execution}
       ∧ StatedAt permute program 40902 2 e (children.map (·.1.statement)) info.statement
       ∧ (children ≠ [] →
         Reduced permute e (children.flatMap fun c => [c.1.claim, c.2]) info.claim) := by
-  obtain ⟨s, h8, h32⟩ := start permute h
+  obtain ⟨s, h8, h32, -⟩ := start permute h
   have hm : e.memory.size ≤ 2 ^ 26 := by
     obtain ⟨⟨κ, hκ, -, h26⟩, -⟩ := h
     rw [hκ]
@@ -456,7 +472,7 @@ theorem step_spec {x : List F} {e : Execution}
   rw [a4] at hch
   rw [a3, a5] at hcl
   obtain ⟨d3, dG, G, s3, sG, g2, g3, g4, hz⟩ := stated permute e.memory h8 h32 hk s2
-  obtain ⟨d4, s4, hr⟩ := reduce permute e.memory hred s3
+  obtain ⟨d4, s4, hr⟩ := reduce permute e.memory hred hk s3
   have hpub := publish permute e.memory h32 hhead z136 z137 s4
   have hcapeq : (infoAt e.memory (e.fp + 18)).cap = cells e.memory (e.fp + 138) 8 := by
     simp only [infoAt, guest_code]

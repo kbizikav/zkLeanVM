@@ -3055,28 +3055,32 @@ def air(code, labels, namespace):
 
 
 def reduce(code, labels, namespace):
-    """The node's reductions of bytecode claims (binary_node.py), on two claims: that they
-    return to their caller."""
-    out = header(namespace, "Reduce", "the node's reductions, on two claims: they return",
+    """The reductions of bytecode claims (binary_node.py, pcd_info.py), on two to four claims:
+    that they return to their caller."""
+    out = header(namespace, "Reduce", "the reductions, on two to four claims: they return",
                  ["Powers", "Dot", "Sumloop"])
     at, names = dict(map(tuple, labels)), {pc: n for n, pc in labels}
-    if "@function_reduce_original_bytecode_claims" not in at:  # (the node's only)
-        return out + f"end {namespace}.Reduce\n"
     h32 = ("h32", "ef m 32 = 1")
-    hyps = [("hones", "Ones m"), h32, ("harg", "cell m (fp + 3) = natToF 2")]
+    hyps = [("hones", "Ones m"), h32, ("K", "ℕ"), ("hlo", "2 ≤ K"), ("hhi", "K ≤ 4"),
+            ("harg", "cell m (fp + 3) = natToF K")]
+    sizes = sorted(n for n, _ in members(labels, "@function_powers_const_n=") if n & (n - 1) == 0)
+    size = lambda k: next(n for n in sizes if n >= k)
     done = set()
     for name in ["reduce_bytecode_claims", "reduce_original_bytecode_claims"]:
-        pc = at["@function_" + name]
-        # the powers of the claims' combination, by their count: the two here
+        pc = at.get("@function_" + name)
+        if pc is None:  # (the second is the node's only)
+            continue
+        # the powers of the claims' combination, by their count
         powers = lambda *a, name=name: dict(
             name=f"{name}_powers", spec=lambda k, c: "True", hyps=lambda k: [h32],
-            index=lambda t, items: ("(⟨2, le_rfl, by decide, harg⟩ :\n      ∃ k, 2 ≤ k ∧ k < 3 ∧ "
+            index=lambda t, items: ("(⟨K, hlo, by omega, harg⟩ :\n      ∃ k, 2 ≤ k ∧ k < 5 ∧ "
                                     "cell m (fp + 3) = natToF k)"),
-            callees={2: ("(fun s => (Powers.powers_2 permute m h32 s).imp fun _ => "
-                         "And.imp_right (And.imp_right fun _ => trivial))", True)})
+            callees={k: (f"(fun s => (Powers.powers_{size(k)} permute m h32 s).imp fun _ => "
+                         "And.imp_right (And.imp_right fun _ => trivial))", True)
+                     for k in (2, 3, 4)})
         callees = {
             at["@function_dot_product_ee_dynamic"]: (
-                "Dot.dot_ee permute m (Or.inr ⟨2, by decide, by decide, by rw [⟪5⟫]; exact harg⟩)",
+                "Dot.dot_ee permute m (Or.inr ⟨K, by omega, by omega, by rw [⟪5⟫]; exact harg⟩)",
                 True),
             at["@function_sumcheck_verify_degree=2"]: ("Sumloop.sumcheck permute m hones h32", True)}
         for kind, c in run(code, pc, tables=[powers]):

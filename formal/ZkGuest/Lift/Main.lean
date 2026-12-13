@@ -38,21 +38,25 @@ def Reduced (e : Execution) (cs : List BClaim) (out : BClaim) : Prop :=
   ReducedAt permute program 40862 21 e cs out
 
 /-- **`main`'s first frame**: the constants, of which zero and one as extension elements at `8`
-and `32`. -/
+and `32`, and thirty-two ones from `37`. -/
 theorem start {publicInput : List F} {e : Execution} (h : e.Valid permute program publicInput) :
     After permute program e.memory e.steps 66 ⟨66, e.fp⟩ ∧ ef e.memory 8 = 0
-      ∧ ef e.memory 32 = 1 := by
+      ∧ ef e.memory 32 = 1 ∧ ∀ i < 32, cell e.memory (37 + natToF i) = 1 := by
   have s := sem_of_after permute program e.memory size_le _ 66 _ _ _
     (after_of_valid permute program h)
   sem_simp at s
   sem_split s
   rw [← e1] at e2 e3 e4 e5 e6
   rw [← e27] at e28 e29 e30 e31 e32
-  refine ⟨s, ?_, ?_⟩
+  rw [← e33] at e34 e35 e36 e37 e38 e39 e40 e41 e42 e43 e44 e45 e46 e47 e48 e49 e50 e51 e52 e53 e54 e55 e56 e57 e58 e59 e60 e61 e62 e63 e64 e65
+  refine ⟨s, ?_, ?_, ?_⟩
   · simp only [ef, e2, e3, e4, e5, e6]
     rfl
   · simp only [ef, e28, e29, e30, e31, e32]
     rfl
+  · intro i hi
+    interval_cases i
+    exacts [e34, e35, e36, e37, e38, e39, e40, e41, e42, e43, e44, e45, e46, e47, e48, e49, e50, e51, e52, e53, e54, e55, e56, e57, e58, e59, e60, e61, e62, e63, e64, e65]
 
 set_option maxRecDepth 8192 in
 /-- The two infos, the step's hash, and the call that reads the step's proof. -/
@@ -149,22 +153,25 @@ theorem seg3 (h32 : ef m 32 = 1) {n d : ℕ} {fp : F} (hhead : cells m (fp + 7) 
 its public input is the hash of its info; it reads a proof of a step under its info's capacity,
 the step's info having that capacity and stating what the lift's states; and it reduces the
 claim the step passes on and the one the proof leaves to the one its info has. The two
-functions that are not read here return to their caller in the run (`hrec`, `hred`). -/
+functions that are not read here return to their caller in the run (`hrec`; `hred`: the
+reduction, on the two claims it is given here). -/
 theorem lift_spec {x : List F} {e : Execution}
     (hrec : Returns permute program e.memory e.steps 41421)
-    (hred : Returns permute program e.memory e.steps 40862)
+    (hred : ∀ d fp, After permute program e.memory e.steps d ⟨40862, fp⟩ →
+      (∃ K, 2 ≤ K ∧ K ≤ 4 ∧ cell e.memory (fp + 3) = natToF K) →
+      ∃ d', After permute program e.memory e.steps d' ⟨cell e.memory fp, cell e.memory (fp + 1)⟩)
     (h : e.Valid permute program x) :
     ∃ (leaf step : StepInfo BClaim) (c : BClaim), hashLeaf permute leaf = x
       ∧ ReadsInfo e leaf ∧ ReadsInfo e step ∧ step.cap = leaf.cap ∧ step.statement = leaf.statement
       ∧ Verified permute e leaf.cap (hashStep permute step) c
       ∧ Reduced permute e [step.claim, c] leaf.claim := by
-  obtain ⟨s, h8, h32⟩ := start permute h
+  obtain ⟨s, h8, h32, -⟩ := start permute h
   obtain ⟨s1, hhead, z125, z126, hcap, hhash, h6, h145, h429, h449, h450, a0, a1, a2, a3⟩ :=
     seg1 permute e.memory h8 h32 s
   obtain ⟨d1, s⟩ := hrec _ _ s1
   rw [a0, a1] at s
   obtain ⟨s2, h451, b0, b1, b2, b3, b4⟩ := seg2 permute e.memory s
-  obtain ⟨d2, s⟩ := hred _ _ s2
+  obtain ⟨d2, s⟩ := hred _ _ s2 ⟨2, le_rfl, by decide, b3⟩
   rw [b0, b1] at s
   obtain ⟨hst, hpub⟩ := seg3 permute e.memory h32 hhead z125 z126 h429 s
   refine ⟨infoAt e.memory (e.fp + 7), infoAt e.memory (e.fp + 147),
