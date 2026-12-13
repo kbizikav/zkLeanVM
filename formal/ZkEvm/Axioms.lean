@@ -26,6 +26,7 @@ import ZkEvm.Quintic
 import ZkEvm.Statement
 import ZkEvm.Selector
 import ZkEvm.Shared
+import ZkEvm.Alloc
 
 /-!
 # The axioms the theorems of the contracts depend on
@@ -673,3 +674,33 @@ info: 'ZkEvm.Shared.upd' depends on axioms: [propext, Quot.sound]
 info: 'ZkEvm.fun_sharedCommon_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs in #print axioms ZkEvm.fun_sharedCommon_spec
+
+/--
+info: 'ZkEvm.allocate_Cache_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkEvm.allocate_Cache_spec
+
+/--
+info: 'ZkEvm.allocate_Constraints_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkEvm.allocate_Constraints_spec
+
+/--
+info: 'ZkEvm.allocate_Commitment_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkEvm.allocate_Commitment_spec
+
+/--
+info: 'ZkEvm.allocate_Reduced_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkEvm.allocate_Reduced_spec
+
+/--
+info: 'ZkEvm.allocate_TwoCommitmentInitial_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkEvm.allocate_TwoCommitmentInitial_spec
+
+/--
+info: 'ZkEvm.allocate_Statement_b_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkEvm.allocate_Statement_b_spec
