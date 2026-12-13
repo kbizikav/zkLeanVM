@@ -207,11 +207,12 @@ theorem KRel.above {m' : Machine} {ch : Word} {s : KState} (hr : KRel m ch s)
   exact ⟨hK, ⟨hf, fun i hi _ hp _ => hk i hi hp, fun i hi => Or.inl ((hI i).mp hi)⟩,
     fun i hi => hc.inBuf_lt ((hI i).mp hi)⟩
 
-/-- A word held is written: the state is as it was, and so is what is held. -/
-theorem Held.store {m0 : Machine} {ch q v : Word} {s : KState} {lo hi : Nat} (hr : KRel m ch s)
-    (hh : Held m ch lo hi) (hq : lo ≤ q.toNat) (hq' : q.toNat + 32 ≤ hi) (hs : Step m0 m ch)
-    (h0 : free m0 ≤ lo) :
-    KRel (m.store q v) ch s ∧ Held (m.store q v) ch lo hi ∧ Step m0 (m.store q v) ch := by
+/-- A word held is written: the state is as it was, and so are the free memory pointer and the
+buffer's place. -/
+theorem KRel.store_held {ch q : Word} (v : Word) {s : KState} {lo hi : Nat} (hr : KRel m ch s)
+    (hh : Held m ch lo hi) (hq : lo ≤ q.toNat) (hq' : q.toNat + 32 ≤ hi) :
+    KRel (m.store q v) ch s ∧ free (m.store q v) = free m ∧
+      ∀ i, inBuf (m.store q v) ch i ↔ inBuf m ch i := by
   have hne : ∀ i, (ch.toNat ≤ i ∧ i < ch.toNat + 128) ∨ (64 ≤ i ∧ i < 96) ∨ inBuf m ch i →
       (m.store q v).byte i = m.byte i := fun i hi => by
     refine Machine.byte_store_ne _ _ ?_
@@ -224,12 +225,25 @@ theorem Held.store {m0 : Machine} {ch q v : Word} {s : KState} {lo hi : Nat} (hr
       hne i (Or.inr (Or.inl ⟨by omega, by omega⟩)))
   obtain ⟨hK, hI⟩ := hr.frame (m' := m.store q v)
     (fun i hi => hne i (hi.elim Or.inl fun a => Or.inr (Or.inr a))) (le_of_eq hfree.symm)
-  refine ⟨hK, ⟨hh.1.trans (le_of_eq hfree.symm), fun i h1 h2 => ?_⟩,
-    hs.free.trans (le_of_eq hfree.symm), fun i hi a b c => ?_, fun i hi => hs.moved i ((hI i).mp hi)⟩
-  · obtain ⟨a, b, c⟩ := hh.2 i h1 h2
-    exact ⟨a, b, fun hb => c ((hI i).mp hb)⟩
-  · rw [Machine.byte_store_ne _ _ (Or.inl (by omega))]
-    exact hs.kept i hi a b c
+  exact ⟨hK, hfree, hI⟩
+
+/-- What is held is held in a memory with the same free memory pointer and buffer. -/
+theorem Held.same {m' : Machine} {ch : Word} {lo hi : Nat} (hh : Held m ch lo hi)
+    (hf : free m' = free m) (hI : ∀ i, inBuf m' ch i ↔ inBuf m ch i) : Held m' ch lo hi :=
+  ⟨hh.1.trans (le_of_eq hf.symm), fun i h1 h2 =>
+    ⟨(hh.2 i h1 h2).1, (hh.2 i h1 h2).2.1, fun hb => (hh.2 i h1 h2).2.2 ((hI i).mp hb)⟩⟩
+
+/-- A word held above what a run of the transcript's functions started with is written: the
+state is as it was, and so is what is held. -/
+theorem Held.store {m0 : Machine} {ch q v : Word} {s : KState} {lo hi : Nat} (hr : KRel m ch s)
+    (hh : Held m ch lo hi) (hq : lo ≤ q.toNat) (hq' : q.toNat + 32 ≤ hi) (hs : Step m0 m ch)
+    (h0 : free m0 ≤ lo) :
+    KRel (m.store q v) ch s ∧ Held (m.store q v) ch lo hi ∧ Step m0 (m.store q v) ch := by
+  obtain ⟨hK, hfree, hI⟩ := hr.store_held v hh hq hq'
+  refine ⟨hK, hh.same hfree hI, hs.free.trans (le_of_eq hfree.symm), fun i hi a b c => ?_,
+    fun i hi => hs.moved i ((hI i).mp hi)⟩
+  rw [Machine.byte_store_ne _ _ (Or.inl (by omega))]
+  exact hs.kept i hi a b c
 
 /-- The new array is held, and the transcript's state is as it was. -/
 theorem Fresh.held {m' : Machine} {ch n : Word} {s : KState} (hr : KRel m ch s)

@@ -5,6 +5,7 @@ import ZkEvm.Challenger
 import ZkEvm.Transcript
 import ZkEvm.Stream
 import ZkEvm.Array
+import ZkEvm.Reader
 
 /-!
 # The axioms the theorems of the contracts depend on
@@ -167,3 +168,18 @@ info: 'ZkEvm.allocate_zero_spec' depends on axioms: [propext, Classical.choice, 
 info: 'ZkEvm.fun_sampleMany_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs in #print axioms ZkEvm.fun_sampleMany_spec
+
+/--
+info: 'ZkEvm.readBaseCode_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkEvm.readBaseCode_spec
+
+/--
+info: 'ZkEvm.fun_readBase_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkEvm.fun_readBase_spec
+
+/--
+info: 'ZkEvm.fun_readBase_b_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkEvm.fun_readBase_b_spec
