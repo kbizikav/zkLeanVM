@@ -2,6 +2,7 @@ module
 
 public import ZkGuest.Node.Main
 public import ZkGuest.Node.GenRecursion
+public import ZkGuest.Node.GenReduce
 public import ZkGuest.Lift.Main
 public import ZkGuest.Step0.Main
 public import ZkGuest.Step1.Main
@@ -16,8 +17,9 @@ public import ZkLeanVM.Sound
 The node, the lift and the two step programs of the vectors are a chain's programs
 (`programs`): a proof is read, claims are reduced and a rule is asked where a run of one of them
 calls the function that does it. What `Chain.Programs.Spec` asks of them is what their `main`s
-do (`spec`), in an execution where the functions the `main`s call return (`calls`: but the
-node's reader of a proof, `recursion`, which is read to its return, `node_recursion_returns`).
+do (`spec`), in an execution where the functions the `main`s call return (`calls`: the lift's
+and the steps'; the node's are read to their returns, `node_recursion_returns` and
+`node_reductions_return`).
 The node's two
 claims are the ones its region has (`Node.region`), its instructions are well formed
 (`node_wellFormed`), and the tables are of the sizes the fixed polynomial has.
@@ -48,14 +50,32 @@ theorem node_recursion_returns {x : List F} {e : Execution}
     (by rw [hκ]; exact Nat.pow_le_pow_right (by decide) hle) hones h32 h8 s
   exact ⟨d', s'⟩
 
+/-- **The node's reductions return to their caller on two claims**, in a valid execution:
+`reduce_bytecode_claims` and `reduce_original_bytecode_claims`, read to their returns (on
+another count they jump by it: it is two where the node's `main` calls them). -/
+theorem node_reductions_return {x : List F} {e : Execution}
+    (h : e.Valid Poseidon.permute Node.program x) :
+    ∀ pc, pc = 40216 ∨ pc = 40254 → ∀ d fp,
+      After Poseidon.permute Node.program e.memory e.steps d ⟨pc, fp⟩ →
+      cell e.memory (fp + 3) = 2 →
+      ∃ d', After Poseidon.permute Node.program e.memory e.steps d'
+        ⟨cell e.memory fp, cell e.memory (fp + 1)⟩ := by
+  obtain ⟨-, -, -, h32, hones⟩ := Node.start Poseidon.permute h
+  rintro pc (rfl | rfl) d fp s harg
+  · obtain ⟨d', -, s', -⟩ :=
+      Node.Reduce.reduce_bytecode_claims Poseidon.permute e.memory hones h32 harg s
+    exact ⟨d', s'⟩
+  · obtain ⟨d', -, s', -⟩ :=
+      Node.Reduce.reduce_original_bytecode_claims Poseidon.permute e.memory hones h32 harg s
+    exact ⟨d', s'⟩
+
 /-- **The functions a program's `main` calls return to it, in an execution**: the reader of a
-proof and the reductions. Of an execution: of all it could be false, a reduction jumping by
-the count of the claims it is given. Not proved of any but the node's reader
-(`node_recursion_returns`), which is not asked here. -/
+proof and the reductions, of the lift and of the step programs. Of an execution: of all it
+could be false, a reduction jumping by the count of the claims it is given. Not proved of
+these; the node's are (`node_recursion_returns`, `node_reductions_return`), and are not asked
+here. -/
 def calls (P : Program) (e : Execution) : Prop :=
-  (P = Node.program → Returns Poseidon.permute Node.program e.memory e.steps 40216
-    ∧ Returns Poseidon.permute Node.program e.memory e.steps 40254)
-  ∧ (P = Lift.program → Returns Poseidon.permute Lift.program e.memory e.steps 41421
+  (P = Lift.program → Returns Poseidon.permute Lift.program e.memory e.steps 41421
     ∧ Returns Poseidon.permute Lift.program e.memory e.steps 40862)
   ∧ (P = Step0.program → Returns Poseidon.permute Step0.program e.memory e.steps 41382
     ∧ Returns Poseidon.permute Step0.program e.memory e.steps 40819)
@@ -122,22 +142,23 @@ theorem spec : programs.Spec where
   step := fun i e x h hc => by
     fin_cases i
     · obtain ⟨info, ch, h1, hr, h2, h3, h4, h5⟩ :=
-        Step0.step_spec Poseidon.permute (hc.2.2.1 rfl).1 (hc.2.2.1 rfl).2 h
+        Step0.step_spec Poseidon.permute (hc.2.1 rfl).1 (hc.2.1 rfl).2 h
       exact ⟨info, ch, h1, hr, h2,
         fun c hc' => ⟨(h3 c hc').1, (h3 c hc').2.1, .inr (.inr (.inl (h3 c hc').2.2))⟩,
         ⟨e, h4⟩, fun hne => .inr (.inr (.inl (h5 hne)))⟩
     · obtain ⟨info, ch, h1, hr, h2, h3, h4, h5⟩ :=
-        Step1.step_spec Poseidon.permute (hc.2.2.2 rfl).1 (hc.2.2.2 rfl).2 h
+        Step1.step_spec Poseidon.permute (hc.2.2 rfl).1 (hc.2.2 rfl).2 h
       exact ⟨info, ch, h1, hr, h2,
         fun c hc' => ⟨(h3 c hc').1, (h3 c hc').2.1, .inr (.inr (.inr (h3 c hc').2.2))⟩,
         ⟨e, h4⟩, fun hne => .inr (.inr (.inr (h5 hne)))⟩
   lift := fun e x h hc => by
     obtain ⟨leaf, step, c, h1, hr, hr', h2, h3, h4, h5⟩ :=
-      Lift.lift_spec Poseidon.permute (hc.2.1 rfl).1 (hc.2.1 rfl).2 h
+      Lift.lift_spec Poseidon.permute (hc.1 rfl).1 (hc.1 rfl).2 h
     exact ⟨leaf, step, c, h1, hr, hr', h2, h3, .inr (.inl h4), .inr (.inl h5)⟩
   node := fun e st h hc => by
     obtain ⟨l, c, h1, h2, h3⟩ :=
-      Node.node_spec Poseidon.permute (node_recursion_returns h) (hc.1 rfl).1 (hc.1 rfl).2 h
+      Node.node_spec Poseidon.permute (node_recursion_returns h)
+        (node_reductions_return h _ (.inl rfl)) (node_reductions_return h _ (.inr rfl)) h
     refine ⟨l, c, fun i => ⟨(h1 i).1.trans (capOf_step i).symm, (h1 i).2.1, (h1 i).2.2.1, ?_⟩,
       .inl h2, .inl h3⟩
     rw [capOf_lift]

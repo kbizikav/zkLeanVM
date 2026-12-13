@@ -801,8 +801,7 @@ def entries(code, name, base, stride, callees, spec, hyps=lambda k: "", special=
     ∃ d', d ≤ d' ∧ After permute program m n d' ⟨{join}, fp⟩
       ∧ {statement} := by
   rw [show ({stride} * natToF {k} + {base} : F) = {e} from by decide] at h
-{script}  rw [{lines([wrote[i] for i in cells_.used], 4)}] at {hyp}
-  exact ⟨_, by omega, s, {hyp}⟩
+{script}{f"  rw [{lines([wrote[i] for i in cells_.used], 4)}] at {hyp}{chr(10)}" if cells_.used else ""}  exact ⟨_, by omega, s, {hyp}⟩
 
 """
     for k, close in sorted((special or {}).items()):
@@ -1701,13 +1700,14 @@ def two_exp(code, base, stride, arg, name="two_exp"):
 
 
 def fn(code, pc, name, lemma, callees, hyps=(), on=" m", tables=(), mem=False,
-       bundle=lambda kind, known, way: ("", known), joins=0, rec=False):
+       bundle=lambda kind, known, way: ("", known), joins=0, rec=False, plain=False):
     """A function read to its ends, each closed by a lemma that is written by hand:
     `{lemma}.of` (`_` and the way, if it branches) from the facts, to `{lemma}.Spec`. Both are
     `on` the memory, or the permutation and the memory. With `joins`, sides that meet are not
     gone through one by one (`by_hand`). With `rec`, the function calls itself, not to return
     where it would: it has `inv : {lemma}.Inv` of its frame, its lemmas are given that after
-    the hypotheses, and the call is read by `ih`, of a frame with `inv` later in the run."""
+    the hypotheses, and the call is read by `ih`, of a frame with `inv` later in the run.
+    `plain`: that it returns, and no more (no lemma)."""
     hyps = list(hyps)
     kept = [("inv", f"{lemma}.Inv{on} fp")] if rec else []
     start = (f"  refine rec_of permute m program ({lemma}.Inv{on}) ({lemma}.Spec{on})\n"
@@ -1715,6 +1715,8 @@ def fn(code, pc, name, lemma, callees, hyps=(), on=" m", tables=(), mem=False,
     def leaf(kind, last, known, way):
         assert kind == "ret", (name, kind)
         more, known = bundle(kind, known, way)
+        if plain:
+            return more + "  exact ⟨_, by omega, s, trivial⟩\n"
         args = lines([n for n, _ in hyps + kept] + [n for _, n in known], 4, sep="")
         return more + PROBE + f"  exact ⟨_, by omega, s, {lemma}.of{'_' + way if way else ''}{on}\n    {args}⟩\n"
     index, join = by_hand(lemma, on, hyps + kept, joins)
@@ -1723,7 +1725,7 @@ def fn(code, pc, name, lemma, callees, hyps=(), on=" m", tables=(), mem=False,
     return texts(path) + f"""theorem {name} {{n d : ℕ}} {{fp : F}} {binders}
     (h : After permute program m n d ⟨{pc}, fp⟩) :
     ∃ d', d ≤ d' ∧ After permute program m n d' ⟨cell m fp, cell m (fp + 1)⟩
-      ∧ {lemma}.Spec{on} fp := by
+      ∧ {"True" if plain else f"{lemma}.Spec{on} fp"} := by
 {start}{tree(path, callees, leaf, index, mem, join=join)}
 """
 
@@ -1756,7 +1758,8 @@ def seg(code, start, stop, name, lemma, callees, hyps=(), on=" permute m", table
 
 
 def loop(code, pc, name, lemma, callees, hyps=(), on=" m", mem=False,
-         bundle=lambda kind, known, way: ("", known), tables=(), joins=0, inv=False):
+         bundle=lambda kind, known, way: ("", known), tables=(), joins=0, inv=False,
+         plain=False):
     """A loop: a function that returns or calls itself to return where it would. Each end of a
     turn is closed by a lemma written by hand, `{lemma}.exit_..` or `{lemma}.body_..` by the
     way, to `{lemma}.Exit` and `{lemma}.Body`; and the turns together by `{lemma}.spec`, to
@@ -1765,7 +1768,8 @@ def loop(code, pc, name, lemma, callees, hyps=(), on=" m", mem=False,
     frame has the next turn's. With `joins`, sides that meet are not gone through one by one
     (`by_hand`). With `inv`, a turn has `inv : {lemma}.Inv` of its frame, which its lemmas are
     given after the hypotheses, and `body_..` shows of the next turn's too: `Body ∧ Inv`
-    (with `inv=2`, `spec` is given the hypotheses and the first turn's too)."""
+    (with `inv=2`, `spec` is given the hypotheses and the first turn's too). `plain`: that it
+    returns, and no more (no lemmas)."""
     frames = set()
     hyps = list(hyps)
     kept = [("inv", f"{lemma}.Inv{on} fp")] if inv else []
@@ -1773,6 +1777,8 @@ def loop(code, pc, name, lemma, callees, hyps=(), on=" m", mem=False,
 
     def leaf(kind, last, known, way):
         more, known = bundle(kind, known, way)
+        if kind == "ret" and plain:
+            return more + "  exact Or.inl ⟨_, by omega, s, trivial⟩\n"
         if kind == "ret":
             args = lines([n for n, _ in hyps + kept] + [n for _, n in known], 6, sep="")
             return more + PROBE + f"  exact Or.inl ⟨_, by omega, s, {lemma}.exit_{way}{on}\n      {args}⟩\n"
@@ -1781,6 +1787,8 @@ def loop(code, pc, name, lemma, callees, hyps=(), on=" m", mem=False,
         frames.add(k)
         ret = [next(n for c, n in known if c and c["op"] == "deref"
                     and (c["s0"], c["s1"], c["res"]) == (k, i, m_(i))) for i in (0, 1)]
+        if plain:
+            return more + f"  exact Or.inr ⟨_, by omega, s, trivial, {ret[0]}, {ret[1]}⟩\n"
         args = lines([n for n, _ in hyps + kept] + [
             n for _, n in known if n not in ret + [r + "m" for r in ret]], 6, sep="")
         if inv:
@@ -1795,10 +1803,11 @@ def loop(code, pc, name, lemma, callees, hyps=(), on=" m", mem=False,
     binders = "".join(f"({n} : {t}) " for n, t in hyps)
     names = "".join(f" {n}" for n, _ in hyps)
     keeps = "".join(f"({n} : {t}) " for n, t in kept)
+    said = lambda what: "(fun _ : F => True)" if plain else f"{lemma}.{what}{on}"
     return (texts(path) + f"""theorem {name}_step {binders}{{n d : ℕ}} {{fp : F}} {keeps}
     (h : After permute program m n d ⟨{pc}, fp⟩) :
-    (∃ d', d ≤ d' ∧ After permute program m n d' ⟨cell m fp, cell m (fp + 1)⟩ ∧\n      {lemma}.Exit{on} fp)
-    ∨ (∃ d', d < d' ∧ After permute program m n d' ⟨{pc}, cell m (fp + {k})⟩\n        ∧ {lemma}.Body{on} fp{f"""
+    (∃ d', d ≤ d' ∧ After permute program m n d' ⟨cell m fp, cell m (fp + 1)⟩ ∧\n      {said('Exit')} fp)
+    ∨ (∃ d', d < d' ∧ After permute program m n d' ⟨{pc}, cell m (fp + {k})⟩\n        ∧ {said('Body')} fp{f"""
         ∧ {lemma}.Inv{on} (cell m (fp + {k}))""" if inv else ""}
         ∧ cell m (cell m (fp + {k})) = cell m fp
         ∧ cell m (cell m (fp + {k}) + 1) = cell m (fp + 1)) := by
@@ -1806,11 +1815,11 @@ def loop(code, pc, name, lemma, callees, hyps=(), on=" m", mem=False,
 theorem {name} {binders}{{n d : ℕ}} {{fp : F}} {keeps}
     (h : After permute program m n d ⟨{pc}, fp⟩) :
     ∃ d', d ≤ d' ∧ After permute program m n d' ⟨cell m fp, cell m (fp + 1)⟩
-      ∧ {lemma}.Spec{on} fp := by
+      ∧ {'True' if plain else f'{lemma}.Spec{on} fp'} := by
   obtain ⟨d', le, s, hs⟩ := {f"""loop_of_inv permute program m (fun fp => cell m (fp + {k}))
     ({lemma}.Inv{on})""" if inv else f"""loop_of permute program m (fun fp => cell m (fp + {k}))"""}
-    ({lemma}.Exit{on}) ({lemma}.Body{on})\n    ({name}_step permute m{names}){" inv" if inv else ""} h
-  exact ⟨d', le, s, {lemma}.spec{on} {"".join(n + " " for n, _ in hyps) + "inv " if inv == 2 else ""}hs⟩
+    ({said('Exit')}) ({said('Body')})\n    ({name}_step permute m{names}){" inv" if inv else ""} h
+  exact ⟨d', le, s, {"trivial" if plain else f"""{lemma}.spec{on} {"".join(n + " " for n, _ in hyps) + "inv " if inv == 2 else ""}hs"""}⟩
 
 """).replace("FRAME", str(k))
 
@@ -3045,6 +3054,41 @@ def air(code, labels, namespace):
     return out + f"end {namespace}.Air\n"
 
 
+def reduce(code, labels, namespace):
+    """The node's reductions of bytecode claims (binary_node.py), on two claims: that they
+    return to their caller."""
+    out = header(namespace, "Reduce", "the node's reductions, on two claims: they return",
+                 ["Powers", "Dot", "Sumloop"])
+    at, names = dict(map(tuple, labels)), {pc: n for n, pc in labels}
+    if "@function_reduce_original_bytecode_claims" not in at:  # (the node's only)
+        return out + f"end {namespace}.Reduce\n"
+    h32 = ("h32", "ef m 32 = 1")
+    hyps = [("hones", "Ones m"), h32, ("harg", "cell m (fp + 3) = natToF 2")]
+    done = set()
+    for name in ["reduce_bytecode_claims", "reduce_original_bytecode_claims"]:
+        pc = at["@function_" + name]
+        # the powers of the claims' combination, by their count: the two here
+        powers = lambda *a, name=name: dict(
+            name=f"{name}_powers", spec=lambda k, c: "True", hyps=lambda k: [h32],
+            index=lambda t, items: ("(⟨2, le_rfl, by decide, harg⟩ :\n      ∃ k, 2 ≤ k ∧ k < 3 ∧ "
+                                    "cell m (fp + 3) = natToF k)"),
+            callees={2: ("(fun s => (Powers.powers_2 permute m h32 s).imp fun _ => "
+                         "And.imp_right (And.imp_right fun _ => trivial))", True)})
+        callees = {
+            at["@function_dot_product_ee_dynamic"]: (
+                "Dot.dot_ee permute m (Or.inr ⟨2, by decide, by decide, by rw [⟪5⟫]; exact harg⟩)",
+                True),
+            at["@function_sumcheck_verify_degree=2"]: ("Sumloop.sumcheck permute m hones h32", True)}
+        for kind, c in run(code, pc, tables=[powers]):
+            if kind == "call" and names[c["to"]].startswith("@function_@loop_"):
+                if c["to"] not in done:  # its loops: of facts only
+                    out += loop(code, c["to"], f"turns_{c['to']}", None, {}, plain=True)
+                    done.add(c["to"])
+                callees[c["to"]] = (f"turns_{c['to']} permute m", True)
+        out += fn(code, pc, name, "Reduce", callees, hyps, tables=[powers], plain=True)
+    return out + f"end {namespace}.Reduce\n"
+
+
 def recursion(code, labels, namespace):
     """`recursion` (recursion.py), the terminal node's: the verifier of the proof system, in
     parts."""
@@ -3180,7 +3224,7 @@ FAMILIES = {"Receive": receive, "Sample": sample, "Trailing": trailing, "Grindin
             "Sumcheck": sumcheck, "Commit": commit, "Powers": powers, "Expand": expand,
             "Decompose": decompose, "Log2": log2, "EqMle": eqmle,
             "NextMle": nextmle, "Absorb": absorb, "Eq": eqs, "Hashing": hashing,
-            "Merkle": merkle, "Dot": dots, "Stir": stir, "Sumloop": sumloop, "ReceiveEf": receive_ef, "Final": final, "Params": params, "Whir": whir, "Open": opening, "Gkr": gkr, "Piop": piop, "Air": air, "Recursion": recursion}
+            "Merkle": merkle, "Dot": dots, "Stir": stir, "Sumloop": sumloop, "ReceiveEf": receive_ef, "Final": final, "Params": params, "Whir": whir, "Open": opening, "Gkr": gkr, "Piop": piop, "Air": air, "Reduce": reduce, "Recursion": recursion}
 
 if __name__ == "__main__":
     program, namespace, directory = sys.argv[1:4]  # then, to write some only: their names

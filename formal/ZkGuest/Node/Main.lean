@@ -263,12 +263,16 @@ theorem seg8 (h32 : ef m 32 = 1) {n d : ℕ} {fp : F}
 it reads proofs of two lifts under the lift's capacity, the `i`-th of a chain read under the
 `i`-th step program's, both stating the node's public input; and it reduces the claims the
 proofs leave, and the claims the lifts pass on at their halves, to the two in its region. The
-three functions that are not read here return to their caller in the run (`hrec`, `hred`,
-`hredo`). -/
+three functions that are not read here return to their caller in the run (`hrec`; `hred`,
+`hredo`: the reductions, on the two claims they are given here). -/
 theorem node_spec {st : List F} {e : Execution}
     (hrec : Returns permute program e.memory e.steps 40198)
-    (hred : Returns permute program e.memory e.steps 40216)
-    (hredo : Returns permute program e.memory e.steps 40254)
+    (hred : ∀ d fp, After permute program e.memory e.steps d ⟨40216, fp⟩ →
+      cell e.memory (fp + 3) = 2 →
+      ∃ d', After permute program e.memory e.steps d' ⟨cell e.memory fp, cell e.memory (fp + 1)⟩)
+    (hredo : ∀ d fp, After permute program e.memory e.steps d ⟨40254, fp⟩ →
+      cell e.memory (fp + 3) = 2 →
+      ∃ d', After permute program e.memory e.steps d' ⟨cell e.memory fp, cell e.memory (fp + 1)⟩)
     (h : e.Valid permute program st) :
     ∃ (l : Fin 2 → StepInfo BClaim) (c : Fin 2 → BClaim),
       (∀ i, (l i).cap = halfCap i ∧ (l i).statement = st ∧ ReadsInfo e (l i)
@@ -298,10 +302,10 @@ theorem node_spec {st : List F} {e : Execution}
   rw [c0, c1] at s
   -- the reductions
   obtain ⟨s5, h17, r0, r1, r2, r3, r4⟩ := seg5 permute e.memory s
-  obtain ⟨d5, s⟩ := hred _ _ s5
+  obtain ⟨d5, s⟩ := hred _ _ s5 r3
   rw [r0, r1] at s
   obtain ⟨s6, q0, q1, q2, q3, q4⟩ := seg6 permute e.memory s
-  obtain ⟨d6, s⟩ := hredo _ _ s6
+  obtain ⟨d6, s⟩ := hredo _ _ s6 q3
   rw [q0, q1] at s
   -- what the lifts state
   obtain ⟨s, t0, t1, t2, t3⟩ := seg7 permute e.memory s
