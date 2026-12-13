@@ -91,10 +91,13 @@ def post(skel, lemma, nhyps, *subs):
     said = "".join(f"∃ {n},\n    " if t == "ℕ" else f"{t}\n    ∧ " for n, t in facts)
     said = said[:-len("\n    ∧ ")]
     perm = "permute" if "permute" in said else "_"
+    deep = "set_option maxRecDepth 8192 in\n" if len(facts) > 150 else ""  # (a long one)
+    # (what an opening leaves is the program's to say, by its parameters: `opened`)
+    more = " (opened : F → Prop)" if re.search(r"\bopened\b", said) else ""
     print(f"""namespace {lemma}
 
-/-- What the run knows where the part ends. -/
-def Post ({perm} : List F → List F) (m : Memory) (fp : F) : Prop :=
+{deep}/-- What the run knows where the part ends. -/
+def Post ({perm} : List F → List F) (m : Memory){more} (fp : F) : Prop :=
     {said}
 
 end {lemma}""")

@@ -10,6 +10,7 @@ whose instructions are not of the shape its family's proof is written for stops 
 """
 import json
 import os
+import random
 import re
 import sys
 
@@ -1739,7 +1740,8 @@ def seg(code, start, stop, name, lemma, callees, hyps=(), on=" permute m", table
             return more + PROBE + f"  exact ⟨_, by omega, s, {lemma}.of{on}\n    {args}⟩\n"
         args = lines([n for _, n in known], 4, sep=",")
         return more + f"  exact ⟨_, by omega, s,\n    {args}⟩\n"
-    path = run(code, start, until=stop, tables=tables)
+    path = run(code, start, until=stop, tables=tables)  # (no `stop`: to the function's return)
+    there = f"⟨{stop}, fp⟩" if stop is not None else "⟨cell m fp, cell m (fp + 1)⟩"
     proof = tree(path, callees, leaf, by_hand(lemma, on, list(hyps))[0])
     hyps = [(n, t) for n, t in hyps if re.search(rf"\b{n}\b", proof)]
     if used is not None:
@@ -1747,7 +1749,7 @@ def seg(code, start, stop, name, lemma, callees, hyps=(), on=" permute m", table
     binders = "".join(f"({n} : {t}) " for n, t in hyps)
     return texts(path) + f"""theorem {name} {{n d : ℕ}} {{fp : F}} {binders}
     (h : After permute program m n d ⟨{start}, fp⟩) :
-    ∃ d', d ≤ d' ∧ After permute program m n d' ⟨{stop}, fp⟩
+    ∃ d', d ≤ d' ∧ After permute program m n d' {there}
       ∧ {lemma}.Post{on} fp := by
 {proof}
 """
@@ -2671,16 +2673,391 @@ def piop(code, labels, namespace):
     return out + f"end {namespace}.Piop\n"
 
 
+PRIME = 2130706433
+
+
+def poseidon_constants():
+    """The Poseidon table's constants, from the statement."""
+    here = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "ZkStatement")
+    def read(path, name):
+        body = re.search(rf"def {name} : [^=]*:= #?\[(.*?)\]\n\n",
+                         open(os.path.join(here, path)).read() + "\n\n", re.S).group(1)
+        if "[" in body:
+            return [[int(x) for x in re.findall(r"\d+", row)]
+                    for row in re.findall(r"\[(.*?)\]", body, re.S)]
+        return [int(x) for x in re.findall(r"\d+", body)]
+    air_ = "Verifier/PoseidonAirConstants.lean"
+    return dict(mdsColumn=read("Poseidon.lean", "mdsColumn"),
+                RC=read("PoseidonConstants.lean", "roundConstants"),
+                **{n: read(air_, n) for n in ("sparseMI", "sparseFirstRow", "sparseV",
+                                             "sparseFirstRoundConstants",
+                                             "sparseScalarRoundConstants")})
+
+
+def air(code, labels, namespace):
+    """`evaluate_air_constraints_table_*` (written by the compiler, compilation.rs): the
+    tables' constraints, at the columns' values, summed by the powers of a challenge."""
+    out = header(namespace, "Air", "the tables' constraints, evaluated", [], ["ZkGuest.Air"])
+    at = dict(map(tuple, labels))
+    hyps = [("h32", "ef m 32 = 1"), ("h8", "ef m 8 = 0")]
+
+    ev, FL = "cell m (fp + 2)", "(List.take 110 (efs m (cell m (fp + 2)) (110 + 0)))"
+    col = lambda i: f"ef m ({ev} + {5 * i})" if i else f"ef m ({ev})"
+    lit = lambda xs: "[" + ", ".join(map(str, xs)) + "]"
+
+    def rounds(done, val, given, ret, say):
+        """The Poseidon table's: the statement's states are cells of the frame (found by their
+        values at a random point, `poseidon_model`), each from the one before by the lemmas of
+        `Air.lean`; then the constraints are written out over them."""
+        K = poseidon_constants()
+        cols, text, cut = given[2], "", set()
+        where = {}
+        for a in sorted(done, key=lambda a: done[a]["at"]):
+            where.setdefault(val[a], []).append(a)
+        tm = lambda a: f"ef m ({say(a)})"
+        ls = lambda ts: "[" + ", ".join(ts) + "]"
+        cases = lambda hs: f"(Air.all{len(hs)}\n      {lines(hs, 6, sep='')})"
+        def cell(v, want=lambda i: True):
+            return next(a for a in where[v] if want(done[a]))
+        prod = lambda i: i["fact"]["kind"] == "dot" and not i["fact"]["be"] and i["fact"]["size"] == 1
+        dot16 = lambda i: i["fact"]["size"] == 16
+        text += "".join(
+            f"  have g{i} : {FL}.getD {i} 0 = {col(i)} :=\n    "
+            + ("rfl\n" if i else "(congrArg (ef m) (add_zero _))\n") for i in range(110))
+
+        def full(tag, p, pv, r):  # a full round: the cubes, then the MDS product by forms
+            nonlocal text
+            rcs = K["RC"][16 * r:16 * r + 16]
+            bv = [pow(pv[j] + rcs[j], 3, PRIME) for j in range(16)]
+            bs = [cell(v, prod) for v in bv]
+            for j, b in enumerate(bs):
+                t, a = done[b]["a"], done[b]["b"]
+                assert done[t]["a"] == done[t]["b"] == a and done[a]["base"] == [rcs[j]], (tag, j)
+                text += (f"  have cu{tag}_{j} : {tm(b)} = Verifier.PoseidonAir.cube ({p[j]} + Verifier.const "
+                         f"{rcs[j]}) :=\n    Air.cube_of {done[a]['name']} {done[t]['name']} "
+                         f"{done[b]['name']}\n")
+            qv = [sum(K["mdsColumn"][(i + 16 - j) % 16] * bv[j] for j in range(16)) % PRIME
+                  for i in range(16)]
+            last = max(done[b]["at"] for b in bs)
+            qs = [cell(v, lambda i: i["at"] > last) for v in qv]
+            form = {b: [int(u == j) for u in range(16)] for j, b in enumerate(bs)}
+            B = ls(map(tm, bs))
+            for j, b in enumerate(bs):
+                text += (f"  have l{tag}_{b[1]} : {tm(b)} = Air.lin {B} {lit(form[b])} :=\n"
+                         f"    Air.lin_var {B} (j := {j}) (by decide) (u := {lit(form[b])}) "
+                         f"(by decide +kernel)\n")
+            need, todo = [], list(qs)
+            while todo:  # what the values are made of, back to the cubes
+                x = todo.pop()
+                if x in form or x in need:
+                    continue
+                need.append(x)
+                i = done[x]
+                todo += [y for y in (i["res"], i["b"]) + (() if i["fact"]["be"] else (i["a"],))
+                         if y != x]
+            H = lambda x: f"l{tag}_{x[1]}"
+            for x in sorted(need, key=lambda a: done[a]["at"]):
+                i = done[x]
+                c, d = i["fact"], i["name"]
+                if c["kind"] == "dot":  # a multiple
+                    assert c["be"] and c["size"] == 1, c
+                    form[x] = [i["base"][0] * u % PRIME for u in form[i["b"]]]
+                    how = "smul", f"{H(i['b'])} (by decide +kernel) {d}"
+                elif x == i["res"]:  # a sum
+                    assert not c["be"], c
+                    form[x] = [(u + v) % PRIME for u, v in zip(form[i["a"]], form[i["b"]])]
+                    how = "add", f"{H(i['a'])} {H(i['b'])} (by decide +kernel) {d}"
+                else:  # a difference
+                    assert not c["be"], c
+                    y = i["a"] if x == i["b"] else i["b"]
+                    form[x] = [(u - v) % PRIME for u, v in zip(form[i["res"]], form[y])]
+                    how = "sub", f"{H(i['res'])} {H(y)} (by decide +kernel) {d}"
+                text += f"  have {H(x)} := Air.lin_{how[0]} (c := {lit(form[x])}) {how[1]}\n"
+            q = ls(map(tm, qs))
+            cut.update(qs)
+            text += (f"  have M{tag} : Verifier.PoseidonAir.mds {B} = {q} :=\n"
+                     f"    Air.mds_of _ _ {lit(lit(form[x]) for x in qs)}\n"
+                     f"    (by decide +kernel) rfl {cases([H(x) for x in qs])}\n"
+                     f"  have R{tag} : Verifier.PoseidonAir.fullRound {ls(p)} {r} = {q} :=\n"
+                     f"    Air.full_of _ {B} _ {r} {lit(rcs)} (by decide +kernel) rfl\n"
+                     f"    {cases([f'cu{tag}_{j}' for j in range(16)])} M{tag}\n")
+            return list(map(tm, qs)), qv, f"R{tag}"
+        fr = "Verifier.PoseidonAir.fullRound"
+
+        def pair(p, pv, r):  # two full rounds
+            mid, mv, one = full(r, p, pv, r)
+            q, qv, two = full(r + 1, mid, mv, r + 1)
+            return q, qv, f"{one}, {two}"
+        block = lambda lo: ([col(lo + i) for i in range(16)], cols[lo:lo + 16])
+        for r in range(2):
+            p, pv = block(10 if r == 0 else 26)
+            q, qv, by = pair(p, pv, 2 * r)
+            text += (f"  have RR{r} : Verifier.PoseidonAir.fullRound (Verifier.PoseidonAir.fullRound (Vm.Pos.blk {FL} "
+                     f"{r}) {2 * r}) {2 * r + 1} =\n      {ls(q)} := by\n"
+                     f"    rw [show Vm.Pos.blk {FL} {r} = {ls(p)} from rfl, {by}]\n")
+        # the state the partial rounds start from
+        p, pv = block(42)
+        av = [(pv[j] + K["sparseFirstRoundConstants"][j]) % PRIME for j in range(16)]
+        as_ = [cell(v, lambda i: i["base"] == [K["sparseFirstRoundConstants"][av.index(v)]])
+               for v in av]
+        sv = [sum(x * y for x, y in zip(av, row)) % PRIME for row in K["sparseMI"]]
+        ss = [cell(v, dot16) for v in sv]
+        cut.update(ss)
+        text += (f"  have ZA : List.zipWith (· + ·) {ls(p)}\n      (Verifier.PoseidonAir.row "
+                 f"Verifier.PoseidonAir.sparseFirstRoundConstants) = {ls(map(tm, as_))} :=\n"
+                 f"    Air.zip_add_of _ _ _ rfl rfl rfl {cases([done[a]['name'] for a in as_])}\n"
+                 f"  have SP0 : Vm.Pos.sp {FL} 0 = {ls(map(tm, ss))} := by\n"
+                 f"    show Vm.Pos.spInit (Vm.Pos.blk {FL} 2) = _\n"
+                 f"    rw [show Vm.Pos.blk {FL} 2 = {ls(p)} from rfl]\n"
+                 f"    exact Air.spInit_of _ _ _ ZA rfl {cases([done[a]['name'] for a in ss])}\n")
+        for r in range(20):  # the partial rounds
+            x = cols[58 + r]
+            row0 = done[cell(sum(a * b for a, b in zip(
+                [(x + K["sparseScalarRoundConstants"][r]) % PRIME if r < 19 else x] + sv[1:],
+                K["sparseFirstRow"][r])) % PRIME, dot16)]
+            fst = row0["b"]  # (the first of the row the product is with)
+            assert all(("fp", fst[1] + 5 * j) == ss[j] for j in range(1, 16)), r
+            fv, ft, fa, ro = val[fst], tm(fst), fst, row0["name"]
+            if r < 19:
+                text += (f"  have FS{r} : Vm.Pos.first {FL} {r} = {ft} :=\n"
+                         f"    Air.first_of _ (by decide) rfl g{58 + r} {done[fst]['name']}\n")
+            else:  # (the last has no constant: it is the column, of which the row has a copy)
+                ft, fa, ro = col(58 + r), ("in", 2, 5 * (58 + r)), f"ro{r}"
+                text += (f"  have FS{r} : Vm.Pos.first {FL} {r} = {ft} := g{58 + r}\n"
+                         f"  have {ro} := {row0['name']}\n"
+                         f"  rw [show {tm(fst)} = {ft} from by rw [{done[fst]['name']}, h32, mul_one]] "
+                         f"at {ro}\n")
+            nv = [row0 and val[row0["res"]]] + [(sv[j] + fv * K["sparseV"][r][j - 1]) % PRIME
+                                                 for j in range(1, 16)]
+            ns, axs = [row0["res"]], []
+            for j in range(1, 16):
+                n = cell(nv[j], lambda i: i["at"] > row0["at"] and i["fact"]["kind"] == "add")
+                i = done[n]
+                w = i["b"] if i["a"] == ss[j] else i["a"]
+                assert {i["a"], i["b"]} == {ss[j], w} and done[w]["b"] == fa and done[w][
+                    "base"] == [K["sparseV"][r][j - 1]], (r, j, i, done[w])
+                text += (f"  have ax{r}_{j} : {tm(n)} = {tm(ss[j])} + {ft} * Verifier.const "
+                         f"{K['sparseV'][r][j - 1]} :=\n    Air.axpy_of{'' if i['a'] == ss[j] else chr(39)} "
+                         f"{done[w]['name']} {i['name']}\n")
+                ns.append(n)
+                axs.append(f"ax{r}_{j}")
+            text += (f"  have SP{r + 1} : Vm.Pos.sp {FL} {r + 1} = {ls(map(tm, ns))} := by\n"
+                     f"    show Vm.Pos.spStep {FL} {r} (Vm.Pos.sp {FL} {r}) = _\n    rw [SP{r}]\n"
+                     f"    exact Air.spStep_of _ _ _ {r} _ FS{r} rfl rfl (by decide) {ro}\n"
+                     f"      {cases(axs)}\n")
+            ss, sv = ns, nv
+            cut.update(ss)
+        q, qv, by = pair(list(map(tm, ss)), sv, 24)  # the last full rounds
+        text += (f"  have RR24 : {fr} ({fr} (Vm.Pos.sp {FL} 20) 24) 25 =\n      {ls(q)} := by\n"
+                 f"    rw [SP20, {by}]\n")
+        p, pv = block(78)
+        q, qv, by = pair(p, pv, 26)
+        text += (f"  have LAST : Vm.Pos.last {FL} = {ls(q)} := by\n"
+                 f"    show {fr} ({fr} (Vm.Pos.slice {FL} 78 16) 26) 27 = _\n"
+                 f"    rw [show Vm.Pos.slice {FL} 78 16 = {ls(p)} from rfl, {by}]\n")
+        # the sum, written out over the states' cells
+        todo, seen, final = [ret[0]], set(), []
+        while todo:
+            x = todo.pop()
+            if x in seen or x not in done or x in cut:
+                continue
+            seen.add(x)
+            i = done[x]
+            final.append(i["name"])
+            for y in (i["res"], i["b"]) + (() if i["fact"]["be"] else (i["a"],)):
+                if y[0] == "fp":
+                    todo += [("fp", y[1] + 5 * j) for j in range(i["fact"]["size"])]
+        al, be = "cell m (fp + 3)", "cell m (fp + 4)"
+        row = lambda base, n: "[" + ", ".join(f"ef m ({base} + {5 * i})" for i in range(n)) + "]"
+        text += (f"  have spec : Air.Spec Verifier.poseidonTable 16 m fp := by\n"
+                 f"    have al : efs m ({al}) 96 =\n        {row(al, 96)} := rfl\n"
+                 f"    have be : efs m ({be}) 16 =\n        {row(be, 16)} := rfl\n"
+                 f"    show ef m (cell m (fp + 5)) = Verifier.dotProduct (efs m ({al}) 96)\n"
+                 f"      (Verifier.poseidonConstraints {FL}\n"
+                 f"        (List.drop 110 (efs m ({ev}) (110 + 0))) (efs m ({be}) 16))\n"
+                 f"    rw [Vm.Pos.constraints_eq, al, be, {ret[1][0]}]\n"
+                 f"    simp only [Vm.Pos.rest, Vm.Pos.outs, Vm.Pos.slice, Vm.Pos.nuA, Vm.Pos.ds, RR0, RR1,\n"
+                 f"      RR24, LAST, {lines([f'SP{r}' for r in range(20)], 6)},\n"
+                 f"      {lines([f'g{i}' for i in range(110)], 6)},\n"
+                 f"      Verifier.busColumns, Verifier.fingerPrint, List.range, List.range.loop,\n"
+                 f"      List.flatMap_cons, List.flatMap_nil, List.map_cons, List.map_nil, List.zipWith,\n"
+                 f"      List.headD_cons, List.getD_cons_zero, List.getD_cons_succ, List.cons_append,\n"
+                 f"      List.nil_append, List.append_nil, Nat.reduceAdd, Nat.reduceMul, Nat.reduceLT,\n"
+                 f"      ↓reduceIte, add_zero]\n"
+                 f"    simp only [{lines(sorted(final, key=lambda d: int(d[1:])), 6)},\n"
+                 f"      h8, h32, ofBase_one, add_zero]\n"
+                 f"    simp only [Verifier.const, Verifier.dotProduct, Verifier.sum, List.zipWith,\n"
+                 f"      List.foldl, List.getLastD, List.getLast, Verifier.PoseidonAir.cube]\n"
+                 f"    ring\n")
+        return text
+
+    def evaluated(table, constraints, flat, shift, count, betas, defs, more, poseidon=False):
+        """The code is a line of sums and products in the frame: each gives one new value (a
+        difference is a sum read backwards). They are named in turn, and the last is the
+        statement's sum when both are written out."""
+        ins = {2: "cell m (fp + 2)", 3: "cell m (fp + 3)", 4: "cell m (fp + 4)"}
+        listed = lambda base, n, lo=0: (
+            "[" + ", ".join(f"ef m ({base} + {5 * (lo + i)})" for i in range(n)) + "]")
+
+        def bundle(kind, known, way):
+            ptr, text, names, done = {}, "", [], {}
+            rng = random.Random(1)  # the values at a random point: to tell cells apart
+            given = {2: [rng.randrange(PRIME) for _ in range(flat + shift)],
+                     3: [rng.randrange(PRIME) for _ in range(count)],
+                     4: [rng.randrange(PRIME) for _ in range(betas)]}
+            val = {("c", 8): 0, ("c", 32): 1}
+            def at(a, i=0):
+                return given[a[1]][a[2] // 5 + i] if a[0] == "in" else val.get(
+                    (a[0], a[1] + 5 * i) if a[0] == "fp" else a)
+            def at_(o):  # an operand's address, and how the fact is brought to it
+                if "m" in o and o["m"] in ins:
+                    return ("in", o["m"], 0), []
+                if "m" in o:
+                    return ptr[o["m"]]
+                return (("fp", o["fp"]) if "fp" in o else ("c", o["c"])), []
+            say = lambda a: (f"fp + {a[1]}" if a[0] == "fp" else str(a[1]) if a[0] == "c"
+                             else ins[a[1]] + (f" + {a[2]}" if a[2] else ""))
+            based = lambda a: ((ins[a[1]], a[2], "rfl" if a[2] else "(add_zero _).symm")
+                               if a[0] == "in" else ("fp", a[1], "rfl"))
+            def const(k, one=False):  # a cell of the frame that is a constant, as the statement's
+                nonlocal text
+                v, (w,) = ptr[k][0][1], ptr[k][1]
+                if (v != 1 or one) and w.startswith("← "):
+                    text += f"  have k{k} : cell m (fp + {k}) = natToF {v} := {w[2:]}.symm\n"
+                    ptr[k] = (ptr[k][0], [f"k{k}"])
+                return v
+            for c, name in known:
+                if c is None:
+                    continue
+                if c["op"] == "add":
+                    if "m" not in c["res"]:  # a cell is a constant
+                        assert c["a"] == {"c": 0}, c
+                        ptr[c["c"]["m"]] = (("c", c["res"]["c"]), [f"← {name}"])
+                        continue
+                    k, off = c["res"]["m"], c["a"]["c"]
+                    if "fp" in c["c"]:  # a cell is an address: the frame's,
+                        ptr[k] = (("fp", off), [name])
+                    elif c["c"]["m"] in ins:  # an input's,
+                        ptr[k] = (("in", c["c"]["m"], off), [name])
+                    else:  # or the frame's again, from another
+                        (space, at0), (w,) = ptr[c["c"]["m"]]
+                        assert space == "fp", c
+                        text += (f"  have q{k} : cell m (fp + {k}) = fp + {at0 + off} := by\n"
+                                 f"    rw [{name}, {w}, add_assoc]; exact congrArg (fp + ·) (by decide)\n")
+                        ptr[k] = (("fp", at0 + off), [f"q{k}"])
+                    continue
+                assert c["op"] == "ext", c
+                (a, wa), (b, wb), (res, wr) = at_(c["a"]), at_(c["b"]), at_(c["res"])
+                ways, size, d = wa + wb + wr, c["size"], f"d{len(names)}"
+                if c["be"]:  # (cells of the base field: constants)
+                    assert a[0] == "fp", c
+                    rows = [const(a[1] + i, size > 1) for i in range(size)]
+                    if size == 1:
+                        ways += ptr[a[1]][1]
+                ways = list(dict.fromkeys(ways))
+                if ways:
+                    text += f"  simp only [{', '.join(ways)}] at {name}\n"
+                new = [x for x in ([res, b] if c["be"] else [res, a, b])
+                       if x[0] == "fp" and x not in done]
+                assert len(set(new)) == 1, (c, new)
+                A = rows if c["be"] else [at(a, i) for i in range(size)]
+                B = [at(b, i) for i in range(size)]
+                val[new[0]] = (
+                    sum(x * y for x, y in zip(A, B)) if c["kind"] == "dot"
+                    else A[0] + B[0] if new[0] == res
+                    else at(res) - (A[0] if new[0] == b else B[0])) % PRIME
+                if size > 1:
+                    assert new[0] == res and c["kind"] == "dot", c
+                    (bb, cb, hb) = based(b)
+                    row_ = lambda base, lo: (
+                        "[" + ", ".join(f"ef m ({base} + {lo + 5 * i})" for i in range(size)) + "]")
+                    row = row_(bb, cb)
+                    if c["be"]:
+                        ks = lines([ptr[a[1] + i][1][0] for i in range(size)], 8)
+                        text += (f"  have {d} : ef m ({say(res)}) = Verifier.dotProduct\n      {row}\n"
+                                 f"      [{', '.join(f'Verifier.const {v}' for v in rows)}] :=\n"
+                                 f"    Air.dotb_at m (by decide) {a[1]} {cb} {hb} {name} {rows}\n"
+                                 f"      (by intro j hj; interval_cases j\n          exacts [{ks}])\n")
+                    else:
+                        (ba, ca, ha) = based(a)
+                        text += (f"  have {d} : ef m ({say(res)}) = Verifier.dotProduct "
+                                 f"{row_(ba, ca)}\n      {row} :=\n"
+                                 f"    Air.dot_at m (by decide) {ca} {cb} {ha} {hb} {name}\n")
+                elif new[0] == res:
+                    text += f"  have {d} := {name}\n"
+                else:
+                    assert c["kind"] == "add", c
+                    text += (f"  have {d} := eq_sub_of_add_eq{chr(39) if new[0] == b else ''} "
+                             f"{name}.symm\n")
+                done[new[0]] = dict(name=d, fact=c, a=a, b=b, res=res, at=len(names),
+                                    base=rows if c["be"] else None)
+                names.append(d)
+            if poseidon:
+                return text + rounds(done, val, given, ptr[5], say), [(None, "spec")]
+            ev = ins[2]
+            text += (f"  have spec : Air.Spec {table} {betas} m fp := by\n"
+                     f"    have fl : List.take {flat} (efs m ({ev}) ({flat} + {shift})) =\n"
+                     f"        {listed(ev, flat)} := rfl\n"
+                     f"    have nx : List.drop {flat} (efs m ({ev}) ({flat} + {shift})) =\n"
+                     f"        {listed(ev, shift, flat)} := rfl\n"
+                     f"    have al : efs m ({ins[3]}) {count} =\n        {listed(ins[3], count)} := rfl\n"
+                     f"    have be : efs m ({ins[4]}) {betas} =\n        {listed(ins[4], betas)} := rfl\n"
+                     f"    show ef m (cell m (fp + 5)) = Verifier.dotProduct (efs m ({ins[3]}) {count})\n"
+                     f"      ({constraints} (List.take {flat} (efs m ({ev}) ({flat} + {shift})))\n"
+                     f"        (List.drop {flat} (efs m ({ev}) ({flat} + {shift}))) (efs m ({ins[4]}) {betas}))\n"
+                     f"    rw [fl, nx, al, be, {ptr[5][1][0]}]\n"
+                     f"    simp only [{lines(names, 6)}, h8, h32, ofBase_one, add_zero]\n"
+                     f"    simp only [{', '.join(defs)}]\n"
+                     f"    simp only [Verifier.const,\n"
+                     f"      Verifier.dotProduct, Verifier.sum, List.zipWith, List.foldl, List.getD_cons_zero,\n"
+                     f"      List.getD_cons_succ, List.getLastD, List.getLast, List.cons_append, List.nil_append"
+                     f"{''.join(', ' + x for x in more)}]\n"
+                     f"    ring\n")
+            return text, [(None, "spec")]
+        return bundle
+    tables = [("Verifier.executionTable", "Verifier.executionConstraints", 20, 2, 14, 16,
+               ["Verifier.executionConstraints", "Verifier.busColumns", "Verifier.fingerPrint",
+                "Air.const_half"], []),
+              ("Verifier.extensionTable", "Verifier.extensionConstraints", 29, 13, 35, 16,
+               ["Verifier.extensionConstraints", "Verifier.quinticMul", "Verifier.busColumns",
+                "Verifier.fingerPrint"],
+               ["List.range", "List.range.loop", "List.map_cons", "List.map_nil", "Nat.reduceAdd",
+                "Nat.reduceEqDiff", "↓reduceIte"]),
+              ("Verifier.poseidonTable", "Verifier.poseidonConstraints", 110, 0, 96, 16, [], [],
+               True)]
+    for k, (table, *shape) in enumerate(tables):
+        pc = at.get(f"@function_evaluate_air_constraints_table_{k}")
+        if pc is not None:
+            out += fn(code, pc, f"table_{k}", "Air", {}, hyps, f" {table} {shape[4]} m",
+                      bundle=evaluated(table, *shape))
+    pc = at.get("@function_evaluate_air_constraints")
+    if pc is not None:
+        def evaluators(code, base, stride, arg):  # the table's evaluator, by the table
+            return dict(name="evaluators", index="index", hyps=lambda k: hyps,
+                        spec=lambda k, c: (f"Air.Eval (Air.table {k}) 16 m ({c[2]}) ({c[3]}) "
+                                           f"({c[4]}) ({c[5]})"),
+                        callees={k: (f"(fun s => (table_{k} permute m h32 h8 s).imp fun _ => "
+                                     "And.imp_right (And.imp_right Air.Spec.eval))", True)
+                                 for k in range(3)})
+        out += fn(code, pc, "evaluate", "Evaluate", {},
+                  hyps + [("k", "ℕ"), ("hk", "k < 3"), ("harg", "cell m (fp + 2) = natToF k")],
+                  tables=[evaluators])
+    return out + f"end {namespace}.Air\n"
+
+
 def recursion(code, labels, namespace):
     """`recursion` (recursion.py), the terminal node's: the verifier of the proof system, in
     parts."""
     out = header(namespace, "Recursion", "`recursion`: the proof system's verifier, in parts",
-                 ["Piop", "Receive", "Sample", "Params", "Commit", "EqMle", "Gkr", "Powers"],
-                 ["ZkGuest.Recursion"])
+                 ["Piop", "Receive", "Sample", "Params", "Commit", "EqMle", "Gkr", "Powers",
+                  "Eq", "Air", "Dot", "Open", "NextMle"], ["ZkGuest.Recursion"])
     at = dict(map(tuple, labels))
     if "@function_recursion" not in at:  # (the others verify the masked protocol)
         return out + f"end {namespace}.Recursion\n"
-    hyps = [("hones", "Ones m"), ("h32", "ef m 32 = 1"), ("h8", "ef m 8 = 0")]
+    # (`hood`: the count of answers out of the domain at the commitment, which the first part
+    # reads of the parameters)
+    hyps = [("hm", "m.size ≤ 2 ^ 26"), ("hones", "Ones m"), ("h32", "ef m 32 = 1"),
+            ("h8", "ef m 8 = 0"), ("hood", "cell m (fp + 39) = natToF 1")]
     given = lambda k: f"(by rw [⟪{k}⟫]; rfl)"  # what a frame is given that is the code's
     terms = {  # the calls' theorems, by what the frame is given that is the code's
         "fs_observe_length=8": lambda c: ("Piop.observe_8 permute m", True),
@@ -2705,7 +3082,25 @@ def recursion(code, labels, namespace):
             f"Piop.zeros permute m h8 h32 {c[4]} (by decide) {given(4)}", True),
         "sumcheck_verify_reversed_degree=11": lambda c: (
             f"Piop.sumcheck_11 permute m hones h32 {c[3]} (by decide) {given(3)}", True),
+        "evaluate_air_constraints": lambda c: (
+            f"Air.evaluate permute m h32 h8 {c[2]} (by decide) {given(2)}", True),
+        "poly_eq_extension_dynamic_ret": lambda c: (
+            f"(fun s => Eq.eq_ext permute m {c[4]} (by decide) (by decide) s {given(4)})", True),
+        "product_first_n": lambda c: (
+            f"(fun s => Eq.product permute m h32 hones {c[3]} (by decide) s {given(3)})", True),
+        "dot_product_ee_dynamic": lambda c: (
+            "Dot.dot_ee permute m (Or.inr ⟨1, by decide, by decide, by rw [⟪5⟫]; exact hood⟩)",
+            True),
+        "whir_open": lambda c: (
+            f"Open.whir_open permute m hm hones h32 {given(3)} {given(4)}", True),
+        "next_mle": lambda c: (
+            f"(fun s => NextMle.next_mle permute m hones h32 h8 {c[4]} (by decide) (by decide) s "
+            f"{given(4)})", True),
     }
+    for k, pc in members(labels, "@function_compute_column_prefixes_n_cols="):
+        terms[f"compute_column_prefixes_n_cols={k}"] = lambda c, k=k: (
+            f"Piop.columns_{k} permute m h32 {c[3]} (by decide) (by decide) (by decide) "
+            f"{given(3)}", True)
     for k, pc in members(labels, "@function_powers_const_n="):
         terms[f"powers_const_n={k}"] = lambda c, k=k: (f"Powers.powers_{k} permute m h32", True)
     for k, pc in members(labels, "@function_fs_receive_chunks_n_chunks="):
@@ -2718,25 +3113,48 @@ def recursion(code, labels, namespace):
         terms[f"compute_eq_mle_extension_n={k}"] = lambda c, k=k: (
             f"EqMle.eq_mle_{k} permute m h32", True)
     names = {pc: n[len("@function_"):] for n, pc in labels if n.startswith("@function_")}
-    # the parts: each ends where a call returns, some hundred and fifty instructions on; as
-    # far as the calls' theorems go
-    whole, start, last, part = run(code, at["@function_recursion"]), at["@function_recursion"], 0, 1
-    known = next((t for t, (kind, c) in enumerate(whole)
-                  if kind == "call" and names[c["to"]] not in terms), len(whole))
-    for t, (kind, c) in enumerate(whole[:known]):
-        if kind != "call" or (t - last < 150
-                              and any(kind == "call" for kind, _ in whole[t + 1:known])):
-            continue
-        callees = {}
-        for u in range(last, t + 1):
-            if whole[u][0] == "call":
-                call = whole[u][1]
-                consts = {f["s1"]: f["res"]["c"] for kind, f in whole[:u]
-                          if kind == "fact" and f["op"] == "deref" and f["s0"] == call["frame"]
-                          and "c" in f["res"]}
-                callees.setdefault(call["to"], []).append(terms[names[call["to"]]](consts))
-        out += seg(code, start, c["ret"], f"part{part}", f"Rec{part}", callees, hyps)
-        start, last, part = c["ret"], t + 1, part + 1
+    part = 1
+
+    def parts(start):
+        """The parts of the run from `start` up to its last call: each ends where a call
+        returns, some hundred and fifty instructions on. And where the last ends."""
+        nonlocal part
+        whole, last, text = run(code, start), 0, ""
+        for t, (kind, c) in enumerate(whole):
+            if kind != "call" or (t - last < 150
+                                  and any(kind == "call" for kind, _ in whole[t + 1:])):
+                continue
+            callees = {}
+            for u in range(last, t + 1):
+                if whole[u][0] == "call":
+                    call = whole[u][1]
+                    consts = {f["s1"]: f["res"]["c"] for kind, f in whole[:u]
+                              if kind == "fact" and f["op"] == "deref" and f["s0"] == call["frame"]
+                              and "c" in f["res"]}
+                    callees.setdefault(call["to"], []).append(terms[names[call["to"]]](consts))
+            # (what the opening leaves is by its parameters, which are the program's)
+            on = " permute m" + (" (Open.Spec permute m _ _ _ _ _ _ _ _ (Open.shape_opens permute))"
+                                 if at["@function_whir_open"] in callees else "")
+            text += seg(code, start, c["ret"], f"part{part}", f"Rec{part}", callees, hyps, on)
+            start, last, part = c["ret"], t + 1, part + 1
+        return text, start
+
+    # up to the powers of the opening's combination: a function of their count, by a table
+    text, start = parts(at["@function_recursion"])
+    out += text
+    sizes = sorted(n for n, _ in members(labels, "@function_powers_const_n=") if n & (n - 1) == 0)
+    size = lambda k: next(n for n in sizes if n >= k)
+    powers = lambda *a: dict(
+        name="combination_powers", spec=lambda k, c: f"Powers m {k} ({c[2]}) ({c[3]})",
+        hyps=lambda k: [("h32", "ef m 32 = 1")],
+        callees={k: (f"(fun s => (Powers.powers_{size(k)} permute m h32 s).imp fun _ => "
+                     f"And.imp_right (And.imp_right (powers_le m {k} (by decide))))", True)
+                 for k in range(1, 401)})
+    join = next(t for kind, t in run(code, start, tables=[powers]) if kind == "table")["join"]
+    out += seg(code, start, join, f"part{part}", f"Rec{part}", {}, hyps, tables=[powers])
+    part += 1
+    text, start = parts(join)  # then to the last call, and to the return
+    out += text + seg(code, start, None, f"part{part}", f"Rec{part}", {}, hyps)
     return out + f"end {namespace}.Recursion\n"
 
 
@@ -2744,7 +3162,7 @@ FAMILIES = {"Receive": receive, "Sample": sample, "Trailing": trailing, "Grindin
             "Sumcheck": sumcheck, "Commit": commit, "Powers": powers, "Expand": expand,
             "Decompose": decompose, "Log2": log2, "EqMle": eqmle,
             "NextMle": nextmle, "Absorb": absorb, "Eq": eqs, "Hashing": hashing,
-            "Merkle": merkle, "Dot": dots, "Stir": stir, "Sumloop": sumloop, "ReceiveEf": receive_ef, "Final": final, "Params": params, "Whir": whir, "Open": opening, "Gkr": gkr, "Piop": piop, "Recursion": recursion}
+            "Merkle": merkle, "Dot": dots, "Stir": stir, "Sumloop": sumloop, "ReceiveEf": receive_ef, "Final": final, "Params": params, "Whir": whir, "Open": opening, "Gkr": gkr, "Piop": piop, "Air": air, "Recursion": recursion}
 
 if __name__ == "__main__":
     program, namespace, directory = sys.argv[1:4]  # then, to write some only: their names

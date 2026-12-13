@@ -45,18 +45,22 @@ import ZkGuest.Step1.GenReceiveEf
 import ZkGuest.Node.GenFinal
 import ZkGuest.Node.GenGkr
 import ZkGuest.Node.GenPiop
+import ZkGuest.Node.GenAir
 import ZkGuest.Node.GenRecursion
 import ZkGuest.Lift.GenFinal
 import ZkGuest.Lift.GenGkr
 import ZkGuest.Lift.GenPiop
+import ZkGuest.Lift.GenAir
 import ZkGuest.Lift.GenRecursion
 import ZkGuest.Step0.GenFinal
 import ZkGuest.Step0.GenGkr
 import ZkGuest.Step0.GenPiop
+import ZkGuest.Step0.GenAir
 import ZkGuest.Step0.GenRecursion
 import ZkGuest.Step1.GenFinal
 import ZkGuest.Step1.GenGkr
 import ZkGuest.Step1.GenPiop
+import ZkGuest.Step1.GenAir
 import ZkGuest.Step1.GenRecursion
 import ZkGuest.Node.GenOpen
 import ZkGuest.Lift.GenOpen
@@ -622,6 +626,121 @@ info: 'ZkGuest.Node.Recursion.part13' depends on axioms: [propext, Classical.cho
 info: 'ZkGuest.Node.Recursion.part14' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs in #print axioms ZkGuest.Node.Recursion.part14
+
+/--
+info: 'ZkGuest.Node.Recursion.part15' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.Recursion.part15
+
+/--
+info: 'ZkGuest.Node.Recursion.part16' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.Recursion.part16
+
+/--
+info: 'ZkGuest.Node.Recursion.part17' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.Recursion.part17
+
+/--
+info: 'ZkGuest.Node.Recursion.part18' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.Recursion.part18
+
+/--
+info: 'ZkGuest.Node.Recursion.part19' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.Recursion.part19
+
+/--
+info: 'ZkGuest.Node.Recursion.part20' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.Recursion.part20
+
+/--
+info: 'ZkGuest.Node.Recursion.part21' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.Recursion.part21
+
+/--
+info: 'ZkGuest.Node.Air.table_0' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.Air.table_0
+
+/--
+info: 'ZkGuest.Node.Air.table_1' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.Air.table_1
+
+/--
+info: 'ZkGuest.Node.Air.table_2' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.Air.table_2
+
+/--
+info: 'ZkGuest.Node.Air.evaluate' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.Air.evaluate
+
+/--
+info: 'ZkGuest.Lift.Air.table_0' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Lift.Air.table_0
+
+/--
+info: 'ZkGuest.Lift.Air.table_1' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Lift.Air.table_1
+
+/--
+info: 'ZkGuest.Lift.Air.table_2' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Lift.Air.table_2
+
+/--
+info: 'ZkGuest.Lift.Air.evaluate' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Lift.Air.evaluate
+
+/--
+info: 'ZkGuest.Step0.Air.table_0' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Step0.Air.table_0
+
+/--
+info: 'ZkGuest.Step0.Air.table_1' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Step0.Air.table_1
+
+/--
+info: 'ZkGuest.Step0.Air.table_2' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Step0.Air.table_2
+
+/--
+info: 'ZkGuest.Step0.Air.evaluate' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Step0.Air.evaluate
+
+/--
+info: 'ZkGuest.Step1.Air.table_0' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Step1.Air.table_0
+
+/--
+info: 'ZkGuest.Step1.Air.table_1' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Step1.Air.table_1
+
+/--
+info: 'ZkGuest.Step1.Air.table_2' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Step1.Air.table_2
+
+/--
+info: 'ZkGuest.Step1.Air.evaluate' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Step1.Air.evaluate
 
 /--
 info: 'ZkGuest.Lift.Params.div_ceil_4' depends on axioms: [propext, Classical.choice, Quot.sound]
