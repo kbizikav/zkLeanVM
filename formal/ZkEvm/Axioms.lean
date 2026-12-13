@@ -14,6 +14,7 @@ import ZkEvm.Path
 import ZkEvm.Sorted
 import ZkEvm.Walk3
 import ZkEvm.Util
+import ZkEvm.Pow
 
 /-!
 # The axioms the theorems of the contracts depend on
@@ -301,3 +302,13 @@ info: 'ZkEvm.allocate_memory_spec' depends on axioms: [propext, Quot.sound]
 info: 'ZkEvm.memory_array_index_access_uint256_dyn_54313_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs in #print axioms ZkEvm.memory_array_index_access_uint256_dyn_54313_spec
+
+/--
+info: 'ZkEvm.fun_log2_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkEvm.fun_log2_spec
+
+/--
+info: 'ZkEvm.fun_powBaseMany_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkEvm.fun_powBaseMany_spec
