@@ -8,6 +8,7 @@ import ZkEvm.Array
 import ZkEvm.Reader
 import ZkEvm.Observe
 import ZkEvm.Extension
+import ZkEvm.Eq
 
 /-!
 # The axioms the theorems of the contracts depend on
@@ -220,3 +221,13 @@ info: 'ZkEvm.fun_observe_spec' depends on axioms: [propext, Classical.choice, Qu
 info: 'ZkEvm.fun_readExtension_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs in #print axioms ZkEvm.fun_readExtension_spec
+
+/--
+info: 'ZkEvm.fun_eq_spec' depends on axioms: [propext, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkEvm.fun_eq_spec
+
+/--
+info: 'ZkEvm.eqW_packed' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkEvm.eqW_packed
