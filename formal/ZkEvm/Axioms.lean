@@ -380,3 +380,33 @@ info: 'ZkEvm.fold16_base_eval' depends on axioms: [propext, Classical.choice, Qu
 info: 'ZkEvm.fold16_ext_eval' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs in #print axioms ZkEvm.fold16_ext_eval
+
+/--
+info: 'ZkEvm.fun_foldLeaf_base16' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkEvm.fun_foldLeaf_base16
+
+/--
+info: 'ZkEvm.fun_foldLeaf_ext16' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkEvm.fun_foldLeaf_ext16
+
+/--
+info: 'ZkEvm.fun_foldLeaf_base32' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkEvm.fun_foldLeaf_base32
+
+/--
+info: 'ZkEvm.fun_foldLeaf_ext32' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkEvm.fun_foldLeaf_ext32
+
+/--
+info: 'ZkEvm.fun_foldLeaf_40869_base16' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkEvm.fun_foldLeaf_40869_base16
+
+/--
+info: 'ZkEvm.fun_foldLeaf_40869_base32' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkEvm.fun_foldLeaf_40869_base32
