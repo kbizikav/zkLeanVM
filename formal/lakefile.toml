@@ -56,6 +56,18 @@ globs = ["ZkLeanVM.+"]
 name = "ZkGuest"
 globs = ["ZkGuest.+"]
 
+# The terminal verifier's contracts as the Solidity compiler wrote them. Not a default target:
+# their code (`ZkEvm/*/Code.lean`) is written by `./check-all.sh evm` from the compiler's Yul.
+[[lean_lib]]
+name = "ZkEvm"
+globs = ["ZkEvm.+"]
+
+# The contracts run on a call of `verify`; not a default target.
+[[lean_exe]]
+name = "evm-check"
+root = "EvmCheck"
+srcDir = "cli"
+
 # The terminal verifier run on a proof the Rust wrote; not a default target.
 [[lean_exe]]
 name = "terminal-check"

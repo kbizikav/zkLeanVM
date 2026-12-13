@@ -6,3 +6,5 @@
 /ZkGuest/*/Gen*.lean
 # a copy of Step0/Main.lean, by the same
 /ZkGuest/Step1/Main.lean
+# the terminal verifier's contracts, written by `./check-all.sh evm` (tools/gen_yul.py)
+/ZkEvm/*/Code.lean

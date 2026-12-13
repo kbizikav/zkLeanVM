@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Builds and checks the Lean, then compares it with this repository's Rust.
 #
-#   ./check-all.sh [lean] [vectors] [guest]      (default: lean vectors)
+#   ./check-all.sh [lean] [vectors] [guest] [evm]      (default: lean vectors)
 #
 # lean:    no proof escape (tools/escape-scan.py), the statement imports nothing but itself, and
 #          every package builds with warnings as errors.
@@ -13,6 +13,10 @@
 #          (`vectors` writes them) become Lean code (ZkGuest/*/Code*.lean, not in the
 #          repository), with the proofs of their families of functions (ZkGuest/*/Gen*.lean,
 #          tools/gen_guest.py), and what is proved of their executions builds (ZkGuest/).
+# evm:     the terminal verifier's four contracts as the Solidity compiler wrote them (needs
+#          forge: the optimized Yul of the deployable build) become Lean code (ZkEvm/*/Code.lean,
+#          not in the repository, tools/gen_yul.py), and the model of Yul runs them on the
+#          node's proof (`vectors` writes the call): it accepts it, and not with a bit changed.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")"
 [ $# -gt 0 ] || set -- lean vectors
@@ -76,8 +80,28 @@ for target in "$@"; do
     step "what the guest programs' executions do"
     lake build ZkGuest
     ;;
+  evm)
+    step "the terminal verifier's contracts, as the Solidity compiler wrote them"
+    mkdir -p "$target_dir"/lean_evm
+    for pair in Verifier:src/leanvm/LeanVmGroupedTerminalVerifier.sol:LeanVmGroupedTerminalVerifier \
+        Claims:LeanVmExecutionClaims Constraints:LeanVmConstraints Rounds:LeanVmWhirRounds; do
+      name=${pair%%:*}
+      (cd ../verifier && FOUNDRY_PROFILE=deploy forge inspect "${pair#*:}" irOptimized) \
+        > "$target_dir"/lean_evm/$name.yul
+      mkdir -p ZkEvm/$name
+      python3 -I tools/gen_yul.py "$target_dir"/lean_evm/$name.yul ZkEvm.$name ZkEvm/$name/Code.lean
+    done
+    step "no proof escape"
+    python3 -I tools/escape-scan.py ZkEvm
+    step "what is proved of the contracts"
+    lake build ZkEvm
+    if [ -f ../verifier/testdata/lean_node/calldata.bin ]; then
+      step "the contracts on the node's proof, by the model of Yul"
+      lake exe evm-check ../verifier/testdata/lean_node/calldata.bin
+    fi
+    ;;
   *)
-    echo "usage: ./check-all.sh [lean] [vectors] [guest]" >&2
+    echo "usage: ./check-all.sh [lean] [vectors] [guest] [evm]" >&2
     exit 2
     ;;
   esac
