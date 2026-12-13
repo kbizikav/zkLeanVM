@@ -37,36 +37,35 @@ theorem runK_modify (f : KState → KState) (s : KState) :
 
 theorem runK_need (s : KState) : runK (need true : KM Id Unit) s = some ((), s) := rfl
 
-/-- The eight elements the transcript is read at. -/
-def chunk (s : KState) : List F := (s.transcript.extract s.offset (s.offset + 8)).toList
+/-- The `k` elements the transcript is read at. -/
+def chunk (s : KState) (k : Nat) : List F :=
+  (s.transcript.extract s.offset (s.offset + k)).toList
 
-/-- The Lean verifier's `readRaw` of at most eight elements, on a state that has them and zeros
-after. -/
-theorem runK_readRaw {s : KState} {n : Nat} (hn1 : 1 ≤ n) (hn8 : n ≤ 8)
-    (hfit : s.offset + 8 ≤ s.transcript.size)
-    (hz : ((chunk s).drop n).all (· == 0) = true) :
-    runK (readRaw n) s = some ((chunk s).take n, { s with offset := s.offset + 8 }) := by
-  have hp : (n + Verifier.rate - 1) / Verifier.rate * Verifier.rate = 8 := by
-    show (n + 8 - 1) / 8 * 8 = 8
-    omega
+/-- The Lean verifier's `readRaw`, on a state that has the elements and zeros after: `k` is the
+count in whole eights. -/
+theorem runK_readRaw {s : KState} {n k : Nat} (hk : (n + 7) / 8 * 8 = k)
+    (hfit : s.offset + k ≤ s.transcript.size)
+    (hz : ((chunk s k).drop n).all (· == 0) = true) :
+    runK (readRaw n) s = some ((chunk s k).take n, { s with offset := s.offset + k }) := by
+  have hp : (n + Verifier.rate - 1) / Verifier.rate * Verifier.rate = k := hk
   rw [chunk] at hz
   simp only [readRaw, runK_bind, runK_get, Option.bind_some, hp, hz, decide_eq_true hfit,
     runK_need, runK_set, runK_pure, chunk]
 
-/-- The Lean verifier's `readBase` of at most eight elements. -/
-theorem runK_readBase {s : KState} {n : Nat} (hn1 : 1 ≤ n) (hn8 : n ≤ 8)
-    (hfit : s.offset + 8 ≤ s.transcript.size)
-    (hz : ((chunk s).drop n).all (· == 0) = true) :
-    runK (readBase n) s = some ((chunk s).take n,
-      { s with offset := s.offset + 8, input := s.input ++ ((chunk s).take n).flatMap leBytes,
+/-- The Lean verifier's `readBase`, of one element at least. -/
+theorem runK_readBase {s : KState} {n k : Nat} (hn1 : 1 ≤ n) (hk : (n + 7) / 8 * 8 = k)
+    (hfit : s.offset + k ≤ s.transcript.size)
+    (hz : ((chunk s k).drop n).all (· == 0) = true) :
+    runK (readBase n) s = some ((chunk s k).take n,
+      { s with offset := s.offset + k, input := s.input ++ ((chunk s k).take n).flatMap leBytes,
                remaining := 0 }) := by
-  have hl : (chunk s).length = 8 := by
+  have hl : (chunk s k).length = k := by
     simp only [chunk, Array.length_toList, Array.size_extract]
     omega
-  have hne : ((chunk s).take n).isEmpty = false := by
+  have hne : ((chunk s k).take n).isEmpty = false := by
     rw [List.isEmpty_eq_false_iff, ← List.length_pos_iff, List.length_take, hl]
     omega
-  simp only [readBase, absorb, runK_bind, runK_readRaw hn1 hn8 hfit hz, Option.bind_some, hne,
+  simp only [readBase, absorb, runK_bind, runK_readRaw hk hfit hz, Option.bind_some, hne,
     Bool.false_eq_true, ↓reduceIte, runK_modify, runK_pure]
 
 /-! ## The proof's transcript in the calldata -/
@@ -168,16 +167,16 @@ structure Tr (cd : Array UInt8) (off len : Word) (tr : Array F) : Prop where
   fits : off.toNat + len.toNat ≤ cd.size
   elem : ∀ k, k < tr.size → tr.getD k 0 = natToF (u32le cd (off.toNat + 4 * k))
 
-/-- Eight elements are read at. -/
-theorem chunk_length {s : KState} (hfit : s.offset + 8 ≤ s.transcript.size) :
-    (chunk s).length = 8 := by
+/-- `k` elements are read at. -/
+theorem chunk_length {s : KState} {k : Nat} (hfit : s.offset + k ≤ s.transcript.size) :
+    (chunk s k).length = k := by
   simp only [chunk, Array.length_toList, Array.size_extract]
   omega
 
-/-- An element of the eight, by its place in the transcript. -/
-theorem chunk_getD {s : KState} (hfit : s.offset + 8 ≤ s.transcript.size) {j : Nat} (hj : j < 8) :
-    (chunk s).getD j 0 = s.transcript.getD (s.offset + j) 0 := by
-  have h1 : j < (chunk s).length := by rw [chunk_length hfit]; exact hj
+/-- One of the elements, by its place in the transcript. -/
+theorem chunk_getD {s : KState} {k : Nat} (hfit : s.offset + k ≤ s.transcript.size) {j : Nat}
+    (hj : j < k) : (chunk s k).getD j 0 = s.transcript.getD (s.offset + j) 0 := by
+  have h1 : j < (chunk s k).length := by rw [chunk_length hfit]; exact hj
   rw [List.getD_eq_getElem _ _ h1]
   simp only [chunk, Array.getElem_toList, Array.getElem_extract]
   exact (Array.getElem_eq_getD 0).trans rfl
@@ -232,6 +231,66 @@ theorem Chal.setLeft_step {self : Word} {input : List UInt8} {out idx : Word}
   exact ⟨le_of_eq (hc.setLeft v).2.symm,
     fun i hi hs _ _ => Machine.byte_store_ne _ _ (by omega),
     fun i hi => Or.inl (moved_of_kept (fun j hj => Machine.byte_store_ne _ _ (by omega)) i hi)⟩
+
+/-- Bytes copied past those absorbed, into a buffer grown to hold them, and the new length
+stored: the bytes absorbed. -/
+theorem absorb_bytes {m m2 : Machine} {self n : Word} {s : KState} (bs : List UInt8)
+    (hr : KRel m self s) (hn : bs.length = n.toNat)
+    (hadd : ((m.store (self + 96#256) 0#256).load (self + 32#256) + n).toNat =
+      ((m.store (self + 96#256) 0#256).load (self + 32#256)).toNat + n.toNat)
+    (hG : ((m.store (self + 96#256) 0#256).load (self + 32#256) + n).toNat ≤ 2 ^ 40 →
+      Grown (m.store (self + 96#256) 0#256) m2 self ((m.store (self + 96#256) 0#256).load (self + 32#256) + n)
+        s.input (wordOfBytes s.output) 0#256)
+    (tcp : tooFar (m2.load self + (m.store (self + 96#256) 0#256).load (self + 32#256) + 32#256) n = false) :
+    KRel ((m2.write (m2.load self + (m.store (self + 96#256) 0#256).load (self + 32#256) + 32#256).toNat bs).store (self + 32#256)
+        ((m.store (self + 96#256) 0#256).load (self + 32#256) + n)) self
+        { s with input := s.input ++ bs, remaining := 0 } ∧
+      Step m ((m2.write (m2.load self + (m.store (self + 96#256) 0#256).load (self + 32#256) + 32#256).toNat bs).store (self + 32#256)
+        ((m.store (self + 96#256) 0#256).load (self + 32#256) + n)) self := by
+  have hc := hr.chal
+  obtain ⟨hC1, hf1⟩ := hc.setLeft 0#256
+  have hS1 := hc.setLeft_step 0#256
+  have hL := hC1.len
+  have htop := hc.top
+  have tcp' := tooFar_iff.mp tcp
+  have hG' := hG (by rw [hadd, hL]; omega)
+  have hC2 := hG'.chal
+  have hcap := hG'.cap
+  have hbuf := hC2.buf
+  have hlo := hC2.lo
+  have hhi := hC2.hi
+  have hF : free m2 < 2 ^ 256 := (m2.load 64#256).isLt
+  have htop2 := hC2.top
+  have a32 : (self + 32#256).toNat = self.toNat + 32 := toNat_addLit (by omega)
+  have a64 : (self + 64#256).toNat = self.toNat + 64 := toNat_addLit (by omega)
+  have a96 : (self + 96#256).toNat = self.toNat + 96 := toNat_addLit (by omega)
+  rw [hadd, hL] at hcap
+  have ad : (m2.load self + (m.store (self + 96#256) 0#256).load (self + 32#256) + 32#256).toNat =
+      (m2.load self).toNat + 32 + s.input.length := by
+    have e1 := BitVec.toNat_add (m2.load self) ((m.store (self + 96#256) 0#256).load (self + 32#256))
+    rw [hL, Nat.mod_eq_of_lt (by omega)] at e1
+    rw [toNat_addLit (by omega), e1]
+    omega
+  rw [ad] at tcp' ⊢
+  refine (fun hAB => ?_) (append_bytes (out' := wordOfBytes s.output) (idx' := 0#256)
+    (m' := (m2.write ((m2.load self).toNat + 32 + s.input.length) bs).store (self + 32#256)
+      ((m.store (self + 96#256) 0#256).load (self + 32#256) + n))
+    bs hC2 (by rw [hn]; omega) (by rw [hn]; omega) ?_ ?_ ?_ ?_ ?_)
+  · obtain ⟨hC3, hS3⟩ := hAB
+    exact ⟨⟨hC3, rfl, Nat.zero_le _, fun h0 => absurd rfl h0⟩, hS1.trans (hG'.step.trans hS3)⟩
+  · refine (Machine.read_congr fun i hi => Machine.byte_store_ne _ _ ?_).trans
+      (Machine.read_write _ _ _)
+    rw [hn] at hi
+    omega
+  · rw [Machine.load_store, hadd, hL, hn]
+  · refine (Machine.load_store_ne _ _ ?_).trans ((Machine.load_write_ne _ _ ?_).trans hC2.block)
+    · omega
+    · rw [hn]; omega
+  · refine (Machine.load_store_ne _ _ ?_).trans ((Machine.load_write_ne _ _ ?_).trans hC2.left)
+    · omega
+    · rw [hn]; omega
+  · intro i h1 h2
+    rw [Machine.byte_store_ne _ _ (by omega), Machine.byte_write_ne _ _ (by rw [hn]; omega)]
 
 /-- A sum that does not overflow. -/
 theorem checked_add_spec {a b : Word} {Q : List Word → Machine → Prop}
@@ -331,69 +390,21 @@ theorem readBaseTail_spec (henv : env.self.funs = funs) {n : ℕ} {st off o p ba
       with_reducible assumption
     rw [bool_eq_zero, decide_eq_false_iff_not, bool_eq_zero, decide_eq_false_iff_not,
       not_not] at hb
-    have hc := hr.chal
-    obtain ⟨hC1, hf1⟩ := hc.setLeft 0#256
-    have hS1 := hc.setLeft_step 0#256
     refine checked_add_spec fun hadd => ?_
     yul_run using henv
     yul_vars
     rename_i w hw
     subst hw
-    refine fun_ensureCapacity_spec hC1 fun m2 hG => ?_
+    refine fun_ensureCapacity_spec (hr.chal.setLeft 0#256).1 fun m2 hG => ?_
     yul_run
     yul_vars
     rename_i w _ hw tcp _ _
     subst hw
     have hn4 : (BitVec.ofNat 256 (4 * n) : Word).toNat = 4 * n := toNat_ofNat_small (by omega)
-    have hL := hC1.len
-    have htop := hc.top
-    rw [hn4] at hadd ⊢
-    have hG' := hG (by rw [hadd, hL]; omega)
-    have hC2 := hG'.chal
-    have hcap := hG'.cap
-    have hbuf := hC2.buf
-    have hlo := hC2.lo
-    have hhi := hC2.hi
-    have hF : free m2 < 2 ^ 256 := (m2.load 64#256).isLt
-    have htop2 := hC2.top
-    have a32 : (m.load st + 32#256).toNat = (m.load st).toNat + 32 := toNat_addLit (by omega)
-    have a64 : (m.load st + 64#256).toNat = (m.load st).toNat + 64 := toNat_addLit (by omega)
-    have a96 : (m.load st + 96#256).toNat = (m.load st).toNat + 96 := toNat_addLit (by omega)
-    rw [hadd, hL] at hcap
-    have tcp' := tooFar_iff.mp tcp
-    rw [hn4] at tcp'
-    have ad : (m2.load (m.load st) + (m.store (m.load st + 96#256) 0#256).load
-        (m.load st + 32#256) + 32#256).toNat = (m2.load (m.load st)).toNat + 32 + s.input.length := by
-      have e1 := BitVec.toNat_add (m2.load (m.load st))
-        ((m.store (m.load st + 96#256) 0#256).load (m.load st + 32#256))
-      rw [hL, Nat.mod_eq_of_lt (by omega)] at e1
-      rw [toNat_addLit (by omega), e1]
-      omega
-    rw [ad] at tcp' ⊢
-    have hbl : (readBytes env.calldata (off + o).toNat (4 * n)).length = 4 * n :=
-      readBytes_length _ _ _
-    refine (fun hAB => ?_) (append_bytes (out' := wordOfBytes s.output) (idx' := 0#256)
-      (m' := (m2.write ((m2.load (m.load st)).toNat + 32 + s.input.length)
-        (readBytes env.calldata (off + o).toNat (4 * n))).store (m.load st + 32#256)
-        ((m.store (m.load st + 96#256) 0#256).load (m.load st + 32#256) + BitVec.ofNat 256 (4 * n)))
-      (readBytes env.calldata (off + o).toNat (4 * n)) hC2 (by rw [hbl]; omega)
-      (by rw [hbl]; omega) ?_ ?_ ?_ ?_ ?_)
-    · obtain ⟨hC3, hS3⟩ := hAB
-      exact h hb _ _ ⟨hC3, rfl, Nat.zero_le _, fun h0 => absurd rfl h0⟩
-        (hS1.trans (hG'.step.trans hS3)) rfl
-    · refine (Machine.read_congr fun i hi => Machine.byte_store_ne _ _ ?_).trans
-        (Machine.read_write _ _ _)
-      rw [hbl] at hi
-      omega
-    · rw [Machine.load_store, hadd, hL, hbl]
-    · refine (Machine.load_store_ne _ _ ?_).trans ((Machine.load_write_ne _ _ ?_).trans hC2.block)
-      · omega
-      · rw [hbl]; omega
-    · refine (Machine.load_store_ne _ _ ?_).trans ((Machine.load_write_ne _ _ ?_).trans hC2.left)
-      · omega
-      · rw [hbl]; omega
-    · intro i h1 h2
-      rw [Machine.byte_store_ne _ _ (by omega), Machine.byte_write_ne _ _ (by rw [hbl]; omega)]
+    obtain ⟨hK, hS⟩ := absorb_bytes (readBytes env.calldata (off + o).toNat (4 * n)) hr
+      ((readBytes_length _ _ _).trans hn4.symm) hadd hG tcp
+    rw [hn4]
+    exact h hb _ _ hK hS rfl
 
 /-! ## What is read, as the Lean verifier has it -/
 
@@ -410,8 +421,9 @@ theorem readBytes_elems (cd : Array UInt8) (p : Nat) : ∀ n : Nat,
       List.map_singleton, List.flatMap_singleton, leBytes_calldata cd _ (h n (Nat.lt_succ_self n))]
 
 /-- The elements read, by their place in the transcript. -/
-theorem take_chunk {s : KState} (hfit : s.offset + 8 ≤ s.transcript.size) {n : Nat} (hn8 : n ≤ 8) :
-    (chunk s).take n = (List.range n).map fun j => s.transcript.getD (s.offset + j) 0 := by
+theorem take_chunk {s : KState} {k : Nat} (hfit : s.offset + k ≤ s.transcript.size) {n : Nat}
+    (hn8 : n ≤ k) :
+    (chunk s k).take n = (List.range n).map fun j => s.transcript.getD (s.offset + j) 0 := by
   have hl := chunk_length hfit
   apply List.ext_getElem
   · rw [List.length_take, hl, List.length_map, List.length_range]
@@ -419,12 +431,12 @@ theorem take_chunk {s : KState} (hfit : s.offset + 8 ≤ s.transcript.size) {n :
   · intro j h1 h2
     rw [List.length_map, List.length_range] at h2
     rw [List.getElem_take, List.getElem_map, List.getElem_range,
-      ← chunk_getD hfit (by omega : j < 8), List.getD_eq_getElem _ _ (by omega)]
+      ← chunk_getD hfit (by omega : j < k), List.getD_eq_getElem _ _ (by omega)]
 
 /-- The elements after those read are zero. -/
-theorem chunk_drop_zero {s : KState} (hfit : s.offset + 8 ≤ s.transcript.size) {n : Nat}
-    (h : ∀ j, n ≤ j → j < 8 → s.transcript.getD (s.offset + j) 0 = 0) :
-    ((chunk s).drop n).all (· == 0) = true := by
+theorem chunk_drop_zero {s : KState} {k : Nat} (hfit : s.offset + k ≤ s.transcript.size) {n : Nat}
+    (h : ∀ j, n ≤ j → j < k → s.transcript.getD (s.offset + j) 0 = 0) :
+    ((chunk s k).drop n).all (· == 0) = true := by
   have hl := chunk_length hfit
   rw [List.all_eq_true]
   intro x hx
@@ -569,20 +581,20 @@ theorem readBaseCode_spec (henv : env.self.funs = funs) (hcd : env.calldata.size
     intro m1 hr1 hst1 hh1 hn1' hcan hpad hel m' hK hS
     have hz := chunk_drop_zero hfit (n := n) fun j h1 h2 => by
       rw [hU j h2, hpad j h1 h2]; rfl
-    have hrun := runK_readBase hn1 hn8 hfit hz
+    have hrun := runK_readBase hn1 (by omega) hfit hz
     have hxs := take_chunk hfit hn8
     have hbytes : readBytes env.calldata (off + m.load (st + 32#256)).toNat (4 * n) =
-        ((chunk s).take n).flatMap leBytes := by
+        ((chunk s 8).take n).flatMap leBytes := by
       rw [ecur, readBytes_elems _ _ n hcan, hxs]
       refine congrArg (fun l : List F => l.flatMap leBytes) (List.map_congr_left fun j hj => ?_)
       exact (hU j (by have := List.mem_range.mp hj; omega)).symm
     obtain ⟨hT, hTS, hHt⟩ := TRel.advance (m.load (st + 32#256) + 32#256) ht
       (s1 := { s with offset := s.offset + 8,
-                      input := s.input ++ ((chunk s).take n).flatMap leBytes, remaining := 0 })
+                      input := s.input ++ ((chunk s 8).take n).flatMap leBytes, remaining := 0 })
       ⟨by rw [← hbytes]; exact hK.chal, rfl, Nat.zero_le _, fun h0 => absurd rfl h0⟩
       (hst1.trans hS) (by rw [ho32, hoN]; show _ = 4 * (s.offset + 8); omega) rfl
     obtain ⟨hh2, hb2⟩ := hh1.step hS
-    have hlenxs : ((chunk s).take n).length = n := by
+    have hlenxs : ((chunk s 8).take n).length = n := by
       rw [List.length_take, chunk_length hfit]; omega
     have hle := hheld.1
     refine h _ _ _ hrun hlenxs hT hTS ⟨?_, ?_, fun j hj => ?_⟩ (hHt _ _ hh2)

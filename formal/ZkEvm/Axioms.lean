@@ -6,6 +6,8 @@ import ZkEvm.Transcript
 import ZkEvm.Stream
 import ZkEvm.Array
 import ZkEvm.Reader
+import ZkEvm.Observe
+import ZkEvm.Extension
 
 /-!
 # The axioms the theorems of the contracts depend on
@@ -193,3 +195,28 @@ info: 'ZkEvm.fun_sampleBits_spec' depends on axioms: [propext, Classical.choice,
 info: 'ZkEvm.fun_checkPow_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs in #print axioms ZkEvm.fun_checkPow_spec
+
+/--
+info: 'ZkEvm.fun_observeBytesCalldata_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkEvm.fun_observeBytesCalldata_spec
+
+/--
+info: 'ZkEvm.fun_observeBytes_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkEvm.fun_observeBytes_spec
+
+/--
+info: 'ZkEvm.fun_observeDigest_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkEvm.fun_observeDigest_spec
+
+/--
+info: 'ZkEvm.fun_observe_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkEvm.fun_observe_spec
+
+/--
+info: 'ZkEvm.fun_readExtension_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkEvm.fun_readExtension_spec
