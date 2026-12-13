@@ -10,7 +10,8 @@ public import ZkEvm.Quintic
 A statement is a point, selectors, values and whether it is about the next row. The contracts'
 `statementCommon` is the factor of a statement's weight that its values share: `eq` of its point
 and the end of the folding point, or the next-row polynomial there (the Lean verifier's `eqPoly`
-and `nextMle`, as `roundWeights` uses them).
+and `nextMle`, as `roundWeights` uses them). `Stat` is a statement in the memory; `dense` makes one
+of a single value, and `validInitialStatements` checks the shape of a list of them.
 -/
 
 namespace ZkEvm
@@ -399,5 +400,437 @@ theorem fun_statementCommon_spec (henv : env.self.funs = funs)
       rw [← BitVec.ofNat_add] at hwk
       subst hwk
       exact fun _ => ⟨k + 1, pP, packed (xs.getD k 0), rfl, by omega, by omega, trivial⟩
+
+/-! ## Statements in the memory -/
+
+/-- A new statement: no variables, the three arrays empty, not about the next row. -/
+theorem allocate_Statement_spec (henv : env.self.funs = funs) (hf : 128 ≤ free m)
+    {Q : List Word → Machine → Prop}
+    (h : ∀ m', m'.load (m.load 64#256) = 0#256 → m'.load (m.load 64#256 + 32#256) = 96#256 →
+      m'.load (m.load 64#256 + 64#256) = 96#256 → m'.load (m.load 64#256 + 96#256) = 96#256 →
+      m'.load (m.load 64#256 + 128#256) = 0#256 →
+      free m' = free m + 160 → free m' < 2 ^ 64 →
+      (∀ i, i < free m → ¬(64 ≤ i ∧ i < 96) → m'.byte i = m.byte i) → Q [m.load 64#256] m') :
+    SCall R env allocate_and_zero_memory_struct_struct_Statement [] m Q := by
+  refine SCall.intro ?_
+  simp only [allocate_and_zero_memory_struct_struct_Statement, Nat.reduceSub,
+    List.reduceReplicate, List.nil_append]
+  yul_run using henv
+  yul_vars
+  refine finalize_allocation_47808_spec fun h1 h2 => ?_
+  yul_run
+  yul_vars
+  rename_i _ p hp w hw _ _ _ _ _
+  subst hw hp
+  have c := c64
+  have hfm : free m = (m.load 64#256).toNat := rfl
+  have e32 := toNat_addLit (a := m.load 64#256) (k := 32) (by omega)
+  have e64 := toNat_addLit (a := m.load 64#256) (k := 64) (by omega)
+  have e96 := toNat_addLit (a := m.load 64#256) (k := 96) (by omega)
+  have e128 := toNat_addLit (a := m.load 64#256) (k := 128) (by omega)
+  have hfree : free ((((((m.store (64#256) (m.load 64#256 + 160#256)).store (m.load 64#256)
+      0#256).store (m.load 64#256 + 32#256) 96#256).store (m.load 64#256 + 64#256) 96#256).store
+      (m.load 64#256 + 96#256) 96#256).store (m.load 64#256 + 128#256) 0#256) = free m + 160 := by
+    rw [free, Machine.load_store_ne _ _ (by omega), Machine.load_store_ne _ _ (by omega),
+      Machine.load_store_ne _ _ (by omega), Machine.load_store_ne _ _ (by omega),
+      Machine.load_store_ne _ _ (by omega), Machine.load_store, h1, hfm]
+  refine h _ ?_ ?_ ?_ ?_ (Machine.load_store _ _ _) hfree (by rw [hfree]; omega)
+    fun i hi hn => ?_
+  · rw [Machine.load_store_ne _ _ (by omega), Machine.load_store_ne _ _ (by omega),
+      Machine.load_store_ne _ _ (by omega), Machine.load_store_ne _ _ (by omega),
+      Machine.load_store]
+  · rw [Machine.load_store_ne _ _ (by omega), Machine.load_store_ne _ _ (by omega),
+      Machine.load_store_ne _ _ (by omega), Machine.load_store]
+  · rw [Machine.load_store_ne _ _ (by omega), Machine.load_store_ne _ _ (by omega),
+      Machine.load_store]
+  · rw [Machine.load_store_ne _ _ (by omega), Machine.load_store]
+  · rw [Machine.byte_store_ne _ _ (by omega), Machine.byte_store_ne _ _ (by omega),
+      Machine.byte_store_ne _ _ (by omega), Machine.byte_store_ne _ _ (by omega),
+      Machine.byte_store_ne _ _ (by omega), Machine.byte_store_ne _ _ (by omega)]
+
+/-- `new uint256[](1)`, as the compiler writes it in place. -/
+theorem fresh1 {M : Machine} {cd : Array UInt8} (hcd : cd.size < 2 ^ 256) (hf : 128 ≤ free M)
+    (hA : (M.load 64#256 + (64#256 + 31#256 &&& 115792089237316195423570985008687907853269984665640564039457584007913129639904#256)).toNat ≤ 18446744073709551615)
+    (hB : (M.load 64#256).toNat ≤ (M.load 64#256 + (64#256 + 31#256 &&& 115792089237316195423570985008687907853269984665640564039457584007913129639904#256)).toNat) :
+    Fresh M (((M.store (64#256) (M.load 64#256 + (64#256 + 31#256 &&& 115792089237316195423570985008687907853269984665640564039457584007913129639904#256))).store
+      (M.load 64#256) 1#256).write (M.load 64#256 + 32#256).toNat
+      (readBytes cd (BitVec.ofNat 256 cd.size).toNat (64#256 + 115792089237316195423570985008687907853269984665640564039457584007913129639904#256).toNat)) 1#256 ∧
+    free M + 32 + 32 * 1 < 2 ^ 64 := by
+  have e64 : (1#256 <<< 5 + 32#256 : Word) = 64#256 := by decide
+  have hfr := alloc_fresh (m := M) (n := 1#256) hcd hf (by decide)
+    (by rw [e64]; exact Nat.lt_succ_of_le hA) (by rw [e64]; exact hB)
+  rw [e64, show (1#256 : Word).toNat = 1 from rfl] at hfr
+  exact hfr
+
+/-- What a statement holds: its number of variables, its point's place, its point, selectors and
+values, and whether it is about the next row. -/
+structure StD where
+  /-- The number of variables. -/
+  n : Word
+  /-- Where the point is. -/
+  pP : Word
+  /-- The point. -/
+  pts : List Word
+  /-- The selectors. -/
+  sels : List Word
+  /-- The values. -/
+  vals : List Word
+  /-- Whether it is about the next row. -/
+  nx : Word
+
+/-- A statement in the memory. -/
+structure Stat (m : Machine) (st : Word) (d : StD) : Prop where
+  vars : m.load st = d.n
+  pt : m.load (st + 32#256) = d.pP
+  ptA : Arr m d.pP d.pts
+  selA : Arr m (m.load (st + 64#256)) d.sels
+  valA : Arr m (m.load (st + 96#256)) d.vals
+  next : m.load (st + 128#256) = d.nx
+  inb : 96 ≤ st.toNat ∧ st.toNat + 160 ≤ free m
+  ptb : 96 ≤ d.pP.toNat ∧ d.pP.toNat + 32 + 32 * d.pts.length ≤ free m
+  selb : 96 ≤ (m.load (st + 64#256)).toNat ∧
+    (m.load (st + 64#256)).toNat + 32 + 32 * d.sels.length ≤ free m
+  valb : 96 ≤ (m.load (st + 96#256)).toNat ∧
+    (m.load (st + 96#256)).toNat + 32 + 32 * d.vals.length ≤ free m
+
+/-- `dense`: a new statement of one value, with the selector `0`. -/
+theorem fun_dense_spec (henv : env.self.funs = funs) (hcd : env.calldata.size < 2 ^ 256)
+    (hf : 128 ≤ free m) {n point value : Word} {pts : List Word}
+    {Q : List Word → Machine → Prop} (hP : Arr m point pts)
+    (hpb : 96 ≤ point.toNat ∧ point.toNat + 32 + 32 * pts.length ≤ free m)
+    (h : ∀ m', Stat m' (m.load 64#256) ⟨n, point, pts, [0], [value], 0⟩ → free m' = free m + 288 →
+      free m' < 2 ^ 64 → (∀ i, i < free m → ¬(64 ≤ i ∧ i < 96) → m'.byte i = m.byte i) →
+      Q [m.load 64#256] m') :
+    SCall R env fun_dense [n, point, value] m Q := by
+  refine SCall.intro ?_
+  simp only [fun_dense, Nat.reduceSub, List.reduceReplicate, List.cons_append, List.nil_append]
+  yul_run using henv
+  refine allocate_Statement_spec henv hf fun ma a0 a32 a64 a96 a128 afr aflt ak => ?_
+  rw [one_one]
+  intro st hst
+  subst hst
+  yul_run using henv
+  yul_vars
+  rename_i w4 h4 w3 h3 w2 h2 w1 h1 w0 _ _ _ h0
+  subst h4 h3 h2 h1 h0
+  have c := c64
+  have hfm : free m = (m.load 64#256).toNat := rfl
+  have e32 := toNat_addLit (a := m.load 64#256) (k := 32) (by omega)
+  have e64 := toNat_addLit (a := m.load 64#256) (k := 64) (by omega)
+  have e96 := toNat_addLit (a := m.load 64#256) (k := 96) (by omega)
+  have e128 := toNat_addLit (a := m.load 64#256) (k := 128) (by omega)
+  have b0 : ((ma.store (m.load 64#256) n).store (m.load 64#256 + 32#256) point).load
+      (m.load 64#256) = n := by
+    rw [Machine.load_store_ne _ _ (by omega), Machine.load_store]
+  have b32 : ((ma.store (m.load 64#256) n).store (m.load 64#256 + 32#256) point).load
+      (m.load 64#256 + 32#256) = point := Machine.load_store _ _ _
+  have b128 : ((ma.store (m.load 64#256) n).store (m.load 64#256 + 32#256) point).load
+      (m.load 64#256 + 128#256) = 0#256 := by
+    rw [Machine.load_store_ne _ _ (by omega), Machine.load_store_ne _ _ (by omega), a128]
+  have bfr : free ((ma.store (m.load 64#256) n).store (m.load 64#256 + 32#256) point) =
+      free m + 160 := by
+    rw [free, Machine.load_store_ne _ _ (by omega), Machine.load_store_ne _ _ (by omega)]
+    exact afr
+  have bk : ∀ i, i < free m → ¬(64 ≤ i ∧ i < 96) →
+      ((ma.store (m.load 64#256) n).store (m.load 64#256 + 32#256) point).byte i = m.byte i :=
+    fun i hi hn => by
+      rw [Machine.byte_store_ne _ _ (by omega), Machine.byte_store_ne _ _ (by omega)]
+      exact ak i hi hn
+  clear a0 a32 a64 a96 a128 afr ak
+  generalize (ma.store (m.load 64#256) n).store (m.load 64#256 + 32#256) point = mb at *
+  refine finalize_allocation_spec fun hA hB => ?_
+  yul_run using henv
+  yul_vars
+  rename_i w7 w8 _ h7 _ _ _ h8
+  subst h7 h8
+  obtain ⟨F1, F1lt⟩ := fresh1 hcd (by omega : 128 ≤ free mb) hA hB
+  have t1 : (mb.load 64#256).toNat = free m + 160 := bfr
+  have F1f := F1.free
+  have F1l := F1.len
+  have F1z := F1.zero
+  have F1k := F1.kept
+  rw [show (1#256 : Word).toNat = 1 from rfl] at F1f F1z
+  clear F1 hA hB
+  generalize ((mb.store (64#256) _).store (mb.load 64#256) 1#256).write _ _ = mc at *
+  generalize hp1 : mb.load 64#256 = p1 at *
+  have p32 := toNat_addLit (a := p1) (k := 32) (by omega)
+  have d0 : (mc.store (m.load 64#256 + 64#256) p1).load (m.load 64#256) = n := by
+    rw [Machine.load_store_ne _ _ (by omega),
+      load_kept fun i h1 h2 => F1k i (by omega) (by omega)]
+    exact b0
+  have d32 : (mc.store (m.load 64#256 + 64#256) p1).load (m.load 64#256 + 32#256) = point := by
+    rw [Machine.load_store_ne _ _ (by omega),
+      load_kept fun i h1 h2 => F1k i (by omega) (by omega)]
+    exact b32
+  have d64 : (mc.store (m.load 64#256 + 64#256) p1).load (m.load 64#256 + 64#256) = p1 :=
+    Machine.load_store _ _ _
+  have d128 : (mc.store (m.load 64#256 + 64#256) p1).load (m.load 64#256 + 128#256) = 0#256 := by
+    rw [Machine.load_store_ne _ _ (by omega),
+      load_kept fun i h1 h2 => F1k i (by omega) (by omega)]
+    exact b128
+  have dl : (mc.store (m.load 64#256 + 64#256) p1).load p1 = 1#256 := by
+    rw [Machine.load_store_ne _ _ (by omega)]
+    exact F1l
+  have de : (mc.store (m.load 64#256 + 64#256) p1).load (p1 + 32#256) = 0#256 := by
+    rw [Machine.load_store_ne _ _ (by omega)]
+    exact load_zero fun i hi => F1z _ (by omega) (by omega)
+  have dfr : free (mc.store (m.load 64#256 + 64#256) p1) = free m + 224 := by
+    rw [free, Machine.load_store_ne _ _ (by omega)]
+    show free mc = _
+    omega
+  have dk : ∀ i, i < free m → ¬(64 ≤ i ∧ i < 96) →
+      (mc.store (m.load 64#256 + 64#256) p1).byte i = m.byte i := fun i hi hn => by
+    rw [Machine.byte_store_ne _ _ (by omega), F1k i (by omega) hn]
+    exact bk i hi hn
+  clear F1f F1l F1z F1k b0 b32 b128 bfr bk
+  generalize mc.store (m.load 64#256 + 64#256) p1 = md at *
+  refine finalize_allocation_spec fun hA hB => ?_
+  yul_run using henv
+  yul_vars
+  refine memory_array_index_access_uint256_dyn_47812_spec fun _ => ?_
+  rw [one_one]
+  intro _
+  yul_run using henv
+  yul_vars
+  obtain ⟨F2, F2lt⟩ := fresh1 hcd (by omega : 128 ≤ free md) hA hB
+  have t2 : (md.load 64#256).toNat = free m + 224 := dfr
+  have F2f := F2.free
+  have F2l := F2.len
+  have F2k := F2.kept
+  rw [show (1#256 : Word).toNat = 1 from rfl] at F2f
+  clear F2 hA hB
+  generalize ((md.store (64#256) _).store (md.load 64#256) 1#256).write _ _ = me at *
+  generalize hp2 : md.load 64#256 = p2 at *
+  have q32 := toNat_addLit (a := p2) (k := 32) (by omega)
+  have hfe : free me = free m + 288 := by omega
+  have gk : ∀ i, i < free md → ¬(64 ≤ i ∧ i < 96) →
+      ¬((m.load 64#256).toNat + 96 ≤ i ∧ i < (m.load 64#256).toNat + 128) →
+      ((me.store (m.load 64#256 + 96#256) p2).store (p2 + 32#256) value).byte i = md.byte i :=
+    fun i hi hn _ => by
+      rw [Machine.byte_store_ne _ _ (by omega), Machine.byte_store_ne _ _ (by omega)]
+      exact F2k i hi hn
+  have g64 : ((me.store (m.load 64#256 + 96#256) p2).store (p2 + 32#256) value).load
+      (m.load 64#256 + 64#256) = p1 := by
+    rw [load_kept fun i h1 h2 => gk i (by omega) (by omega) (by omega)]
+    exact d64
+  have g96 : ((me.store (m.load 64#256 + 96#256) p2).store (p2 + 32#256) value).load
+      (m.load 64#256 + 96#256) = p2 := by
+    rw [Machine.load_store_ne _ _ (by omega), Machine.load_store]
+  have gfr : free ((me.store (m.load 64#256 + 96#256) p2).store (p2 + 32#256) value) =
+      free m + 288 := by
+    rw [free, Machine.load_store_ne _ _ (by omega), Machine.load_store_ne _ _ (by omega)]
+    exact hfe
+  refine h _ ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ gfr (by rw [gfr]; omega) fun i hi hn => ?_
+  · rw [load_kept fun i h1 h2 => gk i (by omega) (by omega) (by omega)]
+    exact d0
+  · rw [load_kept fun i h1 h2 => gk i (by omega) (by omega) (by omega)]
+    exact d32
+  · show Arr _ point pts
+    exact Arr.same hP fun i h1 h2 => by
+      rw [gk i (by omega) (by omega) (by omega)]
+      exact dk i (by omega) (by omega)
+  · rw [g64]
+    refine ⟨?_, by rw [List.length_singleton]; omega, fun j hj => ?_⟩
+    · rw [load_kept fun i h1 h2 => gk i (by omega) (by omega) (by omega), dl]
+      rfl
+    · rw [List.length_singleton] at hj
+      have hj0 : j = 0 := by omega
+      subst hj0
+      rw [elemAddr, show p1 + BitVec.ofNat 256 (32 * 0 + 32) = p1 + 32#256 from rfl,
+        load_kept fun i h1 h2 => gk i (by omega) (by omega) (by omega)]
+      exact de
+  · rw [g96]
+    refine ⟨?_, by rw [List.length_singleton]; omega, fun j hj => ?_⟩
+    · rw [Machine.load_store_ne _ _ (by omega), Machine.load_store_ne _ _ (by omega), F2l]
+      rfl
+    · rw [List.length_singleton] at hj
+      have hj0 : j = 0 := by omega
+      subst hj0
+      rw [elemAddr]
+      exact Machine.load_store _ _ _
+  · rw [load_kept fun i h1 h2 => gk i (by omega) (by omega) (by omega)]
+    exact d128
+  · rw [gfr]
+    omega
+  · show 96 ≤ point.toNat ∧ point.toNat + 32 + 32 * pts.length ≤ _
+    rw [gfr]
+    omega
+  · show _ ∧ _ + 32 + 32 * [(0 : Word)].length ≤ _
+    rw [g64, gfr, List.length_singleton]
+    omega
+  · show _ ∧ _ + 32 + 32 * [value].length ≤ _
+    rw [g96, gfr, List.length_singleton]
+    omega
+  · rw [gk i (by omega) hn (by omega)]
+    exact dk i hi hn
+
+/-- A flag that is zero. -/
+theorem zero_eq_bool {b : Bool} : (0 : Word) = Evm.bool b ↔ b = false := by
+  rw [eq_comm]
+  exact bool_eq_zero
+
+/-- What `validInitialStatements` asks of a statement. -/
+def StD.Valid (d : StD) (nv : Word) : Prop :=
+  d.n = nv ∧ d.pts.length ≤ nv.toNat ∧ d.vals ≠ [] ∧
+    d.sels.length = d.vals.length ∧ nv.toNat - d.pts.length < 256 ∧
+    ∀ s ∈ d.sels, s.toNat < 2 ^ (nv.toNat - d.pts.length)
+
+set_option maxHeartbeats 2000000 in
+/-- `validInitialStatements`: it gives a nonzero word only if there is a statement and each has
+the given number of variables, a point no longer than that, a value, as many selectors as values,
+and selectors that fit the variables its point leaves. -/
+theorem fun_validInitialStatements_spec (henv : env.self.funs = funs) {sts nv : Word}
+    {ps : List Word} {ds : List StD} {Q : List Word → Machine → Prop}
+    (hA : Arr m sts ps) (hS : List.Forall₂ (Stat m) ps ds)
+    (h : ∀ b, (b ≠ 0 → ds ≠ [] ∧ ∀ d ∈ ds, d.Valid nv) → Q [b] m) :
+    SCall R env fun_validInitialStatements [sts, nv] m Q := by
+  obtain ⟨hl, hlf, he⟩ := hA
+  have hlen := hS.length_eq
+  have h0 : Q [0#256] m := h 0 fun hn => absurd rfl hn
+  refine SCall.intro ?_
+  simp only [fun_validInitialStatements, Nat.reduceSub, List.reduceReplicate, List.cons_append,
+    List.nil_append]
+  yul_run using henv
+  all_goals yul_vars
+  · subst_vars
+    exact h0
+  rename_i w2 h2 w3 h3 _ hne
+  subst h2 h3
+  rw [bool_eq_zero, decide_eq_false_iff_not] at hne
+  refine SExecs.loop ?_
+  refine STurns.inv (fun l m' => ∃ (k : ℕ) (x4 x5 x6 x7 x8 x9 x10 x11 x12 x13 x14 : Word),
+    l = [sts, nv, 0, BitVec.ofNat 256 k, x4, x5, x6, x7, x8, x9, x10, x11, x12, x13, x14] ∧
+    k ≤ ps.length ∧ (∀ d ∈ ds.take k, d.Valid nv) ∧ m' = m) ?_ ?_
+  · exact ⟨0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, rfl, Nat.zero_le _, fun d hd => by simp at hd, rfl⟩
+  rintro l m1 ⟨k, x4, x5, x6, x7, x8, x9, x10, x11, x12, x13, x14, rfl, hk, hv, rfl⟩
+  yul_run using henv
+  all_goals yul_vars
+  · rename_i hc _ _
+    exact absurd hc (by decide)
+  · rename_i w hw _ hbr
+    subst hw
+    rw [bool_ne_zero, decide_eq_true_iff, bool_eq_zero, decide_eq_false_iff_not,
+      BitVec.lt_def, hl, ofNat_toNat_lt (by omega)] at hbr
+    have hke : k = ps.length := by omega
+    subst hke
+    refine h _ fun _ => ⟨fun hd => hne (BitVec.eq_of_toNat_eq ?_), ?_⟩
+    · rw [hl, hlen, hd]
+      rfl
+    · rw [hlen, List.take_length] at hv
+      exact hv
+  rename_i _ hlt
+  rw [bool_eq_zero, decide_eq_false_iff_not, bool_eq_zero, decide_eq_false_iff_not, not_not,
+    BitVec.lt_def, hl, ofNat_toNat_lt (by omega)] at hlt
+  have hkd : k < ds.length := by omega
+  obtain ⟨d, hd⟩ : ∃ d, ds[k] = d := ⟨_, rfl⟩
+  have hSt : Stat m1 (ps.getD k 0) d := by
+    rw [← hd, List.getD_eq_getElem _ _ hlt]
+    exact hS.get hlt hkd
+  have htk : ds.take (k + 1) = ds.take k ++ [d] := by
+    rw [← hd]
+    exact List.take_succ_eq_append_getElem hkd
+  clear hd
+  obtain ⟨s1, s2, s3, s4, s5, s6, s7, s8, s9, s10⟩ := hSt
+  refine index_dyn_spec fun _ => ?_
+  rw [one_one]
+  intro _ w4 h4
+  rw [he k hlt] at h4
+  subst h4
+  yul_run using henv
+  all_goals yul_vars
+  all_goals subst_vars
+  any_goals (with_reducible exact h0)
+  all_goals rename_i x2 x1 x0 a0
+  all_goals simp only [bool_eq_zero, bool_ne_zero, zero_eq_bool, decide_eq_true_iff,
+    decide_eq_false_iff_not, not_not, not_true_eq_false] at x2 x1 x0 a0
+  all_goals try first
+    | (with_reducible exact absurd x0 a0)
+    | (with_reducible exact absurd x1 x0)
+    | (with_reducible exact absurd x1 x2)
+  rw [s2] at x1 ⊢
+  have hpl := s3.1
+  have hsl := s4.1
+  have hvl := s5.1
+  have f1 : d.n = nv := by rw [← s1]; exact x2
+  have f2 : d.pts.length ≤ nv.toNat := by
+    rw [BitVec.lt_def, hpl] at x1
+    omega
+  have f3 : d.vals ≠ [] := fun hd => x0 (BitVec.eq_of_toNat_eq (by rw [hvl, hd]; rfl))
+  have f4 : d.sels.length = d.vals.length := by rw [← hsl, ← hvl, a0]
+  refine checked_sub_spec fun _ => ?_
+  rw [one_one]
+  intro w10 h10
+  have t10 : w10.toNat = nv.toNat - d.pts.length := by
+    rw [h10, BitVec.toNat_sub, hpl]
+    have := nv.isLt
+    omega
+  clear h10
+  yul_run using henv
+  all_goals yul_vars
+  · rename_i w hw _
+    subst hw
+    exact h0
+  rename_i w11 w12a h12a w12 h12 w13 hlt256 h11 h13
+  subst h12a h12 h11 h13
+  rw [bool_eq_zero, decide_eq_false_iff_not, bool_eq_zero, decide_eq_false_iff_not, not_not,
+    BitVec.lt_def, show (256#256 : Word).toNat = 256 from rfl] at hlt256
+  have hN : (1#256 <<< w10.toNat : Word).toNat = 2 ^ (nv.toNat - d.pts.length) := by
+    rw [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, show (1#256 : Word).toNat = 1 from rfl,
+      Nat.one_mul, t10]
+    exact Nat.mod_eq_of_lt (Nat.pow_lt_pow_right (by omega) (by omega))
+  generalize Evm.bool (decide (m1.load (ps.getD k 0) = nv)) = y5
+  generalize Evm.bool (decide (nv < m1.load d.pP)) = y6
+  generalize Evm.bool (decide (m1.load (m1.load (ps.getD k 0 + 96#256)) = 0)) = y7
+  generalize m1.load (m1.load (ps.getD k 0 + 64#256)) = y9
+  refine SExecs.loop ?_
+  refine STurns.inv (fun l m' => ∃ (j : ℕ) (y14 : Word),
+    l = [sts, nv, 0, BitVec.ofNat 256 k, ps.getD k 0, y5, y6, y7, 0, y9, w10,
+      1#256 <<< w10.toNat, BitVec.ofNat 256 j, ps.getD k 0 + 64#256, y14] ∧
+    j ≤ d.sels.length ∧ (∀ s ∈ d.sels.take j, s.toNat < 2 ^ (nv.toNat - d.pts.length)) ∧
+    m' = m1) ?_ ?_
+  · exact ⟨0, x14, rfl, Nat.zero_le _, fun s hs => by simp at hs, rfl⟩
+  rintro l m2 ⟨j, y14, rfl, hj, hsv, rfl⟩
+  have hsb := s4.2.1
+  yul_run using henv
+  all_goals yul_vars
+  · rename_i hc _ _
+    exact absurd hc (by decide)
+  · rename_i wS wk _ hS' _ hbr hwk
+    subst hS' hwk
+    rw [← BitVec.ofNat_add]
+    rw [bool_ne_zero, decide_eq_true_iff, bool_eq_zero, decide_eq_false_iff_not, BitVec.lt_def,
+      hsl, ofNat_toNat_lt (by omega)] at hbr
+    have hje : j = d.sels.length := by omega
+    subst hje
+    rw [List.take_length] at hsv
+    refine fun _ => ⟨k + 1, _, _, _, _, _, _, _, _, _, _, _, rfl, by omega, fun d' hd' => ?_,
+      trivial⟩
+    rw [htk, List.mem_append, List.mem_singleton] at hd'
+    rcases hd' with hd' | rfl
+    · exact hv d' hd'
+    · exact ⟨f1, f2, f3, f4, by omega, hsv⟩
+  rename_i wS _ hS' _ hlt2
+  subst hS'
+  rw [bool_eq_zero, decide_eq_false_iff_not, bool_eq_zero, decide_eq_false_iff_not, not_not,
+    BitVec.lt_def, hsl, ofNat_toNat_lt (by omega)] at hlt2
+  refine index_dyn_spec fun _ => ?_
+  rw [one_one]
+  intro _
+  rw [s4.2.2 j hlt2]
+  yul_run using henv
+  all_goals yul_vars
+  · rename_i w hw
+    subst hw
+    exact h0
+  · rename_i hok wj hwj
+    subst hwj
+    rw [← BitVec.ofNat_add]
+    rw [bool_eq_zero, decide_eq_false_iff_not, bool_eq_zero, decide_eq_false_iff_not, not_not,
+      BitVec.lt_def, hN, List.getD_eq_getElem _ _ hlt2] at hok
+    refine fun _ => ⟨j + 1, _, rfl, by omega, fun s hs => ?_, trivial⟩
+    rw [List.take_succ_eq_append_getElem hlt2, List.mem_append, List.mem_singleton] at hs
+    rcases hs with hs | rfl
+    · exact hsv s hs
+    · exact hok
 
 end ZkEvm

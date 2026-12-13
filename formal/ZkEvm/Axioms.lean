@@ -626,3 +626,18 @@ info: 'ZkEvm.nextAt_full' depends on axioms: [propext, Classical.choice, Quot.so
 info: 'ZkEvm.fun_statementCommon_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs in #print axioms ZkEvm.fun_statementCommon_spec
+
+/--
+info: 'ZkEvm.allocate_Statement_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkEvm.allocate_Statement_spec
+
+/--
+info: 'ZkEvm.fun_dense_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkEvm.fun_dense_spec
+
+/--
+info: 'ZkEvm.fun_validInitialStatements_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkEvm.fun_validInitialStatements_spec
