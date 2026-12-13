@@ -1688,25 +1688,42 @@ def by_hand(lemma, on, hyps, joins=0):
     return index, join
 
 
+def two_exp(code, base, stride, arg, name="two_exp"):
+    """`two_exp`, inline: a table of the powers of two."""
+    cell = code[base]["c"]["m"]
+    assert all(code[base + stride * k] == {"op": "add", "a": {"c": 0}, "c": m_(cell),
+                                           "res": {"c": 2 ** k % 2130706433}} for k in range(33))
+    return dict(name=name, callees={},
+                spec=lambda k, c: f"cell m (fp + {cell}) = natToF (2 ^ {k})",
+                special={k: lambda facts, x: f"  exact ⟨_, by omega, s, {x[0]}.symm⟩\n"
+                         for k in range(33)})
+
+
 def fn(code, pc, name, lemma, callees, hyps=(), on=" m", tables=(), mem=False,
-       bundle=lambda kind, known, way: ("", known), joins=0):
+       bundle=lambda kind, known, way: ("", known), joins=0, rec=False):
     """A function read to its ends, each closed by a lemma that is written by hand:
     `{lemma}.of` (`_` and the way, if it branches) from the facts, to `{lemma}.Spec`. Both are
     `on` the memory, or the permutation and the memory. With `joins`, sides that meet are not
-    gone through one by one (`by_hand`)."""
+    gone through one by one (`by_hand`). With `rec`, the function calls itself, not to return
+    where it would: it has `inv : {lemma}.Inv` of its frame, its lemmas are given that after
+    the hypotheses, and the call is read by `ih`, of a frame with `inv` later in the run."""
+    hyps = list(hyps)
+    kept = [("inv", f"{lemma}.Inv{on} fp")] if rec else []
+    start = (f"  refine rec_of permute m program ({lemma}.Inv{on}) ({lemma}.Spec{on})\n"
+             "    (fun {d fp} ih inv h => ?_) inv h\n") if rec else ""
     def leaf(kind, last, known, way):
         assert kind == "ret", (name, kind)
         more, known = bundle(kind, known, way)
-        args = lines([n for n, _ in hyps] + [n for _, n in known], 4, sep="")
+        args = lines([n for n, _ in hyps + kept] + [n for _, n in known], 4, sep="")
         return more + PROBE + f"  exact ⟨_, by omega, s, {lemma}.of{'_' + way if way else ''}{on}\n    {args}⟩\n"
-    index, join = by_hand(lemma, on, hyps, joins)
-    binders = "".join(f"({n} : {t}) " for n, t in hyps)
+    index, join = by_hand(lemma, on, hyps + kept, joins)
+    binders = "".join(f"({n} : {t}) " for n, t in hyps + kept)
     path = run(code, pc, tables=tables, joins=bool(joins), panics=True)
     return texts(path) + f"""theorem {name} {{n d : ℕ}} {{fp : F}} {binders}
     (h : After permute program m n d ⟨{pc}, fp⟩) :
     ∃ d', d ≤ d' ∧ After permute program m n d' ⟨cell m fp, cell m (fp + 1)⟩
       ∧ {lemma}.Spec{on} fp := by
-{tree(path, callees, leaf, index, mem, join=join)}
+{start}{tree(path, callees, leaf, index, mem, join=join)}
 """
 
 
@@ -2290,18 +2307,11 @@ def opening(code, labels, namespace):
     hm, hones, h32 = ("hm", "m.size ≤ 2 ^ 26"), ("hones", "Ones m"), ("h32", "ef m 32 = 1")
     shape = [hm, hones, h32, ("sh", "Shape"), ("ok", "sh.Ok")]
 
-    def two(code, base, stride, arg):  # `two_exp`, inline
-        cell = code[base]["c"]["m"]
-        assert all(code[base + stride * k] == {"op": "add", "a": {"c": 0}, "c": m_(cell),
-                                               "res": {"c": 2 ** k % 2130706433}} for k in range(33))
-        return dict(name="two_exp", callees={}, spec=lambda k, c: f"cell m (fp + {cell}) = natToF (2 ^ {k})",
-                    special={k: lambda facts, x: f"  exact ⟨_, by omega, s, {x[0]}.symm⟩\n"
-                             for k in range(33)})
     # what the first round cuts the domain by: the side of `r == 0`
     cut, = {code[pc]["a"]["c"] for name, pc in labels if "@else_" in name and name.endswith("_line_82")}
     out += loop(code, turns[3, 50, 0], "rounds", "WhirRounds",
                 {at["@function_whir_round"]: ("Whir.round permute m hm hones h32 _ _ _ _ _ ⟪pre⟫", True, "asks")},
-                shape, f" permute m Merkle.heights {cut} sh FRAME", True, tables=[two], joins=3,
+                shape, f" permute m Merkle.heights {cut} sh FRAME", True, tables=[two_exp], joins=3,
                 inv=2)
     # the count of variables a round after the first folds: what the list is filled with
     sub, = {code[pc + 1]["res"]["c"] for name, pc in labels if re.fullmatch(r"@if_\d+_line_37", name)}
@@ -2432,11 +2442,207 @@ theorem shape_opens : Opens permute Merkle.heights {cut} shape {first} {less} {s
     return out + f"end {namespace}.Open\n"
 
 
+def gkr(code, labels, namespace):
+    """`verify_gkr_quotient_step` (recursion.py): a layer of the GKR of a sum of fractions."""
+    out = header(namespace, "Gkr", "`verify_gkr_quotient`: the GKR of a sum of fractions",
+                 ["Sumcheck", "Receive", "Sample", "Eq", "EqMle"], ["ZkGuest.Gkr"])
+    at = dict(map(tuple, labels))
+    if "@function_verify_gkr_quotient" not in at:  # (a program whose proofs hide has another)
+        return out + f"end {namespace}.Gkr\n"
+    receive_ = dict(members(labels, "@function_fs_receive_chunks_n_chunks="))
+    hyps = [("hones", "Ones m"), ("h32", "ef m 32 = 1"), ("k", "ℕ"), ("hlo", "1 ≤ k"),
+            ("hk", "k < 32"), ("harg", "cell m (fp + 3) = natToF k")]
+    out += fn(code, at["@function_verify_gkr_quotient_step"], "step", "GkrStep", {
+        at["@function_sumcheck_verify_reversed_helper_degree=3"]: (
+            "(fun s => Sumcheck.rounds_3 permute m hones h32 k hk s (by rw [⟪3⟫]; exact harg))",
+            True),
+        receive_[3]: ("Receive.receive_3 permute m", False),
+        at["@function_poly_eq_extension_dynamic_ret"]: (
+            "(fun s => Eq.eq_ext permute m k hlo (by omega) s (by rw [⟪4⟫]; exact harg))", True),
+        at["@function_compute_eq_mle_extension_n=1"]: ("EqMle.eq_mle_1 permute m h32", True),
+    }, hyps, " permute m", mem=True)
+    turn = loops(labels)[2, 714, 0]
+    v = code[code[turn + 4]["dest"]["c"]]["a"]["c"]  # the first layer the loop checks
+    out += loop(code, turn, "layers", "GkrLayers", {at["@function_verify_gkr_quotient_step"]: (
+        "step permute m hones h32 _ ⟪pre⟫.1 ⟪pre⟫.2.1 ⟪pre⟫.2.2", True, "asks")},
+        hyps[:2], f" permute m {v} FRAME", True, inv=True)
+    sample_ = dict(members(labels, "@function_fs_sample_chunks_n_chunks="))
+    pc = at["@function_verify_gkr_quotient"]
+    chunks = next(k for k, to in receive_.items() if to == code[pc + 3]["dest"]["c"])
+    count = 8 * chunks // 5  # the coefficients sent
+    vars_ = count.bit_length() - 1
+    assert count == 2 ** vars_ == v ** 0 * 2 ** v, (count, v)
+    assert v == 5, v  # (what `Gkr.Spec` says is of five variables sent whole)
+
+    def quots(kind, known, way):  # the quotients, each by its inverse: together
+        out, kept, qs, i = "", [], [], 0
+        while i < len(known):
+            c, n = known[i]
+            one = known[i - 1][0] if i else None
+            if not (c and c["op"] == "ext" and (c["size"], c["kind"]) == (1, "dot")
+                    and one and one["op"] == "add" and one["res"] == {"c": 32}
+                    and one["c"] == c["res"]):
+                kept.append(known[i])
+                i += 1
+                continue
+            j, to = len(qs), known[i + 1][0]
+            if not j:
+                num, den, base = to["a"]["m"], c["a"]["m"], to["res"]["fp"]
+                kept[-2:] = [(None, "hq")]
+                eqs = "(add_zero _).symm (add_zero _).symm (add_zero _).symm"
+            else:
+                eqs = (f"{known[i - 4][1]} {known[i - 3][1]}\n    ((congrArg (fp + ·) (by decide : "
+                       f"({to['res']['fp']} : F) = {base} + natToF (5 * {j}))).trans "
+                       "(add_assoc _ _ _).symm)")
+                del kept[-4:]
+            assert to["res"] == {"fp": base + 5 * j}, (j, to)
+            at_ = lambda a, j=j: f"cell m (fp + {a}) + natToF (5 * {j})"
+            out += (f"  have q{j} : Gkr.Quot m ({at_(num)}) ({at_(den)}) "
+                    f"(fp + {base} + natToF (5 * {j})) :=\n    Gkr.quot_of h32 {known[i - 1][1]} "
+                    f"{n} {known[i + 1][1]} {eqs}\n")
+            qs.append(f"q{j}")
+            i += 2
+        assert len(qs) == count, len(qs)
+        at_ = lambda a: f"cell m (fp + {a}) + natToF (5 * j)"
+        out += (f"  have hq : ∀ j < {count}, Gkr.Quot m ({at_(num)}) ({at_(den)}) "
+                f"(fp + {base} + natToF (5 * j)) := by\n    intro j hj\n    interval_cases j\n"
+                f"    exacts [{lines(qs, 6)}]\n")
+        return out, kept
+    out += fn(code, pc, "gkr", "Gkr", {
+        receive_[chunks]: (f"Receive.receive_{chunks} permute m", False),
+        sample_[(5 * v + 7) // 8]: (f"Sample.sample_{(5 * v + 7) // 8} permute m h32", False),
+        at[f"@function_compute_eq_mle_extension_n={v}"]: (f"EqMle.eq_mle_{v} permute m h32", True),
+        turn: ("layers permute m hones h32 (by unfold GkrLayers.Inv; exact "
+               f"⟨{v}, nv, by decide, hlo, hnv, ⟪2⟫, ⟪6⟫.trans harg⟩)", True),
+    }, hyps[:2] + [("h8", "ef m 8 = 0"), ("nv", "ℕ"), ("hlo", f"{v} ≤ nv"), ("hnv", "nv ≤ 32"),
+                  ("harg", "cell m (fp + 3) = natToF nv")], " permute m", mem=True,
+        bundle=quots)
+    return out + f"end {namespace}.Gkr\n"
+
+
+def piop(code, labels, namespace):
+    """What `recursion` calls that the opening does not (fiat_shamir.py, utils.py,
+    recursion.py)."""
+    out = header(namespace, "Piop", "What the proof system's verifier calls",
+                 ["Decompose", "Eq", "EqMle"],
+                 ["ZkGuest.Piop"])
+    at = dict(map(tuple, labels))
+    out += fn(code, at["@function_fs_observe_length=8"], "observe_8", "Observe", {}, [],
+              " permute m")
+
+    def bits(kind, known, way):  # the low 24 bits and the high 7, each a value by its bits
+        x = [n for _, n in known]
+        pair = lambda c: f"{x[1 + 2 * (c - 5)]} {x[2 + 2 * (c - 5)]}"
+        out = f"  have lo0 := (Dec.one {pair(35)}).of_eq {x[64]}.symm\n"
+        for i in range(1, 24):
+            out += (f"  have lo{i} := Dec.cons {i} lo{i - 1} rfl {pair(35 - i)} "
+                    f"{x[63 + 2 * i]} {x[64 + 2 * i]}\n")
+        out += f"  have hi0 := Dec.one {pair(11)}\n"
+        for i in range(1, 7):
+            out += (f"  have hi{i} := Dec.cons {i} hi{i - 1} rfl {pair(11 - i)} "
+                    f"{x[109 + 2 * i]} {x[110 + 2 * i]}\n")
+        return out, [known[0], known[63], (None, "lo23"), (None, "hi6")] + known[123:]
+    out += fn(code, at["@function_checked_decompose_bits"], "bits", "Bits", {}, [], bundle=bits)
+    out += loop(code, loops(labels)[5, 778, 0], "zeros_turns", "ZerosLoop", {},
+                [("h32", "ef m 32 = 1")], " m FRAME")
+    out += fn(code, at["@function_mle_of_zeros_then_ones"], "zeros", "Zeros", {
+        at["@function_checked_decompose_bits"]: ("bits permute m", True),
+        loops(labels)[5, 778, 0]: ("zeros_turns permute m h32", True),
+    }, [("h8", "ef m 8 = 0"), ("h32", "ef m 32 = 1"), ("nv", "ℕ"), ("hnv", "nv ≤ 32"),
+        ("harg", "cell m (fp + 4) = natToF nv")],
+        tables=[lambda *a: two_exp(*a, name="two_exp_values")])
+    out += loop(code, loops(labels)[5, 798, 0], "pow2_turns", "Pow2Loop", {},
+                [("h32", "ef m 32 = 1")], " m FRAME")
+    for c, pc in members(labels, "@function_mle_of_zeros_then_ones_pow2_log_n_zeros="):
+        out += fn(code, pc, f"zeros_pow2_{c}", "ZerosPow2",
+                  {loops(labels)[5, 798, 0]: ("pow2_turns permute m h32", True)},
+                  [("h8", "ef m 8 = 0"), ("h32", "ef m 32 = 1")], f" m {c}")
+
+    def decs(code, base, stride, arg):  # `checked_decompose_bits_small_value`, inline
+        return dict(name="prefix_bits", spec=lambda k, c: f"Dec (cells m ({c[3]}) {k}) ({c[2]})",
+                    callees={k: (f"Decompose.decompose_{k} permute m", True)
+                             for k in range(1, 31)})
+
+    def eqs(code, base, stride, arg):  # `poly_eq_base_extension`, inline
+        def close(k):
+            return lambda facts, x: (
+                "  exact ⟨_, by omega, s, eqProd_of m (by decide) "
+                + (x[0] if k > 1 else f"(by rw [extVal_one, extA_base]; exact {x[0]})") + "⟩\n")
+        return dict(name="prefix_eq", callees={}, index="index2",
+                    spec=lambda k, c: "ef m (fp + 10) = eqProd m true (cell m (fp + 6)) "
+                                      f"(cell m (fp + 4)) {k}",
+                    special={k: close(k) for k in range(1, 33)})
+    out += fn(code, at["@function_multilinear_location_prefix"], "location_prefix", "Prefix", {},
+              [("nv", "ℕ"), ("hlo", "1 ≤ nv"), ("hnv", "nv ≤ 30"),
+               ("harg", "cell m (fp + 3) = natToF nv")], tables=[decs, eqs])
+    out += fn(code, at["@function_fingerprint_2"], "fingerprint_2", "Fingerprint", {},
+              [("h32", "ef m 32 = 1")])
+
+    def bits_of(name, index):  # `checked_decompose_bits_small_value`, inline
+        return lambda code, base, stride, arg: dict(
+            name=name, index=index, spec=lambda k, c: f"Dec (cells m ({c[3]}) {k}) ({c[2]})",
+            callees={k: (f"Decompose.decompose_{k} permute m", True) for k in range(1, 31)})
+
+    def columns(K):  # the products, unrolled, together; and the value of the low bits
+        def bundle(kind, known, way):
+            n = 2 ** K
+            i0 = i = next(i for i, (c, _) in enumerate(known) if c and c["op"] == "ext")
+            lo, low, to = (known[i][0][key][cell] for key, cell in
+                           (("a", "m"), ("b", "m"), ("res", "fp")))
+            hi = known[i + 1][0]["a"]["m"]
+            at_ = lambda c, j: (f"((congrArg (fp + ·) (by decide : ({c} : F) = {to} + natToF "
+                                f"(5 * {j}))).trans (add_assoc _ _ _).symm)")
+            text, ps = "", []
+            for w in range(n):
+                add = "(add_zero _).symm"
+                if w:
+                    add, i = known[i][1], i + 1
+                c1, c2 = known[i][0]["res"]["fp"], known[i + 1][0]["res"]["fp"]
+                assert (c1, c2) == (to + 5 * w, to + 5 * (n + w)), (w, c1, c2)
+                text += (f"  have p{w} := Columns.prod_at {w} {n} {add} "
+                         f"{at_(c1, w) if w else add}\n    {at_(c2, f'({n} + {w})')} "
+                         f"{known[i][1]} {known[i + 1][1]}\n")
+                ps.append(f"p{w}")
+                i += 2
+            text += (f"  have hp : Columns.Prods m {n} (cell m (fp + {lo})) (cell m (fp + {hi})) "
+                     f"(cell m (fp + {low})) (fp + {to}) := by\n    intro w hw\n"
+                     f"    interval_cases w\n    exacts [{lines(ps, 6)}]\n")
+            r = [name for _, name in known[i:]]
+            text += f"  have r1 := Columns.low_one {r[0]} {r[1]} {r[2]}\n"
+            for k in range(1, K):
+                text += (f"  have r{k + 1} := Columns.low_step {k} r{k} {r[0]} "
+                         f"{' '.join(r[5 * k - 2:5 * k + 3])}\n")
+            return text, known[:i0] + [(None, "hp"), (None, f"r{K}")] + known[i + 5 * K - 2:]
+        return bundle
+    for cols, pc in members(labels, "@function_compute_column_prefixes_n_cols="):
+        K = code[pc]["a"]["c"]
+        hyps = [("h32", "ef m 32 = 1"), ("nv", "ℕ"), ("h1", "1 ≤ nv"), ("hlo", f"{K} ≤ nv"),
+                ("hnv", "nv ≤ 30"), ("harg", "cell m (fp + 3) = natToF nv")]
+        # (the lemma of the first index is not of the columns' count)
+        index = lambda name, on: lambda t, items: (
+            f"Columns.{name} m {K}{on}\n      "
+            + lines([n for n, _ in hyps] + [n for _, n in items], 6, sep=""))
+        out += fn(code, pc, f"columns_{cols}", "Columns", {
+            at[f"@function_compute_eq_mle_extension_n={K}"]: (
+                f"EqMle.eq_mle_{K} permute m h32", True),
+            at["@function_poly_eq_base_extension_or_one"]: (
+                f"(fun s => Eq.eq_base permute m h32 (nv - {K}) (by omega) s (by rw [⟪4⟫]; exact "
+                f"eq_natToF_sub (b := {K}) hlo (harg.symm.trans c0x0)))", True),
+        }, hyps, f" m {K} {cols - 1}",
+            tables=[bits_of(f"columns_{cols}_first", index("index", "")),
+                    bits_of(f"columns_{cols}_last", index("index2", f" {cols - 1}"))],
+            bundle=columns(K))
+    pc = at["@function_mle_of_01234567_etc"]
+    out += fn(code, pc, "mle_iota", "MleIota", {pc: ("ih (by omega) ⟪pre⟫", True, "asks")},
+              [("h8", "ef m 8 = 0"), ("h32", "ef m 32 = 1")], tables=[two_exp], rec=True)
+    return out + f"end {namespace}.Piop\n"
+
+
 FAMILIES = {"Receive": receive, "Sample": sample, "Trailing": trailing, "Grinding": grinding,
             "Sumcheck": sumcheck, "Commit": commit, "Powers": powers, "Expand": expand,
             "Decompose": decompose, "Log2": log2, "EqMle": eqmle,
             "NextMle": nextmle, "Absorb": absorb, "Eq": eqs, "Hashing": hashing,
-            "Merkle": merkle, "Dot": dots, "Stir": stir, "Sumloop": sumloop, "ReceiveEf": receive_ef, "Final": final, "Params": params, "Whir": whir, "Open": opening}
+            "Merkle": merkle, "Dot": dots, "Stir": stir, "Sumloop": sumloop, "ReceiveEf": receive_ef, "Final": final, "Params": params, "Whir": whir, "Open": opening, "Gkr": gkr, "Piop": piop}
 
 if __name__ == "__main__":
     program, namespace, directory = sys.argv[1:4]  # then, to write some only: their names

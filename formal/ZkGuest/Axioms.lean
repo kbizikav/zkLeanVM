@@ -43,9 +43,17 @@ import ZkGuest.Lift.GenReceiveEf
 import ZkGuest.Step0.GenReceiveEf
 import ZkGuest.Step1.GenReceiveEf
 import ZkGuest.Node.GenFinal
+import ZkGuest.Node.GenGkr
+import ZkGuest.Node.GenPiop
 import ZkGuest.Lift.GenFinal
+import ZkGuest.Lift.GenGkr
+import ZkGuest.Lift.GenPiop
 import ZkGuest.Step0.GenFinal
+import ZkGuest.Step0.GenGkr
+import ZkGuest.Step0.GenPiop
 import ZkGuest.Step1.GenFinal
+import ZkGuest.Step1.GenGkr
+import ZkGuest.Step1.GenPiop
 import ZkGuest.Node.GenOpen
 import ZkGuest.Lift.GenOpen
 import ZkGuest.Step0.GenOpen
@@ -462,6 +470,81 @@ info: 'ZkGuest.Node.Open.whir_open' depends on axioms: [propext, Classical.choic
 #guard_msgs in #print axioms ZkGuest.Node.Open.whir_open
 
 /--
+info: 'ZkGuest.Node.Gkr.step' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.Gkr.step
+
+/--
+info: 'ZkGuest.Node.Gkr.layers' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.Gkr.layers
+
+/--
+info: 'ZkGuest.Node.Gkr.gkr' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.Gkr.gkr
+
+/--
+info: 'ZkGuest.Node.Piop.observe_8' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.Piop.observe_8
+
+/--
+info: 'ZkGuest.Node.Piop.bits' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.Piop.bits
+
+/--
+info: 'ZkGuest.Node.Piop.zeros_turns' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.Piop.zeros_turns
+
+/--
+info: 'ZkGuest.Node.Piop.zeros' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.Piop.zeros
+
+/--
+info: 'ZkGuest.Node.Piop.pow2_turns' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.Piop.pow2_turns
+
+/--
+info: 'ZkGuest.Node.Piop.zeros_pow2_17' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.Piop.zeros_pow2_17
+
+/--
+info: 'ZkGuest.Node.Piop.location_prefix' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.Piop.location_prefix
+
+/--
+info: 'ZkGuest.Node.Piop.fingerprint_2' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.Piop.fingerprint_2
+
+/--
+info: 'ZkGuest.Node.Piop.columns_110' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.Piop.columns_110
+
+/--
+info: 'ZkGuest.Node.Piop.columns_20' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.Piop.columns_20
+
+/--
+info: 'ZkGuest.Node.Piop.columns_29' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.Piop.columns_29
+
+/--
+info: 'ZkGuest.Node.Piop.mle_iota' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.Piop.mle_iota
+
+/--
 info: 'ZkGuest.Lift.Params.div_ceil_4' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs in #print axioms ZkGuest.Lift.Params.div_ceil_4
@@ -525,6 +608,66 @@ info: 'ZkGuest.Lift.Open.carry' depends on axioms: [propext, Classical.choice, Q
 info: 'ZkGuest.Lift.Open.whir_open' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs in #print axioms ZkGuest.Lift.Open.whir_open
+
+/--
+info: 'ZkGuest.Lift.Piop.observe_8' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Lift.Piop.observe_8
+
+/--
+info: 'ZkGuest.Lift.Piop.bits' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Lift.Piop.bits
+
+/--
+info: 'ZkGuest.Lift.Piop.zeros_turns' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Lift.Piop.zeros_turns
+
+/--
+info: 'ZkGuest.Lift.Piop.zeros' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Lift.Piop.zeros
+
+/--
+info: 'ZkGuest.Lift.Piop.pow2_turns' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Lift.Piop.pow2_turns
+
+/--
+info: 'ZkGuest.Lift.Piop.zeros_pow2_17' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Lift.Piop.zeros_pow2_17
+
+/--
+info: 'ZkGuest.Lift.Piop.location_prefix' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Lift.Piop.location_prefix
+
+/--
+info: 'ZkGuest.Lift.Piop.fingerprint_2' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Lift.Piop.fingerprint_2
+
+/--
+info: 'ZkGuest.Lift.Piop.columns_110' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Lift.Piop.columns_110
+
+/--
+info: 'ZkGuest.Lift.Piop.columns_20' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Lift.Piop.columns_20
+
+/--
+info: 'ZkGuest.Lift.Piop.columns_29' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Lift.Piop.columns_29
+
+/--
+info: 'ZkGuest.Lift.Piop.mle_iota' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Lift.Piop.mle_iota
 
 /--
 info: 'ZkGuest.Step0.Params.div_ceil_4' depends on axioms: [propext, Classical.choice, Quot.sound]
@@ -592,6 +735,66 @@ info: 'ZkGuest.Step0.Open.whir_open' depends on axioms: [propext, Classical.choi
 #guard_msgs in #print axioms ZkGuest.Step0.Open.whir_open
 
 /--
+info: 'ZkGuest.Step0.Piop.observe_8' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Step0.Piop.observe_8
+
+/--
+info: 'ZkGuest.Step0.Piop.bits' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Step0.Piop.bits
+
+/--
+info: 'ZkGuest.Step0.Piop.zeros_turns' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Step0.Piop.zeros_turns
+
+/--
+info: 'ZkGuest.Step0.Piop.zeros' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Step0.Piop.zeros
+
+/--
+info: 'ZkGuest.Step0.Piop.pow2_turns' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Step0.Piop.pow2_turns
+
+/--
+info: 'ZkGuest.Step0.Piop.zeros_pow2_17' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Step0.Piop.zeros_pow2_17
+
+/--
+info: 'ZkGuest.Step0.Piop.location_prefix' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Step0.Piop.location_prefix
+
+/--
+info: 'ZkGuest.Step0.Piop.fingerprint_2' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Step0.Piop.fingerprint_2
+
+/--
+info: 'ZkGuest.Step0.Piop.columns_110' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Step0.Piop.columns_110
+
+/--
+info: 'ZkGuest.Step0.Piop.columns_20' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Step0.Piop.columns_20
+
+/--
+info: 'ZkGuest.Step0.Piop.columns_29' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Step0.Piop.columns_29
+
+/--
+info: 'ZkGuest.Step0.Piop.mle_iota' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Step0.Piop.mle_iota
+
+/--
 info: 'ZkGuest.Step1.Params.div_ceil_4' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs in #print axioms ZkGuest.Step1.Params.div_ceil_4
@@ -655,3 +858,63 @@ info: 'ZkGuest.Step1.Open.carry' depends on axioms: [propext, Classical.choice, 
 info: 'ZkGuest.Step1.Open.whir_open' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs in #print axioms ZkGuest.Step1.Open.whir_open
+
+/--
+info: 'ZkGuest.Step1.Piop.observe_8' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Step1.Piop.observe_8
+
+/--
+info: 'ZkGuest.Step1.Piop.bits' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Step1.Piop.bits
+
+/--
+info: 'ZkGuest.Step1.Piop.zeros_turns' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Step1.Piop.zeros_turns
+
+/--
+info: 'ZkGuest.Step1.Piop.zeros' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Step1.Piop.zeros
+
+/--
+info: 'ZkGuest.Step1.Piop.pow2_turns' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Step1.Piop.pow2_turns
+
+/--
+info: 'ZkGuest.Step1.Piop.zeros_pow2_17' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Step1.Piop.zeros_pow2_17
+
+/--
+info: 'ZkGuest.Step1.Piop.location_prefix' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Step1.Piop.location_prefix
+
+/--
+info: 'ZkGuest.Step1.Piop.fingerprint_2' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Step1.Piop.fingerprint_2
+
+/--
+info: 'ZkGuest.Step1.Piop.columns_110' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Step1.Piop.columns_110
+
+/--
+info: 'ZkGuest.Step1.Piop.columns_20' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Step1.Piop.columns_20
+
+/--
+info: 'ZkGuest.Step1.Piop.columns_29' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Step1.Piop.columns_29
+
+/--
+info: 'ZkGuest.Step1.Piop.mle_iota' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Step1.Piop.mle_iota
