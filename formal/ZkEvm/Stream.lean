@@ -13,6 +13,10 @@ caller holds in the memory apart from the challenger (`Held`: here that pointer)
 the challenger's functions, and so `sample` is five elements drawn one after the other, an
 extension element in the contracts' form (`fun_sample_spec`), and `duplex` is the Lean
 verifier's `absorbZeros` (`fun_duplex_spec`).
+
+The four contracts are compiled apart, and where the compiler inlined differently a function
+has two forms (`fun_sample_b`, `fun_duplex_b`, and `fun_sampleBase_b` with the draw of four bytes
+inlined): both are proved, `sample` once for the two by the function it calls (`sampleCode`).
 -/
 
 namespace ZkEvm
@@ -121,18 +125,30 @@ theorem packN_lt : ∀ xs : List F, packN xs < 2 ^ (32 * xs.length) := by
 theorem toNat_ofNat_small {n : ℕ} (h : n ≤ 2 ^ 32) : (BitVec.ofNat 256 n).toNat = n := by
   rw [BitVec.toNat_ofNat]; exact Nat.mod_eq_of_lt (by omega)
 
-/-- `sample`: five elements drawn, an extension element in the contracts' form. -/
-theorem fun_sample_spec (henv : env.self.funs = funs) {st ch : Word} {s : KState}
+/-- `sample`'s code, by the function it draws an element with: the contracts differ in it. -/
+def sampleCode (k : ℕ) : Fun := ⟨1, [1], 3,
+    [.set [1] (.lit 0), .set [2] (.lit 0), .set [2] (.lit 0), .loop (.op .lt [(.var 2), (.lit 5)])
+    [.set [2] (.op .add [(.var 2), (.lit 1)])] [.set [1] (.op .or [(.op .shl [(.lit 32), (.var 1)]),
+    (.call k [(.op .mload [(.var 0)])])])], .set [1] (.op .shl [(.lit 96), (.var 1)])]⟩
+
+/-- What is asked of the function `sample` draws with: `sampleBase`'s specification. -/
+def DrawsBase (R : Array UInt8 → Prop) (env : Env) (g : Fun) : Prop :=
+  ∀ (m : Machine) (self : Word) (s : KState) (Q : List Word → Machine → Prop), KRel m self s →
+    (∀ m' fuel x s', runK (drawBaseFuel khash fuel) s = some (x, s') → KRel m' self s' →
+      Step m m' self → Q [BitVec.ofNat 256 x.val] m') → SCall R env g [self] m Q
+
+theorem sampleCode_spec {k : ℕ} {g : Fun} (hg : env.self.funs k = some g)
+    (hbase : DrawsBase R env g) {st ch : Word} {s : KState}
     {Q : List Word → Machine → Prop} (hch : m.load st = ch) (hr : KRel m ch s)
     (hh : Held m ch st.toNat (st.toNat + 32))
     (h : ∀ m' fuel x0 x1 x2 x3 x4 s',
       runK (drawBases fuel 5) s = some ([x0, x1, x2, x3, x4], s') → KRel m' ch s' →
       Step m m' ch → Q [packed ⟨x0, x1, x2, x3, x4⟩] m') :
-    SCall R env fun_sample [st] m Q := by
+    SCall R env (sampleCode k) [st] m Q := by
   refine SCall.intro ?_
-  simp only [fun_sample, Nat.reduceSub, List.reduceReplicate, List.cons_append,
+  simp only [sampleCode, Nat.reduceSub, List.reduceReplicate, List.cons_append,
     List.nil_append]
-  yul_run using henv
+  yul_run
   yul_vars
   subst_vars
   refine SExecs.loop ?_
@@ -141,7 +157,7 @@ theorem fun_sample_spec (henv : env.self.funs = funs) {st ch : Word} {s : KState
       xs.length = i ∧ runK (drawBases fuel i) s = some (xs, s1) ∧ v.toNat = packN xs)
     ⟨0, _, s, 0, [], rfl, by decide, hr, Step.refl _ _, rfl, rfl, rfl⟩ ?_
   rintro l m1 ⟨i, v, s1, fuel, xs, rfl, hi, hr1, hst1, hlen, hrun, hv⟩
-  yul_run using henv
+  yul_run
   · yul_vars
     subst_vars
     have hz : Evm.bool (decide (BitVec.ofNat 256 xs.length < 5#256)) = 0 := by
@@ -168,9 +184,11 @@ theorem fun_sample_spec (henv : env.self.funs = funs) {st ch : Word} {s : KState
       omega
     rw [word_eq_ofNat e]
     exact h m1 fuel x0 x1 x2 x3 x4 s1 hrun hr1 hst1
-  · yul_vars
+  · refine SEval1.call hg ?_
+    yul_run
+    yul_vars
     rw [Held.load hh hst1]
-    refine fun_sampleBase_spec henv hr1 fun m2 fuel2 x s2 hrun2 hr2 hst2 => ?_
+    refine hbase _ _ _ _ hr1 fun m2 fuel2 x s2 hrun2 hr2 hst2 => ?_
     yul_run
     yul_vars
     subst_vars
@@ -191,6 +209,28 @@ theorem fun_sample_spec (henv : env.self.funs = funs) {st ch : Word} {s : KState
     · rw [BitVec.toNat_or, BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, hv, toNat_ofNat_small (by omega),
         Nat.mod_eq_of_lt (by omega), Nat.mul_comm, or_disj 32 _ _ hx, packN_snoc]
       omega
+
+/-- `sample`: five elements drawn, an extension element in the contracts' form. -/
+theorem fun_sample_spec (henv : env.self.funs = funs) {st ch : Word} {s : KState}
+    {Q : List Word → Machine → Prop} (hch : m.load st = ch) (hr : KRel m ch s)
+    (hh : Held m ch st.toNat (st.toNat + 32))
+    (h : ∀ m' fuel x0 x1 x2 x3 x4 s',
+      runK (drawBases fuel 5) s = some ([x0, x1, x2, x3, x4], s') → KRel m' ch s' →
+      Step m m' ch → Q [packed ⟨x0, x1, x2, x3, x4⟩] m') :
+    SCall R env fun_sample [st] m Q :=
+  sampleCode_spec (k := 61) (congrFun henv _)
+    (fun _ _ _ _ hr h => fun_sampleBase_spec henv hr h) hch hr hh h
+
+/-- `sample`, as the other contracts have it. -/
+theorem fun_sample_b_spec (henv : env.self.funs = funs) {st ch : Word} {s : KState}
+    {Q : List Word → Machine → Prop} (hch : m.load st = ch) (hr : KRel m ch s)
+    (hh : Held m ch st.toNat (st.toNat + 32))
+    (h : ∀ m' fuel x0 x1 x2 x3 x4 s',
+      runK (drawBases fuel 5) s = some ([x0, x1, x2, x3, x4], s') → KRel m' ch s' →
+      Step m m' ch → Q [packed ⟨x0, x1, x2, x3, x4⟩] m') :
+    SCall R env fun_sample_b [st] m Q :=
+  sampleCode_spec (k := 88) (congrFun henv _)
+    (fun _ _ _ _ hr h => fun_sampleBase_b_spec henv hr h) hch hr hh h
 
 /-- The Lean verifier's state after an element is absorbed. -/
 def absorbed (x : F) (s : KState) : KState :=
@@ -272,6 +312,47 @@ theorem fun_duplex_spec (henv : env.self.funs = funs) {st ch : Word} {s : KState
       with_reducible assumption
     obtain ⟨hK, hS⟩ := absorb_word hr1 zero_bytes hG t1
     refine fun _ => ⟨i + 1, _, _, _, _, _, by rw [BitVec.ofNat_add], by omega, ?_, hst1.trans hS⟩
+    rw [Function.iterate_succ_apply']
+    exact hK
+
+/-- `duplex`, as the other contracts have it. -/
+theorem fun_duplex_b_spec (henv : env.self.funs = funs) {st ch : Word} {s : KState}
+    {Q : List Word → Machine → Prop} (hch : m.load st = ch) (hr : KRel m ch s)
+    (hh : Held m ch st.toNat (st.toNat + 32))
+    (h : ∀ m' s', runK absorbZeros s = some ((), s') → KRel m' ch s' → Step m m' ch → Q [] m') :
+    SCall R env fun_duplex_b [st] m Q := by
+  refine SCall.intro ?_
+  simp only [fun_duplex_b, Nat.reduceSub, List.reduceReplicate, List.cons_append,
+    List.nil_append]
+  yul_run using henv
+  yul_vars
+  subst_vars
+  refine SExecs.loop ?_
+  refine STurns.inv (fun l m1 => ∃ (i : ℕ) (v2 v3 v4 v5 v6 v7 : Word),
+      l = [st, BitVec.ofNat 256 i, v2, v3, v4, v5, v6, v7] ∧ i ≤ 8 ∧
+      KRel m1 (m.load st) ((absorbed 0)^[i] s) ∧ Step m m1 (m.load st))
+    ⟨0, _, _, _, _, _, _, rfl, by decide, hr, Step.refl _ _⟩ ?_
+  rintro l m1 ⟨i, v2, v3, v4, v5, v6, v7, rfl, hi, hr1, hst1⟩
+  have c8 : (8#256 : Word).toNat = 8 := rfl
+  yul_run using henv
+  · yul_vars
+    have hz : Evm.bool (decide (BitVec.ofNat 256 i < 8#256)) = 0 := by with_reducible assumption
+    rw [bool_eq_zero, decide_eq_false_iff_not, BitVec.lt_def, toNat_ofNat_small (by omega)] at hz
+    obtain rfl : i = 8 := by omega
+    exact h m1 _ (runK_absorbZeros s) hr1 hst1
+  · yul_vars
+    subst_vars
+    have hlt : Evm.bool (decide (BitVec.ofNat 256 i < 8#256)) ≠ 0 := by with_reducible assumption
+    rw [bool_ne_zero, decide_eq_true_iff, BitVec.lt_def, toNat_ofNat_small (by omega)] at hlt
+    rw [Held.load hh hst1]
+    refine fun_ensureCapacity_spec hr1.chal fun m2 hG => ?_
+    yul_run
+    yul_vars
+    subst_vars
+    have t1 : tooFar (m2.load (m.load st) + m1.load (m.load st + 32#256) + 32#256) 32 = false := by
+      with_reducible assumption
+    obtain ⟨hK, hS⟩ := absorb_word hr1 zero_bytes hG t1
+    refine fun _ => ⟨i + 1, _, _, _, _, _, _, by rw [BitVec.ofNat_add], by omega, ?_, hst1.trans hS⟩
     rw [Function.iterate_succ_apply']
     exact hK
 

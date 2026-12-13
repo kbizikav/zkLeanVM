@@ -146,33 +146,54 @@ theorem ofNat_sub4 {r : Nat} (h4 : 4 ≤ r) (h32 : r ≤ 32) :
 theorem word_eq_ofNat {w : Word} {n : Nat} (h : w.toNat = n) : w = BitVec.ofNat 256 n :=
   BitVec.eq_of_toNat_eq (by rw [BitVec.toNat_ofNat, ← h, Nat.mod_eq_of_lt w.isLt])
 
+/-- A draw from a digest with bytes left is the Lean verifier's. -/
+theorem krel_keep {self : Word} {s : KState} {m' : Machine} (hr : KRel m self s)
+    (h0 : BitVec.ofNat 256 s.remaining ≠ 0)
+    (hD : Drawn m m' self s.input (wordOfBytes s.output) (BitVec.ofNat 256 s.remaining - 4#256)) :
+    ∃ v s', runK (drawU32 khash) s = some (v, s') ∧ v < 2 ^ 32 ∧ KRel m' self s' ∧
+      Step m m' self ∧
+      drawW (wordOfBytes s.output) (BitVec.ofNat 256 s.remaining) = BitVec.ofNat 256 v := by
+  have h4 := hr.rem4
+  have h32 := hr.rem32
+  have hne : s.remaining ≠ 0 := fun hz => h0 (by rw [hz]; rfl)
+  have h4' : 4 ≤ s.remaining := by omega
+  have e := drawW_bytes (hr.out32 hne) h4' h4 h32
+  have hD' := hD.chal
+  rw [ofNat_sub4 h4' h32] at hD'
+  exact ⟨_, _, runK_drawU32_keep h4', u32At_lt _ _,
+    ⟨hD', by show (s.remaining - 4) % 4 = 0; omega, by show s.remaining - 4 ≤ 32; omega,
+      fun _ => hr.out32 hne⟩, hD.step, word_eq_ofNat e⟩
+
+/-- A draw from a new digest is the Lean verifier's. -/
+theorem krel_new {self : Word} {s : KState} {m' : Machine} (hr : KRel m self s)
+    (h0 : BitVec.ofNat 256 s.remaining = 0)
+    (hD : Drawn m m' self (keccak256 s.input) (wordOfBytes (keccak256 s.input)) 28#256) :
+    ∃ v s', runK (drawU32 khash) s = some (v, s') ∧ v < 2 ^ 32 ∧ KRel m' self s' ∧
+      Step m m' self ∧
+      drawW (wordOfBytes (keccak256 s.input)) 32#256 = BitVec.ofNat 256 v := by
+  have h32 := hr.rem32
+  have hz : s.remaining = 0 := by
+    have := congrArg BitVec.toNat h0
+    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)] at this
+    exact this
+  have e := drawW_bytes (keccak256_length s.input) (r := 32) (by decide) (by decide) (by decide)
+  exact ⟨_, _, runK_drawU32_new hz, u32At_lt _ _,
+    ⟨hD.chal, by show (28 : ℕ) % 4 = 0; decide, by show (28 : ℕ) ≤ 32; decide,
+      fun _ => keccak256_length _⟩, hD.step, word_eq_ofNat e⟩
+
 /-- `sampleUint32` is the Lean verifier's `drawU32`. -/
 theorem sampleUint32_run (henv : env.self.funs = funs) {self : Word} {s : KState}
     {Q : List Word → Machine → Prop} (hr : KRel m self s)
     (h : ∀ m' v s', runK (drawU32 khash) s = some (v, s') → v < 2 ^ 32 → KRel m' self s' →
       Step m m' self → Q [BitVec.ofNat 256 v] m') :
     SCall R env fun_sampleUint32 [self] m Q := by
-  have h4 := hr.rem4
-  have h32 := hr.rem32
   refine fun_sampleUint32_spec henv hr.chal (fun h0 m' hD => ?_) (fun h0 m' hD => ?_)
-  · have hne : s.remaining ≠ 0 := fun hz => h0 (by rw [hz]; rfl)
-    have h4' : 4 ≤ s.remaining := by omega
-    have e := drawW_bytes (hr.out32 hne) h4' h4 h32
-    rw [word_eq_ofNat e]
-    have hD' := hD.chal
-    rw [ofNat_sub4 h4' h32] at hD'
-    exact h m' _ _ (runK_drawU32_keep h4') (u32At_lt _ _)
-      ⟨hD', by show (s.remaining - 4) % 4 = 0; omega, by show s.remaining - 4 ≤ 32; omega,
-        fun _ => hr.out32 hne⟩ hD.step
-  · have hz : s.remaining = 0 := by
-      have := congrArg BitVec.toNat h0
-      rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)] at this
-      exact this
-    have e := drawW_bytes (keccak256_length s.input) (r := 32) (by decide) (by decide) (by decide)
-    rw [word_eq_ofNat e]
-    exact h m' _ _ (runK_drawU32_new hz) (u32At_lt _ _)
-      ⟨hD.chal, by show (28 : ℕ) % 4 = 0; decide, by show (28 : ℕ) ≤ 32; decide,
-        fun _ => keccak256_length _⟩ hD.step
+  · obtain ⟨v, s', k1, k2, k3, k4, k5⟩ := krel_keep hr h0 hD
+    rw [k5]
+    exact h m' v s' k1 k2 k3 k4
+  · obtain ⟨v, s', k1, k2, k3, k4, k5⟩ := krel_new hr h0 hD
+    rw [k5]
+    exact h m' v s' k1 k2 k3 k4
 
 /-- The low bits of a draw, as the contract masks them. -/
 theorem bits_mask {v : Nat} (hv : v < 2 ^ 32) (bits : Word) :
@@ -301,6 +322,120 @@ theorem fun_sampleBase_spec (henv : env.self.funs = funs) {self : Word} {s : KSt
     refine ⟨s2, _, _, rfl, hr2, hst1.trans hst2, fun fuel x s' hf => hI (fuel + 1) x s' ?_⟩
     rw [runK_drawBaseFuel_succ, hrun]
     exact (ite_eq_right hge').trans hf
+
+/-- `sampleBase`, compiled with the draw of four bytes inlined. -/
+theorem fun_sampleBase_b_spec (henv : env.self.funs = funs) {self : Word} {s : KState}
+    {Q : List Word → Machine → Prop} (hr : KRel m self s)
+    (h : ∀ m' fuel x s', runK (drawBaseFuel khash fuel) s = some (x, s') → KRel m' self s' →
+      Step m m' self → Q [BitVec.ofNat 256 x.val] m') :
+    SCall R env fun_sampleBase_b [self] m Q := by
+  refine SCall.intro ?_
+  simp only [fun_sampleBase_b, Nat.reduceSub, List.reduceReplicate, List.cons_append,
+    List.nil_append]
+  yul_run using henv
+  yul_vars
+  subst_vars
+  refine SExecs.loop ?_
+  refine STurns.inv (fun l m1 => ∃ (s1 : KState) (x1 x2 x3 x4 x5 x6 x7 x8 x9 x10 x11 : Word),
+      l = [self, x1, x2, x3, x4, x5, x6, x7, x8, x9, x10, x11] ∧ KRel m1 self s1 ∧
+      Step m m1 self ∧ ∀ fuel x s', runK (drawBaseFuel khash fuel) s1 = some (x, s') →
+        ∃ fuel', runK (drawBaseFuel khash fuel') s = some (x, s'))
+    ⟨s, _, _, _, _, _, _, _, _, _, _, _, rfl, hr, Step.refl _ _, fun fuel x s' h => ⟨fuel, h⟩⟩ ?_
+  rintro l m1 ⟨s1, x1, x2, x3, x4, x5, x6, x7, x8, x9, x10, x11, rfl, hr1, hst1, hI⟩
+  have fin : ∀ (m' : Machine) (v : ℕ) (s2 : KState), runK (drawU32 khash) s1 = some (v, s2) →
+      v < 2 ^ 32 → KRel m' self s2 → Step m1 m' self →
+      (Evm.bool (decide (BitVec.ofNat 256 v &&& 2147483647#256 < 2130706433#256)) ≠ 0 →
+        Q [BitVec.ofNat 256 v &&& 2147483647#256] m') ∧
+      (Evm.bool (decide (BitVec.ofNat 256 v &&& 2147483647#256 < 2130706433#256)) = 0 →
+        ∃ s1', KRel m' self s1' ∧ Step m m' self ∧
+          ∀ fuel x s', runK (drawBaseFuel khash fuel) s1' = some (x, s') →
+            ∃ fuel', runK (drawBaseFuel khash fuel') s = some (x, s')) := by
+    intro m' v s2 hrun hv hr2 hst2
+    have hm := Nat.mod_lt v (by norm_num : 0 < 2 ^ 31)
+    rw [and31 hv, bool_ne_zero, bool_eq_zero, decide_eq_true_iff, decide_eq_false_iff_not,
+      BitVec.lt_def, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : v % 2 ^ 31 < 2 ^ 256)]
+    refine ⟨fun hlt => ?_, fun hge => ⟨s2, hr2, hst1.trans hst2, fun fuel x s' hf =>
+      hI (fuel + 1) x s' ?_⟩⟩
+    · have hlt' : v % 2 ^ 31 < P := hlt
+      have hrun1 : runK (drawBaseFuel khash 1) s1 = some (natToF (v % 2 ^ 31), s2) := by
+        rw [runK_drawBaseFuel_succ, hrun]
+        exact ite_eq_left hlt'
+      obtain ⟨fuel', hf⟩ := hI 1 _ _ hrun1
+      have hq := h m' fuel' _ s2 hf hr2 (hst1.trans hst2)
+      rw [show (natToF (v % 2 ^ 31)).val = v % 2 ^ 31 from Nat.mod_eq_of_lt hlt'] at hq
+      exact hq
+    · have hge' : ¬v % 2 ^ 31 < P := hge
+      rw [runK_drawBaseFuel_succ, hrun]
+      exact (ite_eq_right hge').trans hf
+  yul_run using henv
+  · yul_vars
+    subst_vars
+    refine finalize_allocation_spec fun _ hB => ?_
+    yul_run using henv
+    all_goals yul_vars
+    all_goals subst_vars
+    · rename_i hcond
+      have hz : Evm.bool (decide (m1.load (self + 96#256) = 0)) ≠ 0 := by with_reducible assumption
+      have t1 : tooFar (m1.load 64#256 + 32#256) 32 = false := by with_reducible assumption
+      rw [bool_ne_zero, decide_eq_true_iff, hr1.chal.left] at hz
+      generalize readBytes env.calldata _ _ = zs at hcond ⊢
+      obtain ⟨hD, hv⟩ := branch_alloc zs hr1.chal hB t1
+      obtain ⟨v, s2, k1, k2, k3, k4, k5⟩ := krel_new hr1 hz hD
+      rw [hv, k5] at hcond ⊢
+      exact (fin _ v s2 k1 k2 k3 k4).1 hcond
+    · rename_i hcond
+      have hz : Evm.bool (decide (m1.load (self + 96#256) = 0)) ≠ 0 := by with_reducible assumption
+      have t1 : tooFar (m1.load 64#256 + 32#256) 32 = false := by with_reducible assumption
+      rw [bool_ne_zero, decide_eq_true_iff, hr1.chal.left] at hz
+      generalize readBytes env.calldata _ _ = zs at hcond ⊢
+      obtain ⟨hD, hv⟩ := branch_alloc zs hr1.chal hB t1
+      obtain ⟨v, s2, k1, k2, k3, k4, k5⟩ := krel_new hr1 hz hD
+      rw [hv, k5] at hcond ⊢
+      intro _
+      obtain ⟨s1', a, b, c⟩ := (fin _ v s2 k1 k2 k3 k4).2 hcond
+      exact ⟨s1', _, _, _, _, _, _, _, _, _, _, _, rfl, a, b, c⟩
+  all_goals yul_vars
+  all_goals subst_vars
+  · rename_i hcond
+    have hz : Evm.bool (decide (m1.load (self + 96#256) = 0)) ≠ 0 := by with_reducible assumption
+    have hc32 : Evm.bool (decide (m1.load (m1.load self) < 32#256)) = 0 := by
+      with_reducible assumption
+    have t1 : tooFar (m1.load self + 32#256) 32 = false := by with_reducible assumption
+    rw [bool_ne_zero, decide_eq_true_iff, hr1.chal.left] at hz
+    rw [bool_eq_zero, decide_eq_false_iff_not] at hc32
+    obtain ⟨hD, hv⟩ := branch_flush hr1.chal hc32 t1
+    obtain ⟨v, s2, k1, k2, k3, k4, k5⟩ := krel_new hr1 hz hD
+    rw [hv, k5] at hcond ⊢
+    exact (fin _ v s2 k1 k2 k3 k4).1 hcond
+  · rename_i hcond
+    have hz : Evm.bool (decide (m1.load (self + 96#256) = 0)) ≠ 0 := by with_reducible assumption
+    have hc32 : Evm.bool (decide (m1.load (m1.load self) < 32#256)) = 0 := by
+      with_reducible assumption
+    have t1 : tooFar (m1.load self + 32#256) 32 = false := by with_reducible assumption
+    rw [bool_ne_zero, decide_eq_true_iff, hr1.chal.left] at hz
+    rw [bool_eq_zero, decide_eq_false_iff_not] at hc32
+    obtain ⟨hD, hv⟩ := branch_flush hr1.chal hc32 t1
+    obtain ⟨v, s2, k1, k2, k3, k4, k5⟩ := krel_new hr1 hz hD
+    rw [hv, k5] at hcond ⊢
+    intro _
+    obtain ⟨s1', a, b, c⟩ := (fin _ v s2 k1 k2 k3 k4).2 hcond
+    exact ⟨s1', _, _, _, _, _, _, _, _, _, _, _, rfl, a, b, c⟩
+  · rename_i hcond
+    have hz : Evm.bool (decide (m1.load (self + 96#256) = 0)) = 0 := by with_reducible assumption
+    rw [bool_eq_zero, decide_eq_false_iff_not, hr1.chal.left] at hz
+    obtain ⟨hD, hv⟩ := branch_keep hr1.chal
+    obtain ⟨v, s2, k1, k2, k3, k4, k5⟩ := krel_keep hr1 hz hD
+    rw [hv, k5] at hcond ⊢
+    exact (fin _ v s2 k1 k2 k3 k4).1 hcond
+  · rename_i hcond
+    have hz : Evm.bool (decide (m1.load (self + 96#256) = 0)) = 0 := by with_reducible assumption
+    rw [bool_eq_zero, decide_eq_false_iff_not, hr1.chal.left] at hz
+    obtain ⟨hD, hv⟩ := branch_keep hr1.chal
+    obtain ⟨v, s2, k1, k2, k3, k4, k5⟩ := krel_keep hr1 hz hD
+    rw [hv, k5] at hcond ⊢
+    intro _
+    obtain ⟨s1', a, b, c⟩ := (fin _ v s2 k1 k2 k3 k4).2 hcond
+    exact ⟨s1', _, _, _, _, _, _, _, _, _, _, _, rfl, a, b, c⟩
 
 /-! ## Absorbing -/
 

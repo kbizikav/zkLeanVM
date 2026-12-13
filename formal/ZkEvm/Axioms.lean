@@ -141,3 +141,18 @@ info: 'ZkEvm.fun_sample_spec' depends on axioms: [propext, Classical.choice, Quo
 info: 'ZkEvm.fun_duplex_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs in #print axioms ZkEvm.fun_duplex_spec
+
+/--
+info: 'ZkEvm.fun_sampleBase_b_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkEvm.fun_sampleBase_b_spec
+
+/--
+info: 'ZkEvm.fun_sample_b_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkEvm.fun_sample_b_spec
+
+/--
+info: 'ZkEvm.fun_duplex_b_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkEvm.fun_duplex_b_spec
