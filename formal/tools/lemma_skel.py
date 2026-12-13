@@ -76,8 +76,34 @@ def unused(path, out):
     print(len(at), "replaced")
 
 
+def post(skel, lemma, nhyps, *subs):
+    """What a part of a function leaves, from the skeleton of what is known where it ends (as
+    `skeletons` prints it, by the name `{lemma}.of`): `{lemma}.Post`, that, as it is. The
+    first `nhyps` are the theorem's own. `subs`: `old=new`, for what the generated file names
+    that this one cannot."""
+    block = open(skel).read().split(f"theorem {lemma}.of\n")[1].split("\ntheorem ")[0]
+    block = block.replace("↑(", "EF.ofBase (")  # (a base element, where one of the extension is)
+    for sub in subs:
+        block = block.replace(*sub.split("=", 1))
+    binders = [(n, t.strip()) for n, t in re.findall(r"^    \((\S+) :(.*)\)$", block, re.M)
+               if "After permute program" not in t]
+    hyps, facts = binders[:int(nhyps)], binders[int(nhyps):]
+    said = "".join(f"∃ {n},\n    " if t == "ℕ" else f"{t}\n    ∧ " for n, t in facts)
+    said = said[:-len("\n    ∧ ")]
+    perm = "permute" if "permute" in said else "_"
+    print(f"""namespace {lemma}
+
+/-- What the run knows where the part ends. -/
+def Post ({perm} : List F → List F) (m : Memory) (fp : F) : Prop :=
+    {said}
+
+end {lemma}""")
+
+
 if __name__ == "__main__":
     if sys.argv[1] == "--unused":
         unused(*sys.argv[2:4])
+    elif sys.argv[1] == "--post":
+        post(*sys.argv[2:])
     else:
         skeletons(sys.argv[1], sys.argv[2], sys.argv[3] if len(sys.argv) > 3 else "")

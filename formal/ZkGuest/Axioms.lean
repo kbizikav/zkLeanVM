@@ -45,15 +45,19 @@ import ZkGuest.Step1.GenReceiveEf
 import ZkGuest.Node.GenFinal
 import ZkGuest.Node.GenGkr
 import ZkGuest.Node.GenPiop
+import ZkGuest.Node.GenRecursion
 import ZkGuest.Lift.GenFinal
 import ZkGuest.Lift.GenGkr
 import ZkGuest.Lift.GenPiop
+import ZkGuest.Lift.GenRecursion
 import ZkGuest.Step0.GenFinal
 import ZkGuest.Step0.GenGkr
 import ZkGuest.Step0.GenPiop
+import ZkGuest.Step0.GenRecursion
 import ZkGuest.Step1.GenFinal
 import ZkGuest.Step1.GenGkr
 import ZkGuest.Step1.GenPiop
+import ZkGuest.Step1.GenRecursion
 import ZkGuest.Node.GenOpen
 import ZkGuest.Lift.GenOpen
 import ZkGuest.Step0.GenOpen
@@ -543,6 +547,81 @@ info: 'ZkGuest.Node.Piop.columns_29' depends on axioms: [propext, Classical.choi
 info: 'ZkGuest.Node.Piop.mle_iota' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs in #print axioms ZkGuest.Node.Piop.mle_iota
+
+/--
+info: 'ZkGuest.Node.Piop.sumcheck_11' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.Piop.sumcheck_11
+
+/--
+info: 'ZkGuest.Node.Recursion.part1' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.Recursion.part1
+
+/--
+info: 'ZkGuest.Node.Recursion.part2' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.Recursion.part2
+
+/--
+info: 'ZkGuest.Node.Recursion.part3' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.Recursion.part3
+
+/--
+info: 'ZkGuest.Node.Recursion.part4' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.Recursion.part4
+
+/--
+info: 'ZkGuest.Node.Recursion.part5' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.Recursion.part5
+
+/--
+info: 'ZkGuest.Node.Recursion.part6' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.Recursion.part6
+
+/--
+info: 'ZkGuest.Node.Recursion.part7' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.Recursion.part7
+
+/--
+info: 'ZkGuest.Node.Recursion.part8' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.Recursion.part8
+
+/--
+info: 'ZkGuest.Node.Recursion.part9' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.Recursion.part9
+
+/--
+info: 'ZkGuest.Node.Recursion.part10' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.Recursion.part10
+
+/--
+info: 'ZkGuest.Node.Recursion.part11' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.Recursion.part11
+
+/--
+info: 'ZkGuest.Node.Recursion.part12' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.Recursion.part12
+
+/--
+info: 'ZkGuest.Node.Recursion.part13' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.Recursion.part13
+
+/--
+info: 'ZkGuest.Node.Recursion.part14' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.Recursion.part14
 
 /--
 info: 'ZkGuest.Lift.Params.div_ceil_4' depends on axioms: [propext, Classical.choice, Quot.sound]

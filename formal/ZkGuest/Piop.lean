@@ -915,6 +915,41 @@ theorem of {r t : F}
 
 end Columns
 
+namespace Sumcheck11
+
+/-! ## `sumcheck_verify_reversed`, of degree 11
+
+The frame has the state at 2, the count of rounds at 3 and the claim at 4; it leaves the state
+at 5, where the challenges are at 6 and where the last claim is at 7. -/
+
+def Spec (permute : List F → List F) (m : Memory) (fp : F) : Prop :=
+  ∃ k, k < 32 ∧ cell m (fp + 3) = natToF k
+    ∧ Rounds permute m 11 k (cell m (fp + 2)) (cell m (fp + 4)) (cell m (fp + 5))
+      (cell m (fp + 7)) (cell m (fp + 6))
+
+variable {fp : F}
+
+/-- The rounds. -/
+theorem of
+    (_ : Ones m)
+    (_ : ef m 32 = 1)
+    (k : ℕ)
+    (hk : k < 32)
+    (harg : cell m (fp + 3) = natToF k)
+    (_ : cell m (fp + 8) = 5 * cell m (fp + 3))
+    (c0x3 : cell m (cell m (fp + 9) + 2) = cell m (fp + 2))
+    (_ : cell m (cell m (fp + 9) + 3) = cell m (fp + 3))
+    (c0x5 : cell m (cell m (fp + 9) + 4) = cell m (fp + 4))
+    (c0x6 : cell m (cell m (fp + 9) + 5) = cell m (fp + 6))
+    (c0k :  Rounds permute m 11 k (cell m (cell m (fp + 9) + 2)) (cell m (cell m (fp + 9) + 4)) (cell m (cell m (fp + 9) + 6)) (cell m (cell m (fp + 9) + 7)) (cell m (cell m (fp + 9) + 5)))
+    (c1x0 : cell m (cell m (fp + 9) + 6) = cell m (fp + 5))
+    (c1x1 : cell m (cell m (fp + 9) + 7) = cell m (fp + 7)) :
+    Spec permute m fp := by
+  rw [c0x3, c0x5, c1x0, c1x1, c0x6] at c0k
+  exact ⟨k, hk, harg, c0k⟩
+
+end Sumcheck11
+
 namespace MleIota
 
 /-! ## `mle_of_01234567_etc`
