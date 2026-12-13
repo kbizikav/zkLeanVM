@@ -27,6 +27,7 @@ import ZkEvm.Statement
 import ZkEvm.Selector
 import ZkEvm.Shared
 import ZkEvm.Alloc
+import ZkEvm.Fractions
 
 /-!
 # The axioms the theorems of the contracts depend on
@@ -704,3 +705,18 @@ info: 'ZkEvm.allocate_TwoCommitmentInitial_spec' depends on axioms: [propext, Cl
 info: 'ZkEvm.allocate_Statement_b_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs in #print axioms ZkEvm.allocate_Statement_b_spec
+
+/--
+info: 'ZkEvm.Arr.set' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkEvm.Arr.set
+
+/--
+info: 'ZkEvm.fractions_pre' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkEvm.fractions_pre
+
+/--
+info: 'ZkEvm.fun_fractions_low_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkEvm.fun_fractions_low_spec
