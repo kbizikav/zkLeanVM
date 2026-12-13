@@ -28,6 +28,7 @@ import ZkEvm.Selector
 import ZkEvm.Shared
 import ZkEvm.Alloc
 import ZkEvm.Fractions
+import ZkEvm.Abi
 
 /-!
 # The axioms the theorems of the contracts depend on
@@ -760,3 +761,58 @@ info: 'ZkEvm.fractions_tail' depends on axioms: [propext, Classical.choice, Quot
 info: 'ZkEvm.fun_fractions_high_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs in #print axioms ZkEvm.fun_fractions_high_spec
+
+/--
+info: 'ZkEvm.cdArr_length' depends on axioms: [propext]
+-/
+#guard_msgs in #print axioms ZkEvm.cdArr_length
+
+/--
+info: 'ZkEvm.array_allocation_size_array_struct_Round_dyn_spec' depends on axioms: [propext, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkEvm.array_allocation_size_array_struct_Round_dyn_spec
+
+/--
+info: 'ZkEvm.abi_decode_available_length_array_uint256_dyn_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkEvm.abi_decode_available_length_array_uint256_dyn_spec
+
+/--
+info: 'ZkEvm.abi_decode_array_uint256_dyn_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkEvm.abi_decode_array_uint256_dyn_spec
+
+/--
+info: 'ZkEvm.abi_decode_t_array_t_uint256_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkEvm.abi_decode_t_array_t_uint256_spec
+
+/--
+info: 'ZkEvm.abi_decode_array_uint256_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkEvm.abi_decode_array_uint256_spec
+
+/--
+info: 'ZkEvm.abi_decode_available_length_array_uint256_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkEvm.abi_decode_available_length_array_uint256_spec
+
+/--
+info: 'ZkEvm.abi_decode_available_length_array_uint256_dyn_b_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkEvm.abi_decode_available_length_array_uint256_dyn_b_spec
+
+/--
+info: 'ZkEvm.abi_decode_array_uint256_dyn_b_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkEvm.abi_decode_array_uint256_dyn_b_spec
+
+/--
+info: 'ZkEvm.abi_decode_array_array_uint256_dyn_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkEvm.abi_decode_array_array_uint256_dyn_spec
+
+/--
+info: 'ZkEvm.abi_decode_struct_Round_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkEvm.abi_decode_struct_Round_spec
