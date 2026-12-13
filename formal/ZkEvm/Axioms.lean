@@ -466,3 +466,8 @@ info: 'ZkLeanVM.Evm.SExecs.append' depends on axioms: [propext, Quot.sound]
 info: 'ZkEvm.stir_folds' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs in #print axioms ZkEvm.stir_folds
+
+/--
+info: 'ZkEvm.stir_points' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkEvm.stir_points

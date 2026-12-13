@@ -70,6 +70,7 @@ theorem fun_computeDim4EqWeights_spec (henv : env.self.funs = funs) {p0 p1 p2 p3
     (h : ∀ m', (∀ i, i < 16 →
         m'.load (m.load 64#256 + BitVec.ofNat 256 (32 * i)) = (dim4W p0 p1 p2 p3).getD i 0) →
       m'.load 64#256 = m.load 64#256 + 512#256 →
+      free m + 512 ≤ 2 ^ 32 →
       (∀ i, ¬(64 ≤ i ∧ i < 96) → ¬(free m ≤ i ∧ i < free m + 512) → m'.byte i = m.byte i) →
       Q [m.load 64#256] m') :
     SCall R env fun_computeDim4EqWeights [p0, p1, p2, p3] m Q := by
@@ -164,7 +165,7 @@ theorem fun_computeDim4EqWeights_spec (henv : env.self.funs = funs) {p0 p1 p2 p3
   have hp' : 96 ≤ (m.load 64#256).toNat ∧ (m.load 64#256).toNat + 512 ≤ 2 ^ 256 :=
     ⟨by rw [show (m.load 64#256).toNat = free m from rfl]; omega, hp⟩
   have c := c64
-  refine h _ (fun i hi => ?_) ?_ (fun i h1 h2 => ?_)
+  refine h _ (fun i hi => ?_) ?_ ?_ (fun i h1 h2 => ?_)
   · interval_cases i <;> simp only [Nat.reduceMul, BitVec.add_zero]
     · rw [load_store_lit0 _ _ hp (by decide), load_store_lit0 _ _ hp (by decide), load_store_lit0 _ _ hp (by decide), load_store_lit0 _ _ hp (by decide), load_store_lit0 _ _ hp (by decide), load_store_lit0 _ _ hp (by decide), load_store_lit0 _ _ hp (by decide), load_store_lit0 _ _ hp (by decide), load_store_lit0 _ _ hp (by decide), load_store_lit0 _ _ hp (by decide), load_store_lit0 _ _ hp (by decide), load_store_lit0 _ _ hp (by decide), load_store_lit0 _ _ hp (by decide), load_store_lit0 _ _ hp (by decide), load_store_lit0 _ _ hp (by decide), Machine.load_store]
       subst x20 x19 x18 x17 x16 x15 x14 x13 x12 x11 x10 x9 x8 x7 x6 x5 x4 x3 x2 x1
@@ -232,6 +233,9 @@ theorem fun_computeDim4EqWeights_spec (henv : env.self.funs = funs) {p0 p1 p2 p3
         List.nil_append, List.append_nil, List.getD_cons_succ, List.getD_cons_zero]
   · rw [load_store_lit64 _ _ hp' (by decide), load_store_lit64 _ _ hp' (by decide), load_store_lit64 _ _ hp' (by decide), load_store_lit64 _ _ hp' (by decide), load_store_lit64 _ _ hp' (by decide), load_store_lit64 _ _ hp' (by decide), load_store_lit64 _ _ hp' (by decide), load_store_lit64 _ _ hp' (by decide), load_store_lit64 _ _ hp' (by decide), load_store_lit64 _ _ hp' (by decide), load_store_lit64 _ _ hp' (by decide), load_store_lit64 _ _ hp' (by decide), load_store_lit64 _ _ hp' (by decide), load_store_lit64 _ _ hp' (by decide), load_store_lit64 _ _ hp' (by decide),
       Machine.load_store_ne _ _ (by omega), Machine.load_store]
+  · rw [tooFar_iff, toNat_addLit (by omega), show (32 : Word).toNat = 32 from rfl] at f15
+    show (m.load 64#256).toNat + 512 ≤ 2 ^ 32
+    omega
   · have hi : i < (m.load 64#256).toNat ∨ (m.load 64#256).toNat + 512 ≤ i := by
       rw [show (m.load 64#256).toNat = free m from rfl]
       omega
