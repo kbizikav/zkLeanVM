@@ -410,3 +410,23 @@ info: 'ZkEvm.fun_foldLeaf_40869_base16' depends on axioms: [propext, Classical.c
 info: 'ZkEvm.fun_foldLeaf_40869_base32' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs in #print axioms ZkEvm.fun_foldLeaf_40869_base32
+
+/--
+info: 'ZkEvm.eval_foldTop' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkEvm.eval_foldTop
+
+/--
+info: 'ZkEvm.fun_foldLeaf_base' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkEvm.fun_foldLeaf_base
+
+/--
+info: 'ZkEvm.fun_foldLeaf_ext' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkEvm.fun_foldLeaf_ext
+
+/--
+info: 'ZkEvm.fun_foldLeaf_40869_base' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkEvm.fun_foldLeaf_40869_base
