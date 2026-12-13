@@ -641,3 +641,8 @@ info: 'ZkEvm.fun_dense_spec' depends on axioms: [propext, Classical.choice, Quot
 info: 'ZkEvm.fun_validInitialStatements_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs in #print axioms ZkEvm.fun_validInitialStatements_spec
+
+/--
+info: 'ZkEvm.fun_interleavedSelectors_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkEvm.fun_interleavedSelectors_spec

@@ -833,4 +833,148 @@ theorem fun_validInitialStatements_spec (henv : env.self.funs = funs) {sts nv : 
     · exact hsv s hs
     · exact hok
 
+/-- A word whose low four bits are zero. -/
+theorem and15 {x : Word} (h : x &&& 15#256 = 0) : x.toNat % 16 = 0 := by
+  have := congrArg BitVec.toNat h
+  rw [BitVec.toNat_and, show (15#256 : Word).toNat = 2 ^ 4 - 1 from rfl,
+    Nat.and_two_pow_sub_one_eq_mod] at this
+  exact this
+
+/-- `interleavedSelectors`: it gives a nonzero word only for sixteen selectors
+`f, f + 8, f + 1, f + 9, …, f + 7, f + 15` with `f` a multiple of sixteen. -/
+theorem fun_interleavedSelectors_spec (henv : env.self.funs = funs) {p : Word} {ws : List Word}
+    {Q : List Word → Machine → Prop} (hA : Arr m p ws)
+    (h : ∀ b, (b ≠ 0 → ws.length = 16 ∧ (ws.getD 0 0).toNat % 16 = 0 ∧ ∀ i, i < 8 →
+      (ws.getD (2 * i) 0).toNat = (ws.getD 0 0).toNat + i ∧
+      (ws.getD (2 * i + 1) 0).toNat = (ws.getD 0 0).toNat + 8 + i) → Q [b] m) :
+    SCall R env fun_interleavedSelectors [p] m Q := by
+  obtain ⟨hl, hlf, he⟩ := hA
+  have h0 : Q [0#256] m := h 0 fun hn => absurd rfl hn
+  refine SCall.intro ?_
+  simp only [fun_interleavedSelectors, Nat.reduceSub, List.reduceReplicate, List.cons_append,
+    List.nil_append]
+  yul_run using henv
+  all_goals yul_vars
+  · rename_i w2 w3 _ h2 h3 hne
+    subst h2 h3
+    rw [bool_ne_zero, decide_eq_true_iff] at hne
+    have h16 : ws.length = 16 := by rw [← hl, hne]; rfl
+    have e0 : m.load (p + 32#256) = ws.getD 0 0 := by
+      have := he 0 (by omega)
+      rw [elemAddr] at this
+      exact this
+    refine memory_array_index_access_uint256_dyn_47812_spec fun _ => ?_
+    rw [one_one]
+    intro _ w hw
+    rw [e0] at hw
+    subst hw
+    yul_run using henv
+    all_goals yul_vars
+    · rename_i w hw _
+      subst hw
+      exact h0
+    rename_i w4a h4a w4 h4 h15
+    subst h4a h4
+    rw [bool_eq_zero, decide_eq_false_iff_not, bool_eq_zero, decide_eq_false_iff_not, not_not]
+      at h15
+    have hm := and15 h15
+    refine SExecs.loop ?_
+    refine STurns.inv (fun l m' => ∃ (i : ℕ) (y1 y2 y3 x5 x6 x7 x8 x9 x10 x11 x12 x13 : Word),
+      l = [p, y1, y2, y3, BitVec.ofNat 256 i, x5, x6, x7, x8, x9, x10, x11, x12, x13] ∧ i ≤ 8 ∧
+      (∀ j, j < i → (ws.getD (2 * j) 0).toNat = (ws.getD 0 0).toNat + j ∧
+        (ws.getD (2 * j + 1) 0).toNat = (ws.getD 0 0).toNat + 8 + j) ∧ m' = m) ?_ ?_
+    · exact ⟨0, _, _, _, _, _, _, _, _, _, _, _, _, rfl, by omega, fun j hj => by omega, rfl⟩
+    rintro l m1 ⟨i, y1, y2, y3, x5, x6, x7, x8, x9, x10, x11, x12, x13, rfl, hi, hv, rfl⟩
+    yul_run using henv
+    all_goals yul_vars
+    · rename_i w hw hex
+      subst hw
+      rw [bool_eq_zero, decide_eq_false_iff_not, BitVec.lt_def, ofNat_toNat_lt (by omega),
+        show (8#256 : Word).toNat = 8 from rfl] at hex
+      have hie : i = 8 := by omega
+      subst hie
+      exact h _ fun _ => ⟨h16, hm, hv⟩
+    rename_i w5 w6 hlt h5 h6 hz6
+    rw [bool_ne_zero, decide_eq_true_iff, BitVec.lt_def, ofNat_toNat_lt (by omega),
+      show (8#256 : Word).toNat = 8 from rfl] at hlt
+    rw [shl1] at h5
+    subst h5
+    subst hz6
+    clear h6
+    refine index_dyn_spec fun _ => ?_
+    rw [one_one]
+    intro _ w7 h7
+    rw [he (2 * i) (by omega)] at h7
+    subst h7
+    yul_run using henv
+    yul_vars
+    refine memory_array_index_access_uint256_dyn_47812_spec fun _ => ?_
+    rw [one_one]
+    intro _
+    rw [e0]
+    refine checked_add_spec fun hadd => ?_
+    rw [one_one]
+    rw [ofNat_toNat_lt (by omega)] at hadd
+    yul_run using henv
+    all_goals yul_vars
+    · rename_i w8 w9 w6 h6 w10 h8 h9 hA h10 _
+      subst h6 h8 h9
+      rw [bool_ne_zero, decide_eq_true_iff] at hA
+      rw [← BitVec.ofNat_add] at h10
+      subst h10
+      refine index_dyn_spec fun _ => ?_
+      rw [one_one]
+      intro _ w11 h11
+      rw [he (2 * i + 1) (by omega)] at h11
+      subst h11
+      yul_run using henv
+      yul_vars
+      refine memory_array_index_access_uint256_dyn_47812_spec fun _ => ?_
+      rw [one_one]
+      intro _ w12 h12
+      rw [e0] at h12
+      subst h12
+      yul_run using henv
+      yul_vars
+      rename_i w13 h13 hno
+      subst h13
+      rw [bool_eq_zero, decide_eq_false_iff_not, BitVec.lt_def, BitVec.toNat_add,
+        show (8#256 : Word).toNat = 8 from rfl] at hno
+      have t13 : (ws.getD 0 0 + 8#256).toNat = (ws.getD 0 0).toNat + 8 := by
+        rw [BitVec.toNat_add, show (8#256 : Word).toNat = 8 from rfl]
+        have := (ws.getD 0 0).isLt
+        omega
+      refine checked_add_spec fun hadd2 => ?_
+      rw [one_one]
+      rw [ofNat_toNat_lt (by omega), t13] at hadd2
+      yul_run using henv
+      all_goals yul_vars
+      · rename_i w9 w hw _ _
+        subst hw
+        exact h0
+      · rename_i w9 wi h9 hz9 hwi
+        subst h9 hwi
+        rw [bool_eq_zero, decide_eq_false_iff_not, bool_eq_zero, decide_eq_false_iff_not,
+          not_not] at hz9
+        rw [← BitVec.ofNat_add]
+        refine fun _ => ⟨i + 1, _, _, _, _, _, _, _, _, _, _, _, _, rfl, by omega,
+          fun j hj => ?_, trivial⟩
+        rcases Nat.lt_succ_iff_lt_or_eq.mp hj with hj | rfl
+        · exact hv j hj
+        · exact ⟨by rw [hA, hadd], by rw [hz9, hadd2]⟩
+    · rename_i w hw _ _ _ _
+      subst hw
+      exact h0
+    · rename_i w8 w9 wi h8 h9 hz8 hz9 hwi
+      subst h9
+      rw [bool_eq_zero, decide_eq_false_iff_not] at hz9
+      exact absurd hz8 hz9
+  · rename_i w hw _ _ _ _ _
+    subst hw
+    exact h0
+  · rename_i w2 w3 _ _ _ _ _ h2 h3 hz2 hz3
+    subst h3
+    rw [bool_eq_zero, decide_eq_false_iff_not] at hz3
+    exact absurd hz2 hz3
+
 end ZkEvm
