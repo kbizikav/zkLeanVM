@@ -25,6 +25,7 @@ import ZkEvm.Parts
 import ZkEvm.Quintic
 import ZkEvm.Statement
 import ZkEvm.Selector
+import ZkEvm.Shared
 
 /-!
 # The axioms the theorems of the contracts depend on
@@ -662,3 +663,13 @@ info: 'ZkEvm.SelCache.store' depends on axioms: [propext, Classical.choice, Quot
 info: 'ZkEvm.fun_selector_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs in #print axioms ZkEvm.fun_selector_spec
+
+/--
+info: 'ZkEvm.Shared.upd' depends on axioms: [propext, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkEvm.Shared.upd
+
+/--
+info: 'ZkEvm.fun_sharedCommon_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkEvm.fun_sharedCommon_spec
