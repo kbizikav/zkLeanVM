@@ -12,7 +12,7 @@
 # guest:   the node's, the lift's and the two steps' programs as the Rust compiled them
 #          (`vectors` writes them) become Lean code (ZkGuest/*/Code*.lean, not in the
 #          repository), with the proofs of their families of functions (ZkGuest/*/Gen*.lean,
-#          tools/gen_guest.py), and what is proved of their executions builds (ZkGuest/).
+#          tools/gen_guest.py). Build the proofs and check the three fixed reader capacities.
 # evm:     the terminal verifier's four contracts as the Solidity compiler wrote them (needs
 #          forge: the optimized Yul of the deployable build) become Lean code (ZkEvm/Code.lean,
 #          not in the repository, tools/gen_yul.py), and the model of Yul runs them on the
@@ -79,6 +79,9 @@ for target in "$@"; do
     python3 -I tools/escape-scan.py ZkGuest
     step "what the guest programs' executions do"
     lake build ZkGuest
+    step "the compiled node's reader capacities"
+    statement_lib=$(lake query ZkStatement:shared)
+    lake env lean --load-dynlib="$statement_lib" --run cli/CapacityCheck.lean
     ;;
   evm)
     step "the terminal verifier's contracts, as the Solidity compiler wrote them"

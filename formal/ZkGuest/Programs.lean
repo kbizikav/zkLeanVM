@@ -327,6 +327,11 @@ noncomputable def programs : Programs BClaim where
 
 theorem capOf_lift : programs.capOf programs.lift = Node.liftCap := ite_eq_left rfl
 
+/-- The executable check uses the program constants directly because the
+general `programs` record also contains noncomputable proof relations. -/
+abbrev CapacitiesMatch : Prop :=
+  Reader.CapacitiesMatch Lift.program ![Step0.program, Step1.program] Node.liftCap Node.halfCap
+
 /-- The claim returned to a caller, the VM slice, and the verifier
 state all refer to one frame. The two step targets have equal bytecode
 lengths, so selecting the first commitment works for either half. -/
@@ -337,7 +342,8 @@ theorem verified_prefix {e cap x c} (h : programs.Verified e cap x c) :
       claimAt e.memory (cell e.memory (fp + 4)) 21 = c ∧
       e.memory.readSlice (cell e.memory (fp + 6)) (if masked then 16 else 24) = some front ∧
       (∀ i, let target := if masked then programs.step i else programs.lift
-            Reader.Resumes e.memory masked fp target x cap front ∧
+            (Reader.capacityFor (if masked then Reader.stepProfile else Reader.liftProfile)
+              target = some cap → Reader.Resumes e.memory masked fp target x cap front) ∧
               ∃ k next, (Reader.layer masked).family.prog (target.bytecode, x) = .read 5 k ∧
                 k (front.take 5) = .commit next) ∧
       ∀ (proof : Proof) suffix, proof.transcript.toList = front ++ suffix →
@@ -367,6 +373,23 @@ theorem verified_prefix {e cap x c} (h : programs.Verified e cap x c) :
   rw [take 8 (by decide)] at rest
   rw [take _ (by split <;> decide)]
   exact rest
+
+/-- The node always passes its fixed lift capacity. Only the masked reads
+need the parent record to identify which of the two steps is being read. -/
+theorem verified_resume (caps : CapacitiesMatch) {e cap x c} (h : programs.Verified e cap x c) :
+    ∃ caller pc masked fp front,
+      ProofSite e caller pc masked fp cap x c ∧
+      e.memory.readSlice (cell e.memory (fp + 6)) (if masked then 16 else 24) = some front ∧
+      ∀ i, (masked = true → cap = Node.halfCap i) →
+        Reader.Resumes e.memory masked fp (if masked then programs.step i else programs.lift)
+          x cap front := by
+  obtain ⟨caller, pc, masked, _, fp, front, site, _, _, slice, resume, _⟩ := verified_prefix h
+  refine ⟨caller, pc, masked, fp, front, site, slice, fun i inherited => (resume i).1 ?_⟩
+  cases masked
+  · cases site
+    exact caps.1
+  · rw [inherited rfl]
+    exact caps.2 i
 
 /-- A reduction of the compiled programs can only hide an incorrect
 input at an exceptional draw of the transcript of that execution. -/

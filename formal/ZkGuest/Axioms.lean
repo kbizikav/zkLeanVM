@@ -259,6 +259,11 @@ info: 'ZkGuest.verified_prefix' depends on axioms: [propext, Classical.choice, Q
 #guard_msgs in #print axioms ZkGuest.verified_prefix
 
 /--
+info: 'ZkGuest.verified_resume' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.verified_resume
+
+/--
 info: 'ZkGuest.Reader.liftLayer' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs in #print axioms ZkGuest.Reader.liftLayer

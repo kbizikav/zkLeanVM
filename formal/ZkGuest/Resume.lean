@@ -68,6 +68,13 @@ def capacityFor (p : Profile) (program : Program) : Option (List F) :=
   let s := State.start [] ⟨#[], []⟩
   ((hashChunks p (codeChunks program)).run s).run.map Prod.fst
 
+/-- The three fixed computations depend on the compiled programs, independently
+of the proof and of the frame that passes a capacity to a child reader. -/
+abbrev CapacitiesMatch (lift : Program) (steps : Fin 2 → Program)
+    (liftCap : List F) (stepCap : Fin 2 → List F) : Prop :=
+  capacityFor liftProfile lift = some liftCap ∧
+    ∀ i, capacityFor stepProfile (steps i) = some (stepCap i)
+
 theorem capacityFor_eq {profile : Profile} {program : Program} {cap : List F}
     (hc : program.bytecode.length = 2 ^ 21) :
     capacityFor profile program = some cap ↔ initialCapacity profile program.bytecode = pure cap := by
@@ -141,20 +148,20 @@ def Resumes (m : Memory) (masked : Bool) (fp : F) (program : Program)
   let cfg := if masked then stepConfig else liftConfig
   let post := cell m (fp + if masked then 98 else 40)
   ∃ tail, Continuation masked program.bytecode x tail ∧
-    (capacityFor p program = some cap →
-      ∀ (proof : Proof) suffix, proof.transcript.toList = front ++ suffix →
-        (verifyExecutionM (m := Id) Poseidon.permute (row cfg) (some p)
-          program.bytecode x proof).run (State.start [] proof) =
-        (tail (commitmentAt m fp masked)).run { State.start cap proof with
-          sponge := cells m post 16, rateFresh := true, offset := if masked then 16 else 24 })
+    ∀ (proof : Proof) suffix, proof.transcript.toList = front ++ suffix →
+      (verifyExecutionM (m := Id) Poseidon.permute (row cfg) (some p)
+        program.bytecode x proof).run (State.start [] proof) =
+      (tail (commitmentAt m fp masked)).run { State.start cap proof with
+        sponge := cells m post 16, rateFresh := true, offset := if masked then 16 else 24 }
 
 theorem Header.resume {m : Memory} {fp : F} {masked : Bool} {program : Program}
-    (h : Header Poseidon.permute m masked fp) (hc : program.bytecode.length = 2 ^ 21) :
+    (h : Header Poseidon.permute m masked fp) (hc : program.bytecode.length = 2 ^ 21)
+    (eq : capacityFor (if masked then stepProfile else liftProfile) program =
+      some (cells m (cell m (fp + 3)) 8)) :
     Resumes m masked fp program (cells m (cell m (fp + 2)) 8) (cells m (cell m (fp + 3)) 8)
       (cells m (cell m (fp + 6)) (if masked then 16 else 24)) := by
   obtain ⟨tail, rest⟩ := continuation masked hc (length_cells m (cell m (fp + 2)) 8)
-  refine ⟨tail, rest, ?_⟩
-  intro eq proof suffix ht
+  refine ⟨tail, rest, fun proof suffix ht => ?_⟩
   have hcap := (capacityFor_eq hc).mp eq
   obtain ⟨body, start, parse⟩ := rest
   have front : proof.transcript.toList.take 8 = cells m (cell m (fp + 6)) 8 := by

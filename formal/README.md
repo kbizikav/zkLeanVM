@@ -300,11 +300,16 @@ starting verification from the beginning, including on a rejected suffix.
 
 `Reader.capacityFor_eq` reduces the capacity condition to a computation
 independent of the proof. Each instruction yields two sponge chunks
-(`Reader.codeChunks_eq`). `cli/CapacityCheck.lean` checks the resulting
-values for the lift and both steps against the node's three constants.
-The numerical equalities are executable checks. A lift or step reading
-a child must also inherit the correct capacity from its parent.
-The proof does not yet show that the guest implements the continuation.
+(`Reader.codeChunks_eq`). `Reader.CapacitiesMatch` groups the three
+equalities for a lift and two steps. `verified_resume` takes their
+instance for these programs, `ZkGuest.CapacitiesMatch`, as an explicit
+hypothesis. `./check-all.sh guest` runs `cli/CapacityCheck.lean` against
+the compiled node's constants. This test supplies no kernel proof or axiom.
+
+The node passes the fixed lift capacity. For a masked read, the caller
+still has to pass the capacity of the selected child. That depends on the
+records of the execution. The proof stops at the first commitment and
+does not yet show that the guest implements the continuation.
 
 `ExecutionTree N b` requires a single terminal witness for that input
 and table size, two matching lift executions, and finite trees of valid step
@@ -437,8 +442,7 @@ the Rust derived.
 ```sh
 ./check-all.sh lean      # no sorry or axiom, the statement imports only itself, everything builds
 ./check-all.sh vectors   # the Lean against the Rust's executions and proofs (needs cargo, forge)
-./check-all.sh guest     # the compiled guest programs, and what is proved of their executions
-lake env lean --run cli/CapacityCheck.lean  # hash the three reader targets after guest
+./check-all.sh guest     # the compiled guest programs, execution proofs and three capacity checks
 ./check-all.sh evm       # the compiled contracts, run by the model of Yul (needs forge)
 ```
 
