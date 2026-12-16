@@ -7,7 +7,7 @@ public import ZkLeanVM.Chain.Input
 @[expose] public section
 
 /-!
-# The terminal node: from the verifier's acceptance to the chains
+# The terminal node and its two claims
 
 The terminal verifier is run on an input built from two claims and what the node states
 (`rec_aggregation/src/binary_recursion.rs`: `verify_terminal_binary_node_fixed_programs_inner`;
@@ -20,8 +20,8 @@ with what the node states (`nodeRegion`).
 Here: the statements, holding of the fixed polynomial, are evaluations of its two tables
 (`nodeStatements_hold`); and the terminal verifier's soundness for a fixed polynomial
 (`Terminal.terminal_sound_fixed`) with the chain's (`chain_sound`): an accepted input so built
-states what is derived by steps of each of the two step programs' rules
-(`terminal_chain_sound`).
+gives a valid execution with true claims. A bound on failure to cover that execution by
+an ideal family gives the bound for the two derivations (`pr_not_derived`).
 -/
 
 namespace ZkLeanVM.Chain
@@ -182,18 +182,49 @@ theorem node_offset {N bytecodeLog fo : ℕ}
 
 /-! ## From the acceptance to the chains -/
 
-/-- **The terminal verifier's acceptance gives the chains.** With the hypotheses of
-`Terminal.terminal_sound_fixed`, for a fixed polynomial of `2^N` cells whose fourth table of
-`2^(bytecodeLog + 4)` cells is the node's instructions and whose first and third tables are
-what the claims of the two step programs and of the lift are claims of (`hpair`, `hlift`); the
-programs doing what they should (`Programs.Spec`), and the node's two claims being the ones its
-region has, if they are of the tables' sizes (`hreg`): the verifier accepts an input that is the
-node's for some claims, its fixed commitment opened by the adversary's log as the polynomial's,
-while the node has no valid execution on what the input states that gives the chains
-(`Chained`: in a set of executions where the layers compose, `Programs.Ideal`, what it states
-is derived by steps of each of the two step programs' rules), with probability at most
-`N (ε + 4N/256^30 + T/256^30)`. That the layers compose is not a hypothesis here: of every
-valid execution of the node it would be false. -/
+/-- The two table claims hold for the same execution. This information survives even
+when no ideal family contains the execution. -/
+structure NodeEvidence {Claim : Type} (C : Programs Claim) (e : Execution) (st : List F) : Prop where
+  valid : e.Valid Poseidon.permute C.node st
+  lift : C.TrueOf C.lift (C.nodeLift e)
+  pair : C.TrueOf C.pair (C.nodePair e)
+  chained : Chained C e st
+
+/-- Deriving both trees requires a family containing the very execution that has the
+two true claims. A separate existential for each fact would lose this connection. -/
+def Covered {Claim : Type} (C : Programs Claim) (st : List F) : Prop :=
+  ∃ e, NodeEvidence C e st ∧ ∃ E rank, C.Ideal E rank ∧ E e
+
+theorem derived_of_covered {Claim : Type} {C : Programs Claim} {st : List F}
+    (h : Covered C st) : ∀ i, Derivable (C.rule i) (C.maxChildren i) st := by
+  obtain ⟨e, he, E, rank, hI, hm⟩ := h
+  exact he.chained E rank hI hm
+
+/-- The terminal error covers missing evidence. The separate recursion error covers
+accepted statements with evidence but no witness in an ideal family. No independence
+between these events is required. -/
+theorem pr_not_derived {α Claim : Type} (C : Programs Claim) (coins : Rpm.Coins α)
+    (accepted : α → Prop) (st : α → List F) {ε δ : ℚ}
+    (terminal : Pr coins (fun o => accepted o ∧ ¬ ∃ e, NodeEvidence C e (st o)) ≤ ε)
+    (recursion : Pr coins (fun o => accepted o ∧ (∃ e, NodeEvidence C e (st o))
+      ∧ ¬ Covered C (st o)) ≤ δ) :
+    Pr coins (fun o => accepted o ∧ ¬ ∀ i, Derivable (C.rule i) (C.maxChildren i) (st o))
+      ≤ ε + δ := by
+  classical
+  refine le_trans ?_ (add_le_add terminal recursion)
+  rw [Fs.pr_eq_ex, Fs.pr_eq_ex, Fs.pr_eq_ex, ← Fs.ex_add]
+  refine Fs.ex_mono coins fun o => ?_
+  by_cases h : accepted o ∧ ¬ ∀ i, Derivable (C.rule i) (C.maxChildren i) (st o)
+  · have hn : ¬ Covered C (st o) := fun hc => h.2 (derived_of_covered hc)
+    rw [ite_eq_left h]
+    by_cases he : ∃ e, NodeEvidence C e (st o) <;> simp [h.1, hn, he]
+  · rw [ite_eq_right h]
+    split_ifs <;> norm_num
+
+/-- A fixed polynomial binds the node's instructions and both table claims. The bound
+counts accepted node inputs whose fixed commitment opens to that polynomial but for which
+no valid execution has both claims true. Deriving both trees also requires coverage by an
+ideal family. -/
 theorem terminal_chain_sound {ε : ℚ} (hε0 : 0 ≤ ε) (hε1 : ε < 1)
     (whirConfig : (logInvRate numVariables : ℕ) → Option WhirConfig) (profile : Profile)
     (bytecodeLog : ℕ)
@@ -231,8 +262,7 @@ theorem terminal_chain_sound {ε : ℚ} (hε0 : 0 ≤ ε) (hε1 : ε < 1)
     Pr (hrun (kexperiment A (tVerify whirConfig profile bytecodeLog)))
         (fun o => o.2.2 = true ∧ FixedIn whirConfig profile o.1.1 o.2.1 Q₀
           ∧ (∃ spark lift, NodeInput N bytecodeLog cap o.1.1 spark lift)
-          ∧ ¬ ∃ e, Execution.Valid Poseidon.permute C.node o.1.1.publicInput e
-            ∧ Chained C e o.1.1.publicInput)
+          ∧ ¬ ∃ e, NodeEvidence C e o.1.1.publicInput)
       ≤ ((Q + QV : ℕ) : ℚ) * (kfsDelta ε (Q + QV) + T / 256 ^ 30) := by
   refine le_trans (pr_mono _ fun o ho => ?_)
     (terminal_sound_fixed hε0 hε1 whirConfig profile bytecodeLog p hL hagr hlh hε₁ hε₂ hε₃ hε₄
@@ -249,8 +279,8 @@ theorem terminal_chain_sound {ε : ℚ} (hε0 : 0 ≤ ε) (hε1 : ε < 1)
   obtain ⟨hnl, hnp⟩ := hreg e _ lift spark hval hll hsl hcells
   rw [hst] at hstm
   obtain ⟨hsv, hlv⟩ := nodeStatements_hold hQ₀ (by omega) (by omega) hstm
-  exact ⟨e, hval, fun E rank hI hE i => chain_sound C hS hI hE hval
-    (hnl ▸ hlift lift hll (by rw [← hll]; exact hlv))
-    (hnp ▸ hpair spark hsl (by rw [← hsl]; exact hsv)) i⟩
+  have hl : C.TrueOf C.lift (C.nodeLift e) := hnl ▸ hlift lift hll (by rw [← hll]; exact hlv)
+  have hp : C.TrueOf C.pair (C.nodePair e) := hnp ▸ hpair spark hsl (by rw [← hsl]; exact hsv)
+  exact ⟨e, hval, hl, hp, fun _ _ hI hE => chain_sound C hS hI hE hval hl hp⟩
 
 end ZkLeanVM.Chain

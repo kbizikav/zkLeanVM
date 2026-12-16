@@ -12,7 +12,7 @@ public import ZkLeanVM.Terminal.Size
 proof it reads (`hsize`), on the inputs that are a node's. `Terminal/Size.lean` bounds both by
 what the verifier absorbs of its input and by its program's count; a node's input has two
 statements of `N` variables and a region of the two claims, the capacity and the public input
-(`node_inputCost`). With them, `terminal_chain`: the chains from the terminal verifier's
+(`node_inputCost`). With them, `terminal_chain`: node evidence from the terminal verifier's
 acceptance, with `QV = nodeQV` and `T = nodeT`, where `CW` bounds the count of an opening of the
 parameters' table (`kwhirCost`).
 -/
@@ -86,9 +86,8 @@ theorem node_size (whirConfig : (logInvRate numVariables : ℕ) → Option WhirC
   unfold nodeQV nodeT
   omega
 
-/-- **The terminal verifier's acceptance gives the chains.** As `terminal_chain_tables`, what
-an accepting verifier spends being proved (`node_size`): `CW` bounds the bytes counted for an
-opening of the parameters' table. -/
+/-- The cost bound for openings determines the verifier's query and transcript budgets
+in the probability of acceptance without node evidence. -/
 theorem terminal_chain {ε : ℚ} (hε0 : 0 ≤ ε) (hε1 : ε < 1)
     (whirConfig : (logInvRate numVariables : ℕ) → Option WhirConfig) (profile : Profile)
     (bytecodeLog : ℕ)
@@ -129,8 +128,7 @@ theorem terminal_chain {ε : ℚ} (hε0 : 0 ≤ ε) (hε1 : ε < 1)
           >>= fun D => A (encode240 D))
           (tVerify whirConfig profile bytecodeLog)))
         (fun o => o.2.2 = true ∧ (∃ spark lift, NodeInput N bytecodeLog cap o.1.1 spark lift)
-          ∧ ¬ ∃ e, Execution.Valid Poseidon.permute C.node o.1.1.publicInput e
-            ∧ Chained C e o.1.1.publicInput)
+          ∧ ¬ ∃ e, NodeEvidence C e o.1.1.publicInput)
       ≤ ((Q + nodeQV N bytecodeLog cap.length CW : ℕ) : ℚ)
         * (kfsDelta ε (Q + nodeQV N bytecodeLog cap.length CW)
           + nodeT N bytecodeLog cap.length CW / 256 ^ 30) :=
