@@ -2,6 +2,9 @@ module
 
 import ZkGuest.Node.Main
 import ZkGuest.Programs
+import ZkGuest.Fixture
+import ZkGuest.Replay
+import ZkGuest.Composition
 import ZkGuest.Node.GenSumcheck
 import ZkGuest.Node.GenCommit
 import ZkGuest.Node.GenPowers
@@ -116,9 +119,84 @@ info: 'ZkGuest.spec' depends on axioms: [propext, Classical.choice, Quot.sound]
 #guard_msgs in #print axioms ZkGuest.spec
 
 /--
+info: 'ZkGuest.info_in_memory' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.info_in_memory
+
+/--
+info: 'ZkGuest.readsInfo_congr' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.readsInfo_congr
+
+/--
 info: 'ZkGuest.terminal_chain_programs' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs in #print axioms ZkGuest.terminal_chain_programs
+
+/--
+info: 'ZkGuest.Logged.info' depends on axioms: [propext, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Logged.info
+
+/--
+info: 'ZkGuest.Summed.checked' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Summed.checked
+
+/--
+info: 'ZkGuest.ClaimReduction.Computed.checked' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.ClaimReduction.Computed.checked
+
+/--
+info: 'ZkGuest.ReductionSite.computed' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.ReductionSite.computed
+
+/--
+info: 'ZkGuest.reduction_bad' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.reduction_bad
+
+/--
+info: 'ZkGuest.Fixture.derivable_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Fixture.derivable_iff
+
+/--
+info: 'ZkGuest.Fixture.pr_not_derived' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Fixture.pr_not_derived
+
+/--
+info: 'ZkGuest.ExecutionTree.derived' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.ExecutionTree.derived
+
+/--
+info: 'ZkGuest.Recursion.LoggedCalls.tree' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Recursion.LoggedCalls.tree
+
+/--
+info: 'ZkGuest.Recursion.tree_or_obstruction' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Recursion.tree_or_obstruction
+
+/--
+info: 'ZkGuest.Node.fixed_bound' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.fixed_bound
+
+/--
+info: 'ZkGuest.Node.recursion_bounds' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.recursion_bounds
+
+/--
+info: 'ZkGuest.Node.replay_40' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.replay_40
 
 /--
 info: 'ZkGuest.node_recursion_returns' depends on axioms: [propext, Classical.choice, Quot.sound]

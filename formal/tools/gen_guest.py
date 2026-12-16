@@ -13,6 +13,7 @@ import os
 import random
 import re
 import sys
+from functools import partial
 
 PROBE = "  trace_state\n" if os.environ.get("PROBE") else ""  # to see what a lemma is given
 RETURN = {"op": "jump", "cond": {"c": 1}, "dest": {"m": 0}, "fp": {"m": 1}}
@@ -3062,11 +3063,143 @@ def air(code, labels, namespace):
     return out + f"end {namespace}.Air\n"
 
 
-def reduce(code, labels, namespace):
-    """The reductions of bytecode claims (binary_node.py, pcd_info.py), on two to four claims:
-    that they return to their caller."""
-    out = header(namespace, "Reduce", "the reductions, on two to four claims: they return",
-                 ["Powers", "Dot", "Sumloop"])
+# Point width and offset of the first full sponge state in the compiled frame.
+REDUCTION_LAYOUT: dict[str, tuple[int, int]] = {
+    "reduce_bytecode_claims": (21, 542),
+    "reduce_original_bytecode_claims": (22, 568),
+}
+ReductionFacts = list[tuple[dict | None, str]]
+
+
+def claim_chunks(width: int) -> int:
+    """A claim contains the point and one value, each using five base cells."""
+    return (5 * (width + 1) + 7) // 8
+
+
+def reduction_chunks(n: int, known: ReductionFacts, final: bool) -> str:
+    """One padded claim, either in the loop or the inlined final iteration."""
+    facts, x = zip(*known)
+    chunks = claim_chunks(n)
+    pad = 8 * chunks - 5 * (n + 1)
+    pos = [j for j, c in enumerate(facts) if c and c["op"] == "poseidon"]
+    assert len(pos) == chunks and pos[0] == 5 + pad, ("claim padding", n, pos)
+    assert all(facts[j]["half"] for j in pos[:-1]) and facts[pos[-1]]["half"] != final
+    base = operand([], facts[pos[0]]["b"])
+    zeros = ", ".join(x[4:4 + pad])
+    script = f"""  have pad := ClaimReduction.padded m (n := {n}) (t := {chunks}) (b := {base}) rfl (by
+    change cells m ({base} + {5 * (n + 1)}) {pad} = [{", ".join(["0"] * pad)}]
+    simp only [cells, List.range_succ, List.range_zero, List.map_cons, List.map_nil,
+      List.nil_append, List.cons_append, guest_code, {zeros}])
+  have block := ClaimReduction.first m permute {x[pos[0]]}
+"""
+    first = pos[0]
+    for j in pos[1:]:
+        if final and j == pos[-1]:
+            # The last chunk is absorbed after copying eight cells by two overlapping EFs.
+            u = pos[-2] + 2
+            script += f"""  simp only [h32, mul_one] at {x[u]} {x[u+2]}
+  have cap := cells_eight_of_ef m (by simp only [guest_code]) {x[u+1]} {x[u]} {x[u+2]}
+  have block := ClaimReduction.Prefix.full m permute block {x[j]} cap.symm {x[u+10]}
+"""
+        else:
+            eqs = closure(facts[first - 1:j], cells(facts[j]))
+            rules = ", ".join(x[first - 1 + i] for i in eqs)
+            script += f"""  simp only [{rules}, guest_code] at {x[j]}
+  have block := ClaimReduction.Prefix.more m permute block {x[j]} rfl rfl
+"""
+    if not final:
+        script += f"""  simp only [{x[-2]}, {x[first-1]}, guest_code] at {x[-1]}
+  unfold ClaimReduction.Prefix at block
+  rw [← {x[-1]}] at block
+"""
+    return script + f"  rw [← pad, ← {x[1]}, ← {x[3]}, {x[0]}, {x[2]}] at block\n"
+
+
+def reduction_scan(n: int, job: str, kind: str, known: ReductionFacts,
+                   way: str) -> tuple[str, ReductionFacts]:
+    if kind == "ret":
+        return "", known
+    assert way == "o"
+    # Drop the test and keep the frame transfer for loop().
+    stop = -7 if job == "values" else -8
+    item = known[5:stop]
+    tail = known[stop:]
+    if job == "hashes":
+        proof, result = reduction_chunks(n, item, False), "block"
+    else:
+        x = [name for _, name in item]
+        result = x[-1]
+        rules = x[-2:1:-1] + [f"← {x[1]}", x[0]]
+        proof = f"  rw [{', '.join(rules)}] at {result}\n"
+    if job == "values":
+        tail = tail + tail[-1:]  # the bound is the fifth slot
+    return proof, [(None, result), *tail]
+
+
+def reduction_return(n: int, offset: int, kind: str, known: ReductionFacts,
+                     way: str) -> tuple[str, ReductionFacts]:
+    """Connect the three loops, two dot products and sumcheck through their argument cells."""
+    assert kind == "ret" and not way
+    facts, x = zip(*known)
+    hashes, idx, _, _, index_eq, powers, vals, dot, rounds, eqs, weight = (
+        j for j, c in enumerate(facts) if c is None)
+    assert hashes == 35 and len(known) == weight + 3 * n + 3, ("reduction layout", n)
+    full, = (j for j, c in enumerate(facts) if c and c["op"] == "poseidon" and not c["half"])
+    assert facts[full]["res"] == {"fp": offset}, ("sumcheck state", n, facts[full])
+    start = facts[26]
+    iv = operand([], start["a"])
+    count = operand([], start["b"])
+    copied = [("← " if i % 2 else "") + x[i] for i in range(1, 17)]
+    script = f"""  have iv : cells m ({iv}) 8 = ClaimReduction.initial m (cell m (fp + 5)) := by
+    rw [ClaimReduction.initial, cells_eight, cells_eight]
+    simp only [List.modifyHead, guest_code, {lines(copied, 6)}]
+  have count : cells m ({count}) 8 = ClaimReduction.countBlock K := by
+    rw [cells_eight]
+    simp only [guest_code, {x[17]}, harg, {', '.join('← ' + a for a in x[18:25])}]
+    rfl
+  have init := pos_half permute m {x[26]}
+  rw [iv, count, ← {x[25]}, ← {x[27]}, ← {x[28]}] at init
+  have step := {x[hashes]} {x[30]}
+  simp only [ClaimReduction.hashes, {x[31]}, {x[33]}, {x[34]}] at step
+"""
+    script += reduction_chunks(n, known[hashes + 1:full + 1], True)
+    script += f"""  have idx : {x[idx]} = K := natToF_inj (by unfold P; omega) (by unfold P; omega)
+    ({x[index_eq]}.symm.trans harg)
+  rw [idx, {x[full+2]}, {x[full-1]}] at {x[powers]}
+  have vals := {x[vals]} {x[vals-4]}
+  simp only [ClaimReduction.values, {', '.join(x[vals-3:vals])}] at vals
+  have firstDot := ClaimReduction.dot m hhi ({x[dot-1]}.trans harg) {x[dot]}
+  rw [{', '.join(x[dot-4:dot-1])}] at firstDot
+  rw [PlainSumcheck.Spec, {', '.join(x[rounds-3:rounds])},
+    {', '.join(x[rounds+1:rounds+4])}, {x[full-1]}] at {x[rounds]}
+  have eqs := {x[eqs]} {x[eqs-5]}
+  simp only [ClaimReduction.weights, {', '.join(x[eqs-4:eqs])}] at eqs
+  have secondDot := ClaimReduction.dot m hhi ({x[weight-1]}.trans harg) {x[weight]}
+  rw [{', '.join(x[weight-4:weight-1])}, {x[weight-5]}] at secondDot
+"""
+    # The output point is copied coordinate by coordinate, then the quotient.
+    point = operand([], facts[weight + 3]["a"])
+    for i in range(n):
+        j = weight + 3 + 3 * i
+        rules = list(x[j - 2:j]) if i else []
+        script += f"  rw [{', '.join([*rules, 'h32', 'mul_one'])}] at {x[j]}\n"
+    script += f"""  have point : efs m (cell m (fp + 4)) {n} = efs m ({point}) {n} := by
+    apply List.map_congr_left
+    intro i hi
+    have hi' := List.mem_range.mp hi
+    interval_cases i <;> simp only [Nat.reduceMul, guest_code, add_zero] <;> with_reducible assumption
+  rw [{x[-2]}, {x[weight+1]}, h32, mul_one] at {x[-1]}
+  rw [← {x[-1]}] at {x[weight+2]}
+"""
+    args = [str(claim_chunks(n) - 1), "(by decide)", "rfl", "init", x[29], "step", "block",
+            x[powers], "vals", "firstDot", x[rounds], "eqs", "secondDot", "point", x[weight + 2]]
+    return script, [(None, arg) for arg in args]
+
+
+def reduce(code: list[dict], labels: list[list], namespace: str) -> str:
+    """The reductions of bytecode claims (binary_node.py, pcd_info.py) on two to four claims."""
+    out = header(namespace, "Reduce", "the reduction of two to four bytecode claims",
+                 ["Powers", "Dot", "Sumloop"], ["ZkGuest.ClaimReduction"])
     at, names = dict(map(tuple, labels)), {pc: n for n, pc in labels}
     h32 = ("h32", "ef m 32 = 1")
     hyps = [("hones", "Ones m"), h32, ("K", "ℕ"), ("hlo", "2 ≤ K"), ("hhi", "K ≤ 4"),
@@ -3074,30 +3207,40 @@ def reduce(code, labels, namespace):
     sizes = sorted(n for n, _ in members(labels, "@function_powers_const_n=") if n & (n - 1) == 0)
     size = lambda k: next(n for n in sizes if n >= k)
     done = set()
-    for name in ["reduce_bytecode_claims", "reduce_original_bytecode_claims"]:
+    for name, (n, offset) in REDUCTION_LAYOUT.items():
         pc = at.get("@function_" + name)
         if pc is None:  # (the second is the node's only)
             continue
         # the powers of the claims' combination, by their count
         powers = lambda *a, name=name: dict(
-            name=f"{name}_powers", spec=lambda k, c: "True", hyps=lambda k: [h32],
+            name=f"{name}_powers", spec=lambda k, c: f"Powers m {k} ({c[2]}) ({c[3]})",
+            hyps=lambda k: [h32],
             index=lambda t, items: ("(⟨K, hlo, by omega, harg⟩ :\n      ∃ k, 2 ≤ k ∧ k < 5 ∧ "
                                     "cell m (fp + 3) = natToF k)"),
             callees={k: (f"(fun s => (Powers.powers_{size(k)} permute m h32 s).imp fun _ => "
-                         "And.imp_right (And.imp_right fun _ => trivial))", True)
+                         f"And.imp_right (And.imp_right (ClaimReduction.powers_prefix m "
+                         f"(k := {k}) (t := {size(k)}) (by decide))))", True)
                      for k in (2, 3, 4)})
         callees = {
             at["@function_dot_product_ee_dynamic"]: (
                 "Dot.dot_ee permute m (Or.inr ⟨K, by omega, by omega, by rw [⟪5⟫]; exact harg⟩)",
                 True),
             at["@function_sumcheck_verify_degree=2"]: ("Sumloop.sumcheck permute m hones h32", True)}
+        jobs = iter(["hashes", "values", "weights"])
         for kind, c in run(code, pc, tables=[powers]):
             if kind == "call" and names[c["to"]].startswith("@function_@loop_"):
-                if c["to"] not in done:  # its loops: of facts only
-                    out += loop(code, c["to"], f"turns_{c['to']}", None, {}, plain=True)
+                job = next(jobs)
+                if c["to"] not in done:
+                    params = f"m permute {n} {claim_chunks(n)}" if job == "hashes" else f"m {n}"
+                    out += loop(code, c["to"], f"turns_{c['to']}", "ClaimReduction.Scan", {},
+                                on=f" m (ClaimReduction.{job} {params} FRAME)",
+                                bundle=partial(reduction_scan, n, job))
                     done.add(c["to"])
                 callees[c["to"]] = (f"turns_{c['to']} permute m", True)
-        out += fn(code, pc, name, "Reduce", callees, hyps, tables=[powers], plain=True)
+        assert next(jobs, None) is None
+        out += fn(code, pc, name, "ClaimReduction", callees, hyps,
+                  on=f" m permute {n} {offset}", tables=[powers],
+                  bundle=partial(reduction_return, n, offset))
     return out + f"end {namespace}.Reduce\n"
 
 

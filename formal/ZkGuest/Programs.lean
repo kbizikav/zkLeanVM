@@ -6,6 +6,7 @@ public import ZkGuest.Node.GenReduce
 public import ZkGuest.Lift.GenReduce
 public import ZkGuest.Step0.GenReduce
 public import ZkGuest.Step1.GenReduce
+public import ZkGuest.ReductionSound
 public import ZkGuest.Lift.GenZk
 public import ZkGuest.Step0.GenZk
 public import ZkGuest.Step1.GenZk
@@ -25,18 +26,16 @@ The node, the lift and the two step programs of the vectors are a chain's progra
 calls the function that does it. What `Chain.Programs.Spec` asks of them is what their `main`s
 do (`spec`): the functions they call are read to their returns, the readers of a proof
 (`node_recursion_returns`, `lift_recursion_returns`, `step0_recursion_returns`,
-`step1_recursion_returns`) and the reductions (`node_reductions_return`,
-`lift_reduction_returns`, `step0_reduction_returns`, `step1_reduction_returns`).
-The node's two
-claims are the ones its region has (`Node.region`), its instructions are well formed
-(`node_wellFormed`), and the tables are of the sizes the fixed polynomial has.
+`step1_recursion_returns`) and the reductions. For each reduction we also retain
+the state, seed and sumcheck equations of the call (`ClaimReduction.Computed`).
+Each valid execution fixes the relevant records and call arguments by its frame
+addresses. The node's two claims are the ones its region has (`Node.region`),
+its instructions are well formed (`node_wellFormed`), and the tables are of the sizes
+the fixed polynomial has.
 
-So `terminal_chain_programs`: `Chain.terminal_chain_node` of these programs. What it leaves
-assumed is of the hash (a random oracle); it gives a valid execution of the node, and the
-chains below it only if that execution is in a set where the layers compose and a reduction
-keeps a wrong claim wrong (`Programs.Ideal`), which is not proved. What a step states is derived by the rule being asked in runs of the step
-programs: what the rule's function asks is the application's, and for these programs it is
-nothing.
+The terminal theorem gives a valid execution of the node with both table claims true
+in the random-oracle model. The abstract chain argument needs an ideal family
+containing that execution. The sample rules accept any eight-field statement.
 -/
 
 namespace ZkGuest
@@ -177,6 +176,101 @@ theorem step1_ne_step0 : Step1.program ≠ Step0.program := fun h => by
 
 /-! ## The chain's programs -/
 
+private theorem computation {e : Execution} {p : Program} {pc fp offset : F} {width : ℕ}
+    {cap : List F} {cs : List BClaim} {out : BClaim}
+    (h : ReductionFrame Poseidon.permute p pc width e fp cap cs out)
+    (hc : 2 ≤ cs.length ∧ cs.length ≤ 4) (ones : Ones e.memory) (one : ef e.memory 32 = 1)
+    (run : ∀ {n d : ℕ} {fp : F}, Ones e.memory → ef e.memory 32 = 1 → ∀ K : ℕ, 2 ≤ K →
+      K ≤ 4 → cell e.memory (fp + 3) = natToF K →
+      After Poseidon.permute p e.memory n d ⟨pc, fp⟩ →
+      ∃ d', d ≤ d' ∧ After Poseidon.permute p e.memory n d'
+        ⟨cell e.memory fp, cell e.memory (fp + 1)⟩ ∧
+        ClaimReduction.Spec e.memory Poseidon.permute width offset fp) :
+    ClaimReduction.Computed e.memory Poseidon.permute out.1.length (fp + offset)
+      (cap.modifyHead (· + 1)) cs out := by
+  obtain ⟨d, s, rfl, rfl, rfl⟩ := h
+  simp only [ClaimReduction.inputs, List.length_map, List.length_range] at hc
+  obtain ⟨_, _, _, h⟩ := run ones one _ hc.1 hc.2 (natToF_val_self _).symm s
+  rw [show (claimAt e.memory (cell e.memory (fp + 4)) width).1.length = width by
+    simp [claimAt, efs]]
+  exact h
+
+private theorem step_count {ch : List (StepInfo BClaim × BClaim)}
+    (h : ch.length ≤ 2) (hne : ch ≠ []) :
+    let cs := ch.flatMap fun c => [c.1.claim, c.2]
+    2 ≤ cs.length ∧ cs.length ≤ 4 := by
+  obtain ⟨a, t, rfl⟩ := List.exists_cons_of_ne_nil hne
+  match t with
+  | [] => simp
+  | [_] => simp
+  | _ :: _ :: _ => simp at h
+
+/-- A suffix from an arbitrary frame need not be a call from `main`.
+Only valid executions of the corresponding role contribute sites. -/
+def RunsProgram (e : Execution) (p : Program) : Prop :=
+  ∃ x, e.Valid Poseidon.permute p x
+
+def RunsStep (e : Execution) : Prop :=
+  RunsProgram e Step0.program ∨ RunsProgram e Step1.program
+
+inductive ProofSite (e : Execution) : List F → List F → BClaim → Prop
+  | node (h : RunsProgram e Node.program) (i : Fin 2) :
+      ProofSite e Node.liftCap (hashLeaf Poseidon.permute (Node.leaves e i)) (Node.claims e i)
+  | lift (h : RunsProgram e Lift.program) :
+      ProofSite e (Lift.leaf e).cap (hashStep Poseidon.permute (Lift.child e)) (Lift.childClaim e)
+  | step (h : RunsStep e) {c} (hc : c ∈ Step.children e) :
+      ProofSite e (Step.record e).cap (hashStep Poseidon.permute c.1) c.2
+
+inductive ReductionSite (e : Execution) : F → List F → List BClaim → BClaim → Prop
+  | nodeLift (h : RunsProgram e Node.program) :
+      ReductionSite e (cell e.memory (e.fp + 636) + 542) Node.liftCap
+        [Node.claims e 0, Node.claims e 1] (Node.nodeLift e)
+  | nodePair (h : RunsProgram e Node.program) :
+      ReductionSite e (cell e.memory (e.fp + 647) + 568) Node.pairCap
+        [halfClaim 0 (Node.leaves e 0).claim, halfClaim 1 (Node.leaves e 1).claim]
+        (Node.nodePair e)
+  | lift (h : RunsProgram e Lift.program) :
+      ReductionSite e (cell e.memory (e.fp + 455) + 542) (Lift.leaf e).cap
+        [(Lift.child e).claim, Lift.childClaim e] (Lift.leaf e).claim
+  | step (h : RunsStep e) (hne : Step.children e ≠ []) :
+      ReductionSite e (cell e.memory (e.fp + 188) + 542) (Step.record e).cap
+        ((Step.children e).flatMap fun c => [c.1.claim, c.2]) (Step.record e).claim
+
+/-- The state and the capacity are determined by the call site, including
+the two different domains used in the same execution of the node. -/
+theorem ReductionSite.computed {e fs cap cs out} (s : ReductionSite e fs cap cs out) :
+    ClaimReduction.Computed e.memory Poseidon.permute out.1.length fs
+      (cap.modifyHead (· + 1)) cs out := by
+  cases s with
+  | nodeLift h =>
+    obtain ⟨_, v⟩ := h
+    obtain ⟨_, _, _, one, ones⟩ := Node.start Poseidon.permute v
+    obtain ⟨_, call, _⟩ := Node.node_spec Poseidon.permute (node_recursion_returns v)
+      (node_reductions_return v _ (.inl rfl)) (node_reductions_return v _ (.inr rfl)) v
+    exact computation call (by simp) ones one (Node.Reduce.reduce_bytecode_claims _ _)
+  | nodePair h =>
+    obtain ⟨_, v⟩ := h
+    obtain ⟨_, _, _, one, ones⟩ := Node.start Poseidon.permute v
+    obtain ⟨_, _, call⟩ := Node.node_spec Poseidon.permute (node_recursion_returns v)
+      (node_reductions_return v _ (.inl rfl)) (node_reductions_return v _ (.inr rfl)) v
+    exact computation call (by simp) ones one (Node.Reduce.reduce_original_bytecode_claims _ _)
+  | lift h =>
+    obtain ⟨_, v⟩ := h
+    obtain ⟨_, _, one, ones⟩ := Lift.start Poseidon.permute v
+    obtain ⟨_, _, _, _, _, _, call⟩ :=
+      Lift.lift_spec Poseidon.permute (lift_recursion_returns v) (lift_reduction_returns v) v
+    exact computation call (by simp) ones one (Lift.Reduce.reduce_bytecode_claims _ _)
+  | step h hne =>
+    rcases h with ⟨_, v⟩ | ⟨_, v⟩
+    · obtain ⟨_, _, one, ones⟩ := Step0.start Poseidon.permute v
+      obtain ⟨_, _, hl, _, _, call⟩ :=
+        Step0.step_spec Poseidon.permute (step0_recursion_returns v) (step0_reduction_returns v) v
+      exact computation (call hne) (step_count hl hne) ones one (Step0.Reduce.reduce_bytecode_claims _ _)
+    · obtain ⟨_, _, one, ones⟩ := Step1.start Poseidon.permute v
+      obtain ⟨_, _, hl, _, _, call⟩ :=
+        Step1.step_spec Poseidon.permute (step1_recursion_returns v) (step1_reduction_returns v) v
+      exact computation (call hne) (step_count hl hne) ones one (Step1.Reduce.reduce_bytecode_claims _ _)
+
 open Classical in
 /-- **The chain's programs.** A step's rule is its rule's function being asked in a run; the
 capacities are the ones the node holds. -/
@@ -194,49 +288,94 @@ noncomputable def programs : Programs BClaim where
   half := halfClaim
   hashStep := hashStep Poseidon.permute
   hashLeaf := hashLeaf Poseidon.permute
-  Verified := fun e cap x c => Node.Verified Poseidon.permute e cap x c
+  Verified := fun e cap x c => ProofSite e cap x c ∧ (Node.Verified Poseidon.permute e cap x c
     ∨ Lift.Verified Poseidon.permute e cap x c ∨ Step0.Verified Poseidon.permute e cap x c
-    ∨ Step1.Verified Poseidon.permute e cap x c
-  Reduced := fun e cs out => Node.Reduced Poseidon.permute e cs out
-    ∨ Lift.Reduced Poseidon.permute e cs out ∨ Step0.Reduced Poseidon.permute e cs out
-    ∨ Step1.Reduced Poseidon.permute e cs out
+    ∨ Step1.Verified Poseidon.permute e cap x c)
+  Reduced := fun e cs out => ∃ fs cap, ReductionSite e fs cap cs out
   nodeLift := Node.nodeLift
   nodePair := Node.nodePair
-  Reads := ReadsInfo
+  Reads := fun e a => ReadsInfo e a ∧
+    ((RunsProgram e Lift.program ∧ a = Lift.child e) ∨
+      (RunsStep e ∧ (a = Step.record e ∨ ∃ c ∈ Step.children e, a = c.1)))
+  ReadsLeaf := fun e a => ReadsInfo e a ∧
+    ((RunsProgram e Lift.program ∧ a = Lift.leaf e) ∨
+      (RunsProgram e Node.program ∧ ∃ i, a = Node.leaves e i))
 
 theorem capOf_lift : programs.capOf programs.lift = Node.liftCap := ite_eq_left rfl
+
+/-- A reduction of the compiled programs can only hide an incorrect
+input at an exceptional draw of the transcript of that execution. -/
+theorem reduction_bad {e : Execution} {cs : List BClaim} {out : BClaim} {p : Program}
+    (h : programs.Reduced e cs out) (ht : programs.TrueOf p out)
+    (hw : ¬ ∀ c ∈ cs, programs.TrueOf p c) :
+    ∃ fs cap, ReductionSite e fs cap cs out ∧
+      ClaimReduction.BadChallenge e.memory fs p cs out := by
+  obtain ⟨fs, cap, hc⟩ := h
+  exact ⟨fs, cap, hc, hc.computed.bad_of_false (p := p) ht hw⟩
 
 theorem capOf_step (i : Fin 2) : programs.capOf (programs.step i) = Node.halfCap i := by
   fin_cases i
   · exact (ite_eq_right step0_ne_lift).trans (ite_eq_left rfl)
   · exact (ite_eq_right step1_ne_lift).trans (ite_eq_right step1_ne_step0)
 
-/-- **The programs do what the chain asks of them.** -/
-theorem spec : programs.Spec where
-  step := fun i e x h => by
+theorem step_calls (i : Fin 2) {e : Execution} {x : List F}
+    (h : e.Valid Poseidon.permute (programs.step i) x) :
+    let a := Step.record e
+    let ch := Step.children e
+    programs.hashStep a = x ∧ programs.Reads e a ∧ ch.length ≤ programs.maxChildren i ∧
+      (∀ c ∈ ch, c.1.cap = a.cap ∧ programs.Reads e c.1 ∧
+        programs.Verified e a.cap (programs.hashStep c.1) c.2) ∧
+      programs.rule i (ch.map (·.1.statement)) a.statement ∧ RunsStep e := by
     fin_cases i
-    · obtain ⟨info, ch, h1, hr, h2, h3, h4, h5⟩ :=
+    · obtain ⟨h1, hr, h2, h3, h4, _⟩ :=
         Step0.step_spec Poseidon.permute (step0_recursion_returns h) (step0_reduction_returns h) h
-      exact ⟨info, ch, h1, hr, h2,
-        fun c hc' => ⟨(h3 c hc').1, (h3 c hc').2.1, .inr (.inr (.inl (h3 c hc').2.2))⟩,
-        ⟨e, h4⟩, fun hne => .inr (.inr (.inl (h5 hne)))⟩
-    · obtain ⟨info, ch, h1, hr, h2, h3, h4, h5⟩ :=
+      have run : RunsStep e := .inl ⟨x, h⟩
+      exact ⟨h1, ⟨hr, .inr ⟨run, .inl rfl⟩⟩, h2,
+        fun c hc' => ⟨(h3 c hc').1, ⟨(h3 c hc').2.1, .inr ⟨run, .inr ⟨c, hc', rfl⟩⟩⟩,
+          .step run hc', .inr (.inr (.inl (h3 c hc').2.2))⟩,
+        ⟨e, h4⟩, run⟩
+    · obtain ⟨h1, hr, h2, h3, h4, _⟩ :=
         Step1.step_spec Poseidon.permute (step1_recursion_returns h) (step1_reduction_returns h) h
-      exact ⟨info, ch, h1, hr, h2,
-        fun c hc' => ⟨(h3 c hc').1, (h3 c hc').2.1, .inr (.inr (.inr (h3 c hc').2.2))⟩,
-        ⟨e, h4⟩, fun hne => .inr (.inr (.inr (h5 hne)))⟩
-  lift := fun e x h => by
-    obtain ⟨leaf, step, c, h1, hr, hr', h2, h3, h4, h5⟩ :=
+      have run : RunsStep e := .inr ⟨x, h⟩
+      exact ⟨h1, ⟨hr, .inr ⟨run, .inl rfl⟩⟩, h2,
+        fun c hc' => ⟨(h3 c hc').1, ⟨(h3 c hc').2.1, .inr ⟨run, .inr ⟨c, hc', rfl⟩⟩⟩,
+          .step run hc', .inr (.inr (.inr (h3 c hc').2.2))⟩,
+        ⟨e, h4⟩, run⟩
+
+theorem lift_calls {e : Execution} {x : List F} (h : e.Valid Poseidon.permute programs.lift x) :
+    let a := Lift.leaf e
+    let b := Lift.child e
+    programs.hashLeaf a = x ∧ programs.ReadsLeaf e a ∧ programs.Reads e b ∧ b.cap = a.cap ∧
+      b.statement = a.statement ∧ programs.Verified e a.cap (programs.hashStep b) (Lift.childClaim e) := by
+    obtain ⟨h1, hr, hr', h2, h3, h4, _⟩ :=
       Lift.lift_spec Poseidon.permute (lift_recursion_returns h) (lift_reduction_returns h) h
-    exact ⟨leaf, step, c, h1, hr, hr', h2, h3, .inr (.inl h4), .inr (.inl h5)⟩
-  node := fun e st h => by
-    obtain ⟨l, c, h1, h2, h3⟩ :=
+    have run : RunsProgram e Lift.program := ⟨x, h⟩
+    exact ⟨h1, ⟨hr, .inl ⟨run, rfl⟩⟩, ⟨hr', .inl ⟨run, rfl⟩⟩, h2, h3, .lift run, .inr (.inl h4)⟩
+
+theorem node_calls {e : Execution} {st : List F} (h : e.Valid Poseidon.permute programs.node st)
+    (i : Fin 2) :
+    let a := Node.leaves e i
+    a.cap = programs.capOf (programs.step i) ∧ a.statement = st ∧ programs.ReadsLeaf e a ∧
+      programs.Verified e (programs.capOf programs.lift) (programs.hashLeaf a) (Node.claims e i) := by
+    obtain ⟨h1, _, _⟩ :=
       Node.node_spec Poseidon.permute (node_recursion_returns h)
         (node_reductions_return h _ (.inl rfl)) (node_reductions_return h _ (.inr rfl)) h
-    refine ⟨l, c, fun i => ⟨(h1 i).1.trans (capOf_step i).symm, (h1 i).2.1, (h1 i).2.2.1, ?_⟩,
-      .inl h2, .inl h3⟩
+    have run : RunsProgram e Node.program := ⟨st, h⟩
+    refine ⟨(h1 i).1.trans (capOf_step i).symm, (h1 i).2.1, ⟨(h1 i).2.2.1, .inr ⟨run, i, rfl⟩⟩, ?_⟩
     rw [capOf_lift]
-    exact .inl (h1 i).2.2.2
+    exact ⟨.node run i, .inl (h1 i).2.2.2⟩
+
+/-- **The programs do what the chain asks of them.** -/
+theorem spec : programs.Spec where
+  step i e _ h := by
+    obtain ⟨hx, hr, hn, hc, hs, run⟩ := step_calls i h
+    exact ⟨Step.record e, Step.children e, hx, hr, hn, hc, hs, fun hne => ⟨_, _, .step run hne⟩⟩
+  lift e x h := by
+    obtain ⟨hx, hr, hr', hc, hs, hv⟩ := lift_calls h
+    exact ⟨Lift.leaf e, Lift.child e, Lift.childClaim e, hx, hr, hr', hc, hs, hv,
+      _, _, .lift ⟨x, h⟩⟩
+  node e st h := ⟨Node.leaves e, Node.claims e, node_calls h,
+    ⟨_, _, .nodeLift ⟨st, h⟩⟩, ⟨_, _, .nodePair ⟨st, h⟩⟩⟩
   half := fun i c h => by
     have h' := half_true (a := Step0.program) (b := Step1.program)
       (by rw [length_bytecode, length_bytecode, Step0.size_eq, Step1.size_eq]) i h
@@ -290,16 +429,9 @@ theorem node_wellFormed : Node.program.WellFormed :=
 
 /-! ## The chain -/
 
-/-- **The terminal verifier's acceptance gives the chains, of these programs.** As
-`Chain.terminal_chain_node`, of the node, the lift and the two step programs the Rust compiled:
-an adversary given the root of the tree computed over the leaves of their tables' code and
-returning inputs with that root is accepted on an input that is the node's for some claims,
-while the node has no valid execution on what the input states that gives the chains
-(`Chained`: in a set of executions where the layers compose, what it states is derived by steps
-each of which a run of a step program asks its rule of, with at most two children), with
-probability at most the bound there. What is left assumed is of the hash (a random oracle);
-what is not proved is that the execution found is in a set where the layers compose
-(`Programs.Ideal`). -/
+/-- An accepted node input has a valid execution with both table claims true, up to
+the terminal error in the random-oracle model. Deriving the two trees also requires an ideal
+family containing such an execution. The terminal bound does not account for its absence. -/
 theorem terminal_chain_programs (profile : Profile) {N : ℕ} (hN : 23 ≤ N)
     {cfg : WhirConfig} (hcfg : nodeTable profile.logInvRate N = some cfg)
     (hnv : cfg.factorAt 0 + nv cfg 1 = N)
@@ -313,8 +445,7 @@ theorem terminal_chain_programs (profile : Profile) {N : ℕ} (hN : 23 ≤ N)
           >>= fun D => A (encode240 D))
           (tVerify nodeTable profile 17)))
         (fun o => o.2.2 = true ∧ (∃ spark lift, NodeInput N 17 Node.liftCap o.1.1 spark lift)
-          ∧ ¬ ∃ e, Execution.Valid Poseidon.permute Node.program o.1.1.publicInput e
-            ∧ Chained programs e o.1.1.publicInput)
+          ∧ ¬ ∃ e, NodeEvidence programs e o.1.1.publicInput)
       ≤ ((Q + nodeQV N 17 8 nodeCW : ℕ) : ℚ)
         * (kfsDelta (1 / 2 ^ nodeBits) (Q + nodeQV N 17 8 nodeCW)
           + nodeT N 17 8 nodeCW / 256 ^ 30) :=

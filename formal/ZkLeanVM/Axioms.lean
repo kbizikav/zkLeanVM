@@ -804,6 +804,21 @@ info: 'ZkLeanVM.Chain.Protocol.pr_not_derived_of_replay' depends on axioms: [pro
 #guard_msgs in #print axioms ZkLeanVM.Chain.Protocol.pr_not_derived_of_replay
 
 /--
+info: 'ZkLeanVM.Chain.setup_budget' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkLeanVM.Chain.setup_budget
+
+/--
+info: 'ZkLeanVM.Chain.setupCost_node' depends on axioms: [propext]
+-/
+#guard_msgs in #print axioms ZkLeanVM.Chain.setupCost_node
+
+/--
+info: 'ZkLeanVM.Chain.nodeError_40' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkLeanVM.Chain.nodeError_40
+
+/--
 info: 'ZkLeanVM.Chain.Protocol.fixed_replay_40' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs in #print axioms ZkLeanVM.Chain.Protocol.fixed_replay_40

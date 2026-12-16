@@ -139,8 +139,66 @@ def hashLeaf (info : StepInfo BClaim) : List F := hashInfo permute leafHead info
 def infoAt (L : F) : StepInfo BClaim :=
   ⟨claimAt m (L + 8) 21, cells m (L + 120) 8, cells m (L + 128) 8⟩
 
-/-- An info the execution has in its memory: one it can hash. -/
-def ReadsInfo (e : Execution) (info : StepInfo BClaim) : Prop := ∃ L, info = infoAt e.memory L
+/-- Every cell of the record must be readable. Values of the total memory function
+outside its declared size do not belong to the VM execution. -/
+def ReadsInfo (e : Execution) (info : StepInfo BClaim) : Prop :=
+  ∃ L, InN e.memory L 136 ∧ info = infoAt e.memory L
+
+/-- The seventeen calls each read eight cells from the record as their right input. -/
+theorem info_in_memory {L s o : F}
+    (hpos : ∀ j < 16, Pos permute m (s + natToF (8 * j)) (L + natToF (8 * j))
+      (s + natToF (8 * (j + 1))) true none true)
+    (hl : Pos permute m (s + natToF (8 * 16)) (L + natToF (8 * 16)) o false none true) :
+    InN m L 136 := by
+  have chunk : ∀ j ≤ 16, InN m (L + natToF (8 * j)) 8 := by
+    intro j hj
+    rcases hj.lt_or_eq with hj | rfl
+    · exact (hpos j hj).2.2.1
+    · exact hl.2.2.1
+  intro i hi
+  have h := chunk (i / 8) (by omega) (i % 8) (by omega)
+  rwa [add_assoc, ← natToF_add, Nat.div_add_mod] at h
+
+private theorem infoAt_congr {m' : Memory} {L : F} (hin : InN m L 136)
+    (hc : ∀ i, i < m.size → m.cell i = m'.cell i) :
+    infoAt m L = infoAt m' L := by
+  have segment (off n : ℕ) (h : off + n ≤ 136) :
+      cells m (L + natToF off) n = cells m' (L + natToF off) n := by
+    apply List.map_congr_left
+    intro j hj
+    have hj' := List.mem_range.mp hj
+    rw [add_assoc, ← natToF_add]
+    exact hc _ (hin _ (by omega))
+  have hclaim : claimAt m (L + 8) 21 = claimAt m' (L + 8) 21 := by
+    have hs := segment 8 110 (by decide)
+    rw [show natToF 8 = 8 from rfl] at hs
+    apply claimAt_eq m (claimAt m' (L + 8) 21)
+    have len : (claimAt m' (L + 8) 21).1.length = 21 := by simp [claimAt, efs]
+    rw [len]
+    refine hs.trans ?_
+    change cells m' (L + 8) (5 * (21 + 1)) = _
+    rw [← flat_efs, efs_succ]
+    rfl
+  have cap := segment 120 8 (by decide)
+  have st := segment 128 8 (by decide)
+  rw [show natToF 120 = 120 from rfl] at cap
+  rw [show natToF 128 = 128 from rfl] at st
+  rw [infoAt, infoAt, hclaim, cap, st]
+
+/-- The records seen by an execution depend only on its readable memory. -/
+theorem readsInfo_congr {e e' : Execution} (hs : e.memory.size = e'.memory.size)
+    (hc : ∀ i, i < e.memory.size → e.memory.cell i = e'.memory.cell i) :
+    ReadsInfo e = ReadsInfo e' := by
+  have hmem (L : F) : InN e.memory L 136 ↔ InN e'.memory L 136 := by
+    simp only [InN, In, hs]
+  funext info
+  apply propext
+  constructor
+  · rintro ⟨L, hin, rfl⟩
+    exact ⟨L, (hmem L).mp hin, infoAt_congr _ hin hc⟩
+  · rintro ⟨L, hin, rfl⟩
+    have hi := (hmem L).mpr hin
+    exact ⟨L, hi, (infoAt_congr _ hi hc).symm⟩
 
 theorem infoCells_infoAt {L : F} {head : List F} (h0 : cells m L 8 = head)
     (h118 : cell m (L + 118) = 0) (h119 : cell m (L + 119) = 0) :

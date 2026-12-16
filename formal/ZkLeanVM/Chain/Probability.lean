@@ -21,7 +21,7 @@ open ZkStatement ZkStatement.Rpm ZkLeanVM.Fs
 
 variable {α β : Type}
 
-private theorem pr_cover (coins : Coins α) {p q r : α → Prop}
+theorem pr_cover (coins : Coins α) {p q r : α → Prop}
     (h : ∀ a, p a → q a ∨ r a) : Pr coins p ≤ Pr coins q + Pr coins r := by
   classical
   rw [pr_eq_ex, pr_eq_ex, pr_eq_ex, ← ex_add]
@@ -95,10 +95,13 @@ private theorem pr_finish (p : Edges → β → Prop) {ε : ℚ}
 def Replayed (C : Programs BClaim) (E : Edges) (st : List F) : Prop :=
   ∃ e, NodeEvidence C e st ∧ (D.observed C E e).Spec
 
-/-- Terminal evidence exists, but no choice of that same execution
-supplies all the logged calls required by the program specifications. -/
+/-- The same accounting applies to replay of the abstract specifications
+and to the stronger requirement of checking the compiled call sites. -/
+def Gap (C : Programs BClaim) (E : Edges) (st : List F) (linked : Prop) : Prop :=
+  D.Good E ∧ (∃ e, NodeEvidence C e st) ∧ ¬ linked
+
 def Missing (C : Programs BClaim) (E : Edges) (st : List F) : Prop :=
-  D.Good E ∧ (∃ e, NodeEvidence C e st) ∧ ¬ D.Replayed C E st
+  D.Gap C E st (D.Replayed C E st)
 
 section
 
@@ -109,11 +112,11 @@ variable (C : Edges → Programs BClaim) (hN : N < stateCount)
 
 include hN hc ht
 
-private theorem pr_unlinked :
+theorem pr_unlinked (linked : Edges → List F → Prop) :
     Pr (joint game finish) (fun o => accepted o.2 ∧
-        ¬ (D.Good o.1 ∧ D.Replayed (C o.1) o.1 (st o.2))) ≤
-      ε + D.logError N +
-        Pr (joint game finish) (fun o => accepted o.2 ∧ D.Missing (C o.1) o.1 (st o.2)) := by
+        ¬ (D.Good o.1 ∧ linked o.1 (st o.2))) ≤
+      ε + D.logError N + Pr (joint game finish) (fun o => accepted o.2 ∧
+        D.Gap (C o.1) o.1 (st o.2) (linked o.1 (st o.2))) := by
   have hl : Pr (joint game finish) (fun o => ¬ D.Good o.1) ≤ D.logError N := by
     rw [pr_log game finish (fun E => ¬ D.Good E)]
     exact D.pr_bad_log game hN hc
@@ -135,7 +138,8 @@ theorem pr_not_derived (hT : ∀ E, (C E).TrueOf = trueOf) :
         ¬ ∀ i, Derivable ((C o.1).rule i) ((C o.1).maxChildren i) (st o.2)) ≤
       ε + D.logError N +
         Pr (joint game finish) (fun o => accepted o.2 ∧ D.Missing (C o.1) o.1 (st o.2)) := by
-  refine le_trans (Terminal.pr_mono _ ?_) (D.pr_unlinked game finish C hN hc accepted st ht)
+  refine le_trans (Terminal.pr_mono _ ?_) (D.pr_unlinked game finish C hN hc accepted st ht
+    (fun E => D.Replayed (C E) E))
   rintro ⟨E, b⟩ ⟨ha, hd⟩
   refine ⟨ha, ?_⟩
   rintro ⟨hg, e, h, hr⟩
@@ -160,6 +164,13 @@ theorem pr_not_derived_of_replay (hT : ∀ E, (C E).TrueOf = trueOf)
 
 end
 
+theorem Replayed.match_leaf {D : Protocol} {C : Programs BClaim} {E st}
+    (h : D.Replayed C E st) : ∃ tag a, InfoHash E tag a (C.hashLeaf a) := by
+  obtain ⟨e, he, hs⟩ := h
+  obtain ⟨l, _, hl, _⟩ := hs.node e _ he.valid
+  obtain ⟨tag, hh⟩ := (hl 0).2.2.1.2 Visit.node.seen
+  exact ⟨tag, l 0, hh⟩
+
 variable (C : Programs BClaim) (hN : N < stateCount)
   (hc : game.QueryCostAtMost permutationCallCost N)
 
@@ -167,32 +178,43 @@ include hN hc
 
 /-- A node hashes at least one leaf. Reproducing even that digest under
 a fixed hash function is unlikely for the separate random permutation. -/
-theorem pr_fixed_replay (st : β → List F) :
-    Pr (joint game finish) (fun o => D.Replayed C o.1 (st o.2)) ≤
+theorem pr_link (st : β → List F) (linked : Edges → List F → Prop)
+    (hm : ∀ {E x}, linked E x → ∃ tag a, InfoHash E tag a (C.hashLeaf a)) :
+    Pr (joint game finish) (fun o => linked o.1 (st o.2)) ≤
       N * fsDelta InfoHash.matchError N := by
   have h := InfoHash.pr_match C.hashLeaf game hN hc
   rw [← pr_log game finish (fun E => ∃ tag s, InfoHash E tag s (C.hashLeaf s))] at h
-  refine le_trans (Terminal.pr_mono _ ?_) h
-  rintro ⟨E, b⟩ ⟨e, he, hs⟩
-  obtain ⟨l, _, hl, _⟩ := hs.node e _ he.valid
-  obtain ⟨tag, hh⟩ := (hl 0).2.2.1.2 Visit.node.seen
-  exact ⟨tag, l 0, hh⟩
+  exact le_trans (Terminal.pr_mono _ (fun _ h => hm h)) h
+
+theorem pr_fixed_replay (st : β → List F) :
+    Pr (joint game finish) (fun o => D.Replayed C o.1 (st o.2)) ≤
+      N * fsDelta InfoHash.matchError N :=
+  pr_link game finish C hN hc st (D.Replayed C) (fun h => h.match_leaf)
 
 /-- **Limit of the fixed-hash application.** Except for the explicit error
 terms, acceptance itself is a lower bound for the missing-replay term.
 It cannot be dropped on the strength of the permutation bounds. -/
+theorem pr_gap_lower (accepted : β → Prop) (st : β → List F) {ε : ℚ}
+    (ht : ∀ a, Pr (finish a) (fun b => accepted b ∧ ¬ ∃ e, NodeEvidence C e (st b)) ≤ ε)
+    (linked : Edges → List F → Prop)
+    (hm : ∀ {E x}, linked E x → ∃ tag a, InfoHash E tag a (C.hashLeaf a)) :
+    Pr (joint game finish) (fun o => accepted o.2) -
+        (ε + D.logError N + N * fsDelta InfoHash.matchError N) ≤
+      Pr (joint game finish) (fun o => accepted o.2 ∧ D.Gap C o.1 (st o.2) (linked o.1 (st o.2))) := by
+  rw [sub_le_iff_le_add, ← add_assoc, add_comm _ (ε + _)]
+  refine le_trans (pr_cover _ ?_) (add_le_add
+    (D.pr_unlinked game finish (fun _ => C) hN hc accepted st ht linked)
+    (pr_link game finish C hN hc st linked hm))
+  intro o ha
+  by_cases h : linked o.1 (st o.2)
+  · exact .inr h
+  · exact .inl ⟨ha, fun h' => h h'.2⟩
+
 theorem pr_missing_lower (accepted : β → Prop) (st : β → List F) {ε : ℚ}
     (ht : ∀ a, Pr (finish a) (fun b => accepted b ∧ ¬ ∃ e, NodeEvidence C e (st b)) ≤ ε) :
     Pr (joint game finish) (fun o => accepted o.2) -
         (ε + D.logError N + N * fsDelta InfoHash.matchError N) ≤
-      Pr (joint game finish) (fun o => accepted o.2 ∧ D.Missing C o.1 (st o.2)) := by
-  rw [sub_le_iff_le_add, ← add_assoc, add_comm _ (ε + _)]
-  refine le_trans (pr_cover _ ?_) (add_le_add
-    (D.pr_unlinked game finish (fun _ => C) hN hc accepted st ht)
-    (D.pr_fixed_replay game finish C hN hc st))
-  intro o ha
-  by_cases h : D.Replayed C o.1 (st o.2)
-  · exact .inr h
-  · exact .inl ⟨ha, fun h' => h h'.2⟩
+      Pr (joint game finish) (fun o => accepted o.2 ∧ D.Missing C o.1 (st o.2)) :=
+  D.pr_gap_lower game finish C hN hc accepted st ht (D.Replayed C) (fun h => h.match_leaf)
 
 end ZkLeanVM.Chain.Protocol
