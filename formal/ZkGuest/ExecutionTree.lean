@@ -16,7 +16,7 @@ derivation for the sample rules, which only check a salt.
 namespace ZkGuest
 
 open ZkStatement ZkStatement.Verifier ZkStatement.Rpm ZkLeanVM ZkLeanVM.Guest
-open ZkLeanVM.Chain ZkLeanVM.Fs
+open ZkLeanVM.Chain ZkLeanVM.Fs ZkLeanVM.Terminal
 
 inductive StepTree (i : Fin 2) : StepInfo BClaim → Prop
   | step (e : Execution)
@@ -26,8 +26,8 @@ inductive StepTree (i : Fin 2) : StepInfo BClaim → Prop
       (checks : ∀ c ∈ Step.children e, programs.TrueOf (programs.step i) c.2)
       (children : ∀ c ∈ Step.children e, StepTree i c.1) : StepTree i (Step.record e)
 
-def ExecutionTree (st : List F) : Prop :=
-  ∃ e, NodeEvidence programs e st ∧ ∀ i,
+def ExecutionTree (N : ℕ) (b : TInput) : Prop :=
+  ∃ e, Node.Witness N b e ∧ ∀ i,
     programs.TrueOf programs.lift (Node.claims e i) ∧
     programs.TrueOf (programs.step i) (Node.leaves e i).claim ∧
     ∃ l, Execution.Valid Poseidon.permute programs.lift (programs.hashLeaf (Node.leaves e i)) l ∧
@@ -43,8 +43,8 @@ theorem StepTree.derived {i a} (t : StepTree i a) :
     obtain ⟨c, hc, rfl⟩ := List.mem_map.mp hs
     exact ih c hc
 
-theorem ExecutionTree.derived {st} (t : ExecutionTree st) (i : Fin 2) :
-    Derivable (programs.rule i) (programs.maxChildren i) st := by
+theorem ExecutionTree.derived {N b} (t : ExecutionTree N b) (i : Fin 2) :
+    Derivable (programs.rule i) (programs.maxChildren i) b.publicInput := by
   obtain ⟨e, he, h⟩ := t
   obtain ⟨_, _, l, v, ha, _, tree⟩ := h i
   obtain ⟨_, _, _, _, hs, _⟩ := lift_calls v
@@ -81,7 +81,8 @@ structure LoggedCalls (D : Protocol) (E : Edges) (root : Execution) : Prop where
   verify : ∀ {cut e p x c}, D.Visit programs E root cut e →
     (p = programs.lift ∨ ∃ i, p = programs.step i) →
     programs.Verified e (programs.capOf p) x c → programs.TrueOf p c →
-    (D.layer programs p).Checked cut p x
+    let layer := D.layer programs p
+    ∃ proof, MayIn cut (verifier oraclePermutation layer.configs layer.profile p x proof) true
   record : ∀ {e a}, D.seen programs E root e → programs.Reads e a →
     Logged Poseidon.permute E 17 [136, 0, 0, 0, 0, 0, 0, 0] (infoCells stepHead a)
   leaf : ∀ {e a}, D.seen programs E root e → programs.ReadsLeaf e a →
@@ -107,7 +108,8 @@ private theorem LoggedCalls.next (log : LoggedCalls D E root) (good : D.Good E)
     (call : programs.Verified e (programs.capOf p) x c) (ht : programs.TrueOf p c) :
     cut.tail.length < cut.length ∧ ∃ e', D.Visit programs E root cut.tail e' ∧
       Execution.Valid Poseidon.permute p x e' := by
-  have check := log.verify visit hp call ht
+  have check : (D.layer programs p).Checked cut p x :=
+    ⟨reader_target_wellFormed hp, log.verify visit hp call ht⟩
   have h := visit.reliable good p
   obtain ⟨hlt, e', hc, hv⟩ := (D.layer programs p).extract_before h.1 h.2 check
   exact ⟨hlt, e', visit.child hp call ht check hc hv, hv⟩
@@ -163,9 +165,9 @@ private theorem LoggedCalls.step_tree (log : LoggedCalls D E root) (good : D.Goo
 /-- A tree of actual executions, using two node keys and one key per step
 program. The child proofs can share queries and have different depths. -/
 theorem LoggedCalls.tree (log : LoggedCalls D E root) (good : D.Good E) (hk : D.keys = keys)
-    {st : List F} (he : NodeEvidence programs root st) : ExecutionTree st := by
+    {N b} (he : Node.Witness N b root) : ExecutionTree N b := by
   have visit : D.Visit programs E root E root := .node
-  have run : RunsProgram root Node.program := ⟨st, he.valid⟩
+  have run : RunsProgram root Node.program := ⟨b.publicInput, he.valid⟩
   have lifts := log.reduce_true good hk visit.seen (.nodeLift run) _ (.head _) rfl rfl he.lift
   have pair := log.reduce_true good hk visit.seen (.nodePair run) _ (.tail _ (.head _)) rfl rfl he.pair
   refine ⟨root, he, fun i => ?_⟩

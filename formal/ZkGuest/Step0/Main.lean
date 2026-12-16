@@ -38,8 +38,9 @@ theorem size_le : program.code.size ≤ P := by
   decide
 
 /-- The run read a proof (`zk_recursion`). -/
-def Verified (e : Execution) (cap x : List F) (c : BClaim) : Prop :=
-  VerifiedAt permute program 41382 e cap x c
+def Verified (e : Execution) (calls : List ((StepInfo BClaim × BClaim) × F))
+    (cap : List F) (c : StepInfo BClaim × BClaim) : Prop :=
+  ∃ fp, (c, fp) ∈ calls ∧ ReaderFrame permute program 41382 e fp cap (hashStep permute c.1) c.2
 
 /-- The run reduced claims (`reduce_bytecode_claims`). -/
 def Reduced (e : Execution) : List BClaim → BClaim → Prop :=
@@ -228,10 +229,10 @@ theorem children (e : Execution) (hrec : Returns permute program e.memory e.step
     ∃ (d' : ℕ) (ch : List (StepInfo BClaim × BClaim)),
       After permute program e.memory e.steps d' ⟨cell e.memory fp, cell e.memory (fp + 1)⟩
       ∧ ch.length = k
-      ∧ ch = Step.childrenFrom e.memory k fp
+      ∧ ch = (Step.callsFrom e.memory k fp).map Prod.fst
       ∧ (∀ c ∈ ch, c.1.cap = cells e.memory (cell e.memory (fp + 4)) 8 ∧ ReadsInfo e c.1
-        ∧ Verified permute e (cells e.memory (cell e.memory (fp + 4)) 8)
-          (hashStep permute c.1) c.2)
+        ∧ Verified permute e (Step.callsFrom e.memory k fp)
+          (cells e.memory (cell e.memory (fp + 4)) 8) c)
       ∧ ∀ i (hi : i < ch.length),
         claimAt e.memory (cell e.memory (cell e.memory (fp + 3) + natToF (2 * (j + i)))) 21
             = ch[i].1.claim
@@ -266,12 +267,13 @@ theorem children (e : Execution) (hrec : Returns permute program e.memory e.step
       by rw [List.length_cons, hlen], by rw [htail]; rfl, ?_, ?_⟩
     · intro c hmem
       rcases List.mem_cons.mp hmem with rfl | hmem
-      · refine ⟨?_, ⟨_, hread, rfl⟩, _, _, s1, ?_, ?_, rfl⟩
+      · refine ⟨?_, ⟨_, hread, rfl⟩, cell e.memory (fp + 317), .head _, _, s1, ?_, ?_, rfl⟩
         · simpa only [infoAt, guest_code] using hcap
         · rw [a2]
           exact hhash
         · rw [a3]
-      · exact hch c hmem
+      · obtain ⟨cap, read, frame, mem, call⟩ := hch c hmem
+        exact ⟨cap, read, frame, .tail _ mem, call⟩
     · intro i hi
       cases i with
       | zero =>
@@ -459,7 +461,7 @@ theorem step_spec {x : List F} {e : Execution}
     let children := Step.children e
     hashStep permute info = x ∧ ReadsInfo e info ∧ children.length ≤ 2
       ∧ (∀ c ∈ children, c.1.cap = info.cap ∧ ReadsInfo e c.1
-        ∧ Verified permute e info.cap (hashStep permute c.1) c.2)
+        ∧ Verified permute e (Step.calls e) info.cap c)
       ∧ StatedAt permute program 40902 2 e (children.map (·.1.statement)) info.statement
       ∧ (children ≠ [] →
         Reduced permute e (children.flatMap fun c => [c.1.claim, c.2]) info.claim) := by
@@ -482,7 +484,7 @@ theorem step_spec {x : List F} {e : Execution}
   obtain ⟨hread, hpub⟩ := publish permute e.memory h32 hhead z136 z137 s4
   have hcapeq : (infoAt e.memory (e.fp + 18)).cap = cells e.memory (e.fp + 138) 8 := by
     simp only [infoAt, guest_code]
-  simp only [Step.record, Step.children, min_eq_left hk, ← hchildren]
+  simp only [Step.record, Step.children, Step.calls, min_eq_left hk, ← hchildren]
   refine ⟨hpub.symm.trans (cells_publicInput permute _ h),
     ⟨_, hread, rfl⟩, by omega, fun c hc => ?_,
     ⟨dG, G, sG, ?_, fun i hi => ?_, fun i h1 h2 => ?_, ?_⟩,

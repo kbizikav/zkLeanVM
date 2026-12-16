@@ -367,10 +367,11 @@ def closure(facts, of):
     return sorted(used)
 
 
-def receive(code, labels, namespace):
+def receive(code: list[dict], labels: list[list], namespace: str) -> str:
     """`fs_receive_chunks(fs, n_chunks)` (fiat_shamir.py): chunks of the transcript absorbed."""
     out = header(namespace, "Receive",
-                 "`fs_receive_chunks`: chunks read from the transcript, a function by count")
+                 "`fs_receive_chunks`: chunks read from the transcript, a function by count",
+                 more=["ZkGuest.Receipt"])
     for k, pc in members(labels, "@function_fs_receive_chunks_n_chunks="):
         path = run(code, pc)
         facts = [c for kind, c in path if kind == "fact"]
@@ -383,9 +384,12 @@ def receive(code, labels, namespace):
         base = facts[pos[0]]["res"]["fp"]
         assert len(pos) == k and len(new) == 1, (k, pc)
         assert facts[-1] == {"op": "add", "a": {"c": 0}, "c": {"m": 5}, "res": {"m": base + 16 * k}}
-        out += f"""theorem receive_{k} {{n d : ℕ}} {{fp : F}} (h : After permute program m n d ⟨{pc}, fp⟩) :
-    After permute program m n (d + {len(path)}) ⟨cell m fp, cell m (fp + 1)⟩
-      ∧ Received permute m {k} (cell m (fp + 2)) (cell m (fp + 3)) (cell m (fp + 4)) := by
+        args = f"{{n d : ℕ}} {{fp : F}} (h : After permute program m n d ⟨{pc}, fp⟩)"
+        after = f"After permute program m n (d + {len(path)}) ⟨cell m fp, cell m (fp + 1)⟩"
+        cells_read = f"permute m {k} (cell m (fp + 2)) (cell m (fp + 3)) (cell m (fp + 4))"
+        out += f"""theorem receipt_{k} {args} :
+    {after}
+      ∧ Receipt {cells_read} := by
 {script}"""
         for i in pos + new + [len(facts) - 1]:
             c = facts[i]
@@ -394,11 +398,19 @@ def receive(code, labels, namespace):
                 rules = lines([names[e] for e in eqs] + ["guest_code"], 4)
                 out += f"  simp only [{rules}] at {names[i]}\n"
         zero = ", add_zero" if k == 1 else ""
-        out += f"""  refine ⟨s, received_of permute m (k := {k - 1}) (C := fp + {base}) ?_
+        out += f"""  have calls : Guest.Absorbs permute m {k} (cell m (fp + 2)) (cell m (fp + 4))
+      (fp + {base}) := by
+    simp only [Guest.Absorbs, guest_code]
+    exact ⟨{lines([names[i] for i in pos] + ['trivial'], 6)}⟩
+  exact ⟨s, received_of permute m (k := {k - 1}) (C := fp + {base}) calls
     (by simpa only [guest_code, Nat.reduceMul{zero}] using {names[new[0]]})
-    (by simpa only [guest_code, Nat.reduceMul, Nat.reduceAdd] using {names[-1]}) {names[0]}.symm⟩
-  simp only [Guest.Absorbs, guest_code]
-  exact ⟨{lines([names[i] for i in pos] + ['trivial'], 4)}⟩
+    (by simpa only [guest_code, Nat.reduceMul, Nat.reduceAdd] using {names[-1]}) {names[0]}.symm,
+    absorbed_in_bounds calls⟩
+
+theorem receive_{k} {args} :
+    {after}
+      ∧ Received {cells_read} :=
+  (receipt_{k} permute m h).imp_right And.left
 
 """
     return out + f"end {namespace}.Receive\n"
@@ -1578,7 +1590,7 @@ theorem log2_ceil (hm : m.size ≤ 2 ^ 26) {{n d : ℕ}} {{fp : F}}
     return out + f"end {namespace}.Log2\n"
 
 
-def commit(code, labels, namespace):
+def commit(code: list[dict], labels: list[list], namespace: str) -> str:
     """`parse_whir_commitment_const(fs, num_ood)` (whir.py): a root read, points sampled out
     of the domain, and the answers at them read."""
     receive_ = dict(members(labels, "@function_fs_receive_chunks_n_chunks="))
@@ -1588,8 +1600,8 @@ def commit(code, labels, namespace):
     for k, pc in members(labels, "@function_parse_whir_commitment_const_num_ood="):
         chunks = (5 * k + 7) // 8
         one = "h32 " if chunks >= 2 else ""
-        callees = {receive_[1]: ("Receive.receive_1 permute m", False),
-                   receive_[chunks]: (f"Receive.receive_{chunks} permute m", False),
+        callees = {receive_[1]: ("Receive.receipt_1 permute m", False),
+                   receive_[chunks]: (f"Receive.receipt_{chunks} permute m", False),
                    sample_[chunks]: (f"Sample.sample_{chunks} permute m {one}".strip(), False)}
         path = run(code, pc)
         facts = [c for kind, c in path if kind == "fact"]
@@ -1613,10 +1625,10 @@ def commit(code, labels, namespace):
         out += f"""theorem commit_{k} {'(h32 : ef m 32 = 1) ' if one else ''}{{n d : ℕ}} {{fp : F}}
     (h : After permute program m n d ⟨{pc}, fp⟩) :
     ∃ d', d ≤ d' ∧ After permute program m n d' ⟨cell m fp, cell m (fp + 1)⟩
-      ∧ Committed permute m {k} (cell m (fp + 2)) (cell m (fp + 3)) (cell m (fp + 4))
+      ∧ CommitmentRead permute m {k} (cell m (fp + 2)) (cell m (fp + 3)) (cell m (fp + 4))
         (cell m (fp + 5)) (cell m (fp + 6)) := by
-{script}  exact ⟨_, by omega, s, _, _, {said[0][1]}, {said[1][1]}, {said[2][1]},
-    fun i h1 h2 => by interval_cases i; exacts [{zeros}]⟩
+{script}  exact ⟨_, by omega, s, ⟨_, _, {said[0][1]}.1, {said[1][1]}, {said[2][1]}.1,
+    fun i h1 h2 => by interval_cases i; exacts [{zeros}]⟩, {said[0][1]}.2, {said[2][1]}.2⟩
 
 """
     one = lambda k: [("h32", "ef m 32 = 1")] if (5 * k + 7) // 8 >= 2 else []
@@ -1626,7 +1638,7 @@ def commit(code, labels, namespace):
         "points out of\nthe domain is the caller's: one the table has.",
         {k: (f"commit_{k} permute m{''.join(' ' + n for n, _ in one(k))}", True)
          for k, _ in members(labels, "@function_parse_whir_commitment_const_num_ood=")},
-        lambda k, c: f"Committed permute m {k} ({c[2]}) ({c[3]}) ({c[4]}) ({c[5]}) ({c[6]})", one)
+        lambda k, c: f"CommitmentRead permute m {k} ({c[2]}) ({c[3]}) ({c[4]}) ({c[5]}) ({c[6]})", one)
     return out + f"end {namespace}.Commit\n"
 
 
@@ -2323,7 +2335,8 @@ def whir(code, labels, namespace):
         at["@function_sumcheck_verify_with_grinding_degree=2"]: (
             "Sumloop.ground permute m hm hones h32 bf ha.hbf (by rw [⟪5⟫]; exact ha.bitsf)", True),
         at["@function_parse_commitment"]: (
-            "(fun s => Commit.parse permute m h32 ko ha.ko1 ha.ko5 s (by rw [⟪3⟫]; exact ha.ood))",
+            "(fun s => (Commit.parse permute m h32 ko ha.ko1 ha.ko5 s (by rw [⟪3⟫]; exact ha.ood))"
+            ".imp fun _ => And.imp_right (And.imp_right And.left))",
             True),
         at["@function_sample_stir_indexes_and_fold"]: (
             "Stir.stir permute m hm h32 bq ha.hbq (by rw [⟪10⟫]; exact ha.bitsq) kf ha.hkf "
@@ -3068,7 +3081,7 @@ REDUCTION_LAYOUT: dict[str, tuple[int, int]] = {
     "reduce_bytecode_claims": (21, 542),
     "reduce_original_bytecode_claims": (22, 568),
 }
-ReductionFacts = list[tuple[dict | None, str]]
+InstructionFacts = list[tuple[dict | None, str]]
 
 
 def claim_chunks(width: int) -> int:
@@ -3076,7 +3089,7 @@ def claim_chunks(width: int) -> int:
     return (5 * (width + 1) + 7) // 8
 
 
-def reduction_chunks(n: int, known: ReductionFacts, final: bool) -> str:
+def reduction_chunks(n: int, known: InstructionFacts, final: bool) -> str:
     """One padded claim, either in the loop or the inlined final iteration."""
     facts, x = zip(*known)
     chunks = claim_chunks(n)
@@ -3115,8 +3128,8 @@ def reduction_chunks(n: int, known: ReductionFacts, final: bool) -> str:
     return script + f"  rw [← pad, ← {x[1]}, ← {x[3]}, {x[0]}, {x[2]}] at block\n"
 
 
-def reduction_scan(n: int, job: str, kind: str, known: ReductionFacts,
-                   way: str) -> tuple[str, ReductionFacts]:
+def reduction_scan(n: int, job: str, kind: str, known: InstructionFacts,
+                   way: str) -> tuple[str, InstructionFacts]:
     if kind == "ret":
         return "", known
     assert way == "o"
@@ -3136,8 +3149,8 @@ def reduction_scan(n: int, job: str, kind: str, known: ReductionFacts,
     return proof, [(None, result), *tail]
 
 
-def reduction_return(n: int, offset: int, kind: str, known: ReductionFacts,
-                     way: str) -> tuple[str, ReductionFacts]:
+def reduction_return(n: int, offset: int, kind: str, known: InstructionFacts,
+                     way: str) -> tuple[str, InstructionFacts]:
     """Connect the three loops, two dot products and sumcheck through their argument cells."""
     assert kind == "ret" and not way
     facts, x = zip(*known)
@@ -3339,6 +3352,10 @@ def recursion(code, labels, namespace):
                               if kind == "fact" and f["op"] == "deref" and f["s0"] == call["frame"]
                               and "c" in f["res"]}
                     callees.setdefault(call["to"], []).append(terms[names[call["to"]]](consts))
+            if part == 1:
+                # Keep the address check for the header along with its first state.
+                first_read = at["@function_fs_receive_chunks_n_chunks=1"]
+                callees[first_read][0] = ("Receive.receipt_1 permute m", False)
             # (what the opening leaves is by its parameters, which are the program's)
             on = " permute m" + (f" {opened}" if at["@function_whir_open"] in callees else "")
             text += seg(code, start, c["ret"], f"part{part}", f"Rec{part}", callees, hyps, on,
@@ -3382,14 +3399,42 @@ theorem recursion {{n d : ℕ}} {{fp : F}} {binders}
     return out + f"end {namespace}.Recursion\n"
 
 
-def zk(code, labels, namespace):
-    """The reader of a masked proof (zk_piop.py, zk_whir.py), the lift's and the steps': that
-    it returns to its caller. Its counts are the code's, and so are the functions here that
-    are not read elsewhere: each a theorem that it returns, and no more."""
+def masked_header(kind: str, known: InstructionFacts, way: str) -> tuple[str, InstructionFacts]:
+    """The first two permutations absorb interleaved WHIR and PIOP constants."""
+    facts, x = zip(*known)
+    assert kind == "call" and not way and len(facts) >= 64
+    assert [i for i, c in enumerate(facts[:64]) if c is None] == [46, 49, 61]
+    assert [i for i, c in enumerate(facts[:64]) if c and c["op"] == "poseidon"] == [35, 42]
+    tags = [", ".join("← " + f for f in x[i:29:2]) for i in (13, 14)]
+    script = f"""  have cap := Reader.copied m H.2.2.1 {x[1]} {x[2]} {x[3]} {x[4]}
+  rw [{x[0]}] at cap
+  have whir : cells m (fp + 32) 8 = ZkStatement.Verifier.zkWhirModeObservation := by
+    simp only [cells_eight, guest_code, {tags[0]}]
+    rfl
+  have piop : cells m (fp + 40) 8 = ZkStatement.Verifier.zkPiopModeObservation := by
+    simp only [cells_eight, guest_code, {tags[1]}]
+    rfl
+  have modes := Reader.after_modes permute m cap whir piop {x[35]} {x[42]}
+  simp only [{x[0]}, {x[34]}, guest_code] at {x[29]} {x[37]}
+  have ptr : cell m (fp + 76 + 16) = cell m (fp + 6) := by
+    simp only [guest_code, {x[43]}, ← {x[37]}, {x[36]}, ← {x[29]}, {x[12]}]
+  have dims := Reader.received permute m modes ptr {x[46]} ({x[44]}.trans {x[41]}) {x[45]}
+    {x[49]} ({x[48]}.trans {x[47]}.symm) {x[50]} {x[51]} (by
+      rw [cells_eight, {', '.join(x[52:60])}]
+      rfl)
+  rw [{x[60]}, {x[62]}, {x[63]}] at {x[61]}
+  have header : Reader.Header permute m true fp := ⟨dims, {x[61]}⟩
+"""
+    return script, [(None, "header")]
+
+
+def zk(code: list[dict], labels: list[list], namespace: str) -> str:
+    """The masked reader checks the transcript header and returns. For auxiliary
+    functions called only here, only the return is needed."""
     out = header(namespace, "Zk", "`zk_recursion`: the reader of a masked proof returns",
                  ["Piop", "Receive", "Sample", "EqMle", "Powers", "Eq", "Air", "NextMle", "Grinding",
                   "Decompose", "Merkle", "Sumloop", "Expand", "Final", "ReceiveEf"],
-                 ["ZkGuest.Stir"])
+                 ["ZkGuest.Stir", "ZkGuest.Reader"])
     at = dict(map(tuple, labels))
     top = [pc for n, pc in labels if n.startswith("@function_zk_recursion_n_pads=")]
     if not top:  # (the node reads proofs that are not masked)
@@ -3397,6 +3442,7 @@ def zk(code, labels, namespace):
     names = {pc: n[len("@function_"):] for n, pc in labels if n.startswith("@function_")}
     given = lambda k: f"(by rw [⟪{k}⟫]; rfl)"
     terms = terms_of(labels)
+    terms["fs_receive_chunks_n_chunks=1"] = lambda _: ("Receive.receipt_1 permute m", False)
     terms.update({
         "fs_grinding": lambda c: (
             f"(fun s => Grinding.grinding permute m hm {c[3]} (by decide) s {given(3)})", True),
@@ -3519,15 +3565,22 @@ def zk(code, labels, namespace):
                 start, last = stop, t + 1
             text, used = "", []
             for i, (a, b) in enumerate(cuts + [(start, None)], 1):
-                text += seg(code, a, b, f"{lean}_{i}", None, callees, held,
-                            tables=tabled(held) if b is None else (), used=used, plain=True)
+                if a in top:
+                    text += seg(code, a, b, f"{lean}_{i}", "Reader.Masked", callees, held,
+                                used=used, bundle=masked_header)
+                else:
+                    text += seg(code, a, b, f"{lean}_{i}", None, callees, held,
+                                tables=tabled(held) if b is None else (), used=used, plain=True)
             h = " H" if any(used) else ""
-            steps = "".join(f"  obtain ⟨_, l{i}, s, -⟩ := {lean}_{i} permute m{' H' if u else ''} s\n"
+            post = "Reader.Header permute m true fp" if pc in top else "True"
+            result = "header" if pc in top else "trivial"
+            steps = "".join(f"  obtain ⟨_, l{i}, s, {'header' if i == 1 and pc in top else '-'}⟩ := "
+                            f"{lean}_{i} permute m{' H' if u else ''} s\n"
                             for i, u in enumerate(used, 1))
             text += f"""theorem {lean} {{n d : ℕ}} {{fp : F}} {f"({held[0][0]} : {held[0][1]})" if h else ""}
     (s : After permute program m n d ⟨{pc}, fp⟩) :
-    ∃ d', d ≤ d' ∧ After permute program m n d' ⟨cell m fp, cell m (fp + 1)⟩ ∧ True := by
-{steps}  exact ⟨_, by omega, s, trivial⟩
+    ∃ d', d ≤ d' ∧ After permute program m n d' ⟨cell m fp, cell m (fp + 1)⟩ ∧ {post} := by
+{steps}  exact ⟨_, by omega, s, {result}⟩
 
 """
         out += text

@@ -134,6 +134,16 @@ info: 'ZkGuest.terminal_chain_programs' depends on axioms: [propext, Classical.c
 #guard_msgs in #print axioms ZkGuest.terminal_chain_programs
 
 /--
+info: 'ZkGuest.Node.Witness.claims_eq' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.Witness.claims_eq
+
+/--
+info: 'ZkGuest.Node.Witness.read_region' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.Witness.read_region
+
+/--
 info: 'ZkGuest.Logged.info' depends on axioms: [propext, Quot.sound]
 -/
 #guard_msgs in #print axioms ZkGuest.Logged.info
@@ -197,6 +207,71 @@ info: 'ZkGuest.Node.recursion_bounds' depends on axioms: [propext, Classical.cho
 info: 'ZkGuest.Node.replay_40' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs in #print axioms ZkGuest.Node.replay_40
+
+/--
+info: 'ZkGuest.Node.fixed_40' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.fixed_40
+
+/--
+info: 'ZkGuest.Node.checked_replay_40' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.checked_replay_40
+
+/--
+info: 'ZkGuest.Reader.Read.verifier' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Reader.Read.verifier
+
+/--
+info: 'ZkGuest.Reader.Read.first_commit' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Reader.Read.first_commit
+
+/--
+info: 'ZkGuest.Reader.Header.verifier' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Reader.Header.verifier
+
+/--
+info: 'ZkGuest.Reader.capacityFor_eq' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Reader.capacityFor_eq
+
+/--
+info: 'ZkGuest.Reader.continuation' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Reader.continuation
+
+/--
+info: 'ZkGuest.Reader.Header.resume' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Reader.Header.resume
+
+/--
+info: 'ZkGuest.Reader.Header.read_slice' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Reader.Header.read_slice
+
+/--
+info: 'ZkGuest.verified_prefix' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.verified_prefix
+
+/--
+info: 'ZkGuest.Reader.liftLayer' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Reader.liftLayer
+
+/--
+info: 'ZkGuest.Reader.stepLayer' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Reader.stepLayer
+
+/--
+info: 'ZkGuest.reader_target_wellFormed' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.reader_target_wellFormed
 
 /--
 info: 'ZkGuest.node_recursion_returns' depends on axioms: [propext, Classical.choice, Quot.sound]

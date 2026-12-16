@@ -167,7 +167,7 @@ theorem terminal_chain_committed {ε : ℚ} (hε0 : 0 ≤ ε) (hε1 : ε < 1)
     Pr (hrun (kexperiment (treeDigest leaf (lh cfg 0) 0 >>= fun D => A (encode240 D))
           (tVerify whirConfig profile bytecodeLog)))
         (fun o => o.2.2 = true ∧ (∃ spark lift, NodeInput N bytecodeLog cap o.1.1 spark lift)
-          ∧ ¬ ∃ e, NodeEvidence C e o.1.1.publicInput)
+          ∧ ¬ ∃ e, NodeWitness C N bytecodeLog cap o.1.1 e)
       ≤ ((Q + QV : ℕ) : ℚ) * (kfsDelta ε (Q + QV) + T / 256 ^ 30) := by
   refine le_trans (pr_mono_may _ fun o ho hev => ?_)
     (terminal_chain_sound hε0 hε1 whirConfig profile bytecodeLog p hL hagr hlh hε₁ hε₂ hε₃ hε₄

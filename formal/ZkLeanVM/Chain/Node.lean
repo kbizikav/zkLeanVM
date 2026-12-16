@@ -190,6 +190,14 @@ structure NodeEvidence {Claim : Type} (C : Programs Claim) (e : Execution) (st :
   pair : C.TrueOf C.pair (C.nodePair e)
   chained : Chained C e st
 
+/-- Several terminal inputs may share a public statement. Keep both
+claims and every cell of the public region tied to this particular input. -/
+structure NodeWitness (C : Programs BClaim) (N bytecodeLog : ℕ) (cap : List F)
+    (b : TInput) (e : Execution) : Prop extends NodeEvidence C e b.publicInput where
+  input : NodeInput N bytecodeLog cap b (C.nodePair e) (C.nodeLift e)
+  region : ∀ i, (hi : i < b.region.values.length) →
+    e.memory.cell (b.region.start + i) = b.region.values[i]
+
 /-- Deriving both trees requires a family containing the very execution that has the
 two true claims. A separate existential for each fact would lose this connection. -/
 def Covered {Claim : Type} (C : Programs Claim) (st : List F) : Prop :=
@@ -223,8 +231,7 @@ theorem pr_not_derived {α Claim : Type} (C : Programs Claim) (coins : Rpm.Coins
 
 /-- A fixed polynomial binds the node's instructions and both table claims. The bound
 counts accepted node inputs whose fixed commitment opens to that polynomial but for which
-no valid execution has both claims true. Deriving both trees also requires coverage by an
-ideal family. -/
+no valid execution matches the region and has both supplied claims true. -/
 theorem terminal_chain_sound {ε : ℚ} (hε0 : 0 ≤ ε) (hε1 : ε < 1)
     (whirConfig : (logInvRate numVariables : ℕ) → Option WhirConfig) (profile : Profile)
     (bytecodeLog : ℕ)
@@ -262,7 +269,7 @@ theorem terminal_chain_sound {ε : ℚ} (hε0 : 0 ≤ ε) (hε1 : ε < 1)
     Pr (hrun (kexperiment A (tVerify whirConfig profile bytecodeLog)))
         (fun o => o.2.2 = true ∧ FixedIn whirConfig profile o.1.1 o.2.1 Q₀
           ∧ (∃ spark lift, NodeInput N bytecodeLog cap o.1.1 spark lift)
-          ∧ ¬ ∃ e, NodeEvidence C e o.1.1.publicInput)
+          ∧ ¬ ∃ e, NodeWitness C N bytecodeLog cap o.1.1 e)
       ≤ ((Q + QV : ℕ) : ℚ) * (kfsDelta ε (Q + QV) + T / 256 ^ 30) := by
   refine le_trans (pr_mono _ fun o ho => ?_)
     (terminal_sound_fixed hε0 hε1 whirConfig profile bytecodeLog p hL hagr hlh hε₁ hε₂ hε₃ hε₄
@@ -275,12 +282,13 @@ theorem terminal_chain_sound {ε : ℚ} (hε0 : 0 ≤ ε) (hε1 : ε < 1)
   obtain ⟨fo, hfo, hstm, hprog⟩ := hg
   rw [hNv, hpre] at hfo
   obtain ⟨e, hval, hcells⟩ := hprog C.node hwf hcode (by rw [node_offset hfo]; exact hnode)
-  rw [hregion] at hcells
-  obtain ⟨hnl, hnp⟩ := hreg e _ lift spark hval hll hsl hcells
+  obtain ⟨hnl, hnp⟩ := hreg e _ lift spark hval hll hsl (hregion ▸ hcells)
   rw [hst] at hstm
   obtain ⟨hsv, hlv⟩ := nodeStatements_hold hQ₀ (by omega) (by omega) hstm
   have hl : C.TrueOf C.lift (C.nodeLift e) := hnl ▸ hlift lift hll (by rw [← hll]; exact hlv)
   have hp : C.TrueOf C.pair (C.nodePair e) := hnp ▸ hpair spark hsl (by rw [← hsl]; exact hsv)
-  exact ⟨e, hval, hl, hp, fun _ _ hI hE => chain_sound C hS hI hE hval hl hp⟩
+  refine ⟨e, ⟨hval, hl, hp, fun _ _ hI hE => chain_sound C hS hI hE hval hl hp⟩, ?_, hcells⟩
+  rw [hnl, hnp]
+  exact ⟨hNv, hsl, hll, hst, hpre, hregion⟩
 
 end ZkLeanVM.Chain

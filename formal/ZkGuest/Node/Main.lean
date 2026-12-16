@@ -45,8 +45,8 @@ def halfCap : Fin 2 → List F :=
       1886553275]]
 
 /-- The run read a proof (`recursion`). -/
-def Verified (e : Execution) (cap x : List F) (c : BClaim) : Prop :=
-  VerifiedAt permute program 40198 e cap x c
+def Verified (e : Execution) (i : Fin 2) : List F → List F → BClaim → Prop :=
+  ReaderFrame permute program 40198 e (reader e i)
 
 def ReducedLift (e : Execution) : List BClaim → BClaim → Prop :=
   ReductionFrame permute program 40216 21 e (cell e.memory (e.fp + 636)) liftCap
@@ -291,7 +291,7 @@ theorem node_spec {st : List F} {e : Execution}
     let l := leaves e
     let c := claims e
     (∀ i, (l i).cap = halfCap i ∧ (l i).statement = st ∧ ReadsInfo e (l i)
-        ∧ Verified permute e liftCap (hashLeaf permute (l i)) (c i))
+        ∧ Verified permute e i liftCap (hashLeaf permute (l i)) (c i))
       ∧ ReducedLift permute e [c 0, c 1] (nodeLift e)
       ∧ ReducedPair permute e [halfClaim 0 (l 0).claim, halfClaim 1 (l 1).claim] (nodePair e) := by
   obtain ⟨⟨d0, s⟩, h4096, h8, h32, -⟩ := start permute h
@@ -329,12 +329,13 @@ theorem node_spec {st : List F} {e : Execution}
   have hroot := seg8 permute e.memory h32 s
   rw [t2, h11] at hl0
   rw [t3, h12] at hl1
-  dsimp only [leaves, claims, readerClaim]
+  dsimp only [leaves, claims, Verified, ReaderFrame, reader, readerClaim]
   refine ⟨?_, ?_, ?_⟩
   · rw [Fin.forall_fin_two]
-    refine ⟨⟨hc0, hl0.symm.trans (hroot.symm.trans hst), ⟨e.fp + 22, hin0, rfl⟩, _, _, s2, ?_, ?_,
+    dsimp only [Matrix.cons_val_zero, Matrix.cons_val_one]
+    refine ⟨⟨hc0, hl0.symm.trans (hroot.symm.trans hst), ⟨e.fp + 22, hin0, rfl⟩, _, s2, ?_, ?_,
         rfl⟩,
-      ⟨hc1, hl1.symm.trans (hroot.symm.trans hst), ⟨e.fp + 329, hin1, rfl⟩, _, _, s4, ?_, ?_,
+      ⟨hc1, hl1.symm.trans (hroot.symm.trans hst), ⟨e.fp + 329, hin1, rfl⟩, _, s4, ?_, ?_,
         rfl⟩⟩
     · rw [b2, h160]
       exact hh0 (by simpa only [guest_code] using z0) (by simpa only [guest_code] using z0')

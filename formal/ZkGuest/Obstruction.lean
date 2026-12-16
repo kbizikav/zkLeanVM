@@ -137,12 +137,12 @@ private theorem no_pending (h : ¬ Obstruction root) (p : Pending root i a) : Fa
 
 /-- This alternative holds for every terminal witness individually.
 It assumes neither an ideal family nor access to a permutation oracle. -/
-theorem tree_or_obstruction {st : List F} (he : NodeEvidence programs root st) :
-    ExecutionTree st ∨ Obstruction root := by
+theorem tree_or_obstruction {N b} (he : Node.Witness N b root) :
+    ExecutionTree N b ∨ Obstruction root := by
   by_cases h : Obstruction root
   · exact .inr h
   have r : Reached root root := .node
-  have run : RunsProgram root Node.program := ⟨st, he.valid⟩
+  have run : RunsProgram root Node.program := ⟨b.publicInput, he.valid⟩
   have lifts := correct h r (.inl rfl) (.nodeLift run) he.lift
   have pair := correct h r (.inr (.inl rfl)) (.nodePair run) he.pair
   refine .inl ⟨root, he, fun i => ?_⟩
@@ -163,7 +163,7 @@ theorem tree_or_obstruction {st : List F} (he : NodeEvidence programs root st) :
 
 /-- If no execution tree exists, *every* choice of terminal witness has
 a reachable obstruction. Its probability is a separate obligation. -/
-def Obstructed (st : List F) : Prop :=
-  (∃ e, NodeEvidence programs e st) ∧ ∀ e, NodeEvidence programs e st → Obstruction e
+def Obstructed (N : ℕ) (b : Terminal.TInput) : Prop :=
+  (∃ e, Node.Witness N b e) ∧ ∀ e, Node.Witness N b e → Obstruction e
 
 end ZkGuest.Recursion

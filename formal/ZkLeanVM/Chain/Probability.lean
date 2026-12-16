@@ -97,11 +97,31 @@ def Replayed (C : Programs BClaim) (E : Edges) (st : List F) : Prop :=
 
 /-- The same accounting applies to replay of the abstract specifications
 and to the stronger requirement of checking the compiled call sites. -/
-def Gap (C : Programs BClaim) (E : Edges) (st : List F) (linked : Prop) : Prop :=
-  D.Good E ∧ (∃ e, NodeEvidence C e st) ∧ ¬ linked
+def Gap (E : Edges) (evidence linked : Prop) : Prop :=
+  D.Good E ∧ evidence ∧ ¬ linked
 
 def Missing (C : Programs BClaim) (E : Edges) (st : List F) : Prop :=
-  D.Gap C E st (D.Replayed C E st)
+  D.Gap E (∃ e, NodeEvidence C e st) (D.Replayed C E st)
+
+theorem pr_unlinked (hN : N < stateCount) (hc : game.QueryCostAtMost permutationCallCost N)
+    (accepted : β → Prop) (evidence : Edges → β → Prop) {ε : ℚ}
+    (ht : ∀ a, Pr (finish a) (fun b => accepted b ∧ ¬ evidence a.2 b) ≤ ε)
+    (linked : Edges → β → Prop) :
+    Pr (joint game finish) (fun o => accepted o.2 ∧ ¬ (D.Good o.1 ∧ linked o.1 o.2)) ≤
+      ε + D.logError N + Pr (joint game finish) (fun o => accepted o.2 ∧
+        D.Gap o.1 (evidence o.1 o.2) (linked o.1 o.2)) := by
+  have hl : Pr (joint game finish) (fun o => ¬ D.Good o.1) ≤ D.logError N := by
+    rw [pr_log game finish (fun E => ¬ D.Good E)]
+    exact D.pr_bad_log game hN hc
+  have hb := pr_finish game finish (fun E b => accepted b ∧ ¬ evidence E b) ht
+  refine le_trans (pr_cover _ (q := fun o => (accepted o.2 ∧ ¬ evidence o.1 o.2) ∨ ¬ D.Good o.1) ?_)
+    (add_le_add (le_trans (pr_cover _ (fun _ h => h)) (add_le_add hb hl)) le_rfl)
+  rintro ⟨E, b⟩ ⟨ha, hd⟩
+  by_cases hg : D.Good E
+  · by_cases he : evidence E b
+    · exact .inr ⟨ha, hg, he, fun hr => hd ⟨hg, hr⟩⟩
+    · exact .inl (.inl ⟨ha, he⟩)
+  · exact .inl (.inr hg)
 
 section
 
@@ -112,25 +132,6 @@ variable (C : Edges → Programs BClaim) (hN : N < stateCount)
 
 include hN hc ht
 
-theorem pr_unlinked (linked : Edges → List F → Prop) :
-    Pr (joint game finish) (fun o => accepted o.2 ∧
-        ¬ (D.Good o.1 ∧ linked o.1 (st o.2))) ≤
-      ε + D.logError N + Pr (joint game finish) (fun o => accepted o.2 ∧
-        D.Gap (C o.1) o.1 (st o.2) (linked o.1 (st o.2))) := by
-  have hl : Pr (joint game finish) (fun o => ¬ D.Good o.1) ≤ D.logError N := by
-    rw [pr_log game finish (fun E => ¬ D.Good E)]
-    exact D.pr_bad_log game hN hc
-  have hb := pr_finish game finish (fun E b => accepted b ∧ ¬ ∃ e, NodeEvidence (C E) e (st b)) ht
-  refine le_trans (pr_cover _ (q := fun o => (accepted o.2 ∧
-    ¬ ∃ e, NodeEvidence (C o.1) e (st o.2)) ∨ ¬ D.Good o.1) ?_)
-    (add_le_add (le_trans (pr_cover _ (fun _ h => h)) (add_le_add hb hl)) le_rfl)
-  rintro ⟨E, b⟩ ⟨ha, hd⟩
-  by_cases hg : D.Good E
-  · by_cases he : ∃ e, NodeEvidence (C E) e (st b)
-    · exact .inr ⟨ha, hg, he, fun hr => hd ⟨hg, hr⟩⟩
-    · exact .inl (.inl ⟨ha, he⟩)
-  · exact .inl (.inr hg)
-
 /-- **Recursive composition.** The hash functions in the program specification
 can depend on the log. A fixed choice has the limitation below. -/
 theorem pr_not_derived (hT : ∀ E, (C E).TrueOf = trueOf) :
@@ -138,8 +139,8 @@ theorem pr_not_derived (hT : ∀ E, (C E).TrueOf = trueOf) :
         ¬ ∀ i, Derivable ((C o.1).rule i) ((C o.1).maxChildren i) (st o.2)) ≤
       ε + D.logError N +
         Pr (joint game finish) (fun o => accepted o.2 ∧ D.Missing (C o.1) o.1 (st o.2)) := by
-  refine le_trans (Terminal.pr_mono _ ?_) (D.pr_unlinked game finish C hN hc accepted st ht
-    (fun E => D.Replayed (C E) E))
+  refine le_trans (Terminal.pr_mono _ ?_) (D.pr_unlinked game finish hN hc accepted
+    (fun E b => ∃ e, NodeEvidence (C E) e (st b)) ht (fun E b => D.Replayed (C E) E (st b)))
   rintro ⟨E, b⟩ ⟨ha, hd⟩
   refine ⟨ha, ?_⟩
   rintro ⟨hg, e, h, hr⟩
@@ -178,9 +179,9 @@ include hN hc
 
 /-- A node hashes at least one leaf. Reproducing even that digest under
 a fixed hash function is unlikely for the separate random permutation. -/
-theorem pr_link (st : β → List F) (linked : Edges → List F → Prop)
+theorem pr_link (linked : Edges → β → Prop)
     (hm : ∀ {E x}, linked E x → ∃ tag a, InfoHash E tag a (C.hashLeaf a)) :
-    Pr (joint game finish) (fun o => linked o.1 (st o.2)) ≤
+    Pr (joint game finish) (fun o => linked o.1 o.2) ≤
       N * fsDelta InfoHash.matchError N := by
   have h := InfoHash.pr_match C.hashLeaf game hN hc
   rw [← pr_log game finish (fun E => ∃ tag s, InfoHash E tag s (C.hashLeaf s))] at h
@@ -189,24 +190,24 @@ theorem pr_link (st : β → List F) (linked : Edges → List F → Prop)
 theorem pr_fixed_replay (st : β → List F) :
     Pr (joint game finish) (fun o => D.Replayed C o.1 (st o.2)) ≤
       N * fsDelta InfoHash.matchError N :=
-  pr_link game finish C hN hc st (D.Replayed C) (fun h => h.match_leaf)
+  pr_link game finish C hN hc (fun E b => D.Replayed C E (st b)) (fun h => h.match_leaf)
 
 /-- **Limit of the fixed-hash application.** Except for the explicit error
 terms, acceptance itself is a lower bound for the missing-replay term.
 It cannot be dropped on the strength of the permutation bounds. -/
-theorem pr_gap_lower (accepted : β → Prop) (st : β → List F) {ε : ℚ}
-    (ht : ∀ a, Pr (finish a) (fun b => accepted b ∧ ¬ ∃ e, NodeEvidence C e (st b)) ≤ ε)
-    (linked : Edges → List F → Prop)
+theorem pr_gap_lower (accepted : β → Prop) (evidence : Edges → β → Prop) {ε : ℚ}
+    (ht : ∀ a, Pr (finish a) (fun b => accepted b ∧ ¬ evidence a.2 b) ≤ ε)
+    (linked : Edges → β → Prop)
     (hm : ∀ {E x}, linked E x → ∃ tag a, InfoHash E tag a (C.hashLeaf a)) :
     Pr (joint game finish) (fun o => accepted o.2) -
         (ε + D.logError N + N * fsDelta InfoHash.matchError N) ≤
-      Pr (joint game finish) (fun o => accepted o.2 ∧ D.Gap C o.1 (st o.2) (linked o.1 (st o.2))) := by
+      Pr (joint game finish) (fun o => accepted o.2 ∧ D.Gap o.1 (evidence o.1 o.2) (linked o.1 o.2)) := by
   rw [sub_le_iff_le_add, ← add_assoc, add_comm _ (ε + _)]
   refine le_trans (pr_cover _ ?_) (add_le_add
-    (D.pr_unlinked game finish (fun _ => C) hN hc accepted st ht linked)
-    (pr_link game finish C hN hc st linked hm))
+    (D.pr_unlinked game finish hN hc accepted evidence ht linked)
+    (pr_link game finish C hN hc linked hm))
   intro o ha
-  by_cases h : linked o.1 (st o.2)
+  by_cases h : linked o.1 o.2
   · exact .inr h
   · exact .inl ⟨ha, fun h' => h h'.2⟩
 
@@ -215,6 +216,7 @@ theorem pr_missing_lower (accepted : β → Prop) (st : β → List F) {ε : ℚ
     Pr (joint game finish) (fun o => accepted o.2) -
         (ε + D.logError N + N * fsDelta InfoHash.matchError N) ≤
       Pr (joint game finish) (fun o => accepted o.2 ∧ D.Missing C o.1 (st o.2)) :=
-  D.pr_gap_lower game finish C hN hc accepted st ht (D.Replayed C) (fun h => h.match_leaf)
+  D.pr_gap_lower game finish C hN hc accepted (fun _ b => ∃ e, NodeEvidence C e (st b)) ht
+    (fun E b => D.Replayed C E (st b)) (fun h => h.match_leaf)
 
 end ZkLeanVM.Chain.Protocol

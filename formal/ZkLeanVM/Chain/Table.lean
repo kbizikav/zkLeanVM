@@ -73,7 +73,7 @@ theorem terminal_chain_node (profile : Profile) (bytecodeLog : ℕ)
           >>= fun D => A (encode240 D))
           (tVerify nodeTable profile bytecodeLog)))
         (fun o => o.2.2 = true ∧ (∃ spark lift, NodeInput N bytecodeLog cap o.1.1 spark lift)
-          ∧ ¬ ∃ e, NodeEvidence C e o.1.1.publicInput)
+          ∧ ¬ ∃ e, NodeWitness C N bytecodeLog cap o.1.1 e)
       ≤ ((Q + nodeQV N bytecodeLog cap.length nodeCW : ℕ) : ℚ)
         * (kfsDelta (1 / 2 ^ nodeBits) (Q + nodeQV N bytecodeLog cap.length nodeCW)
           + nodeT N bytecodeLog cap.length nodeCW / 256 ^ 30) := by

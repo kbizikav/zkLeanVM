@@ -7,6 +7,7 @@ public import ZkGuest.Lift.GenReduce
 public import ZkGuest.Step0.GenReduce
 public import ZkGuest.Step1.GenReduce
 public import ZkGuest.ReductionSound
+public import ZkGuest.Resume
 public import ZkGuest.Lift.GenZk
 public import ZkGuest.Step0.GenZk
 public import ZkGuest.Step1.GenZk
@@ -25,16 +26,17 @@ The node, the lift and the two step programs of the vectors are a chain's progra
 (`programs`): a proof is read, claims are reduced and a rule is asked where a run of one of them
 calls the function that does it. What `Chain.Programs.Spec` asks of them is what their `main`s
 do (`spec`): the functions they call are read to their returns, the readers of a proof
-(`node_recursion_returns`, `lift_recursion_returns`, `step0_recursion_returns`,
-`step1_recursion_returns`) and the reductions. For each reduction we also retain
+(`node_reader`, `lift_reader`, `step0_reader`, `step1_reader`) and the reductions.
+For each reader we retain its frame and transcript header. For each reduction we retain
 the state, seed and sumcheck equations of the call (`ClaimReduction.Computed`).
 Each valid execution fixes the relevant records and call arguments by its frame
 addresses. The node's two claims are the ones its region has (`Node.region`),
 its instructions are well formed (`node_wellFormed`), and the tables are of the sizes
 the fixed polynomial has.
 
-The terminal theorem gives a valid execution of the node with both table claims true
-in the random-oracle model. The abstract chain argument needs an ideal family
+The terminal theorem gives a valid execution of the node with the submitted
+region and both submitted table claims true in the random-oracle model.
+The abstract chain argument needs an ideal family
 containing that execution. The sample rules accept any eight-field statement.
 -/
 
@@ -45,15 +47,20 @@ open ZkLeanVM.Terminal ZkLeanVM.Fs ZkStatement.Rpm
 
 /-- **The node's reader of a proof returns to its caller**, in a valid execution: `recursion`,
 read from its first instruction to its return, on the memory `main` laid its constants in. -/
-theorem node_recursion_returns {x : List F} {e : Execution}
+theorem node_reader {x : List F} {e : Execution}
     (h : e.Valid Poseidon.permute Node.program x) :
-    Returns Poseidon.permute Node.program e.memory e.steps 40198 := by
+    Reader.Runs Poseidon.permute Node.program 40198 false e := by
   obtain ⟨-, -, h8, h32, hones⟩ := Node.start Poseidon.permute h
   obtain ⟨⟨κ, hκ, -, hle⟩, -⟩ := h
   intro d fp s
-  obtain ⟨d', -, s', -⟩ := Node.Recursion.recursion Poseidon.permute e.memory
+  obtain ⟨d', -, s', post⟩ := Node.Recursion.recursion Poseidon.permute e.memory
     (by rw [hκ]; exact Nat.pow_le_pow_right (by decide) hle) hones h32 h8 s
-  exact ⟨d', s'⟩
+  exact ⟨d', s', Reader.plain _ _ h32 post.1⟩
+
+theorem node_recursion_returns {x : List F} {e : Execution}
+    (h : e.Valid Poseidon.permute Node.program x) :
+    Returns Poseidon.permute Node.program e.memory e.steps 40198 :=
+  (node_reader h).returns
 
 /-- **The node's reductions return to their caller on two claims**, in a valid execution:
 `reduce_bytecode_claims` and `reduce_original_bytecode_claims`, read to their returns (on
@@ -121,41 +128,56 @@ theorem step1_reduction_returns {x : List F} {e : Execution}
 /-- **The lift's reader of a masked proof returns to its caller**, in a valid execution:
 `zk_recursion`, read from its first instruction to its return with the functions it calls, on
 the memory `main` laid its constants in. -/
-theorem lift_recursion_returns {x : List F} {e : Execution}
+theorem lift_reader {x : List F} {e : Execution}
     (h : e.Valid Poseidon.permute Lift.program x) :
-    Returns Poseidon.permute Lift.program e.memory e.steps 41421 := by
+    Reader.Runs Poseidon.permute Lift.program 41421 true e := by
   obtain ⟨-, h8, h32, hones⟩ := Lift.start Poseidon.permute h
   obtain ⟨⟨κ, hκ, -, hle⟩, -⟩ := h
   intro d fp s
-  obtain ⟨d', -, s', -⟩ := Lift.Zk.zk_recursion_n_pads_1768 Poseidon.permute e.memory
+  obtain ⟨d', -, s', header⟩ := Lift.Zk.zk_recursion_n_pads_1768 Poseidon.permute e.memory
     ⟨by rw [hκ]; exact Nat.pow_le_pow_right (by decide) hle, hones, h32, h8⟩ s
-  exact ⟨d', s'⟩
+  exact ⟨d', s', header⟩
+
+theorem lift_recursion_returns {x : List F} {e : Execution}
+    (h : e.Valid Poseidon.permute Lift.program x) :
+    Returns Poseidon.permute Lift.program e.memory e.steps 41421 :=
+  (lift_reader h).returns
 
 /-- **A step's reader of a masked proof returns to its caller**, in a valid execution:
 `zk_recursion`, read from its first instruction to its return with the functions it calls, on
 the memory `main` laid its constants in. -/
-theorem step0_recursion_returns {x : List F} {e : Execution}
+theorem step0_reader {x : List F} {e : Execution}
     (h : e.Valid Poseidon.permute Step0.program x) :
-    Returns Poseidon.permute Step0.program e.memory e.steps 41382 := by
+    Reader.Runs Poseidon.permute Step0.program 41382 true e := by
   obtain ⟨-, h8, h32, hones⟩ := Step0.start Poseidon.permute h
   obtain ⟨⟨κ, hκ, -, hle⟩, -⟩ := h
   intro d fp s
-  obtain ⟨d', -, s', -⟩ := Step0.Zk.zk_recursion_n_pads_1768 Poseidon.permute e.memory
+  obtain ⟨d', -, s', header⟩ := Step0.Zk.zk_recursion_n_pads_1768 Poseidon.permute e.memory
     ⟨by rw [hκ]; exact Nat.pow_le_pow_right (by decide) hle, hones, h32, h8⟩ s
-  exact ⟨d', s'⟩
+  exact ⟨d', s', header⟩
+
+theorem step0_recursion_returns {x : List F} {e : Execution}
+    (h : e.Valid Poseidon.permute Step0.program x) :
+    Returns Poseidon.permute Step0.program e.memory e.steps 41382 :=
+  (step0_reader h).returns
 
 /-- **A step's reader of a masked proof returns to its caller**, in a valid execution:
 `zk_recursion`, read from its first instruction to its return with the functions it calls, on
 the memory `main` laid its constants in. -/
-theorem step1_recursion_returns {x : List F} {e : Execution}
+theorem step1_reader {x : List F} {e : Execution}
     (h : e.Valid Poseidon.permute Step1.program x) :
-    Returns Poseidon.permute Step1.program e.memory e.steps 41382 := by
+    Reader.Runs Poseidon.permute Step1.program 41382 true e := by
   obtain ⟨-, h8, h32, hones⟩ := Step1.start Poseidon.permute h
   obtain ⟨⟨κ, hκ, -, hle⟩, -⟩ := h
   intro d fp s
-  obtain ⟨d', -, s', -⟩ := Step1.Zk.zk_recursion_n_pads_1768 Poseidon.permute e.memory
+  obtain ⟨d', -, s', header⟩ := Step1.Zk.zk_recursion_n_pads_1768 Poseidon.permute e.memory
     ⟨by rw [hκ]; exact Nat.pow_le_pow_right (by decide) hle, hones, h32, h8⟩ s
-  exact ⟨d', s'⟩
+  exact ⟨d', s', header⟩
+
+theorem step1_recursion_returns {x : List F} {e : Execution}
+    (h : e.Valid Poseidon.permute Step1.program x) :
+    Returns Poseidon.permute Step1.program e.memory e.steps 41382 :=
+  (step1_reader h).returns
 
 /-! ## The programs differ -/
 
@@ -213,13 +235,16 @@ def RunsProgram (e : Execution) (p : Program) : Prop :=
 def RunsStep (e : Execution) : Prop :=
   RunsProgram e Step0.program ∨ RunsProgram e Step1.program
 
-inductive ProofSite (e : Execution) : List F → List F → BClaim → Prop
+inductive ProofSite (e : Execution) : Program → F → Bool → F → List F → List F → BClaim → Prop
   | node (h : RunsProgram e Node.program) (i : Fin 2) :
-      ProofSite e Node.liftCap (hashLeaf Poseidon.permute (Node.leaves e i)) (Node.claims e i)
+      ProofSite e Node.program 40198 false (Node.reader e i) Node.liftCap
+        (hashLeaf Poseidon.permute (Node.leaves e i)) (Node.claims e i)
   | lift (h : RunsProgram e Lift.program) :
-      ProofSite e (Lift.leaf e).cap (hashStep Poseidon.permute (Lift.child e)) (Lift.childClaim e)
-  | step (h : RunsStep e) {c} (hc : c ∈ Step.children e) :
-      ProofSite e (Step.record e).cap (hashStep Poseidon.permute c.1) c.2
+      ProofSite e Lift.program 41421 true (Lift.reader e) (Lift.leaf e).cap
+        (hashStep Poseidon.permute (Lift.child e)) (Lift.childClaim e)
+  | step {p} (h : RunsProgram e p) (hp : p = Step0.program ∨ p = Step1.program)
+      {c frame} (hc : (c, frame) ∈ Step.calls e) :
+      ProofSite e p 41382 true frame (Step.record e).cap (hashStep Poseidon.permute c.1) c.2
 
 inductive ReductionSite (e : Execution) : F → List F → List BClaim → BClaim → Prop
   | nodeLift (h : RunsProgram e Node.program) :
@@ -288,9 +313,8 @@ noncomputable def programs : Programs BClaim where
   half := halfClaim
   hashStep := hashStep Poseidon.permute
   hashLeaf := hashLeaf Poseidon.permute
-  Verified := fun e cap x c => ProofSite e cap x c ∧ (Node.Verified Poseidon.permute e cap x c
-    ∨ Lift.Verified Poseidon.permute e cap x c ∨ Step0.Verified Poseidon.permute e cap x c
-    ∨ Step1.Verified Poseidon.permute e cap x c)
+  Verified := fun e cap x c => ∃ p pc masked fp, ProofSite e p pc masked fp cap x c ∧
+    Reader.Started Poseidon.permute p pc masked e fp cap x c
   Reduced := fun e cs out => ∃ fs cap, ReductionSite e fs cap cs out
   nodeLift := Node.nodeLift
   nodePair := Node.nodePair
@@ -302,6 +326,47 @@ noncomputable def programs : Programs BClaim where
       (RunsProgram e Node.program ∧ ∃ i, a = Node.leaves e i))
 
 theorem capOf_lift : programs.capOf programs.lift = Node.liftCap := ite_eq_left rfl
+
+/-- The claim returned to a caller, the VM slice, and the verifier
+state all refer to one frame. The two step targets have equal bytecode
+lengths, so selecting the first commitment works for either half. -/
+theorem verified_prefix {e cap x c} (h : programs.Verified e cap x c) :
+    ∃ caller pc masked d fp front,
+      ProofSite e caller pc masked fp cap x c ∧
+      After Poseidon.permute caller e.memory e.steps d ⟨pc, fp⟩ ∧
+      claimAt e.memory (cell e.memory (fp + 4)) 21 = c ∧
+      e.memory.readSlice (cell e.memory (fp + 6)) (if masked then 16 else 24) = some front ∧
+      (∀ i, let target := if masked then programs.step i else programs.lift
+            Reader.Resumes e.memory masked fp target x cap front ∧
+              ∃ k next, (Reader.layer masked).family.prog (target.bytecode, x) = .read 5 k ∧
+                k (front.take 5) = .commit next) ∧
+      ∀ (proof : Proof) suffix, proof.transcript.toList = front ++ suffix →
+        let start := State.start cap proof
+        let post := cell e.memory (fp + if masked then 98 else 40)
+        (Reader.readPrefix masked x).run start =
+          pure (Reader.commitmentAt e.memory fp masked, { start with
+            sponge := cells e.memory post 16, rateFresh := true, offset := if masked then 16 else 24 }) := by
+  obtain ⟨caller, pc, z, fp, site, ⟨d, call, rfl, rfl, rfl⟩, header⟩ := h
+  refine ⟨caller, pc, z, d, fp, _, site, call, rfl, header.read_slice, ?_,
+    fun _ _ ht => (header.verifier ht).2⟩
+  intro i target
+  have len : target.bytecode.length = 2 ^ 21 := by
+    rw [length_bytecode]
+    dsimp only [target]
+    split
+    · fin_cases i
+      · exact congrArg (16 * ·) Step0.size_eq
+      · exact congrArg (16 * ·) Step1.size_eq
+    · exact congrArg (16 * ·) Lift.size_eq
+  obtain ⟨k, next, first, rest⟩ := header.1.1.first_commit (length_cells _ _ _) len
+  refine ⟨header.resume len, k, next, first, ?_⟩
+  have take (n : ℕ) (hn : 5 ≤ n) : (cells e.memory (cell e.memory (fp + 6)) n).take 5 =
+      cells e.memory (cell e.memory (fp + 6)) 5 := by
+    obtain ⟨j, rfl⟩ := Nat.exists_eq_add_of_le hn
+    rw [cells_add, take_cells_append]
+  rw [take 8 (by decide)] at rest
+  rw [take _ (by split <;> decide)]
+  exact rest
 
 /-- A reduction of the compiled programs can only hide an incorrect
 input at an exceptional draw of the transcript of that execution. -/
@@ -330,17 +395,17 @@ theorem step_calls (i : Fin 2) {e : Execution} {x : List F}
     · obtain ⟨h1, hr, h2, h3, h4, _⟩ :=
         Step0.step_spec Poseidon.permute (step0_recursion_returns h) (step0_reduction_returns h) h
       have run : RunsStep e := .inl ⟨x, h⟩
-      exact ⟨h1, ⟨hr, .inr ⟨run, .inl rfl⟩⟩, h2,
-        fun c hc' => ⟨(h3 c hc').1, ⟨(h3 c hc').2.1, .inr ⟨run, .inr ⟨c, hc', rfl⟩⟩⟩,
-          .step run hc', .inr (.inr (.inl (h3 c hc').2.2))⟩,
-        ⟨e, h4⟩, run⟩
+      refine ⟨h1, ⟨hr, .inr ⟨run, .inl rfl⟩⟩, h2, fun c hc => ?_, ⟨e, h4⟩, run⟩
+      obtain ⟨cap, read, fp, mem, call⟩ := h3 c hc
+      exact ⟨cap, ⟨read, .inr ⟨run, .inr ⟨c, hc, rfl⟩⟩⟩, Step0.program, 41382, true, fp,
+        .step ⟨x, h⟩ (.inl rfl) mem, (step0_reader h).started call⟩
     · obtain ⟨h1, hr, h2, h3, h4, _⟩ :=
         Step1.step_spec Poseidon.permute (step1_recursion_returns h) (step1_reduction_returns h) h
       have run : RunsStep e := .inr ⟨x, h⟩
-      exact ⟨h1, ⟨hr, .inr ⟨run, .inl rfl⟩⟩, h2,
-        fun c hc' => ⟨(h3 c hc').1, ⟨(h3 c hc').2.1, .inr ⟨run, .inr ⟨c, hc', rfl⟩⟩⟩,
-          .step run hc', .inr (.inr (.inr (h3 c hc').2.2))⟩,
-        ⟨e, h4⟩, run⟩
+      refine ⟨h1, ⟨hr, .inr ⟨run, .inl rfl⟩⟩, h2, fun c hc => ?_, ⟨e, h4⟩, run⟩
+      obtain ⟨cap, read, fp, mem, call⟩ := h3 c hc
+      exact ⟨cap, ⟨read, .inr ⟨run, .inr ⟨c, hc, rfl⟩⟩⟩, Step1.program, 41382, true, fp,
+        .step ⟨x, h⟩ (.inr rfl) mem, (step1_reader h).started call⟩
 
 theorem lift_calls {e : Execution} {x : List F} (h : e.Valid Poseidon.permute programs.lift x) :
     let a := Lift.leaf e
@@ -350,7 +415,8 @@ theorem lift_calls {e : Execution} {x : List F} (h : e.Valid Poseidon.permute pr
     obtain ⟨h1, hr, hr', h2, h3, h4, _⟩ :=
       Lift.lift_spec Poseidon.permute (lift_recursion_returns h) (lift_reduction_returns h) h
     have run : RunsProgram e Lift.program := ⟨x, h⟩
-    exact ⟨h1, ⟨hr, .inl ⟨run, rfl⟩⟩, ⟨hr', .inl ⟨run, rfl⟩⟩, h2, h3, .lift run, .inr (.inl h4)⟩
+    exact ⟨h1, ⟨hr, .inl ⟨run, rfl⟩⟩, ⟨hr', .inl ⟨run, rfl⟩⟩, h2, h3,
+      Lift.program, 41421, true, Lift.reader e, .lift run, (lift_reader h).started h4⟩
 
 theorem node_calls {e : Execution} {st : List F} (h : e.Valid Poseidon.permute programs.node st)
     (i : Fin 2) :
@@ -363,7 +429,8 @@ theorem node_calls {e : Execution} {st : List F} (h : e.Valid Poseidon.permute p
     have run : RunsProgram e Node.program := ⟨st, h⟩
     refine ⟨(h1 i).1.trans (capOf_step i).symm, (h1 i).2.1, ⟨(h1 i).2.2.1, .inr ⟨run, i, rfl⟩⟩, ?_⟩
     rw [capOf_lift]
-    exact ⟨.node run i, .inl (h1 i).2.2.2⟩
+    exact ⟨Node.program, 40198, false, Node.reader e i, .node run i,
+      (node_reader h).started (h1 i).2.2.2⟩
 
 /-- **The programs do what the chain asks of them.** -/
 theorem spec : programs.Spec where
@@ -427,11 +494,59 @@ theorem Node.region {e : Execution} {st cap : List F} {lift spark : BClaim}
 theorem node_wellFormed : Node.program.WellFormed :=
   Node.program_eq ▸ ofChunks_wellFormed (by decide +kernel)
 
+/-- Each target of a recursive proof reader meets the verifier's
+instruction bounds, checked against its compiled chunks. -/
+theorem reader_target_wellFormed {p : Program}
+    (h : p = programs.lift ∨ ∃ i, p = programs.step i) : p.WellFormed := by
+  rcases h with rfl | ⟨i, rfl⟩
+  · change Lift.program.WellFormed
+    exact Lift.program_eq ▸ ofChunks_wellFormed (by decide +kernel)
+  fin_cases i
+  · change Step0.program.WellFormed
+    exact Step0.program_eq ▸ ofChunks_wellFormed (by decide +kernel)
+  · change Step1.program.WellFormed
+    exact Step1.program_eq ▸ ofChunks_wellFormed (by decide +kernel)
+
 /-! ## The chain -/
 
-/-- An accepted node input has a valid execution with both table claims true, up to
-the terminal error in the random-oracle model. Deriving the two trees also requires an ideal
-family containing such an execution. The terminal bound does not account for its absence. -/
+abbrev Node.Witness (N : ℕ) (b : TInput) (e : Execution) : Prop :=
+  NodeWitness programs N 17 Node.liftCap b e
+
+/-- Even if the input is presented with different names for its claims,
+the values of both are determined by its public memory. -/
+theorem Node.Witness.claims_eq {N b e spark lift} (w : Witness N b e)
+    (h : NodeInput N 17 liftCap b spark lift) :
+    nodeLift e = lift ∧ nodePair e = spark := by
+  obtain ⟨_, hs, hl, _, _, hr⟩ := h
+  exact Node.region rfl hl hs (hr ▸ w.region)
+
+/-- The entire region is readable by the VM, including the padding.
+Equality of the unrestricted cell functions alone would not imply this. -/
+theorem Node.Witness.read_region {N b e} (w : Witness N b e) :
+    e.memory.readSlice 4096 256 = some b.region.values := by
+  obtain ⟨_, hs, hl, _, _, hr⟩ := w.input
+  have start : b.region.start = 4096 := by rw [hr]; rfl
+  have len : b.region.values.length = 256 := by
+    rw [hr]
+    simp only [nodeRegion, flatClaim, List.length_append, List.length_replicate,
+      length_flatMap_toList, List.length_cons, List.length_nil, w.valid.2.1, hs, hl]
+    decide +kernel
+  rw [readSlice_eq_some]
+  constructor
+  · obtain ⟨k, hk, lo, _⟩ := w.valid.1
+    intro i hi
+    unfold In
+    rw [hk]
+    refine lt_of_lt_of_le ?_ (Nat.pow_le_pow_right (by decide : 0 < 2) lo)
+    change (4096 + i % P) % P < 2 ^ 16
+    unfold P
+    omega
+  · have c := cells_of_region e.memory w.region 0 256 (by omega) (by rw [start]; decide)
+    rw [start, List.drop_zero, List.take_of_length_le len.le] at c
+    exact c
+
+/-- An accepted node input has a valid execution with its region and both its
+claims true, up to the terminal error. This does not account for recursion. -/
 theorem terminal_chain_programs (profile : Profile) {N : ℕ} (hN : 23 ≤ N)
     {cfg : WhirConfig} (hcfg : nodeTable profile.logInvRate N = some cfg)
     (hnv : cfg.factorAt 0 + nv cfg 1 = N)
@@ -445,7 +560,7 @@ theorem terminal_chain_programs (profile : Profile) {N : ℕ} (hN : 23 ≤ N)
           >>= fun D => A (encode240 D))
           (tVerify nodeTable profile 17)))
         (fun o => o.2.2 = true ∧ (∃ spark lift, NodeInput N 17 Node.liftCap o.1.1 spark lift)
-          ∧ ¬ ∃ e, NodeEvidence programs e o.1.1.publicInput)
+          ∧ ¬ ∃ e, Node.Witness N o.1.1 e)
       ≤ ((Q + nodeQV N 17 8 nodeCW : ℕ) : ℚ)
         * (kfsDelta (1 / 2 ^ nodeBits) (Q + nodeQV N 17 8 nodeCW)
           + nodeT N 17 8 nodeCW / 256 ^ 30) :=

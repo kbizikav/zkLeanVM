@@ -1,0 +1,172 @@
+module
+
+public import ZkGuest.Commitment
+
+@[expose] public section
+
+/-!
+# From the statement verifier to the reader's first commitment
+
+The continuation comes from unfolding `verifyExecutionM`. Its code and
+the initial capacity are independent of the proof supplied to the VM.
+-/
+
+namespace ZkGuest.Reader
+
+open ZkStatement ZkStatement.Verifier ZkLeanVM.Guest
+
+def hashChunks (profile : Profile) (chunks : List (List F)) : VerifierM Id (List F) := do
+  let root ← spongeHash (m := Id) Poseidon.permute chunks
+  let cap ← compress (m := Id) Poseidon.permute root snarkDomainSep
+  compress (m := Id) Poseidon.permute cap profile.encoding
+
+def initialCapacity (profile : Profile) (code : List F) : VerifierM Id (List F) :=
+  hashChunks profile (chunks8 code)
+
+private theorem pure_capacity (profile : Profile) {code : List F} (hc : code.length = 2 ^ 21) :
+    ∃ v, initialCapacity profile code = pure v := by
+  have size : ((2 ^ 21 : ℕ) % rate == 0 && (2 ^ 21 : ℕ) > 0) = true := rfl
+  simp only [initialCapacity, hashChunks, spongeHash, compress, ZkLeanVM.Fs.chunks8_total',
+    hc, require, size, ↓reduceIte, pure_bind]
+  erw [List.foldlM_pure (m := VerifierM Id) (f := fun (full chunk : List F) =>
+    Poseidon.permute (full.take capacity ++ chunk))]
+  apply Exists.intro
+  rfl
+
+private theorem chunks_prepend {xs : List F} (hx : xs.length = 8) (ys : List F) :
+    chunks8 (xs ++ ys) = xs :: chunks8 ys := by
+  cases ys with
+  | nil =>
+    have hn : xs.isEmpty = false := List.isEmpty_eq_false_iff.mpr (by rintro rfl; contradiction)
+    rw [List.append_nil, chunks8, dite_eq_left (show xs.length ≤ rate from hx.le), hn, chunks8]
+    rfl
+  | cons y ys =>
+    rw [chunks8, dite_eq_right (by simp [hx, rate]), rate, List.take_left' hx, List.drop_left' hx]
+
+/-- Each instruction spans exactly two chunks. Splitting each row separately
+avoids recomputing the length of every suffix of the entire bytecode. -/
+def codeChunks (program : Program) : List (List F) :=
+  program.code.toList.flatMap fun i =>
+    let row := i.columns.toList ++ [0, 0, 0, 0]
+    [row.take 8, row.drop 8]
+
+theorem codeChunks_eq (program : Program) : chunks8 program.bytecode = codeChunks program := by
+  unfold Program.bytecode codeChunks
+  induction program.code.toList with
+  | nil => rw [List.flatMap_nil, List.flatMap_nil, chunks8]; rfl
+  | cons i is ih =>
+    let r := i.columns.toList ++ [0, 0, 0, 0]
+    rw [List.flatMap_cons, List.flatMap_cons]
+    conv => lhs; arg 1; lhs; change r; rw [← List.take_append_drop 8 r]
+    rw [List.append_assoc, chunks_prepend (xs := r.take 8) rfl,
+      chunks_prepend (xs := r.drop 8) rfl, ih]
+    rfl
+
+/-- Computing the capacity needs no proof data. `capacityFor_eq` justifies
+the empty transcript for any reader target of the compiled size. -/
+def capacityFor (p : Profile) (program : Program) : Option (List F) :=
+  let s := State.start [] ⟨#[], []⟩
+  ((hashChunks p (codeChunks program)).run s).run.map Prod.fst
+
+theorem capacityFor_eq {profile : Profile} {program : Program} {cap : List F}
+    (hc : program.bytecode.length = 2 ^ 21) :
+    capacityFor profile program = some cap ↔ initialCapacity profile program.bytecode = pure cap := by
+  obtain ⟨v, hv⟩ := pure_capacity profile hc
+  rw [capacityFor, ← codeChunks_eq, ← initialCapacity, hv]
+  change some v = some cap ↔ _
+  constructor
+  · rintro h
+    rw [Option.some.inj h]
+  · intro h
+    exact congrArg (fun m : VerifierM Id (List F) =>
+      (m.run (State.start [] ⟨#[], []⟩)).run.map Prod.fst) h
+
+private theorem pass {b : Bool} {k : Unit → VerifierM Id Unit} {v : VerifierM Id Unit}
+    (h : b = true) (hk : k () = v) : (require b >>= k) = v := by
+  rw [h, require, ite_eq_left rfl, pure_bind]
+  exact hk
+
+/-- Both cuts are equations of verifier computations. In particular the
+row selection and dimension guards lie between them. -/
+def Continuation (masked : Bool) (code x : List F)
+    (tail : WhirCommitment → VerifierM Id Unit) : Prop :=
+  let p := if masked then stepProfile else liftProfile
+  let cfg := if masked then stepConfig else liftConfig
+  ∃ body : List F → VerifierM Id Unit,
+    (∀ proof, verifyExecutionM (m := Id) Poseidon.permute (row cfg) (some p) code x proof =
+      (do
+        let cap ← initialCapacity p code
+        set (State.start cap proof)
+        let dims ← readDimensions (some p) x
+        body dims)) ∧
+    body ((dimensions masked).take 5) =
+      (WhirCommitment.parse (m := Id) Poseidon.permute cfg.numVariables
+        (if p.zkWhir then 0 else cfg.commitmentOodSamples) >>= tail)
+
+set_option maxRecDepth 4000 in
+set_option maxHeartbeats 2000000 in
+theorem continuation (masked : Bool) {code x : List F}
+    (hc : code.length = 2 ^ 21) (hx : x.length = 8) :
+    ∃ tail, Continuation masked code x tail := by
+  have size : (code.length == 2 ^ Nat.log2 code.length && 4 ≤ Nat.log2 code.length) = true := by
+    rw [hc]
+    rfl
+  let p := if masked then stepProfile else liftProfile
+  have valid : (some p).all (·.valid) = true := by cases masked <;> rfl
+  have hw : (some p).any (·.zkWhir) = masked := by cases masked <;> rfl
+  have hp : (some p).any (·.zkPiop) = masked := by cases masked <;> rfl
+  dsimp only [p] at valid hw hp
+  cases masked
+  all_goals
+    apply Exists.intro
+    unfold Continuation
+    simp only [Bool.false_eq_true, ↓reduceIte] at valid hw hp ⊢
+    apply Exists.intro
+    constructor
+    · intro proof
+      simp only [verifyExecutionM, valid, size, hx, beq_self_eq_true,
+        show (require true : VerifierM Id Unit) = pure () from rfl,
+        hw, hp, Bool.false_eq_true, ↓reduceIte, initialCapacity, hashChunks,
+        readDimensions, bind_assoc, pure_bind]
+      rfl
+    · simp only [hc]
+      repeat refine pass rfl ?_
+      rfl
+
+/-- The continuation is common to all completions of this proof prefix.
+It need not succeed on the remaining proof. -/
+def Resumes (m : Memory) (masked : Bool) (fp : F) (program : Program)
+    (x cap front : List F) : Prop :=
+  let p := if masked then stepProfile else liftProfile
+  let cfg := if masked then stepConfig else liftConfig
+  let post := cell m (fp + if masked then 98 else 40)
+  ∃ tail, Continuation masked program.bytecode x tail ∧
+    (capacityFor p program = some cap →
+      ∀ (proof : Proof) suffix, proof.transcript.toList = front ++ suffix →
+        (verifyExecutionM (m := Id) Poseidon.permute (row cfg) (some p)
+          program.bytecode x proof).run (State.start [] proof) =
+        (tail (commitmentAt m fp masked)).run { State.start cap proof with
+          sponge := cells m post 16, rateFresh := true, offset := if masked then 16 else 24 })
+
+theorem Header.resume {m : Memory} {fp : F} {masked : Bool} {program : Program}
+    (h : Header Poseidon.permute m masked fp) (hc : program.bytecode.length = 2 ^ 21) :
+    Resumes m masked fp program (cells m (cell m (fp + 2)) 8) (cells m (cell m (fp + 3)) 8)
+      (cells m (cell m (fp + 6)) (if masked then 16 else 24)) := by
+  obtain ⟨tail, rest⟩ := continuation masked hc (length_cells m (cell m (fp + 2)) 8)
+  refine ⟨tail, rest, ?_⟩
+  intro eq proof suffix ht
+  have hcap := (capacityFor_eq hc).mp eq
+  obtain ⟨body, start, parse⟩ := rest
+  have front : proof.transcript.toList.take 8 = cells m (cell m (fp + 6)) 8 := by
+    rw [ht]
+    cases masked
+    · rw [ite_eq_right (by decide), cells_add m _ 8 16, List.append_assoc, take_cells_append]
+    · rw [ite_eq_left rfl, cells_add m _ 8 8, List.append_assoc, take_cells_append]
+  have first := (h.1.1.verifier (length_cells _ _ _) (length_cells _ _ _)
+    (p := some (if masked then stepProfile else liftProfile))
+    (by cases masked <;> rfl) (by cases masked <;> rfl) front).2
+  have result := (h.verifier ht).2
+  simp only [readPrefix, StateT.run_bind, first, pure_bind] at result
+  simp only [start, hcap, pure_bind, StateT.run_bind, StateT.run_set, first, parse, result]
+
+end ZkGuest.Reader

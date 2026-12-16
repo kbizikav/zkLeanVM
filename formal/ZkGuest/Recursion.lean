@@ -4,6 +4,7 @@ public import ZkGuest.Air
 public import ZkGuest.Gkr
 public import ZkGuest.Piop
 public import ZkGuest.Params
+public import ZkGuest.Receipt
 
 @[expose] public section
 
@@ -46,7 +47,7 @@ def Post (permute : List F → List F) (m : Memory) (fp : F) : Prop :=
     ∧ Observe.Spec permute m (cell m (fp + 33))
     ∧ cell m (cell m (fp + 33) + 4) = cell m (fp + 32)
     ∧ cell m (cell m (fp + 35) + 2) = cell m (fp + 32)
-    ∧ Received permute m 1 (cell m (cell m (fp + 35) + 2)) (cell m (cell m (fp + 35) + 3)) (cell m (cell m (fp + 35) + 4))
+    ∧ Receipt permute m 1 (cell m (cell m (fp + 35) + 2)) (cell m (cell m (fp + 35) + 3)) (cell m (cell m (fp + 35) + 4))
     ∧ cell m (cell m (fp + 35) + 3) = cell m (fp + 34)
     ∧ cell m (cell m (fp + 35) + 4) = cell m (fp + 36)
     ∧ cell m (cell m (fp + 36) + 5) = 0
@@ -64,7 +65,7 @@ def Post (permute : List F → List F) (m : Memory) (fp : F) : Prop :=
     ∧ cell m (cell m (fp + 38)) = cell m (fp + 39)
     ∧ cell m (cell m (fp + 41) + 2) = cell m (fp + 34)
     ∧ cell m (cell m (fp + 41) + 3) = cell m (fp + 39)
-    ∧ Committed permute m 1 (cell m (cell m (fp + 41) + 2)) (cell m (cell m (fp + 41) + 4)) (cell m (cell m (fp + 41) + 5)) (cell m (cell m (fp + 41) + 6)) (cell m (cell m (fp + 41) + 7))
+    ∧ CommitmentRead permute m 1 (cell m (cell m (fp + 41) + 2)) (cell m (cell m (fp + 41) + 4)) (cell m (cell m (fp + 41) + 5)) (cell m (cell m (fp + 41) + 6)) (cell m (cell m (fp + 41) + 7))
     ∧ cell m (cell m (fp + 41) + 4) = cell m (fp + 40)
     ∧ cell m (cell m (fp + 41) + 5) = cell m (fp + 42)
     ∧ cell m (cell m (fp + 41) + 6) = cell m (fp + 43)

@@ -30,8 +30,8 @@ theorem size_le : program.code.size ≤ P := by
   decide
 
 /-- The run read a proof (`zk_recursion`). -/
-def Verified (e : Execution) (cap x : List F) (c : BClaim) : Prop :=
-  VerifiedAt permute program 41421 e cap x c
+def Verified (e : Execution) : List F → List F → BClaim → Prop :=
+  ReaderFrame permute program 41421 e (reader e)
 
 /-- The run reduced claims (`reduce_bytecode_claims`). -/
 def Reduced (e : Execution) : List BClaim → BClaim → Prop :=
@@ -180,9 +180,9 @@ theorem lift_spec {x : List F} {e : Execution}
   obtain ⟨d2, s⟩ := hred _ _ s2 ⟨2, le_rfl, by decide, b3⟩
   rw [b0, b1] at s
   obtain ⟨hst, hleaf, hpub⟩ := seg3 permute e.memory h32 hhead z125 z126 h429 s
-  dsimp only [leaf, child, childClaim, readerClaim]
+  dsimp only [leaf, child, childClaim, Verified, ReaderFrame, reader, readerClaim]
   refine ⟨hpub.symm.trans (cells_publicInput permute _ h), ⟨_, hleaf, rfl⟩, ⟨_, hstep, rfl⟩, ?_, ?_,
-    ⟨_, _, s1, ?_, ?_, rfl⟩,
+    ⟨_, s1, ?_, ?_, rfl⟩,
     ⟨_, s2, ?_, ?_, ?_⟩⟩
   · simpa only [infoAt, guest_code] using hcap
   · simpa only [infoAt, guest_code] using hst.symm
