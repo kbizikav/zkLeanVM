@@ -52,12 +52,28 @@ noncomputable def excess (q : ℕ) : ℚ :=
 
 variable {q : ℕ} {d : ℚ}
 
-theorem pr_sum (budget : ∀ a, (log a).length ≤ q)
+private theorem ex_charge (active : α → Prop) (r : ℚ) :
+    Ex coins (fun a => open Classical in if active a then r else 0) = Pr coins active * r := by
+  rw [pr_eq_ex]
+  induction coins with
+  | pure a =>
+    rw [ex_pure, ex_pure]
+    split <;> simp
+  | query n k ih =>
+    rw [ex_query, ex_query]
+    simp only [ih, ← Finset.sum_mul]
+    ring
+
+/-- An outcome with an empty log incurs no fresh-draw cost. Selection
+after seeing the outcome is still reflected in the signed comparison. -/
+theorem pr_sum_on (active : α → Prop) (idle : ∀ a, ¬ active a → log a = [])
+    (budget : ∀ a, (log a).length ≤ q)
     (nonneg : ∀ E, 0 ≤ Φ E) (nil : Φ [] = 0) (hd : 0 ≤ d)
     (fresh : ∀ E x, E.length < q → List.lookup x E = none →
       Ex (freshState (E.map Prod.snd)) (fun y => Φ ((x, y) :: E)) ≤ Φ E + d)
     {bad : Edges → Prop} (hit : ∀ E, bad E → 1 ≤ Φ E) :
-    Pr coins (fun a => bad (log a)) ≤ q * d + ∑ i ∈ Finset.range q, difference coins log Φ i := by
+    Pr coins (fun a => bad (log a)) ≤ Pr coins active * (q * d) + ∑ i ∈ Finset.range q, difference coins log Φ i := by
+  classical
   have step (i : ℕ) (hi : i < q) (E : Edges) : resample Φ E i ≤ Φ (first E i) + d := by
     have len : (first E i).length < q := by rw [first, List.length_drop]; omega
     unfold resample
@@ -69,12 +85,18 @@ theorem pr_sum (budget : ∀ a, (log a).length ≤ q)
     · exact le_add_of_nonneg_right hd
   have bound (i : ℕ) (hi : i ≤ q) :
       Ex coins (fun a => Φ (first (log a) i)) ≤
-        i * d + ∑ j ∈ Finset.range i, difference coins log Φ j := by
+        Pr coins active * (i * d) + ∑ j ∈ Finset.range i, difference coins log Φ j := by
     induction i with
     | zero => simp [first, nil, ex_const]
     | succ i ih =>
-      have hs := ex_mono coins (fun a => step i hi (log a))
-      rw [ex_add_const] at hs
+      have hs : Ex coins (fun a => resample Φ (log a) i) ≤
+          Ex coins (fun a => Φ (first (log a) i) + if active a then d else 0) := by
+        apply ex_mono
+        intro a
+        split
+        · exact step i hi (log a)
+        · next off => simp [idle a off, resample]
+      rw [ex_add, ex_charge] at hs
       have prev := ih (Nat.le_of_succ_le hi)
       rw [Finset.sum_range_succ, Nat.cast_succ, add_mul, one_mul]
       unfold difference at prev ⊢
@@ -86,6 +108,15 @@ theorem pr_sum (budget : ∀ a, (log a).length ≤ q)
   split
   · exact hit _ (by assumption)
   · exact nonneg _
+
+theorem pr_sum (budget : ∀ a, (log a).length ≤ q)
+    (nonneg : ∀ E, 0 ≤ Φ E) (nil : Φ [] = 0) (hd : 0 ≤ d)
+    (fresh : ∀ E x, E.length < q → List.lookup x E = none →
+      Ex (freshState (E.map Prod.snd)) (fun y => Φ ((x, y) :: E)) ≤ Φ E + d)
+    {bad : Edges → Prop} (hit : ∀ E, bad E → 1 ≤ Φ E) :
+    Pr coins (fun a => bad (log a)) ≤ q * d + ∑ i ∈ Finset.range q, difference coins log Φ i := by
+  simpa only [pr_eq_ex, ↓reduceIte, ex_const, one_mul] using
+    pr_sum_on coins log Φ (fun _ => True) (by simp) budget nonneg nil hd fresh hit
 
 /-- A one-sided comparison suffices. It need not hold separately
 conditional on each possible prefix. -/

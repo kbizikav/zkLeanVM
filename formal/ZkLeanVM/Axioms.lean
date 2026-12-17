@@ -889,6 +889,11 @@ info: 'ZkLeanVM.Chain.Protocol.score_hit' depends on axioms: [propext, Classical
 #guard_msgs in #print axioms ZkLeanVM.Chain.Protocol.score_hit
 
 /--
+info: 'ZkLeanVM.Chain.Protocol.pr_breach_on' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkLeanVM.Chain.Protocol.pr_breach_on
+
+/--
 info: 'ZkLeanVM.Chain.Protocol.pr_breach_average' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs in #print axioms ZkLeanVM.Chain.Protocol.pr_breach_average

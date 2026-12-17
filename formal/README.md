@@ -487,6 +487,14 @@ Positions past the end contribute zero. For a log of length at most
 indices. The score is a mathematical function without an efficiency
 guarantee. Selecting a log after seeing the outcome can make β large.
 
+`Protocol.pr_breach_on` sharpens the ideal term to
+`Pr[active] · recursionError(q)` if the log is empty outside an event
+`active`. The average β still includes the inactive outcomes. When
+every active log shows a breach and the ideal cost is at most `r < 1`,
+this gives `Pr[active] ≤ q · β / (1 - r)`. In particular, recording
+only failures forces the mean gap to account for almost their entire
+probability after multiplication by q.
+
 `Trace.difference_zero` and `Trace.joint_zero` in `Chain/Online.lean`
 prove the reference value β = 0 for the complete log of an adaptive
 forward-only game against the lazily sampled permutation. This holds

@@ -106,15 +106,18 @@ private theorem score_fresh (hq : q < stateCount) (E : Edges) (x : PoseidonState
   unfold rate
   linarith only [a, b, keys_fresh D.keys hq E x len new, Reduction.loss_fwd hq E x len]
 
-theorem pr_breach_average {α : Type} (coins : Coins α) (log : α → Edges)
+/-- Outside the displayed cases the log must be empty. The mean gap
+still averages over all outcomes including the empty ones. -/
+theorem pr_breach_on {α : Type} (coins : Coins α) (log : α → Edges)
+    (active : α → Prop) (idle : ∀ a, ¬ active a → log a = [])
     (hq : q < stateCount) (budget : ∀ a, (log a).length ≤ q) :
     Pr coins (fun a => D.Breach (log a)) ≤
-      D.recursionError q + q * Trace.average coins log D.score q := by
+      Pr coins active * D.recursionError q + q * Trace.average coins log D.score q := by
   have nil : D.score [] = 0 := by
     have keys : keysScore D.keys [] = 0 := by
       simp [keysScore, relabel, Ψ_nil]
     simp [score, Ψ_nil, keys, Reduction.loss, Reduction.Timely]
-  refine (Trace.pr_sum coins log D.score budget (fun E => (D.score_range E).1) nil
+  refine (Trace.pr_sum_on coins log D.score active idle budget (fun E => (D.score_range E).1) nil
     (rate_nonneg D hq) (score_fresh D hq) D.score_hit).trans ?_
   refine le_of_eq (congrArg₂ (· + ·) ?_ ?_)
   · unfold rate recursionError logError
@@ -123,5 +126,12 @@ theorem pr_breach_average {α : Type} (coins : Coins α) (log : α → Edges)
     by_cases zero : q = 0
     · simp [zero]
     · exact (mul_div_cancel₀ _ (Nat.cast_ne_zero.mpr zero)).symm
+
+theorem pr_breach_average {α : Type} (coins : Coins α) (log : α → Edges)
+    (hq : q < stateCount) (budget : ∀ a, (log a).length ≤ q) :
+    Pr coins (fun a => D.Breach (log a)) ≤
+      D.recursionError q + q * Trace.average coins log D.score q := by
+  simpa only [pr_eq_ex, ↓reduceIte, ex_const, one_mul] using
+    D.pr_breach_on coins log (fun _ => True) (by simp) hq budget
 
 end ZkLeanVM.Chain.Protocol
