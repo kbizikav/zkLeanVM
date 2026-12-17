@@ -19,7 +19,7 @@ for name in ("foundry.toml", "remappings.txt"):
     shutil.copy(up / name, dst / name)
 fx = "testdata/leanvm_terminal/GroupedLogupKeccakPow28T6"
 (dst / fx).mkdir(parents=True)
-for name in ("proof.abi", "calldata.bin"):
+for name in ("program.abi", "proof.abi", "calldata.bin"):
     shutil.copy(up / fx / name, dst / fx / name)
 os.symlink(up / "lib", dst / "lib")
 print(len(seen), "files ->", dst)

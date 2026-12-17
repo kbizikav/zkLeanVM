@@ -1,6 +1,6 @@
 module
 
-public import ZkEvm.Stream
+public import ZkEvm.Sampling
 public import Mathlib.Data.List.GetD
 
 @[expose] public section
@@ -27,6 +27,10 @@ variable {R : Array UInt8 → Prop} {env : Env} {m : Machine}
 
 /-! ## Arrays allocated and indexed -/
 
+theorem arrayDataBytes_toNat {n : Word} (hn : n.toNat < 2 ^ 64) :
+    (n <<< 5).toNat = 32 * n.toNat := by
+  rw [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq]; omega
+
 /-- The bytes of a `uint256[]` of `n` words, `n` below `2^64`. -/
 theorem array_allocation_size_spec {n : Word} {Q : List Word → Machine → Prop}
     (h : n.toNat < 2 ^ 64 → Q [n <<< 5 + 32#256] m) :
@@ -44,9 +48,9 @@ theorem array_allocation_size_spec {n : Word} {Q : List Word → Machine → Pro
 /-- The place of a dynamic array's element, its index below the length. -/
 theorem index_dyn_spec {p i : Word} {Q : List Word → Machine → Prop}
     (h : i.toNat < (m.load p).toNat → Q [p + i <<< 5 + 32#256] m) :
-    SCall R env memory_array_index_access_uint256_dyn [p, i] m Q := by
+    SCall R env memory_array_index_access_struct_Statement_dyn [p, i] m Q := by
   refine SCall.intro ?_
-  simp only [memory_array_index_access_uint256_dyn, Nat.reduceSub, List.reduceReplicate,
+  simp only [memory_array_index_access_struct_Statement_dyn, Nat.reduceSub, List.reduceReplicate,
     List.cons_append, List.nil_append]
   yul_run
   yul_vars
@@ -155,7 +159,57 @@ theorem allocate_zero_spec (henv : env.self.funs = funs) (hcd : env.calldata.siz
   subst hq
   subst hp
   obtain ⟨hF, hlt⟩ := alloc_fresh hcd hf hn hA hB
-  exact h _ hF (by rw [hF.free]; exact hlt)
+  exact h _ hF (lt_of_eq_of_lt hF.free hlt)
+
+/-- An array of `n` zeros, taken at the free memory pointer. -/
+theorem allocate_zero_b_spec (henv : env.self.funs = funs) (hcd : env.calldata.size < 2 ^ 256)
+    (hf : 128 ≤ free m) {n : Word} {Q : List Word → Machine → Prop}
+    (h : ∀ m', Fresh m m' n → free m' < 2 ^ 64 → Q [m.load 64#256] m') :
+    SCall R env allocate_and_zero_memory_array_array_uint256_dyn_b [n] m Q := by
+  refine SCall.intro ?_
+  simp only [allocate_and_zero_memory_array_array_uint256_dyn_b, Nat.reduceSub,
+    List.reduceReplicate, List.cons_append, List.nil_append]
+  yul_run using henv
+  refine array_allocation_size_spec fun hn => ?_
+  refine allocate_memory_spec fun hA hB => ?_
+  replace hA : _ < 2 ^ 64 := Nat.lt_succ_of_le hA
+  yul_run using henv
+  yul_vars
+  refine array_allocation_size_spec fun _ => ?_
+  yul_run using henv
+  yul_vars
+  rename_i p hp q tp hq _ tz
+  subst hq
+  subst hp
+  obtain ⟨hF, hlt⟩ := alloc_fresh hcd hf hn hA hB
+  exact h _ hF (lt_of_eq_of_lt hF.free hlt)
+
+/-- An array of `n` zeros, taken at the free memory pointer. -/
+theorem allocate_zero_d_spec (henv : env.self.funs = funs) (hcd : env.calldata.size < 2 ^ 256)
+    (hf : 128 ≤ free m) {n : Word} {Q : List Word → Machine → Prop}
+    (h : ∀ m', Fresh m m' n → free m' < 2 ^ 64 → Q [m.load 64#256] m') :
+    SCall R env allocate_and_zero_memory_array_array_uint256_dyn_d [n] m Q := by
+  refine SCall.intro ?_
+  simp only [allocate_and_zero_memory_array_array_uint256_dyn_d, Nat.reduceSub,
+    List.reduceReplicate, List.cons_append, List.nil_append]
+  yul_run using henv
+  refine array_allocation_size_spec fun hn => ?_
+  intro w hw
+  subst hw
+  yul_run using henv
+  yul_vars
+  refine finalize_allocation_b_spec fun hA hB => ?_
+  replace hA : _ < 2 ^ 64 := Nat.lt_succ_of_le hA
+  yul_run using henv
+  yul_vars
+  refine array_allocation_size_spec fun _ => ?_
+  yul_run using henv
+  yul_vars
+  rename_i p hp q tp hq _ tz
+  subst hq
+  subst hp
+  obtain ⟨hF, hlt⟩ := alloc_fresh hcd hf hn hA hB
+  exact h _ hF (lt_of_eq_of_lt hF.free hlt)
 
 /-! ## The transcript's state under writes elsewhere -/
 
@@ -281,34 +335,6 @@ theorem elem_toNat {p : Word} {j : Nat} (h : p.toNat + 32 * j + 32 < 2 ^ 64) :
 /-- An element's five coefficients. -/
 def coeffs (e : EF) : List F := [e.c0, e.c1, e.c2, e.c3, e.c4]
 
-/-- Draws one after the other are one run of draws. -/
-theorem drawBases_add {fuel a : Nat} {s s1 : KState} {xs : List F}
-    (h1 : runK (drawBases fuel a) s = some (xs, s1)) : ∀ (b : Nat) {ys : List F} {s2 : KState},
-    runK (drawBases fuel b) s1 = some (ys, s2) →
-    runK (drawBases fuel (a + b)) s = some (xs ++ ys, s2)
-  | 0, ys, s2, h => by
-    obtain ⟨rfl, rfl⟩ : [] = ys ∧ s1 = s2 := by
-      simpa only [drawBases, runK_pure, Option.some.injEq, Prod.mk.injEq] using h
-    rw [List.append_nil]
-    exact h1
-  | b + 1, ys, s2, h => by
-    rw [runK_drawBases_succ] at h
-    show runK (drawBases fuel (a + b + 1)) s = _
-    rw [runK_drawBases_succ]
-    cases hd : runK (drawBases fuel b) s1 with
-    | none => rw [hd] at h; exact absurd h (by simp)
-    | some p =>
-      rw [hd] at h
-      rw [drawBases_add h1 b hd]
-      change (runK (drawBaseFuel khash fuel) p.2).map _ = _ at h
-      show (runK (drawBaseFuel khash fuel) p.2).map _ = _
-      cases hq : runK (drawBaseFuel khash fuel) p.2 with
-      | none => rw [hq] at h; exact absurd h (by simp)
-      | some q =>
-        rw [hq] at h
-        simp only [Option.map_some, Option.some.injEq, Prod.mk.injEq] at h ⊢
-        exact ⟨by rw [← h.1, List.append_assoc], h.2⟩
-
 /-- `sampleMany`: a new array of `n` extension elements, each five elements drawn. -/
 theorem fun_sampleMany_spec (henv : env.self.funs = funs) (hcd : env.calldata.size < 2 ^ 256)
     {st ch n : Word} {s : KState} {Q : List Word → Machine → Prop} (hch : m.load st = ch)
@@ -326,7 +352,7 @@ theorem fun_sampleMany_spec (henv : env.self.funs = funs) (hcd : env.calldata.si
   have hc := hr.chal
   have hlo := hc.lo
   have hhi := hc.hi
-  refine allocate_zero_spec henv hcd (by omega) fun m0 hF hF64 => ?_
+  refine allocate_zero_b_spec henv hcd (by omega) fun m0 hF hF64 => ?_
   obtain ⟨hK0, hS0, hH0⟩ := Fresh.held hr hF
   yul_run using henv
   yul_vars
@@ -360,11 +386,9 @@ theorem fun_sampleMany_spec (henv : env.self.funs = funs) (hcd : env.calldata.si
       with_reducible assumption
     rw [bool_ne_zero, decide_eq_true_iff, BitVec.lt_def, BitVec.toNat_ofNat,
       Nat.mod_eq_of_lt (by omega)] at hlt
-    refine fun_sample_b_spec henv (Held.load hh hst1) hr1 (hh.step hst1).1
+    rw [Held.load hh hst1]
+    refine fun_sampleExt5Packed_b_spec hr1
       fun m2 fuel2 x0 x1 x2 x3 x4 s2 hrun2 hr2 hst2 => ?_
-    yul_run using henv
-    yul_vars
-    refine index_dyn_spec fun hidx => ?_
     yul_run
     yul_vars
     rename_i w hw

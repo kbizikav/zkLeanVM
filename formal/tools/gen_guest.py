@@ -2506,7 +2506,7 @@ def gkr(code, labels, namespace):
             "(fun s => Eq.eq_ext permute m k hlo (by omega) s (by rw [⟪4⟫]; exact harg))", True),
         at["@function_compute_eq_mle_extension_n=1"]: ("EqMle.eq_mle_1 permute m h32", True),
     }, hyps, " permute m", mem=True)
-    turn = loops(labels)[2, 714, 0]
+    turn = loops(labels)[2, 701, 0]
     v = code[code[turn + 4]["dest"]["c"]]["a"]["c"]  # the first layer the loop checks
     out += loop(code, turn, "layers", "GkrLayers", {at["@function_verify_gkr_quotient_step"]: (
         "step permute m hones h32 _ ⟪pre⟫.1 ⟪pre⟫.2.1 ⟪pre⟫.2.2", True, "asks")},

@@ -91,6 +91,21 @@ pub fn zk_pad_cells(log_memory: usize, log_bytecode: usize, table_n_vars: &BTree
     (zk_pad_layout(log_memory, log_bytecode, table_n_vars)[2] << ZK_PAD_VARS).next_power_of_two()
 }
 
+/// The commitment dimension and the number of cells reserved for masking.
+pub fn stacked_dimensions(
+    log_memory: usize,
+    log_bytecode: usize,
+    heights: &BTreeMap<Table, VarCount>,
+    masked: bool,
+) -> (usize, usize) {
+    let pads = if masked {
+        zk_pad_cells(log_memory, log_bytecode, heights)
+    } else {
+        0
+    };
+    (compute_stacked_n_vars(log_memory, log_bytecode, heights, pads), pads)
+}
+
 /// The sum the AIR sumcheck proves: the bus claims LogUp leaves, batched.
 pub(crate) fn air_initial_sum<V: LinearValue<EF>>(
     logup: &GenericLogupStatements<V>,

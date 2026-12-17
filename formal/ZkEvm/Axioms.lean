@@ -1,21 +1,48 @@
 module
 
 import ZkEvm.Field
+import ZkEvm.MulAdd
+import ZkEvm.Eq
+import ZkEvm.Air
+import ZkEvm.Scalar
+import ZkEvm.FromBase
 import ZkEvm.Challenger
 import ZkEvm.Transcript
 import ZkEvm.Stream
+import ZkEvm.SampleLanes
+import ZkEvm.Sampling
 import ZkEvm.Array
 import ZkEvm.Reader
+import ZkEvm.ObservationLanes
+import ZkEvm.ObservationBytes
+import ZkEvm.ObservationMemory
+import ZkEvm.ObservationArray
 import ZkEvm.Observe
+import ZkEvm.ExtensionCodec
+import ZkEvm.ExtensionChecks
+import ZkEvm.ExtensionResult
+import ZkEvm.ExtensionLoop
 import ZkEvm.Extension
-import ZkEvm.Eq
+import ZkEvm.ExtensionThree
 import ZkEvm.Merkle
-import ZkEvm.Path
+import ZkEvm.MerkleKeys
+import ZkEvm.MerkleRows
 import ZkEvm.Sorted
+import ZkEvm.Walk
 import ZkEvm.Walk3
+import ZkEvm.Path
+import ZkEvm.MerkleFront
+import ZkEvm.MerkleCalls
 import ZkEvm.Util
 import ZkEvm.Pow
 import ZkEvm.Fold
+import ZkEvm.DotLanes
+import ZkEvm.Radix
+import ZkEvm.Table
+import ZkEvm.TableDot
+import ZkEvm.DotField
+import ZkEvm.BaseLeaf
+import ZkEvm.LeafTable
 import ZkEvm.Dot
 
 /-!
@@ -24,8 +51,22 @@ import ZkEvm.Dot
 Each theorem below depends on Lean's standard axioms and nothing else: the build fails otherwise.
 -/
 
+/-! ## Packed field operations -/
+
+/-- info: 'ZkEvm.ProductLanes.read' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.ProductLanes.read
+
+/-- info: 'ZkEvm.mulW_toNat' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.mulW_toNat
+
 /-- info: 'ZkEvm.mulW_packed' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms ZkEvm.mulW_packed
+
+/-- info: 'ZkEvm.addW_toNat' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.addW_toNat
+
+/-- info: 'ZkEvm.subW_toNat' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.subW_toNat
 
 /-- info: 'ZkEvm.addW_packed' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms ZkEvm.addW_packed
@@ -36,56 +77,56 @@ Each theorem below depends on Lean's standard axioms and nothing else: the build
 /-- info: 'ZkEvm.fun_mulPacked_spec' depends on axioms: [propext, Quot.sound] -/
 #guard_msgs in #print axioms ZkEvm.fun_mulPacked_spec
 
-/-- info: 'ZkEvm.usr_addLanes_spec' depends on axioms: [propext, Quot.sound] -/
+/-- info: 'ZkEvm.fun_add_spec' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.fun_add_spec
+
+/-- info: 'ZkEvm.fun_sub_spec' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.fun_sub_spec
+
+/-- info: 'ZkEvm.fun_add_b_spec' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.fun_add_b_spec
+
+/-- info: 'ZkEvm.fun_sub_b_spec' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.fun_sub_b_spec
+
+/-- info: 'ZkEvm.fun_sub_44974_spec' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.fun_sub_44974_spec
+
+/-- info: 'ZkEvm.fun_sub_40650_spec' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.fun_sub_40650_spec
+
+/-- info: 'ZkEvm.fun_add_40651_spec' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.fun_add_40651_spec
+
+/-- info: 'ZkEvm.fun_sub_44604_spec' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.fun_sub_44604_spec
+
+/-- info: 'ZkEvm.usr_addLanes_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms ZkEvm.usr_addLanes_spec
 
-/-- info: 'ZkEvm.usr_subLanes_spec' depends on axioms: [propext, Quot.sound] -/
+/-- info: 'ZkEvm.usr_subLanes_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms ZkEvm.usr_subLanes_spec
 
-/-- info: 'ZkEvm.usr_addLanes_47876_spec' depends on axioms: [propext, Quot.sound] -/
-#guard_msgs in #print axioms ZkEvm.usr_addLanes_47876_spec
+/-- info: 'ZkEvm.usr_addLanes_47638_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.usr_addLanes_47638_spec
 
-/-- info: 'ZkEvm.usr_addLanes_53450_spec' depends on axioms: [propext, Quot.sound] -/
-#guard_msgs in #print axioms ZkEvm.usr_addLanes_53450_spec
+/-- info: 'ZkEvm.usr_addLanes_71144_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.usr_addLanes_71144_spec
 
-/-- info: 'ZkEvm.usr_addLanes_40873_spec' depends on axioms: [propext, Quot.sound] -/
-#guard_msgs in #print axioms ZkEvm.usr_addLanes_40873_spec
+/-- info: 'ZkEvm.usr_subLanes_47609_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.usr_subLanes_47609_spec
 
-/-- info: 'ZkEvm.usr_subLanes_48210_spec' depends on axioms: [propext, Quot.sound] -/
-#guard_msgs in #print axioms ZkEvm.usr_subLanes_48210_spec
+/-- info: 'ZkEvm.usr_subLanes_47641_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.usr_subLanes_47641_spec
 
-/-- info: 'ZkEvm.usr_subLanes_54318_spec' depends on axioms: [propext, Quot.sound] -/
-#guard_msgs in #print axioms ZkEvm.usr_subLanes_54318_spec
+/-- info: 'ZkEvm.usr_subLanes_71156_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.usr_subLanes_71156_spec
 
-/-- info: 'ZkEvm.usr_subLanes_47875_spec' depends on axioms: [propext, Quot.sound] -/
-#guard_msgs in #print axioms ZkEvm.usr_subLanes_47875_spec
+/-- info: 'ZkEvm.scalarW_toNat' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.scalarW_toNat
 
 /-- info: 'ZkEvm.scalarW_packed' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms ZkEvm.scalarW_packed
-
-/-- info: 'ZkEvm.fun_mulBase_53359_spec' depends on axioms: [propext, Quot.sound] -/
-#guard_msgs in #print axioms ZkEvm.fun_mulBase_53359_spec
-
-/-- info: 'ZkEvm.fun_mulBase_spec' depends on axioms: [propext, Quot.sound] -/
-#guard_msgs in #print axioms ZkEvm.fun_mulBase_spec
-
-/-- info: 'ZkEvm.fun_mulBase_53363_spec' depends on axioms: [propext, Quot.sound] -/
-#guard_msgs in #print axioms ZkEvm.fun_mulBase_53363_spec
-
-/-- info: 'ZkEvm.fun_mulBase_53366_spec' depends on axioms: [propext, Quot.sound] -/
-#guard_msgs in #print axioms ZkEvm.fun_mulBase_53366_spec
-
-/-- info: 'ZkEvm.fun_mulBase_53419_spec' depends on axioms: [propext, Quot.sound] -/
-#guard_msgs in #print axioms ZkEvm.fun_mulBase_53419_spec
-
-/-- info: 'ZkEvm.fun_mulBase_53421_spec' depends on axioms: [propext, Quot.sound] -/
-#guard_msgs in #print axioms ZkEvm.fun_mulBase_53421_spec
-
-/-- info: 'ZkEvm.fun_mulBase_53489_spec' depends on axioms: [propext, Quot.sound] -/
-#guard_msgs in #print axioms ZkEvm.fun_mulBase_53489_spec
-
-/-- info: 'ZkEvm.fun_fromBase_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs in #print axioms ZkEvm.fun_fromBase_spec
 
 /-- info: 'ZkEvm.fromBase_packed' depends on axioms: [propext, Quot.sound] -/
 #guard_msgs in #print axioms ZkEvm.fromBase_packed
@@ -96,251 +137,464 @@ Each theorem below depends on Lean's standard axioms and nothing else: the build
 /-- info: 'ZkEvm.validW_packed' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms ZkEvm.validW_packed
 
-/-- info: 'ZkEvm.squareW_eq' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+/-- info: 'ZkEvm.squareW_eq' depends on axioms: [propext, Quot.sound] -/
 #guard_msgs in #print axioms ZkEvm.squareW_eq
 
 /-- info: 'ZkEvm.squareW_packed' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms ZkEvm.squareW_packed
 
-/-- info: 'ZkEvm.fun_squarePacked_spec' depends on axioms: [propext, Quot.sound] -/
+/-- info: 'ZkEvm.fun_squarePacked_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms ZkEvm.fun_squarePacked_spec
 
-/--
-info: 'ZkLeanVM.Evm.byteAt_writeBytes' depends on axioms: [propext, Classical.choice, Quot.sound]
--/
-#guard_msgs in #print axioms ZkLeanVM.Evm.byteAt_writeBytes
+/-- info: 'ZkEvm.mulAddW_packed' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.mulAddW_packed
 
-/--
-info: 'ZkLeanVM.Evm.Machine.load_store' depends on axioms: [propext, Classical.choice, Quot.sound]
--/
-#guard_msgs in #print axioms ZkLeanVM.Evm.Machine.load_store
+/-- info: 'ZkEvm.fun_mulAdd_spec' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.fun_mulAdd_spec
 
-/--
-info: 'ZkEvm.fun_ensureCapacity_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
--/
-#guard_msgs in #print axioms ZkEvm.fun_ensureCapacity_spec
+/-- info: 'ZkEvm.fun_mulAdd_44605_spec' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.fun_mulAdd_44605_spec
 
-/--
-info: 'ZkEvm.fun_sampleUint32_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
--/
-#guard_msgs in #print axioms ZkEvm.fun_sampleUint32_spec
-
-/--
-info: 'ZkEvm.sampleUint32_run' depends on axioms: [propext, Classical.choice, Quot.sound]
--/
-#guard_msgs in #print axioms ZkEvm.sampleUint32_run
-
-/--
-info: 'ZkEvm.fun_sampleBitsUnchecked_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
--/
-#guard_msgs in #print axioms ZkEvm.fun_sampleBitsUnchecked_spec
-
-/--
-info: 'ZkEvm.fun_sampleBase_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
--/
-#guard_msgs in #print axioms ZkEvm.fun_sampleBase_spec
-
-/--
-info: 'ZkEvm.fun_observeBase_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
--/
-#guard_msgs in #print axioms ZkEvm.fun_observeBase_spec
-
-/--
-info: 'ZkEvm.fun_sample_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
--/
-#guard_msgs in #print axioms ZkEvm.fun_sample_spec
-
-/--
-info: 'ZkEvm.fun_duplex_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
--/
-#guard_msgs in #print axioms ZkEvm.fun_duplex_spec
-
-/--
-info: 'ZkEvm.fun_sampleBase_b_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
--/
-#guard_msgs in #print axioms ZkEvm.fun_sampleBase_b_spec
-
-/--
-info: 'ZkEvm.fun_sample_b_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
--/
-#guard_msgs in #print axioms ZkEvm.fun_sample_b_spec
-
-/--
-info: 'ZkEvm.fun_duplex_b_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
--/
-#guard_msgs in #print axioms ZkEvm.fun_duplex_b_spec
-
-/--
-info: 'ZkEvm.allocate_zero_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
--/
-#guard_msgs in #print axioms ZkEvm.allocate_zero_spec
-
-/--
-info: 'ZkEvm.fun_sampleMany_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
--/
-#guard_msgs in #print axioms ZkEvm.fun_sampleMany_spec
-
-/--
-info: 'ZkEvm.readBaseCode_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
--/
-#guard_msgs in #print axioms ZkEvm.readBaseCode_spec
-
-/--
-info: 'ZkEvm.fun_readBase_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
--/
-#guard_msgs in #print axioms ZkEvm.fun_readBase_spec
-
-/--
-info: 'ZkEvm.fun_readBase_b_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
--/
-#guard_msgs in #print axioms ZkEvm.fun_readBase_b_spec
-
-/--
-info: 'ZkEvm.fun_sampleBits_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
--/
-#guard_msgs in #print axioms ZkEvm.fun_sampleBits_spec
-
-/--
-info: 'ZkEvm.fun_checkPow_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
--/
-#guard_msgs in #print axioms ZkEvm.fun_checkPow_spec
-
-/--
-info: 'ZkEvm.fun_observeBytesCalldata_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
--/
-#guard_msgs in #print axioms ZkEvm.fun_observeBytesCalldata_spec
-
-/--
-info: 'ZkEvm.fun_observeBytes_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
--/
-#guard_msgs in #print axioms ZkEvm.fun_observeBytes_spec
-
-/--
-info: 'ZkEvm.fun_observeDigest_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
--/
-#guard_msgs in #print axioms ZkEvm.fun_observeDigest_spec
-
-/--
-info: 'ZkEvm.fun_observe_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
--/
-#guard_msgs in #print axioms ZkEvm.fun_observe_spec
-
-/--
-info: 'ZkEvm.fun_readExtension_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
--/
-#guard_msgs in #print axioms ZkEvm.fun_readExtension_spec
-
-/--
-info: 'ZkEvm.fun_eq_spec' depends on axioms: [propext, Quot.sound]
--/
+/-- info: 'ZkEvm.fun_eq_spec' depends on axioms: [propext, Quot.sound] -/
 #guard_msgs in #print axioms ZkEvm.fun_eq_spec
 
-/--
-info: 'ZkEvm.eqW_packed' depends on axioms: [propext, Classical.choice, Quot.sound]
--/
+/-- info: 'ZkEvm.eqW_toNat' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.eqW_toNat
+
+/-- info: 'ZkEvm.eqW_packed' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms ZkEvm.eqW_packed
 
-/--
-info: 'ZkEvm.levels_opens' depends on axioms: [propext, Classical.choice, Quot.sound]
--/
-#guard_msgs in #print axioms ZkEvm.levels_opens
+/-- info: 'ZkEvm.quinticDomain_packed' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.quinticDomain_packed
 
-/--
-info: 'ZkEvm.usr_walk_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
--/
-#guard_msgs in #print axioms ZkEvm.usr_walk_spec
+/-- info: 'ZkEvm.quinticDomain_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.quinticDomain_spec
 
-/--
-info: 'ZkEvm.usr_hashRows_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
--/
-#guard_msgs in #print axioms ZkEvm.usr_hashRows_spec
+/-- info: 'ZkEvm.flagAddW_packed' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.flagAddW_packed
 
-/--
-info: 'ZkEvm.usr_hashRows_41053_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
--/
-#guard_msgs in #print axioms ZkEvm.usr_hashRows_41053_spec
+/-- info: 'ZkEvm.flagDerefW_packed' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.flagDerefW_packed
 
-/--
-info: 'ZkEvm.runK_verifyPath' depends on axioms: [propext, Classical.choice, Quot.sound]
--/
-#guard_msgs in #print axioms ZkEvm.runK_verifyPath
+/-- info: 'ZkEvm.flagPrecompileW_packed' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.flagPrecompileW_packed
 
-/--
-info: 'ZkEvm.rowOk_scalars' depends on axioms: [propext, Quot.sound]
--/
-#guard_msgs in #print axioms ZkEvm.rowOk_scalars
+/-- info: 'ZkEvm.executionFlags_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.executionFlags_spec
 
-/--
-info: 'ZkEvm.fun_sortedUnique_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
--/
-#guard_msgs in #print axioms ZkEvm.fun_sortedUnique_spec
+/-- info: 'ZkEvm.fun_zero_spec' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.fun_zero_spec
 
-/--
-info: 'ZkEvm.levels3_proj' depends on axioms: [propext, Classical.choice, Quot.sound]
--/
-#guard_msgs in #print axioms ZkEvm.levels3_proj
+/-- info: 'ZkEvm.derefAddress_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.derefAddress_spec
 
-/--
-info: 'ZkEvm.usr_walk3_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
--/
-#guard_msgs in #print axioms ZkEvm.usr_walk3_spec
+/-- info: 'ZkEvm.derefValue_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.derefValue_spec
 
-/--
-info: 'ZkEvm.checked_sub_spec' depends on axioms: [propext, Quot.sound]
--/
-#guard_msgs in #print axioms ZkEvm.checked_sub_spec
+/-- info: 'ZkEvm.checked_fromBase_packed' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.checked_fromBase_packed
 
-/--
-info: 'ZkEvm.checked_mul_spec' depends on axioms: [propext, Quot.sound]
--/
-#guard_msgs in #print axioms ZkEvm.checked_mul_spec
+/-- info: 'ZkEvm.fun_single_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.fun_single_spec
 
-/--
-info: 'ZkEvm.allocate_memory_spec' depends on axioms: [propext, Quot.sound]
--/
+/-- info: 'ZkEvm.boundary_fromBase_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.boundary_fromBase_spec
+
+/-- info: 'ZkEvm.row_fromBase_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.row_fromBase_spec
+
+/-- info: 'ZkEvm.constant_fromBase_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.constant_fromBase_spec
+
+/-- info: 'ZkEvm.hypercube_fromBase_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.hypercube_fromBase_spec
+
+/-! ## Memory -/
+
+/-- info: 'ZkLeanVM.Evm.byteAt_writeBytes' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkLeanVM.Evm.byteAt_writeBytes
+
+/-- info: 'ZkLeanVM.Evm.Machine.load_store' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkLeanVM.Evm.Machine.load_store
+
+/-! ## Transcript and proof reads -/
+
+/-- info: 'ZkEvm.fun_ensureCapacity_wide_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.fun_ensureCapacity_wide_spec
+
+/-- info: 'ZkEvm.fun_ensureCapacity_b_wide_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.fun_ensureCapacity_b_wide_spec
+
+/-- info: 'ZkEvm.fun_ensureCapacity_b_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.fun_ensureCapacity_b_spec
+
+/-- info: 'ZkEvm.fun_ensureCapacity_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.fun_ensureCapacity_spec
+
+/-- info: 'ZkEvm.allocate_memory_spec' depends on axioms: [propext, Quot.sound] -/
 #guard_msgs in #print axioms ZkEvm.allocate_memory_spec
 
-/--
-info: 'ZkEvm.memory_array_index_access_uint256_dyn_54313_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
--/
-#guard_msgs in #print axioms ZkEvm.memory_array_index_access_uint256_dyn_54313_spec
+/-- info: 'ZkEvm.sampleUint32Block_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.sampleUint32Block_spec
 
-/--
-info: 'ZkEvm.fun_log2_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
--/
+/-- info: 'ZkEvm.fun_sampleBitsUnchecked_u32_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.fun_sampleBitsUnchecked_u32_spec
+
+/-- info: 'ZkEvm.sampleUint32Block_run' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.sampleUint32Block_run
+
+/-- info: 'ZkEvm.fun_sampleBitsUnchecked_u32_run' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.fun_sampleBitsUnchecked_u32_run
+
+/-- info: 'ZkEvm.fun_sampleBitsUnchecked_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.fun_sampleBitsUnchecked_spec
+
+/-- info: 'ZkEvm.fun_duplex_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.fun_duplex_spec
+
+/-- info: 'ZkEvm.fun_appendWord8_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.fun_appendWord8_spec
+
+/-- info: 'ZkEvm.reverseLanes_packed' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.reverseLanes_packed
+
+/-- info: 'ZkEvm.sampleSuffix_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.sampleSuffix_spec
+
+/-- info: 'ZkEvm.fun_sampleExt5Packed_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.fun_sampleExt5Packed_spec
+
+/-- info: 'ZkEvm.fun_sampleExt5Packed_b_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.fun_sampleExt5Packed_b_spec
+
+/-- info: 'ZkEvm.fun_sampleExt5Packed_c_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.fun_sampleExt5Packed_c_spec
+
+/-- info: 'ZkEvm.scalarSuffix_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.scalarSuffix_spec
+
+/-- info: 'ZkEvm.sampleExt5Packed_scalarSuffix_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.sampleExt5Packed_scalarSuffix_spec
+
+/-- info: 'ZkEvm.sampleExt5Packed_b_scalarSuffix_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.sampleExt5Packed_b_scalarSuffix_spec
+
+/-- info: 'ZkEvm.sampleExt5Packed_c_scalarSuffix_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.sampleExt5Packed_c_scalarSuffix_spec
+
+/-- info: 'ZkEvm.array_allocation_size_spec' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.array_allocation_size_spec
+
+/-- info: 'ZkEvm.index_dyn_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.index_dyn_spec
+
+/-- info: 'ZkEvm.allocate_zero_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.allocate_zero_spec
+
+/-- info: 'ZkEvm.allocate_zero_b_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.allocate_zero_b_spec
+
+/-- info: 'ZkEvm.allocate_zero_d_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.allocate_zero_d_spec
+
+/-- info: 'ZkEvm.fun_sampleMany_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.fun_sampleMany_spec
+
+/-- info: 'ZkEvm.fun_readBase_eq' does not depend on any axioms -/
+#guard_msgs in #print axioms ZkEvm.fun_readBase_eq
+
+/-- info: 'ZkEvm.checkPow_readBase_eq' depends on axioms: [propext] -/
+#guard_msgs in #print axioms ZkEvm.checkPow_readBase_eq
+
+/-- info: 'ZkEvm.readBaseCode_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.readBaseCode_spec
+
+/-- info: 'ZkEvm.fun_readBase_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.fun_readBase_spec
+
+/-- info: 'ZkEvm.checkPow_readBase_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.checkPow_readBase_spec
+
+/-- info: 'ZkEvm.fun_sampleBits_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.fun_sampleBits_spec
+
+/-- info: 'ZkEvm.runK_checkPow' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.runK_checkPow
+
+/-- info: 'ZkEvm.fun_checkPow_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.fun_checkPow_spec
+
+/-- info: 'ZkEvm.usr_bswapLanes_spec' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.usr_bswapLanes_spec
+
+/-- info: 'ZkEvm.observeBytesCode_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.observeBytesCode_spec
+
+/-- info: 'ZkEvm.observeCalldataCode_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.observeCalldataCode_spec
+
+/-- info: 'ZkEvm.observeCalldata_large' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.observeCalldata_large
+
+/-- info: 'ZkEvm.Observed.finish' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.Observed.finish
+
+/-- info: 'ZkEvm.observeFullCode_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.observeFullCode_spec
+
+/-- info: 'ZkEvm.observePartialCode_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.observePartialCode_spec
+
+/-- info: 'ZkEvm.observeCommit_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.observeCommit_spec
+
+/-- info: 'ZkEvm.observeRemainder_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.observeRemainder_spec
+
+/-- info: 'ZkEvm.observeAfterGrowth_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.observeAfterGrowth_spec
+
+/-- info: 'ZkEvm.appendDigest_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.appendDigest_spec
+
+/-- info: 'ZkEvm.fun_observeBases8_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.fun_observeBases8_spec
+
+/-- info: 'ZkEvm.fun_observe_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.fun_observe_spec
+
+/-- info: 'ZkEvm.fun_observe_singleton_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.fun_observe_singleton_spec
+
+/-- info: 'ZkEvm.usr_decode_spec' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.usr_decode_spec
+
+/-- info: 'ZkEvm.swap_valid' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.swap_valid
+
+/-- info: 'ZkEvm.rejectExtensions_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.rejectExtensions_spec
+
+/-- info: 'ZkEvm.rejectExtensions_three_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.rejectExtensions_three_spec
+
+/-- info: 'ZkEvm.extElement_canonical' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.extElement_canonical
+
+/-- info: 'ZkEvm.ExtensionPlan.run' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.ExtensionPlan.run
+
+/-- info: 'ZkEvm.ExtensionProgress.finish' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.ExtensionProgress.finish
+
+/-- info: 'ZkEvm.pairReadCode_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.pairReadCode_spec
+
+/-- info: 'ZkEvm.oddReadCode_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.oddReadCode_spec
+
+/-- info: 'ZkEvm.extensionValidationCode_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.extensionValidationCode_spec
+
+/-- info: 'ZkEvm.extensionAbsorbCode_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.extensionAbsorbCode_spec
+
+/-- info: 'ZkEvm.fun_readExtension_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.fun_readExtension_spec
+
+/-- info: 'ZkEvm.pairThreeCode_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.pairThreeCode_spec
+
+/-- info: 'ZkEvm.thirdReadCode_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.thirdReadCode_spec
+
+/-- info: 'ZkEvm.threeAbsorbCode_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.threeAbsorbCode_spec
+
+/-- info: 'ZkEvm.fun_readExtension_84890_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.fun_readExtension_84890_spec
+
+/-! ## Merkle openings -/
+
+/-- info: 'ZkEvm.levels_opens' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.levels_opens
+
+/-- info: 'ZkEvm.usr_sortKeys_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.usr_sortKeys_spec
+
+/-- info: 'ZkEvm.usr_hashRows_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.usr_hashRows_spec
+
+/-- info: 'ZkEvm.usr_hashRows_40804_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.usr_hashRows_40804_spec
+
+/-- info: 'ZkEvm.usr_writeUnique_84913_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.usr_writeUnique_84913_spec
+
+/-- info: 'ZkEvm.usr_writeUnique_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.usr_writeUnique_spec
+
+/-- info: 'ZkEvm.stir_sortedUnique_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.stir_sortedUnique_spec
+
+/-- info: 'ZkEvm.SortedRows.ordinal' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.SortedRows.ordinal
+
+/-- info: 'ZkEvm.rounds_sortedUnique_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.rounds_sortedUnique_spec
+
+/-- info: 'ZkEvm.usr_walk_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.usr_walk_spec
+
+/-- info: 'ZkEvm.levels3_proj' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.levels3_proj
+
+/-- info: 'ZkEvm.usr_walk3_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.usr_walk3_spec
+
+/-- info: 'ZkEvm.runK_verifyPath' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.runK_verifyPath
+
+/-- info: 'ZkEvm.rowOk_scalars' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.rowOk_scalars
+
+/-- info: 'ZkEvm.SortedRows.entrySpace' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.SortedRows.entrySpace
+
+/-- info: 'ZkEvm.EntrySpace.column' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.EntrySpace.column
+
+/-- info: 'ZkEvm.EntrySpace.hashOne_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.EntrySpace.hashOne_spec
+
+/-- info: 'ZkEvm.EntrySpace.hashThree_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.EntrySpace.hashThree_spec
+
+/-- info: 'ZkEvm.EntrySpace.front' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.EntrySpace.front
+
+/-- info: 'ZkEvm.EntrySpace.front3' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.EntrySpace.front3
+
+/-- info: 'ZkEvm.levels3_root_proj' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.levels3_root_proj
+
+/-- info: 'ZkEvm.SortedRows.queryPath' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.SortedRows.queryPath
+
+/-- info: 'ZkEvm.stir_walk_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.stir_walk_spec
+
+/-- info: 'ZkEvm.rounds_walk_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.rounds_walk_spec
+
+/-! ## Bounds and indexing -/
+
+/-- info: 'ZkEvm.memory_array_index_access_uint256_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.memory_array_index_access_uint256_spec
+
+/-- info: 'ZkEvm.checked_sub_spec' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.checked_sub_spec
+
+/-- info: 'ZkEvm.checked_mul_spec' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.checked_mul_spec
+
+/-- info: 'ZkEvm.index_const_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.index_const_spec
+
+/-- info: 'ZkEvm.fun_inBounds_spec' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.fun_inBounds_spec
+
+/-! ## Grouped lookups and AIR constraints -/
+
+/-- info: 'ZkEvm.fractions_bounds_spec' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.fractions_bounds_spec
+
+/-- info: 'ZkEvm.fractions_beta_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.fractions_beta_spec
+
+/-- info: 'ZkEvm.execution_bounds_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.execution_bounds_spec
+
+/-- info: 'ZkEvm.quintic_bounds_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.quintic_bounds_spec
+
+/-- info: 'ZkEvm.hash_bounds_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.hash_bounds_spec
+
+/-- info: 'ZkEvm.copyHashState_spec' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.copyHashState_spec
+
+/-- info: 'ZkEvm.reduceQuintic_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.reduceQuintic_spec
+
+/-- info: 'ZkEvm.hashAir_prepareRadix80_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.hashAir_prepareRadix80_spec
+
+/-- info: 'ZkEvm.radix80Out_packed' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.radix80Out_packed
+
+/-! ## Powers and WHIR leaf evaluation -/
+
+/-- info: 'ZkEvm.fun_log2_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms ZkEvm.fun_log2_spec
 
-/--
-info: 'ZkEvm.fun_powBaseMany_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
--/
+/-- info: 'ZkEvm.fun_powBaseMany_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms ZkEvm.fun_powBaseMany_spec
 
-/--
-info: 'ZkEvm.fun_computeDim4EqWeights_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
--/
+/-- info: 'ZkEvm.fun_computeDim4EqWeights_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms ZkEvm.fun_computeDim4EqWeights_spec
 
-/--
-info: 'ZkEvm.fun_prepareRowWeights_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
--/
+/-- info: 'ZkEvm.fun_prepareRowWeights_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms ZkEvm.fun_prepareRowWeights_spec
 
-/--
-info: 'ZkEvm.fun_prepareBaseRadix80_spec' depends on axioms: [propext, Classical.choice, Quot.sound]
--/
-#guard_msgs in #print axioms ZkEvm.fun_prepareBaseRadix80_spec
+/-- info: 'ZkEvm.prepareTable16_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.prepareTable16_spec
 
-/--
-info: 'ZkEvm.fun_fold16_base_spec' depends on axioms: [propext, Quot.sound]
--/
-#guard_msgs in #print axioms ZkEvm.fun_fold16_base_spec
+/-- info: 'ZkEvm.prepareTable32_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.prepareTable32_spec
 
-/--
-info: 'ZkEvm.baseOut_packed' depends on axioms: [propext, Classical.choice, Quot.sound]
--/
-#guard_msgs in #print axioms ZkEvm.baseOut_packed
+/-- info: 'ZkEvm.fun_foldLeaf_base16_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.fun_foldLeaf_base16_spec
 
-/--
-info: 'ZkEvm.fun_fold16_ext_spec' depends on axioms: [propext, Quot.sound]
--/
-#guard_msgs in #print axioms ZkEvm.fun_fold16_ext_spec
+/-- info: 'ZkEvm.fun_foldLeaf_base32_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.fun_foldLeaf_base32_spec
+
+/-- info: 'ZkEvm.tableOut_packed' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.tableOut_packed
+
+/-- info: 'ZkEvm.fun_foldLeaf_base16_packed' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.fun_foldLeaf_base16_packed
+
+/-- info: 'ZkEvm.fun_foldLeaf_base32_packed' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.fun_foldLeaf_base32_packed
+
+/-- info: 'ZkEvm.dim4W_packed' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.dim4W_packed
+
+/-- info: 'ZkEvm.baseDot_eq' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.baseDot_eq
+
+/-- info: 'ZkEvm.eqWeight_cons' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.eqWeight_cons
+
+/-- info: 'ZkEvm.fun_foldLeaf_base_mle' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.fun_foldLeaf_base_mle
+
+/-- info: 'ZkEvm.prepareLeaf16_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.prepareLeaf16_spec
+
+/-- info: 'ZkEvm.prepareLeaf32_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.prepareLeaf32_spec
+
+/-- info: 'ZkEvm.usr_accumulate_spec' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.usr_accumulate_spec
+
+/-- info: 'ZkEvm.fun_evaluateFinalRow16_spec' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.fun_evaluateFinalRow16_spec
+
+/-- info: 'ZkEvm.fun_foldLeaf_ext16_spec' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.fun_foldLeaf_ext16_spec
+
+/-- info: 'ZkEvm.fun_foldLeaf_ext32_spec' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.fun_foldLeaf_ext32_spec

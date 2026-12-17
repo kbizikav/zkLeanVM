@@ -20,7 +20,8 @@ use crate::binary_recursion::{
     recursion_hints, require_valid_claim,
 };
 use crate::bytecode_claims::{
-    compute_bytecode_value_at_for, flatten_bytecode_claim, reduce_evaluations_for_bytecode_with_cap,
+    PCD_REDUCTION_DOMAIN, ReductionNonce, compute_bytecode_value_at_for, flatten_bytecode_claim,
+    reduce_bytecode_claims, reduce_evaluations_for_bytecode_with_cap,
 };
 use crate::compilation::{
     RecursiveChildShape, RecursiveVerifierOptions, compile_recursive_entry_for_fixed_shape,
@@ -29,6 +30,8 @@ use crate::compilation::{
 use crate::{AggregationError, InnerVerified};
 
 const STEP_INFO_DOMAIN: u32 = 1_346_585_649; // ASCII "PCD1".
+const REDUCTION_NONCE: &str = "pcd_reduction_nonce";
+const REDUCTION_DOMAIN_KEY: &str = "PCD_REDUCTION_DOMAIN_PLACEHOLDER";
 
 /// The step program of one profile and one proof shape.
 #[derive(Debug)]
@@ -43,7 +46,7 @@ pub struct StepProgram {
 pub struct StepProof {
     pub statement: [F; DIGEST_LEN],
     /// What the proofs below this one claim of the program's bytecode, reduced to one claim.
-    /// With no proof below, a claim at a random point: it tells nothing of how many there were.
+    /// A fresh private nonce randomizes each reduction. A leaf uses a random point directly.
     pub bytecode_claim: Evaluation<EF>,
     pub proof: ExecutionProof,
 }
@@ -61,7 +64,7 @@ pub struct PreparedStep {
 }
 
 impl StepProgram {
-    /// `profile` must mask (`zk_piop`). Every step is padded to `shape`; one that does not fit
+    /// `profile` must mask the execution and the openings. A step that does not fit `shape`
     /// fails to prove. `application` is the module with the rule of a step (see pcd_step.py):
     /// one of `zkdsl_implem`, or, with `source`, a module of the caller's, which may import
     /// those. `constants` are the placeholders it has. One of the step's own,
@@ -93,6 +96,7 @@ impl StepProgram {
         modules: &[(&str, &str)],
         constants: &[(&str, usize)],
     ) -> Self {
+        assert!(profile.zk, "PCD steps require a ZK profile");
         let mut replacements: BTreeMap<String, String> = constants
             .iter()
             .map(|(name, value)| (name.to_string(), value.to_string()))
@@ -101,6 +105,7 @@ impl StepProgram {
             .entry("BYTECODE_PAD_PLACEHOLDER".to_string())
             .or_insert("0".to_string());
         replacements.insert("MAX_CHILDREN_PLACEHOLDER".to_string(), max_children.to_string());
+        replacements.insert(REDUCTION_DOMAIN_KEY.to_string(), PCD_REDUCTION_DOMAIN.to_string());
         replacements.insert(
             "STEP_APPLICATION_PLACEHOLDER".to_string(),
             format!("from {application} import *"),
@@ -185,12 +190,22 @@ impl StepProgram {
     }
 
     /// The guest's public input and witness for a step over children that verify natively.
+    /// Prepare afresh for each published proof. Reusing a prepared witness repeats its claim.
     pub fn prepare(
         &self,
         children: &[StepProof],
         statement: [F; DIGEST_LEN],
         application_hints: &[StepHint],
     ) -> Result<PreparedStep, AggregationError> {
+        if !self.profile.zk {
+            return Err(ProverError::InvalidWhirProfile("PCD steps require masked execution and openings").into());
+        }
+        if !self.bytecode.has_hint(REDUCTION_NONCE) {
+            return Err(ProverError::Runner(lean_vm::RunnerError::InvalidHintArguments(
+                "recompile the PCD step for private claim reduction".into(),
+            ))
+            .into());
+        }
         if children.len() > self.max_children {
             return Err(AggregationError::LimitExceeded {
                 what: "children of a step",
@@ -209,8 +224,14 @@ impl StepProgram {
             .flat_map(|(child, verified)| [child.bytecode_claim.clone(), verified.bytecode_evaluation.clone()])
             .collect();
         let reduction = (!claims.is_empty()).then(|| {
+            // A public seed would let anyone with the child proofs predict the parent's claim.
+            // The sizing run and the padded run must use the same private nonce.
+            let nonce: ReductionNonce = rand::rng().random();
             let cap = self.profile.fiat_shamir_domain_sep(&self.bytecode);
-            reduce_evaluations_for_bytecode_with_cap(&self.bytecode, &claims, cap)
+            (
+                reduce_bytecode_claims(&self.bytecode, &claims, cap, Some(&nonce)),
+                nonce,
+            )
         });
         let bytecode_claim = reduction.as_ref().map_or_else(
             || {
@@ -222,16 +243,16 @@ impl StepProgram {
                 let value = compute_bytecode_value_at_for(&self.bytecode, &point);
                 Evaluation::new(point, value)
             },
-            |reduction| reduction.final_claim.clone(),
+            |(reduction, _)| reduction.final_claim.clone(),
         );
         let info = self.info(&statement, &bytecode_claim);
         let public_input = poseidon_hash_slice(&info);
 
         let code = &self.bytecode;
         let witness = |memory_padding: usize| {
-            let mut hints = reduction
-                .as_ref()
-                .map_or_else(Hints::default, |reduction| recursion_hints(code, &verified, reduction));
+            let mut hints = reduction.as_ref().map_or_else(Hints::default, |(reduction, _)| {
+                recursion_hints(code, &verified, reduction)
+            });
             hints.insert(code, "step_info", arena_vec![ArenaVec::from_slice(&info)]);
             hints.insert(
                 code,
@@ -254,6 +275,9 @@ impl StepProgram {
                     label,
                     buffers.iter().map(|buffer| ArenaVec::from_slice(buffer)).collect(),
                 );
+            }
+            if let Some((_, nonce)) = &reduction {
+                hints.insert(code, REDUCTION_NONCE, arena_vec![ArenaVec::from_slice(nonce)]);
             }
             ExecutionWitness {
                 preamble_memory_len: RECURSIVE_VERIFIER_PREAMBLE_MEMORY_LEN,
@@ -286,7 +310,7 @@ impl StepProgram {
         compile_recursive_entry_for_fixed_shape(
             "lift_step.py",
             &self.bytecode,
-            BTreeMap::new(),
+            BTreeMap::from([(REDUCTION_DOMAIN_KEY.to_string(), "1".to_string())]),
             &self.profile,
             options,
             &self.shape,
@@ -349,6 +373,9 @@ impl StepProgram {
     }
 
     fn check(&self, proof: &StepProof) -> Result<(InnerVerified, RecursiveChildShape), ProofError> {
+        if !self.profile.zk {
+            return Err(ProofError::InvalidProof);
+        }
         require_valid_claim(&self.bytecode, &proof.bytecode_claim)?;
         let input_data = self.info(&proof.statement, &proof.bytecode_claim);
         let input_data_hash = poseidon_hash_slice(&input_data);

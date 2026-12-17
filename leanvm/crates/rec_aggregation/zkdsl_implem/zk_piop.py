@@ -35,7 +35,6 @@ def zk_recursion(inner_public_memory, initial_fiat_shamir_cap, n_pads: Const):
     # program that imports this file, used or not.
     debug_assert(n_pads == ZK_N_PADS)
     debug_assert(FIXED_CHILD_SHAPE == 1)
-    debug_assert(ZK_WHIR == 1)
     proof_transcript_size_buf = Array(1)
     hint_witness("proof_transcript_size", proof_transcript_size_buf)
     proof_transcript = Array(proof_transcript_size_buf[0])

@@ -7,7 +7,7 @@ public import ZkStatement.Verifier.Whir
 /-!
 # Masked proofs: the verifier's side of the pads
 
-A masked proof (`zk_piop`) commits, with the witness, to *pads*: random field elements in the last
+A masked proof commits, with the witness, to *pads*: random field elements in the last
 cells of the committed polynomial. What the plain protocols send in the clear is sent with pads
 added, so the verifier holds, in place of a value, an affine form over the pads, and each of its
 checks is a form that must vanish. One random combination of the forms is left as a linear claim

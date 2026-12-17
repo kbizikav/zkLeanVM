@@ -9,15 +9,13 @@ public import ZkLeanVM.Field
 /-!
 # The contracts' field arithmetic
 
-An extension element is held in a word: its five coefficients in 32 bits each, from the word's
-top (`packed`). The contracts multiply two of them by three products of words whose lanes of 64
-bits hold sums of coefficient products, which do not carry, and reduce each coefficient of the
-result. Here: that word function (`mulW`) is what `mulPacked`'s code computes
-(`fun_mulPacked_spec`), and it is the extension's product (`mulW_packed`); the same of the sum
-(`addW`), of the difference (`subW`), of the product with a base-field scalar (`scalarW`) and of
-the square (`squareW`), and of the versions of these that the compiler specialized to a constant
-argument. `validW` is what the contracts ask of a word they read as an element, and a word that
-passes holds one (`validW_packed`).
+An extension element occupies the high five 32-bit lanes of a word (`packed`).
+`ProductLanes.read` accounts for the carry when the compiler combines two of the
+64-bit lane products. `fun_mulPacked_spec` identifies the result of the Yul code
+with `mulW`, and `mulW_packed` proves that this is the extension product.
+The same correspondence holds for addition, subtraction and squaring. The inlined
+uses of `scalarW` and `fromBase_packed` are proved in Scalar and FromBase.
+`validW_packed` recovers an element from any word that passes the validity check.
 -/
 
 namespace ZkEvm
@@ -133,86 +131,150 @@ def packedNat (x : EF) : ℕ :=
 
 def packed (x : EF) : Word := BitVec.ofNat 256 (packedNat x)
 
-/-- The product's coefficients reduced, from the lanes of the three products of halves. -/
+/-- Keep the third 64-bit lane in place for reduction by the shifted modulus. -/
+theorem and128 (x : Word) :
+    x &&& 6277101735386680763495507056286727952638980837032266301440#256 =
+      (x >>> 128 &&& 18446744073709551615#256) <<< 128 := by
+  rw [BitVec.shiftLeft_and_distrib, BitVec.shiftLeft_ushiftRight, BitVec.and_assoc]
+  rfl
+
+/-- The low lane of `combined` cannot carry. Its middle lane may carry, so the high
+contribution is subtracted as a whole before reducing the middle coefficient. -/
 def mulOut (t even odd cross : Word) : Word :=
   let c5 := cross >>> 64 &&& 18446744073709551615#256
-  let c6 := (even >>> 64 &&& 18446744073709551615#256) + (odd &&& 18446744073709551615#256)
+  let combined := even >>> 64 + odd
+  let c6 := combined &&& 18446744073709551615#256
   let c7 := cross &&& 18446744073709551615#256
   let c8 := even &&& 18446744073709551615#256
+  let hi := even >>> 192 + odd >>> 128
+  let mid := combined >>> 64 - hi <<< 64
   ((t + c5 + (73210515576894521344#256 - c8)) % 2130706433#256) <<< 224 |||
       ((cross >>> 192 + c6) % 2130706433#256) <<< 192 |||
-    (((even >>> 192 + odd >>> 128 + (73210515576894521344#256 - c5) + c7 + c8) %
-        2130706433#256) <<< 160 |||
-      (((cross >>> 128 &&& 18446744073709551615#256) + (73210515576894521344#256 - c6) + c8) %
-        2130706433#256) <<< 128) |||
-    (((even >>> 128 &&& 18446744073709551615#256) + (odd >>> 64 &&& 18446744073709551615#256) +
-      (73210515576894521344#256 - c7)) % 2130706433#256) <<< 96
+    (((hi + (73210515576894521344#256 - c5) + c7 + c8) % 2130706433#256) <<< 160 |||
+      (((cross &&& 6277101735386680763495507056286727952638980837032266301440#256) +
+        ((73210515576894521344#256 - c6) + c8) <<< 128) %
+          725041828234909986498547735943718136714203496448#256)) |||
+    ((mid + (73210515576894521344#256 - c7)) % 2130706433#256) <<< 96
 
-/-- `mulPacked`, as the contracts compute it. -/
-def mulW (a b : Word) : Word :=
+/-- Shared word products for multiplication, multiply-add and equality evaluation. -/
+structure Products where
+  t : Word
+  even : Word
+  odd : Word
+  cross : Word
+
+def products (a b : Word) : Products :=
   let ae := a >>> 96 &&& 1461501636990620551361974531748726005748293697535#256
   let ao := a >>> 128 &&& 1461501636990620551361974531748726005748293697535#256
   let be := b >>> 96 &&& 1461501636990620551361974531748726005748293697535#256
   let bo := b >>> 128 &&& 1461501636990620551361974531748726005748293697535#256
-  mulOut (a >>> 224 * b >>> 224) (ae * be) (ao * bo) (ae * bo + ao * be)
+  ⟨a >>> 224 * b >>> 224, ae * be, ao * bo, ae * bo + ao * be⟩
 
-theorem mulOut_toNat {t even odd cross : Word} {T E0 E1 E2 E3 O0 O1 O2 C0 C1 C2 C3 : ℕ}
-    (ht : t.toNat = T) (he : even.toNat = E0 + 2 ^ 64 * E1 + 2 ^ 128 * E2 + 2 ^ 192 * E3)
-    (ho : odd.toNat = O0 + 2 ^ 64 * O1 + 2 ^ 128 * O2)
-    (hc : cross.toNat = C0 + 2 ^ 64 * C1 + 2 ^ 128 * C2 + 2 ^ 192 * C3)
-    (hT : T < 2 ^ 64) (hE0 : E0 < 2 ^ 64) (hE1 : E1 < 2 ^ 64) (hE2 : E2 < 2 ^ 64)
-    (hE3 : E3 < 2 ^ 64) (hO0 : O0 < 2 ^ 64) (hO1 : O1 < 2 ^ 64) (hO2 : O2 < 2 ^ 64)
-    (hC0 : C0 < 2 ^ 64) (hC1 : C1 < 2 ^ 64) (hC2 : C2 < 2 ^ 64) (hC3 : C3 < 2 ^ 64) :
-    (mulOut t even odd cross).toNat =
-      (T + C1 + (73210515576894521344 - E0)) % 2130706433 * 2 ^ 224 + (C3 + (E1 + O0)) % 2130706433 * 2 ^ 192 +
-      (E3 + O2 + (73210515576894521344 - C1) + C0 + E0) % 2130706433 * 2 ^ 160 +
-      (C2 + (73210515576894521344 - (E1 + O0)) + E0) % 2130706433 * 2 ^ 128 +
-      (E2 + O1 + (73210515576894521344 - C0)) % 2130706433 * 2 ^ 96 := by
-  unfold mulOut
-  extract_lets c5 c6 c7 c8
+def Products.reduce (w : Products) : Word := mulOut w.t w.even w.odd w.cross
+
+/-- `mulPacked`, as the contracts compute it. -/
+def mulW (a b : Word) : Word := (products a b).reduce
+
+/-- Each convolution coefficient fits its lane before reduction. The one sum
+masked directly from the combined word also has to fit, independently of its terms. -/
+structure ProductLanes (w : Products) (T E0 E1 E2 E3 O0 O1 O2 C0 C1 C2 C3 : ℕ) : Prop where
+  ht : w.t.toNat = T
+  he : w.even.toNat = E0 + 2 ^ 64 * E1 + 2 ^ 128 * E2 + 2 ^ 192 * E3
+  ho : w.odd.toNat = O0 + 2 ^ 64 * O1 + 2 ^ 128 * O2
+  hc : w.cross.toNat = C0 + 2 ^ 64 * C1 + 2 ^ 128 * C2 + 2 ^ 192 * C3
+  hT : T < 2 ^ 64
+  hE0 : E0 < 2 ^ 64
+  hE1 : E1 < 2 ^ 64
+  hE2 : E2 < 2 ^ 64
+  hE3 : E3 < 2 ^ 64
+  hO0 : O0 < 2 ^ 64
+  hO1 : O1 < 2 ^ 64
+  hO2 : O2 < 2 ^ 64
+  hC0 : C0 < 2 ^ 64
+  hC1 : C1 < 2 ^ 64
+  hC2 : C2 < 2 ^ 64
+  hC3 : C3 < 2 ^ 64
+  h6 : E1 + O0 < 2 ^ 64
+
+/-- The lanes used by both multiplication and the fused equality polynomial. -/
+theorem ProductLanes.read {w : Products} {T E0 E1 E2 E3 O0 O1 O2 C0 C1 C2 C3 : ℕ}
+    (hw : ProductLanes w T E0 E1 E2 E3 O0 O1 O2 C0 C1 C2 C3) :
+    (w.even &&& 18446744073709551615#256).toNat = E0 ∧
+    (w.cross &&& 18446744073709551615#256).toNat = C0 ∧
+    (w.cross >>> 64 &&& 18446744073709551615#256).toNat = C1 ∧
+    (w.cross >>> 128 &&& 18446744073709551615#256).toNat = C2 ∧
+    (w.cross >>> 192).toNat = C3 ∧
+    (w.even >>> 64 + w.odd &&& 18446744073709551615#256).toNat = E1 + O0 ∧
+    (w.even >>> 192 + w.odd >>> 128).toNat = E3 + O2 ∧
+    ((w.even >>> 64 + w.odd) >>> 64 - (w.even >>> 192 + w.odd >>> 128) <<< 64).toNat =
+      E2 + O1 := by
+  rcases w with ⟨t, even, odd, cross⟩
+  rcases hw with ⟨ht, he, ho, hc, hT, hE0, hE1, hE2, hE3, hO0, hO1, hO2, hC0, hC1, hC2, hC3, h6⟩
+  simp only at ht he ho hc ⊢
   have e0 : (even &&& 18446744073709551615#256).toNat = E0 := by
     rw [toNat_and64, he]; exact lane0 _ _ _ hE0
-  have e1 : (even >>> 64 &&& 18446744073709551615#256).toNat = E1 := by
-    rw [toNat_and64, BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow, he]; exact lane1 _ _ hE0 hE1
-  have e2 : (even >>> 128 &&& 18446744073709551615#256).toNat = E2 := by
-    rw [toNat_and64, BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow, he]; exact lane2 _ hE0 hE1 hE2
   have e3 : (even >>> 192).toNat = E3 := by
     rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow, he]; exact lane3 _ hE0 hE1 hE2
-  have ho' : odd.toNat = O0 + 2 ^ 64 * O1 + 2 ^ 128 * O2 + 2 ^ 192 * 0 := by rw [ho]; rfl
-  have o0 : (odd &&& 18446744073709551615#256).toNat = O0 := by
-    rw [toNat_and64, ho']; exact lane0 _ _ _ hO0
-  have o1 : (odd >>> 64 &&& 18446744073709551615#256).toNat = O1 := by
-    rw [toNat_and64, BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow, ho']; exact lane1 _ _ hO0 hO1
   have o2 : (odd >>> 128).toNat = O2 := by
     rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow, ho]; exact lane2' _ hO0 hO1
-  have k0 : c7.toNat = C0 := by
+  have k0 : (cross &&& 18446744073709551615#256).toNat = C0 := by
     rw [toNat_and64, hc]; exact lane0 _ _ _ hC0
-  have k1 : c5.toNat = C1 := by
+  have k1 : (cross >>> 64 &&& 18446744073709551615#256).toNat = C1 := by
     rw [toNat_and64, BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow, hc]; exact lane1 _ _ hC0 hC1
   have k2 : (cross >>> 128 &&& 18446744073709551615#256).toNat = C2 := by
     rw [toNat_and64, BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow, hc]; exact lane2 _ hC0 hC1 hC2
   have k3 : (cross >>> 192).toNat = C3 := by
     rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow, hc]; exact lane3 _ hC0 hC1 hC2
-  have hc6 : c6.toNat = E1 + O0 := add_toNat e1 o0 (by omega)
-  have hc8 : c8.toNat = E0 := e0
+  let combined := even >>> 64 + odd
+  have hcombined : combined.toNat = E1 + O0 + 2 ^ 64 * (E2 + O1) + 2 ^ 128 * (E3 + O2) := by
+    rw [BitVec.toNat_add, BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow, he, ho]
+    omega
+  have hc6 : (combined &&& 18446744073709551615#256).toNat = E1 + O0 := by rw [toNat_and64, hcombined]; omega
+  let hi := even >>> 192 + odd >>> 128
+  have hhi : hi.toNat = E3 + O2 := add_toNat e3 o2 (by omega)
+  have hmid : (combined >>> 64 - hi <<< 64).toNat = E2 + O1 := by
+    rw [BitVec.toNat_sub, BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow,
+      BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, hcombined, hhi]
+    omega
+  exact ⟨e0, k0, k1, k2, k3, hc6, hhi, hmid⟩
+
+set_option maxHeartbeats 500000 in
+theorem mulOut_toNat {w : Products} {T E0 E1 E2 E3 O0 O1 O2 C0 C1 C2 C3 : ℕ}
+    (hw : ProductLanes w T E0 E1 E2 E3 O0 O1 O2 C0 C1 C2 C3) :
+    w.reduce.toNat =
+      (T + C1 + (73210515576894521344 - E0)) % 2130706433 * 2 ^ 224 + (C3 + (E1 + O0)) % 2130706433 * 2 ^ 192 +
+      (E3 + O2 + (73210515576894521344 - C1) + C0 + E0) % 2130706433 * 2 ^ 160 +
+      (C2 + (73210515576894521344 - (E1 + O0)) + E0) % 2130706433 * 2 ^ 128 +
+      (E2 + O1 + (73210515576894521344 - C0)) % 2130706433 * 2 ^ 96 := by
+  rcases w with ⟨t, even, odd, cross⟩
+  obtain ⟨hc8, k0, k1, k2, k3, hc6, hhi, hmid⟩ := hw.read
+  rcases hw with ⟨ht, he, ho, hc, hT, hE0, hE1, hE2, hE3, hO0, hO1, hO2, hC0, hC1, hC2, hC3, h6⟩
+  simp only [Products.reduce] at *
+  unfold mulOut
+  extract_lets c5 combined c6 c7 c8 hi mid
   have hL0 : ((t + c5 + (73210515576894521344#256 - c8)) % 2130706433#256).toNat = (T + C1 + (73210515576894521344 - E0)) % 2130706433 := by
     rw [toNat_modP, add_toNat (add_toNat ht k1 (by omega)) (subK_toNat hc8 (by omega))
       (by omega)]
   have hL1 : ((cross >>> 192 + c6) % 2130706433#256).toNat = (C3 + (E1 + O0)) % 2130706433 := by
     rw [toNat_modP, add_toNat k3 hc6 (by omega)]
-  have hL2 : ((even >>> 192 + odd >>> 128 + (73210515576894521344#256 - c5) + c7 + c8) % 2130706433#256).toNat =
+  have hL2 : ((hi + (73210515576894521344#256 - c5) + c7 + c8) % 2130706433#256).toNat =
       (E3 + O2 + (73210515576894521344 - C1) + C0 + E0) % 2130706433 := by
-    rw [toNat_modP, add_toNat (add_toNat (add_toNat (add_toNat e3 o2 (by omega))
+    rw [toNat_modP, add_toNat (add_toNat (add_toNat hhi
       (subK_toNat k1 (by omega)) (by omega)) k0 (by omega)) hc8 (by omega)]
-  have hL3 : (((cross >>> 128 &&& 18446744073709551615#256) + (73210515576894521344#256 - c6) + c8) % 2130706433#256).toNat =
-      (C2 + (73210515576894521344 - (E1 + O0)) + E0) % 2130706433 := by
-    rw [toNat_modP, add_toNat (add_toNat k2 (subK_toNat hc6 (by omega)) (by omega)) hc8
-      (by omega)]
-  have hL4 : (((even >>> 128 &&& 18446744073709551615#256) + (odd >>> 64 &&& 18446744073709551615#256) + (73210515576894521344#256 - c7)) %
-      2130706433#256).toNat = (E2 + O1 + (73210515576894521344 - C0)) % 2130706433 := by
-    rw [toNat_modP, add_toNat (add_toNat e2 o1 (by omega)) (subK_toNat k0 (by omega))
-      (by omega)]
-  simp only [BitVec.toNat_or, BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, hL0, hL1, hL2, hL3, hL4]
+  have hL3 : (((cross &&& 6277101735386680763495507056286727952638980837032266301440#256) +
+        ((73210515576894521344#256 - c6) + c8) <<< 128) %
+          725041828234909986498547735943718136714203496448#256).toNat =
+      (C2 + (73210515576894521344 - (E1 + O0)) + E0) % 2130706433 * 2 ^ 128 := by
+    rw [and128, BitVec.toNat_umod, BitVec.toNat_add, BitVec.toNat_shiftLeft,
+      BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, Nat.shiftLeft_eq, k2,
+      add_toNat (subK_toNat hc6 (by omega)) hc8 (by omega), ← Nat.mul_mod_mul_right]
+    refine congrArg (fun z : ℕ => z % (2130706433 * 2 ^ 128)) ?_
+    clear * - hC2 hE0 h6
+    omega
+  have hL4 : ((mid + (73210515576894521344#256 - c7)) % 2130706433#256).toNat =
+      (E2 + O1 + (73210515576894521344 - C0)) % 2130706433 := by
+    rw [toNat_modP, add_toNat hmid (subK_toNat k0 (by omega)) (by omega)]
+  simp only [BitVec.toNat_or, hL3, BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, hL0, hL1, hL2, hL4]
   generalize hl0 : (T + C1 + (73210515576894521344 - E0)) % 2130706433 = l0
   generalize hl1 : (C3 + (E1 + O0)) % 2130706433 = l1
   generalize hl2 : (E3 + O2 + (73210515576894521344 - C1) + C0 + E0) % 2130706433 = l2
@@ -228,24 +290,22 @@ theorem mulOut_toNat {t even odd cross : Word} {T E0 E1 E2 E3 O0 O1 O2 C0 C1 C2 
   rw [Nat.mod_eq_of_lt (show l0 * 2 ^ 224 < 2 ^ 256 by omega),
     Nat.mod_eq_of_lt (show l1 * 2 ^ 192 < 2 ^ 256 by omega),
     Nat.mod_eq_of_lt (show l2 * 2 ^ 160 < 2 ^ 256 by omega),
-    Nat.mod_eq_of_lt (show l3 * 2 ^ 128 < 2 ^ 256 by omega),
     Nat.mod_eq_of_lt (show l4 * 2 ^ 96 < 2 ^ 256 by omega)]
   exact or_lanes b1 b2 b3 b4
 
-/-- The multiplication on words whose lanes are small: the product's coefficients, reduced. -/
-theorem mulW_toNat {a b : Word} {x0 x1 x2 x3 x4 y0 y1 y2 y3 y4 : ℕ}
+/-- The three packed products and the separate constant term do not carry between lanes. -/
+theorem products_lanes {a b : Word} {x0 x1 x2 x3 x4 y0 y1 y2 y3 y4 : ℕ}
     (ha : a.toNat = x0 * 2 ^ 224 + x1 * 2 ^ 192 + x2 * 2 ^ 160 + x3 * 2 ^ 128 + x4 * 2 ^ 96)
     (hb : b.toNat = y0 * 2 ^ 224 + y1 * 2 ^ 192 + y2 * 2 ^ 160 + y3 * 2 ^ 128 + y4 * 2 ^ 96)
     (hx0 : x0 < 2 ^ 31) (hx1 : x1 < 2 ^ 31) (hx2 : x2 < 2 ^ 31) (hx3 : x3 < 2 ^ 31)
     (hx4 : x4 < 2 ^ 31) (hy0 : y0 < 2 ^ 31) (hy1 : y1 < 2 ^ 31) (hy2 : y2 < 2 ^ 31)
     (hy3 : y3 < 2 ^ 31) (hy4 : y4 < 2 ^ 31) :
-    (mulW a b).toNat =
-      (x0 * y0 + ((x4 * y1 + x2 * y3) + (x3 * y2 + x1 * y4)) + (73210515576894521344 - x4 * y4)) % 2130706433 * 2 ^ 224 +
-      ((x0 * y1 + x1 * y0) + ((x4 * y2 + x2 * y4) + x3 * y3)) % 2130706433 * 2 ^ 192 +
-      ((x2 * y0 + x0 * y2) + x1 * y1 + (73210515576894521344 - ((x4 * y1 + x2 * y3) + (x3 * y2 + x1 * y4))) + (x4 * y3 + x3 * y4) + x4 * y4) % 2130706433 * 2 ^ 160 +
-      (((x2 * y1 + x0 * y3) + (x3 * y0 + x1 * y2)) + (73210515576894521344 - ((x4 * y2 + x2 * y4) + x3 * y3)) + x4 * y4) % 2130706433 * 2 ^ 128 +
-      ((x4 * y0 + x2 * y2 + x0 * y4) + (x3 * y1 + x1 * y3) + (73210515576894521344 - (x4 * y3 + x3 * y4))) % 2130706433 * 2 ^ 96 := by
-  unfold mulW
+    ProductLanes (products a b) (x0 * y0)
+      (x4 * y4) (x4 * y2 + x2 * y4) (x4 * y0 + x2 * y2 + x0 * y4) (x2 * y0 + x0 * y2)
+      (x3 * y3) (x3 * y1 + x1 * y3) (x1 * y1)
+      (x4 * y3 + x3 * y4) ((x4 * y1 + x2 * y3) + (x3 * y2 + x1 * y4))
+      ((x2 * y1 + x0 * y3) + (x3 * y0 + x1 * y2)) (x0 * y1 + x1 * y0) := by
+  unfold products
   extract_lets ae ao be bo
   have hae : ae.toNat = x4 + 2 ^ 64 * x2 + 2 ^ 128 * x0 := by
     rw [toNat_andLanes, BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow, ha]; omega
@@ -290,10 +350,26 @@ theorem mulW_toNat {a b : Word} {x0 x1 x2 x3 x4 y0 y1 y2 y3 y4 : ℕ}
     exact lanes4_add (w0 (pb hx4 hy3)) (s2 (pb hx4 hy1) (pb hx2 hy3)) (s2 (pb hx2 hy1) (pb hx0 hy3))
       (w0 (pb hx0 hy1)) (w0 (pb hx3 hy4)) (s2 (pb hx3 hy2) (pb hx1 hy4))
       (s2 (pb hx3 hy0) (pb hx1 hy2)) (w0 (pb hx1 hy0))
-  exact mulOut_toNat ht heven hodd hcross (w1 (pb hx0 hy0)) (w1 (pb hx4 hy4)) (w2 (s2 (pb hx4 hy2) (pb hx2 hy4)))
-    (s3 (pb hx4 hy0) (pb hx2 hy2) (pb hx0 hy4)) (w2 (s2 (pb hx2 hy0) (pb hx0 hy2))) (w1 (pb hx3 hy3)) (w2 (s2 (pb hx3 hy1) (pb hx1 hy3)))
-    (w1 (pb hx1 hy1)) (w2 (s2 (pb hx4 hy3) (pb hx3 hy4))) (s22 (s2 (pb hx4 hy1) (pb hx2 hy3)) (s2 (pb hx3 hy2) (pb hx1 hy4)))
-    (s22 (s2 (pb hx2 hy1) (pb hx0 hy3)) (s2 (pb hx3 hy0) (pb hx1 hy2))) (w2 (s2 (pb hx0 hy1) (pb hx1 hy0)))
+  exact ⟨ht, heven, hodd, hcross, w1 (pb hx0 hy0), w1 (pb hx4 hy4), w2 (s2 (pb hx4 hy2) (pb hx2 hy4)),
+    (s3 (pb hx4 hy0) (pb hx2 hy2) (pb hx0 hy4)), (w2 (s2 (pb hx2 hy0) (pb hx0 hy2))), (w1 (pb hx3 hy3)), (w2 (s2 (pb hx3 hy1) (pb hx1 hy3))),
+    (w1 (pb hx1 hy1)), (w2 (s2 (pb hx4 hy3) (pb hx3 hy4))), (s22 (s2 (pb hx4 hy1) (pb hx2 hy3)) (s2 (pb hx3 hy2) (pb hx1 hy4))),
+    (s22 (s2 (pb hx2 hy1) (pb hx0 hy3)) (s2 (pb hx3 hy0) (pb hx1 hy2))), (w2 (s2 (pb hx0 hy1) (pb hx1 hy0))),
+    (s3 (pb hx4 hy2) (pb hx2 hy4) (pb hx3 hy3))⟩
+
+/-- The multiplication on words whose lanes are small: the product's coefficients, reduced. -/
+theorem mulW_toNat {a b : Word} {x0 x1 x2 x3 x4 y0 y1 y2 y3 y4 : ℕ}
+    (ha : a.toNat = x0 * 2 ^ 224 + x1 * 2 ^ 192 + x2 * 2 ^ 160 + x3 * 2 ^ 128 + x4 * 2 ^ 96)
+    (hb : b.toNat = y0 * 2 ^ 224 + y1 * 2 ^ 192 + y2 * 2 ^ 160 + y3 * 2 ^ 128 + y4 * 2 ^ 96)
+    (hx0 : x0 < 2 ^ 31) (hx1 : x1 < 2 ^ 31) (hx2 : x2 < 2 ^ 31) (hx3 : x3 < 2 ^ 31)
+    (hx4 : x4 < 2 ^ 31) (hy0 : y0 < 2 ^ 31) (hy1 : y1 < 2 ^ 31) (hy2 : y2 < 2 ^ 31)
+    (hy3 : y3 < 2 ^ 31) (hy4 : y4 < 2 ^ 31) :
+    (mulW a b).toNat =
+      (x0 * y0 + ((x4 * y1 + x2 * y3) + (x3 * y2 + x1 * y4)) + (73210515576894521344 - x4 * y4)) % 2130706433 * 2 ^ 224 +
+      ((x0 * y1 + x1 * y0) + ((x4 * y2 + x2 * y4) + x3 * y3)) % 2130706433 * 2 ^ 192 +
+      ((x2 * y0 + x0 * y2) + x1 * y1 + (73210515576894521344 - ((x4 * y1 + x2 * y3) + (x3 * y2 + x1 * y4))) + (x4 * y3 + x3 * y4) + x4 * y4) % 2130706433 * 2 ^ 160 +
+      (((x2 * y1 + x0 * y3) + (x3 * y0 + x1 * y2)) + (73210515576894521344 - ((x4 * y2 + x2 * y4) + x3 * y3)) + x4 * y4) % 2130706433 * 2 ^ 128 +
+      ((x4 * y0 + x2 * y2 + x0 * y4) + (x3 * y1 + x1 * y3) + (73210515576894521344 - (x4 * y3 + x3 * y4))) % 2130706433 * 2 ^ 96 := by
+  exact mulOut_toNat (products_lanes ha hb hx0 hx1 hx2 hx3 hx4 hy0 hy1 hy2 hy3 hy4)
 
 /-! ## The product is the extension's -/
 
@@ -514,17 +590,54 @@ theorem lanes5_congr {a0 a1 a2 a3 a4 b0 b1 b2 b3 b4 : ℕ} (h0 : a0 = b0) (h1 : 
 theorem packed_lanes (x : EF) :
     (packed x).toNat = lanes5 x.c0.val x.c1.val x.c2.val x.c3.val x.c4.val := packed_toNat x
 
-/-- `addLanes`, as the contracts compute it: the sum, less the prime in the lanes that reach
-it. -/
-def addW (x y : Word) : Word :=
-  if (x + y + 452312821728632006638659744032470891714787547824814258031432022097081139200#256) &&& 57896044632138071048499363270101552670898295023804999087140084780284237578240#256 = 0 then (x + y) &&& 115792089237316195423570985008687907853269984665561335876943319670319585689600#256
-  else (x + y - (((x + y + 452312821728632006638659744032470891714787547824814258031432022097081139200#256) >>> 31) &&& 26959946673427741531515197488526605382048662297336849890248889466880#256) * 2130706433#256) &&& 115792089237316195423570985008687907853269984665561335876943319670319585689600#256
+/-- The selected lanes in `c` need one subtraction of the field modulus. -/
+def corrected (v c : Word) : Word :=
+  (v - (c >>> 31 &&& 26959946673427741531515197488526605382048662297336849890248889466880#256) * 2130706433#256) &&&
+    115792089237316195423570985008687907853269984665561335876943319670319585689600#256
 
-/-- `subLanes`, as the contracts compute it: the difference and the prime, less the prime in
-the lanes that did not borrow. -/
+private theorem top96 (x : Word) : (x &&& 115792089237316195423570985008687907853269984665561335876943319670319585689600#256).toNat =
+    x.toNat / 2 ^ 96 * 2 ^ 96 := by
+  have e : x &&& 115792089237316195423570985008687907853269984665561335876943319670319585689600#256 = x >>> 96 <<< 96 := by
+    rw [BitVec.shiftLeft_ushiftRight]; rfl
+  rw [e, BitVec.toNat_shiftLeft, BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow,
+    Nat.shiftLeft_eq, Nat.mod_eq_of_lt (lt_of_le_of_lt (Nat.div_mul_le_self _ _) x.isLt)]
+
+/-- The correction has 96 low zero bits. Masking off those bits commutes with
+subtracting it, even if the intermediate word wraps. -/
+theorem corrected_mask (v c : Word) :
+    corrected v c = (v &&& ~~~79228162514264337593543950335#256) -
+      (c >>> 31 &&& 26959946673427741531515197488526605382048662297336849890248889466880#256) * 2130706433#256 := by
+  let z := c >>> 31 &&& 26959946673427741531515197488526605382048662297336849890248889466880#256
+  have hz : z.toNat % 2 ^ 96 = 0 := by
+    rw [BitVec.toNat_and, Nat.and_mod_two_pow,
+      show (26959946673427741531515197488526605382048662297336849890248889466880#256).toNat % 2 ^ 96 = 0 from rfl, Nat.and_zero]
+  unfold corrected
+  rw [show ~~~79228162514264337593543950335#256 = 115792089237316195423570985008687907853269984665561335876943319670319585689600#256 from rfl]
+  apply BitVec.eq_of_toNat_eq
+  rw [top96, BitVec.toNat_sub, BitVec.toNat_sub, top96, BitVec.toNat_mul]
+  have hv := v.isLt
+  have h := z.isLt
+  rw [show (2130706433#256).toNat = 2130706433 from rfl]
+  unfold z at hz h
+  omega
+
+theorem corrected_early (v c : Word)
+    (h : c &&& 57896044632138071048499363270101552670898295023804999087140084780284237578240#256 = 0) :
+    corrected v c = v &&& ~~~79228162514264337593543950335#256 := by
+  have e : c >>> 31 &&& 26959946673427741531515197488526605382048662297336849890248889466880#256 = 0#256 := by
+    have t := congrArg (fun w : Word => w >>> 31) h
+    rw [BitVec.ushiftRight_and_distrib] at t
+    exact t
+  rw [corrected_mask, e, BitVec.zero_mul, BitVec.sub_zero]
+
+/-- Bias each lane so that its top bit indicates a sum at least the modulus. -/
+def addW (x y : Word) : Word :=
+  corrected (x + y) (x + y + 452312821728632006638659744032470891714787547824814258031432022097081139200#256)
+
+/-- Adding the modulus first compensates exactly those lanes that borrow. -/
 def subW (x y : Word) : Word :=
-  if (x - y + 57896044632138071048499363270101552670898295023804999087140084780284237578240#256) &&& 57896044632138071048499363270101552670898295023804999087140084780284237578240#256 = 0 then (x - y + 57443731810409439041860703526069081779183507475980184829108652758187156439040#256) &&& 115792089237316195423570985008687907853269984665561335876943319670319585689600#256
-  else (x - y - (((x - y + 57896044632138071048499363270101552670898295023804999087140084780284237578240#256) >>> 31) &&& 26959946673427741531515197488526605382048662297336849890248889466880#256) * 2130706433#256 + 57443731810409439041860703526069081779183507475980184829108652758187156439040#256) &&& 115792089237316195423570985008687907853269984665561335876943319670319585689600#256
+  corrected (x - y + 57443731810409439041860703526069081779183507475980184829108652758187156439040#256)
+    (x - y + 57896044632138071048499363270101552670898295023804999087140084780284237578240#256)
 
 section sums
 variable {x y : Word} {a0 a1 a2 a3 a4 b0 b1 b2 b3 b4 : ℕ} (hx : x.toNat = lanes5 a0 a1 a2 a3 a4)
@@ -539,16 +652,11 @@ theorem addW_toNat : (addW x y).toNat = lanes5 ((a0 + b0) % 2130706433) ((a1 + b
   have hC : (452312821728632006638659744032470891714787547824814258031432022097081139200#256).toNat = lanes5 16777215 16777215 16777215 16777215 16777215 := rfl
   have hc : (x + y + 452312821728632006638659744032470891714787547824814258031432022097081139200#256).toNat = lanes5 (a0 + b0 + 16777215) (a1 + b1 + 16777215) (a2 + b2 + 16777215) (a3 + b3 + 16777215) (a4 + b4 + 16777215) := by
     rw [add_toNat hs hC (by rw [lanes5_add]; exact lanes5_lt (by omega) (by omega) (by omega) (by omega) (by omega)), lanes5_add]
-  unfold addW
-  split
-  · rename_i hz
-    obtain ⟨z0, z1, z2, z3, z4⟩ := signW hc (by omega) (by omega) (by omega) (by omega) (by omega) hz
-    rw [topW hs (by omega) (by omega) (by omega) (by omega) (by omega)]
-    exact lanes5_congr (by omega) (by omega) (by omega) (by omega) (by omega)
-  · have hm := mulPW (bitsW hc (by omega) (by omega) (by omega) (by omega) (by omega)) (by omega) (by omega) (by omega) (by omega) (by omega)
-    have hd := sub_toNat (D := lanes5 ((a0 + b0) % 2130706433) ((a1 + b1) % 2130706433) ((a2 + b2) % 2130706433) ((a3 + b3) % 2130706433) ((a4 + b4) % 2130706433)) hs hm
-      (by rw [lanes5_add]; exact lanes5_congr (by omega) (by omega) (by omega) (by omega) (by omega))
-    rw [topW hd (by omega) (by omega) (by omega) (by omega) (by omega)]
+  unfold addW corrected
+  have hm := mulPW (bitsW hc (by omega) (by omega) (by omega) (by omega) (by omega)) (by omega) (by omega) (by omega) (by omega) (by omega)
+  have hd := sub_toNat (D := lanes5 ((a0 + b0) % 2130706433) ((a1 + b1) % 2130706433) ((a2 + b2) % 2130706433) ((a3 + b3) % 2130706433) ((a4 + b4) % 2130706433)) hs hm
+    (by rw [lanes5_add]; exact lanes5_congr (by omega) (by omega) (by omega) (by omega) (by omega))
+  rw [topW hd (by omega) (by omega) (by omega) (by omega) (by omega)]
 
 theorem subW_toNat : (subW x y).toNat =
     lanes5 ((2130706433 - b0 + a0) % 2130706433) ((2130706433 - b1 + a1) % 2130706433) ((2130706433 - b2 + a2) % 2130706433) ((2130706433 - b3 + a3) % 2130706433) ((2130706433 - b4 + a4) % 2130706433) := by
@@ -562,17 +670,11 @@ theorem subW_toNat : (subW x y).toNat =
     rw [sub_add_swap]
     exact sub_toNat (add_toNat hx hP (by rw [lanes5_add]; exact lanes5_lt (by omega) (by omega) (by omega) (by omega) (by omega))) hy
       (by rw [lanes5_add, lanes5_add]; exact lanes5_congr (by omega) (by omega) (by omega) (by omega) (by omega))
-  unfold subW
-  split
-  · rename_i hz
-    obtain ⟨z0, z1, z2, z3, z4⟩ := signW hc (by omega) (by omega) (by omega) (by omega) (by omega) hz
-    rw [topW hd (by omega) (by omega) (by omega) (by omega) (by omega)]
-    exact lanes5_congr (by omega) (by omega) (by omega) (by omega) (by omega)
-  · have hm := mulPW (bitsW hc (by omega) (by omega) (by omega) (by omega) (by omega)) (by omega) (by omega) (by omega) (by omega) (by omega)
-    rw [sub_add_swap]
-    have he := sub_toNat (D := lanes5 ((2130706433 - b0 + a0) % 2130706433) ((2130706433 - b1 + a1) % 2130706433) ((2130706433 - b2 + a2) % 2130706433) ((2130706433 - b3 + a3) % 2130706433) ((2130706433 - b4 + a4) % 2130706433)) hd hm
-      (by rw [lanes5_add]; exact lanes5_congr (by omega) (by omega) (by omega) (by omega) (by omega))
-    rw [topW he (by omega) (by omega) (by omega) (by omega) (by omega)]
+  unfold subW corrected
+  have hm := mulPW (bitsW hc (by omega) (by omega) (by omega) (by omega) (by omega)) (by omega) (by omega) (by omega) (by omega) (by omega)
+  have he := sub_toNat (D := lanes5 ((2130706433 - b0 + a0) % 2130706433) ((2130706433 - b1 + a1) % 2130706433) ((2130706433 - b2 + a2) % 2130706433) ((2130706433 - b3 + a3) % 2130706433) ((2130706433 - b4 + a4) % 2130706433)) hd hm
+    (by rw [lanes5_add]; exact lanes5_congr (by omega) (by omega) (by omega) (by omega) (by omega))
+  rw [topW he (by omega) (by omega) (by omega) (by omega) (by omega)]
 
 end sums
 
@@ -594,6 +696,9 @@ theorem subW_packed (a b : EF) : subW (packed a) (packed b) = packed (a - b) := 
 
 variable {R : Array UInt8 → Prop} {env : Env} {m : Machine}
 
+private theorem mul_or (a b c d e : Word) :
+    a ||| b ||| (c ||| d) ||| e = d ||| (b ||| c) ||| (e ||| a) := by ac_rfl
+
 /-- `mulPacked` gives the product. -/
 theorem fun_mulPacked_spec {x y : Word} {Q : List Word → Machine → Prop}
     (h : Q [mulW x y] m) : SCall R env fun_mulPacked [x, y] m Q := by
@@ -603,158 +708,157 @@ theorem fun_mulPacked_spec {x y : Word} {Q : List Word → Machine → Prop}
   yul_run
   yul_vars
   subst_vars
+  refine (congrArg (fun z => Q [z] m) ?_).mp h
+  simp only [mulW, Products.reduce, products]
+  rw [BitVec.and_comm 1461501636990620551361974531748726005748293697535#256 (y >>> 96)]
+  generalize x >>> 96 &&& 1461501636990620551361974531748726005748293697535#256 = ae
+  generalize x >>> 128 &&& 1461501636990620551361974531748726005748293697535#256 = ao
+  generalize y >>> 96 &&& 1461501636990620551361974531748726005748293697535#256 = be
+  generalize y >>> 128 &&& 1461501636990620551361974531748726005748293697535#256 = bo
+  rw [BitVec.mul_comm bo ae, BitVec.mul_comm be ao]
+  generalize ae * bo + ao * be = cross
+  generalize ae * be = even
+  generalize ao * bo = odd
+  generalize x >>> 224 * y >>> 224 = t
+  simp only [mulOut]
+  rw [BitVec.and_comm 6277101735386680763495507056286727952638980837032266301440#256 cross,
+    BitVec.and_comm 18446744073709551615#256 (cross >>> 64), BitVec.add_comm odd (even >>> 64)]
+  rw [BitVec.add_comm (even &&& 18446744073709551615#256) (_ + _),
+    BitVec.add_comm (73210515576894521344#256 - (cross &&& 18446744073709551615#256)) (_ - _),
+    BitVec.add_comm (73210515576894521344#256 - (even &&& 18446744073709551615#256)) (_ + _),
+    BitVec.add_comm (cross >>> 64 &&& 18446744073709551615#256) t]
+  exact mul_or _ _ _ _ _
+
+/-! Branchless operations and their constant specializations. -/
+
+local macro "field_run " fn:ident : tactic => `(tactic| (
+  refine SCall.intro ?_
+  simp only [$fn:ident, Nat.reduceSub, List.reduceReplicate, List.cons_append, List.nil_append]
+  yul_run
+  all_goals yul_vars
+  all_goals subst_vars))
+
+private theorem sub_corrected (x y : Word) : subW x y =
+    ((x - y - (((x - y + 57896044632138071048499363270101552670898295023804999087140084780284237578240#256) >>> 31) &&&
+      26959946673427741531515197488526605382048662297336849890248889466880#256) * 2130706433#256 +
+      57443731810409439041860703526069081779183507475980184829108652758187156439040#256) &&& 115792089237316195423570985008687907853269984665561335876943319670319585689600#256) := by
+  unfold subW corrected
+  rw [← sub_add_swap (x - y)]
+
+private theorem sub_bias (x y c : Word) : x - y + c = x + (c - y) := by bv_omega
+
+theorem fun_add_spec {x y : Word} {Q : List Word → Machine → Prop}
+    (h : Q [addW x y] m) :
+    SCall R env fun_add [x, y] m Q := by
+  field_run fun_add
   exact h
 
-/-- `addLanes` gives the sum. -/
+theorem fun_sub_spec {x y : Word} {Q : List Word → Machine → Prop}
+    (h : Q [subW x y] m) :
+    SCall R env fun_sub [x, y] m Q := by
+  field_run fun_sub
+  rw [sub_corrected] at h
+  exact h
+
+theorem fun_add_b_spec {x y : Word} {Q : List Word → Machine → Prop}
+    (h : Q [addW x y] m) :
+    SCall R env fun_add_b [x, y] m Q := by
+  field_run fun_add_b
+  exact h
+
+theorem fun_sub_b_spec {x y : Word} {Q : List Word → Machine → Prop}
+    (h : Q [subW x y] m) :
+    SCall R env fun_sub_b [x, y] m Q := by
+  field_run fun_sub_b
+  rw [sub_corrected] at h
+  exact h
+
+theorem fun_sub_44974_spec {x : Word} {Q : List Word → Machine → Prop}
+    (h : Q [subW 26959946667150639794667015087019630673637144422540572481103610249216#256 x] m) :
+    SCall R env fun_sub_44974 [x] m Q := by
+  field_run fun_sub_44974
+  rw [sub_corrected, BitVec.sub_sub] at h
+  exact h
+
+theorem fun_sub_40650_spec {x : Word} {Q : List Word → Machine → Prop}
+    (h : Q [subW 26959946667150639794667015087019630673637144422540572481103610249216#256 x] m) :
+    SCall R env fun_sub_40650 [x] m Q := by
+  field_run fun_sub_40650
+  rw [sub_corrected, BitVec.sub_sub] at h
+  exact h
+
+theorem fun_add_40651_spec {x : Word} {Q : List Word → Machine → Prop}
+    (h : Q [addW x 26959946667150639794667015087019630673637144422540572481103610249216#256] m) :
+    SCall R env fun_add_40651 [x] m Q := by
+  field_run fun_add_40651
+  rw [addW, BitVec.add_assoc, corrected, ← sub_add_swap] at h
+  exact h
+
+theorem fun_sub_44604_spec {x : Word} {Q : List Word → Machine → Prop}
+    (h : Q [subW x 26959946667150639794667015087019630673637144422540572481103610249216#256] m) :
+    SCall R env fun_sub_44604 [x] m Q := by
+  field_run fun_sub_44604
+  rw [subW, sub_bias, sub_bias, corrected, ← sub_add_swap] at h
+  exact h
+
+/-! The inline assembly helpers skip the correction when all five selector bits are zero. -/
+
+local macro "lane_exit " h:ident : tactic => `(tactic| (
+  · rename_i hz
+    rw [bool_ne_zero, decide_eq_true_eq] at hz
+    erw [corrected_early _ _ hz] at $h:ident
+    exact $h
+  · rw [corrected_mask] at $h:ident
+    exact $h))
+
 theorem usr_addLanes_spec {x y : Word} {Q : List Word → Machine → Prop}
-    (h : Q [addW x y] m) : SCall R env usr_addLanes [x, y] m Q := by
-  refine SCall.intro ?_
-  simp only [usr_addLanes, Nat.reduceSub, List.reduceReplicate, List.cons_append,
-    List.nil_append]
-  yul_run
-  all_goals yul_vars
-  all_goals subst_vars
-  · rename_i hz
-    rw [bool_ne_zero, decide_eq_true_eq] at hz
-    rwa [show addW x y = _ from ite_eq_left hz] at h
-  · rename_i hz
-    rw [bool_eq_zero, decide_eq_false_iff_not] at hz
-    rwa [show addW x y = _ from ite_eq_right hz] at h
+    (h : Q [addW x y] m) :
+    SCall R env usr_addLanes [x, y] m Q := by
+  field_run usr_addLanes
+  all_goals rw [addW] at h
+  lane_exit h
 
-/-- `subLanes` gives the difference. -/
 theorem usr_subLanes_spec {x y : Word} {Q : List Word → Machine → Prop}
-    (h : Q [subW x y] m) : SCall R env usr_subLanes [x, y] m Q := by
-  refine SCall.intro ?_
-  simp only [usr_subLanes, Nat.reduceSub, List.reduceReplicate, List.cons_append,
-    List.nil_append]
-  yul_run
-  all_goals yul_vars
-  all_goals subst_vars
-  · rename_i hz
-    rw [bool_ne_zero, decide_eq_true_eq] at hz
-    rwa [show subW x y = _ from ite_eq_left hz] at h
-  · rename_i hz
-    rw [bool_eq_zero, decide_eq_false_iff_not] at hz
-    rwa [show subW x y = _ from ite_eq_right hz] at h
+    (h : Q [subW x y] m) :
+    SCall R env usr_subLanes [x, y] m Q := by
+  field_run usr_subLanes
+  all_goals rw [subW] at h
+  lane_exit h
 
-/-! The same with one argument a constant, as the compiler specialized them. -/
+theorem usr_addLanes_47638_spec {x : Word} {Q : List Word → Machine → Prop}
+    (h : Q [addW x 26959946667150639794667015087019630673637144422540572481103610249216#256] m) :
+    SCall R env usr_addLanes_47638 [x] m Q := by
+  field_run usr_addLanes_47638
+  all_goals rw [addW, BitVec.add_assoc] at h
+  lane_exit h
 
-theorem add_sub_rot (a x b : Word) : a + x - b = x - b + a := by bv_omega
-theorem add_sub_swap (x a b : Word) : x + a - b = x - b + a := by bv_omega
-theorem sub_sub_add (a x b c : Word) : a - x - b + c = a - (x + b) + c := by bv_omega
+theorem usr_addLanes_71144_spec {x : Word} {Q : List Word → Machine → Prop}
+    (h : Q [addW x 80879840001451919384001045261058892020911433267621717443310830747648#256] m) :
+    SCall R env usr_addLanes_71144 [x] m Q := by
+  field_run usr_addLanes_71144
+  all_goals rw [addW, BitVec.add_assoc] at h
+  lane_exit h
 
-/-- `addLanes` with one on the left. -/
-theorem usr_addLanes_47876_spec {x : Word} {Q : List Word → Machine → Prop}
-    (h : Q [addW (26959946667150639794667015087019630673637144422540572481103610249216#256 : Word) x] m) : SCall R env usr_addLanes_47876 [x] m Q := by
-  refine SCall.intro ?_
-  simp only [usr_addLanes_47876, Nat.reduceSub, List.reduceReplicate, List.cons_append, List.nil_append]
-  yul_run
-  all_goals yul_vars
-  all_goals subst_vars
-  all_goals rename_i hz
-  all_goals unfold addW at h
-  all_goals have ec : (26959946667150639794667015087019630673637144422540572481103610249216#256 : Word) + x + 452312821728632006638659744032470891714787547824814258031432022097081139200#256 = x + 452312848688578673789299538699485978734418221461958680572004503200691388416#256 := by bv_omega
-  all_goals rw [ec, add_sub_rot] at h
-  · rw [bool_ne_zero, decide_eq_true_eq] at hz
-    rw [ite_eq_left hz] at h
-    exact h
-  · rw [bool_eq_zero, decide_eq_false_iff_not] at hz
-    rw [ite_eq_right hz] at h
-    exact h
+theorem usr_subLanes_47609_spec {x : Word} {Q : List Word → Machine → Prop}
+    (h : Q [subW 26959946667150639794667015087019630673637144422540572481103610249216#256 x] m) :
+    SCall R env usr_subLanes_47609 [x] m Q := by
+  field_run usr_subLanes_47609
+  all_goals rw [subW] at h
+  lane_exit h
 
-/-- `addLanes` with one on the right. -/
-theorem usr_addLanes_53450_spec {x : Word} {Q : List Word → Machine → Prop}
-    (h : Q [addW x (26959946667150639794667015087019630673637144422540572481103610249216#256 : Word)] m) : SCall R env usr_addLanes_53450 [x] m Q := by
-  refine SCall.intro ?_
-  simp only [usr_addLanes_53450, Nat.reduceSub, List.reduceReplicate, List.cons_append, List.nil_append]
-  yul_run
-  all_goals yul_vars
-  all_goals subst_vars
-  all_goals rename_i hz
-  all_goals unfold addW at h
-  all_goals have ec : x + (26959946667150639794667015087019630673637144422540572481103610249216#256 : Word) + 452312821728632006638659744032470891714787547824814258031432022097081139200#256 = x + 452312848688578673789299538699485978734418221461958680572004503200691388416#256 := by bv_omega
-  all_goals rw [ec, add_sub_swap] at h
-  · rw [bool_ne_zero, decide_eq_true_eq] at hz
-    rw [ite_eq_left hz] at h
-    exact h
-  · rw [bool_eq_zero, decide_eq_false_iff_not] at hz
-    rw [ite_eq_right hz] at h
-    exact h
+theorem usr_subLanes_47641_spec {x : Word} {Q : List Word → Machine → Prop}
+    (h : Q [subW x 26959946667150639794667015087019630673637144422540572481103610249216#256] m) :
+    SCall R env usr_subLanes_47641 [x] m Q := by
+  field_run usr_subLanes_47641
+  all_goals rw [subW, sub_bias, sub_bias] at h
+  lane_exit h
 
-/-- `addLanes` with zero on the left. -/
-theorem usr_addLanes_40873_spec {x : Word} {Q : List Word → Machine → Prop}
-    (h : Q [addW 0#256 x] m) : SCall R env usr_addLanes_40873 [x] m Q := by
-  refine SCall.intro ?_
-  simp only [usr_addLanes_40873, Nat.reduceSub, List.reduceReplicate, List.cons_append, List.nil_append]
-  yul_run
-  all_goals yul_vars
-  all_goals subst_vars
-  all_goals rename_i hz
-  all_goals unfold addW at h
-  all_goals rw [BitVec.zero_add] at h
-  · rw [bool_ne_zero, decide_eq_true_eq] at hz
-    rw [ite_eq_left hz] at h
-    exact h
-  · rw [bool_eq_zero, decide_eq_false_iff_not] at hz
-    rw [ite_eq_right hz] at h
-    exact h
-
-/-- `subLanes` from one. -/
-theorem usr_subLanes_48210_spec {x : Word} {Q : List Word → Machine → Prop}
-    (h : Q [subW (26959946667150639794667015087019630673637144422540572481103610249216#256 : Word) x] m) : SCall R env usr_subLanes_48210 [x] m Q := by
-  refine SCall.intro ?_
-  simp only [usr_subLanes_48210, Nat.reduceSub, List.reduceReplicate, List.cons_append, List.nil_append]
-  yul_run
-  all_goals yul_vars
-  all_goals subst_vars
-  all_goals rename_i hz
-  all_goals unfold subW at h
-  all_goals rw [sub_sub_add] at h
-  · rw [bool_ne_zero, decide_eq_true_eq] at hz
-    rw [ite_eq_left hz] at h
-    exact h
-  · rw [bool_eq_zero, decide_eq_false_iff_not] at hz
-    rw [ite_eq_right hz] at h
-    exact h
-
-/-- `subLanes` from zero. -/
-theorem usr_subLanes_54318_spec {x : Word} {Q : List Word → Machine → Prop}
-    (h : Q [subW 0#256 x] m) : SCall R env usr_subLanes_54318 [x] m Q := by
-  refine SCall.intro ?_
-  simp only [usr_subLanes_54318, Nat.reduceSub, List.reduceReplicate, List.cons_append, List.nil_append]
-  yul_run
-  all_goals yul_vars
-  all_goals subst_vars
-  all_goals rename_i hz
-  all_goals unfold subW at h
-  all_goals rw [sub_sub_add] at h
-  · rw [bool_ne_zero, decide_eq_true_eq] at hz
-    rw [ite_eq_left hz] at h
-    exact h
-  · rw [bool_eq_zero, decide_eq_false_iff_not] at hz
-    rw [ite_eq_right hz] at h
-    exact h
-
-/-- `subLanes` of one. -/
-theorem usr_subLanes_47875_spec {x : Word} {Q : List Word → Machine → Prop}
-    (h : Q [subW x (26959946667150639794667015087019630673637144422540572481103610249216#256 : Word)] m) : SCall R env usr_subLanes_47875 [x] m Q := by
-  refine SCall.intro ?_
-  simp only [usr_subLanes_47875, Nat.reduceSub, List.reduceReplicate, List.cons_append, List.nil_append]
-  yul_run
-  all_goals yul_vars
-  all_goals subst_vars
-  all_goals rename_i hz
-  all_goals unfold subW at h
-  all_goals have ec : x - (26959946667150639794667015087019630673637144422540572481103610249216#256 : Word) + 57896044632138071048499363270101552670898295023804999087140084780284237578240#256 = x + 57896044605178124381348723475434537583878664350167854664599512299180627329024#256 := by bv_omega
-  all_goals have e1 : x - (26959946667150639794667015087019630673637144422540572481103610249216#256 : Word) + 57443731810409439041860703526069081779183507475980184829108652758187156439040#256 = x + 57443731783449492374710063731402066692163876802343040406568080277083546189824#256 := by bv_omega
-  all_goals have e2 : ∀ b : Word, x - (26959946667150639794667015087019630673637144422540572481103610249216#256 : Word) - b + 57443731810409439041860703526069081779183507475980184829108652758187156439040#256 = x - b + 57443731783449492374710063731402066692163876802343040406568080277083546189824#256 := fun b => by bv_omega
-  all_goals rw [ec, e2, e1] at h
-  · rw [bool_ne_zero, decide_eq_true_eq] at hz
-    rw [ite_eq_left hz] at h
-    exact h
-  · rw [bool_eq_zero, decide_eq_false_iff_not] at hz
-    rw [ite_eq_right hz] at h
-    exact h
+theorem usr_subLanes_71156_spec {x : Word} {Q : List Word → Machine → Prop}
+    (h : Q [subW x 134799733335753198973335075435098153368185722112702862405518051246080#256] m) :
+    SCall R env usr_subLanes_71156 [x] m Q := by
+  field_run usr_subLanes_71156
+  all_goals rw [subW, sub_bias, sub_bias] at h
+  lane_exit h
 
 theorem toNat_and32 (x : Word) : (x &&& 4294967295#256).toNat = x.toNat % 2 ^ 32 := by
   rw [BitVec.toNat_and, ← and_low32]; rfl
@@ -823,85 +927,7 @@ theorem scalarW_packed (s : F) (e : EF) : scalarW s.val (packed e) = packed (EF.
   rw [scalarW_toNat (packed_lanes e) (lt32 _) (lt32 _) (lt32 _) (lt32 _), ofBase_mul,
     packed_lanes]
   exact lanes5_congr (by rw [Nat.mul_comm]; rfl) (by rw [Nat.mul_comm]; rfl) (by rw [Nat.mul_comm]; rfl) (by rw [Nat.mul_comm]; rfl) (by rw [Nat.mul_comm]; rfl)
-
-theorem fun_mulBase_53359_spec {x : Word} {Q : List Word → Machine → Prop}
-    (h : Q [scalarW 2 x] m) : SCall R env fun_mulBase_53359 [x] m Q := by
-  refine SCall.intro ?_
-  simp only [fun_mulBase_53359, Nat.reduceSub, List.reduceReplicate, List.cons_append, List.nil_append]
-  yul_run
-  yul_vars
-  subst_vars
-  exact h
-
-theorem fun_mulBase_spec {x : Word} {Q : List Word → Machine → Prop}
-    (h : Q [scalarW 4 x] m) : SCall R env fun_mulBase [x] m Q := by
-  refine SCall.intro ?_
-  simp only [fun_mulBase, Nat.reduceSub, List.reduceReplicate, List.cons_append, List.nil_append]
-  yul_run
-  yul_vars
-  subst_vars
-  exact h
-
-theorem fun_mulBase_53363_spec {x : Word} {Q : List Word → Machine → Prop}
-    (h : Q [scalarW 8 x] m) : SCall R env fun_mulBase_53363 [x] m Q := by
-  refine SCall.intro ?_
-  simp only [fun_mulBase_53363, Nat.reduceSub, List.reduceReplicate, List.cons_append, List.nil_append]
-  yul_run
-  yul_vars
-  subst_vars
-  exact h
-
-theorem fun_mulBase_53366_spec {x : Word} {Q : List Word → Machine → Prop}
-    (h : Q [scalarW 16 x] m) : SCall R env fun_mulBase_53366 [x] m Q := by
-  refine SCall.intro ?_
-  simp only [fun_mulBase_53366, Nat.reduceSub, List.reduceReplicate, List.cons_append, List.nil_append]
-  yul_run
-  yul_vars
-  subst_vars
-  exact h
-
-theorem fun_mulBase_53419_spec {x : Word} {Q : List Word → Machine → Prop}
-    (h : Q [scalarW 32 x] m) : SCall R env fun_mulBase_53419 [x] m Q := by
-  refine SCall.intro ?_
-  simp only [fun_mulBase_53419, Nat.reduceSub, List.reduceReplicate, List.cons_append, List.nil_append]
-  yul_run
-  yul_vars
-  subst_vars
-  exact h
-
-theorem fun_mulBase_53421_spec {x : Word} {Q : List Word → Machine → Prop}
-    (h : Q [scalarW 64 x] m) : SCall R env fun_mulBase_53421 [x] m Q := by
-  refine SCall.intro ?_
-  simp only [fun_mulBase_53421, Nat.reduceSub, List.reduceReplicate, List.cons_append, List.nil_append]
-  yul_run
-  yul_vars
-  subst_vars
-  exact h
-
-theorem fun_mulBase_53489_spec {x : Word} {Q : List Word → Machine → Prop}
-    (h : Q [scalarW 1065353217 x] m) : SCall R env fun_mulBase_53489 [x] m Q := by
-  refine SCall.intro ?_
-  simp only [fun_mulBase_53489, Nat.reduceSub, List.reduceReplicate, List.cons_append, List.nil_append]
-  yul_run
-  yul_vars
-  subst_vars
-  exact h
-
 /-! ## What a word must be to hold an element -/
-
-/-- `fromBase` gives a base-field element's place in the extension, and takes no other
-word. -/
-theorem fun_fromBase_spec {x : Word} {Q : List Word → Machine → Prop}
-    (h : x < 2130706433#256 → Q [x <<< 224] m) : SCall R env fun_fromBase [x] m Q := by
-  refine SCall.intro ?_
-  simp only [fun_fromBase, Nat.reduceSub, List.reduceReplicate, List.cons_append,
-    List.nil_append]
-  yul_run
-  yul_vars
-  subst_vars
-  rename_i hz
-  simp only [bool_eq_zero, decide_eq_false_iff_not, not_not] at hz
-  exact h hz
 
 theorem fromBase_packed (n : F) : BitVec.ofNat 256 n.val <<< 224 = packed (EF.ofBase n) := by
   apply BitVec.eq_of_toNat_eq
@@ -985,35 +1011,18 @@ theorem validW_packed {x : Word} (h : validW x) : ∃ e : EF, x = packed e := by
 
 /-! ## The square -/
 
-/-- `squarePacked`, as the contracts compute it: `mulPacked` with the cross product taken once
-and doubled by the shifts. -/
+/-- Squaring shares both mixed terms, so the cross product is doubled once. -/
 def squareW (x : Word) : Word :=
   let ae := x >>> 96 &&& 1461501636990620551361974531748726005748293697535#256
   let ao := x >>> 128 &&& 1461501636990620551361974531748726005748293697535#256
-  let even := ae * ae
-  let odd := ao * ao
-  let p := ae * ao
-  let c5 := p >>> 63 &&& 18446744073709551615#256
-  let c6 := (even >>> 64 &&& 18446744073709551615#256) + (odd &&& 18446744073709551615#256)
-  let c7 := p <<< 1 &&& 18446744073709551615#256
-  let c8 := even &&& 18446744073709551615#256
-  ((x >>> 224 * x >>> 224 + c5 + (73210515576894521344#256 - c8)) % 2130706433#256) <<< 224 |||
-      (((p >>> 191 &&& 18446744073709551615#256) + c6) % 2130706433#256) <<< 192 |||
-    (((even >>> 192 + odd >>> 128 + (73210515576894521344#256 - c5) + c7 + c8) % 2130706433#256) <<< 160 |||
-      (((p >>> 127 &&& 18446744073709551615#256) + (73210515576894521344#256 - c6) + c8) % 2130706433#256) <<< 128) |||
-    (((even >>> 128 &&& 18446744073709551615#256) + (odd >>> 64 &&& 18446744073709551615#256) + (73210515576894521344#256 - c7)) % 2130706433#256) <<< 96
+  let p := ao * ae
+  mulOut (x >>> 224 * x >>> 224) (ae * ae) (ao * ao) (p + p)
 
 theorem dbl64 (p : Word) : (p + p) >>> 64 &&& 18446744073709551615#256 = p >>> 63 &&& 18446744073709551615#256 := by
   apply BitVec.eq_of_toNat_eq
   have hp := p.isLt
   rw [toNat_and64, toNat_and64, BitVec.toNat_ushiftRight, BitVec.toNat_ushiftRight,
     Nat.shiftRight_eq_div_pow, Nat.shiftRight_eq_div_pow, BitVec.toNat_add]
-  omega
-
-theorem dbl0 (p : Word) : (p + p) &&& 18446744073709551615#256 = p <<< 1 &&& 18446744073709551615#256 := by
-  apply BitVec.eq_of_toNat_eq
-  have hp := p.isLt
-  rw [toNat_and64, toNat_and64, BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, BitVec.toNat_add]
   omega
 
 theorem dbl192 (p : Word) : (p + p) >>> 192 = p >>> 191 &&& 18446744073709551615#256 := by
@@ -1023,32 +1032,46 @@ theorem dbl192 (p : Word) : (p + p) >>> 192 = p >>> 191 &&& 18446744073709551615
     Nat.shiftRight_eq_div_pow, Nat.shiftRight_eq_div_pow, BitVec.toNat_add]
   omega
 
-theorem dbl128 (p : Word) : (p + p) >>> 128 &&& 18446744073709551615#256 = p >>> 127 &&& 18446744073709551615#256 := by
+theorem double_shift (p : Word) : p + p = p <<< 1 := by
   apply BitVec.eq_of_toNat_eq
-  have hp := p.isLt
-  rw [toNat_and64, toNat_and64, BitVec.toNat_ushiftRight, BitVec.toNat_ushiftRight,
-    Nat.shiftRight_eq_div_pow, Nat.shiftRight_eq_div_pow, BitVec.toNat_add]
-  omega
+  rw [BitVec.toNat_add, BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, Nat.mul_two]
 
 theorem squareW_eq (x : Word) : squareW x = mulW x x := by
-  simp only [squareW, mulW, mulOut]
-  generalize x >>> 96 &&& 1461501636990620551361974531748726005748293697535#256 = ae
-  generalize x >>> 128 &&& 1461501636990620551361974531748726005748293697535#256 = ao
-  rw [BitVec.mul_comm ao ae, dbl64, dbl0, dbl192, dbl128]
+  simp only [squareW, mulW, Products.reduce, products]
+  rw [BitVec.mul_comm (x >>> 96 &&& 1461501636990620551361974531748726005748293697535#256)
+    (x >>> 128 &&& 1461501636990620551361974531748726005748293697535#256)]
 
 /-- The contracts' square is the extension's. -/
 theorem squareW_packed (e : EF) : squareW (packed e) = packed (e * e) := by
   rw [squareW_eq, mulW_packed]
 
+private theorem swap_terms (a b c d : Word) : a + b + c + d = b + a + d + c := by ac_rfl
+
+private theorem square_or (a b c d e : Word) :
+    a ||| b ||| (c ||| d) ||| e = c ||| b ||| a ||| (e ||| d) := by ac_rfl
+
 /-- `squarePacked` gives the square. -/
 theorem fun_squarePacked_spec {x : Word} {Q : List Word → Machine → Prop}
     (h : Q [squareW x] m) : SCall R env fun_squarePacked [x] m Q := by
-  refine SCall.intro ?_
-  simp only [fun_squarePacked, Nat.reduceSub, List.reduceReplicate, List.cons_append,
-    List.nil_append]
-  yul_run
-  yul_vars
-  subst_vars
-  exact h
+  field_run fun_squarePacked
+  refine (congrArg (fun z => Q [z] m) ?_).mp h
+  simp only [squareW]
+  rw [BitVec.and_comm 1461501636990620551361974531748726005748293697535#256 (x >>> 128)]
+  generalize x >>> 96 &&& 1461501636990620551361974531748726005748293697535#256 = ae
+  generalize x >>> 128 &&& 1461501636990620551361974531748726005748293697535#256 = ao
+  generalize ao * ae = p
+  generalize ae * ae = even
+  generalize ao * ao = odd
+  generalize x >>> 224 * x >>> 224 = t
+  simp only [mulOut]
+  rw [dbl64, dbl192, double_shift p]
+  rw [BitVec.and_comm 18446744073709551615#256 (p <<< 1),
+    BitVec.and_comm 18446744073709551615#256 (even >>> 64 + odd),
+    BitVec.add_comm (_ &&& _) (p >>> 191 &&& 18446744073709551615#256),
+    BitVec.add_comm (73210515576894521344#256 - (p <<< 1 &&& 18446744073709551615#256)) (_ - _),
+    BitVec.add_comm (even &&& 18446744073709551615#256) (_ - _),
+    BitVec.add_comm ((_ : Word) <<< 128) (_ &&& _),
+    BitVec.add_comm (t + _) (_ - _), ← BitVec.add_assoc (_ - _) t, swap_terms]
+  exact square_or _ _ _ _ _
 
 end ZkEvm

@@ -80,8 +80,7 @@ def fixed_address():
         rs_domain_initial_reduction_factor: 3,
         max_num_variables_to_send_coeffs: 4,
         log_inv_rate: 1,
-        zk_whir: false,
-        zk_piop: false,
+        zk: false,
     };
     let preprocessed =
         preprocess_two_commitment_whir_secondary(&fixed, 1 << n_vars, &profile, ProofHashProfile::Keccak240).unwrap();

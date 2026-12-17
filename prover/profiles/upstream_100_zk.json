@@ -7,8 +7,7 @@
     "rs_domain_initial_reduction_factor": 2,
     "security_bits": 100,
     "subsequent_folding_factor": 4,
-    "zk_whir": true,
-    "zk_piop": true
+    "zk": true
   },
   "lift": {
     "first_folding_factor": 5,

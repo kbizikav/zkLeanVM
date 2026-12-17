@@ -304,9 +304,9 @@ pub fn two_commitment_statement_observation(secondary_statements: &[SparseStatem
     encoded
 }
 
-/// An application-selected WHIR configuration. Explicit-profile proofs bind all
-/// these parameters into their initial Fiat-Shamir cap before public inputs.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+/// The initial Fiat-Shamir cap binds the WHIR parameters. ZK proofs additionally
+/// absorb both mode tags before the public inputs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub struct WhirExecutionProfile {
     pub security_bits: usize,
     pub grinding_bits: usize,
@@ -315,14 +315,56 @@ pub struct WhirExecutionProfile {
     pub rs_domain_initial_reduction_factor: usize,
     pub max_num_variables_to_send_coeffs: usize,
     pub log_inv_rate: usize,
-    /// Open the commitment with the hiding WHIR (`whir::ZkWhirConfig`). Bound into the
-    /// transcript by `zk_whir_mode_observation`.
-    #[serde(default)]
-    pub zk_whir: bool,
-    /// Also mask what the proof sends before the opening (`sub_protocols::ZkProver`), with
-    /// pads in the last cells of the committed polynomial. Needs `zk_whir`.
-    #[serde(default)]
-    pub zk_piop: bool,
+    /// Mask the execution transcript and use the hiding WHIR opening together.
+    pub zk: bool,
+}
+
+impl<'de> Deserialize<'de> for WhirExecutionProfile {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        // A missing flag can default to plain. An explicit null must not turn masking off.
+        fn flag<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<bool>, D::Error> {
+            bool::deserialize(d).map(Some)
+        }
+
+        #[derive(Deserialize)]
+        #[serde(remote = "WhirExecutionProfile", deny_unknown_fields)]
+        struct Fields {
+            security_bits: usize,
+            grinding_bits: usize,
+            first_folding_factor: usize,
+            subsequent_folding_factor: usize,
+            rs_domain_initial_reduction_factor: usize,
+            max_num_variables_to_send_coeffs: usize,
+            log_inv_rate: usize,
+            #[serde(default)]
+            zk: bool,
+        }
+        // Positional formats have exactly one mode byte. Only named fields support legacy profiles.
+        if !deserializer.is_human_readable() {
+            return Fields::deserialize(deserializer);
+        }
+
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Input {
+            #[serde(flatten, deserialize_with = "Fields::deserialize")]
+            profile: WhirExecutionProfile,
+            #[serde(default, deserialize_with = "flag")]
+            zk: Option<bool>,
+            #[serde(default, deserialize_with = "flag")]
+            zk_whir: Option<bool>,
+            #[serde(default, deserialize_with = "flag")]
+            zk_piop: Option<bool>,
+        }
+
+        let input = Input::deserialize(deserializer)?;
+        let zk = match (input.zk, input.zk_whir, input.zk_piop) {
+            (zk, None, None) => zk.unwrap_or(false),
+            (None, Some(whir), Some(piop)) if whir == piop => whir,
+            _ => return Err(serde::de::Error::custom("use zk alone or matching zk_whir and zk_piop")),
+        };
+        Ok(Self { zk, ..input.profile })
+    }
 }
 
 impl WhirExecutionProfile {
@@ -343,8 +385,7 @@ impl WhirExecutionProfile {
             rs_domain_initial_reduction_factor: 5,
             max_num_variables_to_send_coeffs: 8,
             log_inv_rate,
-            zk_whir: false,
-            zk_piop: false,
+            zk: false,
         }
     }
 
@@ -408,10 +449,7 @@ impl WhirExecutionProfile {
         if actual_grinding > self.grinding_bits {
             return Err("derived grinding exceeds the requested budget");
         }
-        if self.zk_piop && !self.zk_whir {
-            return Err("masking the proof needs the hiding opening");
-        }
-        if self.zk_whir {
+        if self.zk {
             let zk = crate::zk_whir_config(&self.whir_config(), n_vars)?;
             if zk.whir.round_parameters.iter().any(|round| round.num_queries >= 400) || zk.whir.final_queries >= 400 {
                 return Err("derived query counts exceed recursive verifier bounds");

@@ -3,6 +3,7 @@ pragma solidity ^0.8.28;
 
 import { KeccakChallenger } from "../transcript/KeccakChallenger.sol";
 import { KoalaBearExt5 } from "../field/KoalaBearExt5.sol";
+import { LeanVmUnchecked as U } from "./LeanVmUnchecked.sol";
 
 /// @dev The raw transcript contains LE-u32 scalars in padded eight-scalar blocks.
 /// The Keccak transcript observes the actual protocol scalar count before padding.
@@ -17,64 +18,26 @@ library LeanVmTranscript {
 
     function initialize(uint256[8] memory capacity) internal pure returns (State memory state) {
         state.challenger.observeBytes(bytes("leanvm-keccak240-v1"));
-        for (uint256 i; i < 8; ++i) {
-            state.challenger.observeBase(capacity[i]);
-        }
+        state.challenger.observeBases8(capacity);
     }
 
     function observe(State memory state, uint256[] memory values) internal pure {
+        // An empty observation must preserve any partially consumed output block.
         if (values.length == 0) return;
-        uint256 length = values.length * 4;
-        // Reserve the trailing 28 bytes written by the last full-word store.
-        bytes memory encoded = new bytes(length + 28);
-        uint256 outOfRange;
-        assembly ("memory-safe") {
-            let dst := add(encoded, 32)
-            for {
-                let src := add(values, 32)
-                let last := add(src, shl(5, mload(values)))
-            } lt(src, last) {
-                src := add(src, 32)
-                dst := add(dst, 4)
-            } {
-                let value := mload(src)
-                outOfRange := or(outOfRange, iszero(lt(value, 0x7f000001)))
-                mstore(
-                    dst,
-                    shl(
-                        224,
-                        or(
-                            or(shl(24, and(value, 0xff)), shl(8, and(value, 0xff00))),
-                            or(and(shr(8, value), 0xff00), shr(24, value))
-                        )
-                    )
-                )
-            }
-            mstore(encoded, length)
-        }
-        require(outOfRange == 0, "BASE_RANGE");
-        state.challenger.observeBytes(encoded);
+        state.challenger.observeBaseArray(values);
     }
 
     function observeDigest(State memory state, uint256[8] memory values) internal pure {
-        for (uint256 i; i < 8; ++i) {
-            state.challenger.observeBase(values[i]);
-        }
+        state.challenger.observeBases8(values);
     }
 
     function duplex(State memory state) internal pure {
-        for (uint256 i; i < 8; ++i) {
-            state.challenger.observeBase(0);
-        }
+        state.challenger.observeZeroBases8();
     }
 
     function sample(State memory state) internal pure returns (uint256 value) {
-        // Five canonical 31-bit coefficients occupy at most 160 bits before
-        // being shifted into the transport representation.
-        for (uint256 i; i < 5; ++i) {
-            value = (value << 32) | state.challenger.sampleBase();
-        }
-        return value << 96;
+        // Five canonical 31-bit coefficients, the first in the top lane.
+        return state.challenger.sampleExt5Packed();
     }
 
     function sampleMany(State memory state, uint256 count)
@@ -84,7 +47,7 @@ library LeanVmTranscript {
     {
         values = new uint256[](count);
         for (uint256 i; i < count; ++i) {
-            values[i] = sample(state);
+            U.put(values, i, sample(state)); // i < count = values.length
         }
     }
 
@@ -144,53 +107,55 @@ library LeanVmTranscript {
         uint256 start = state.offset;
         uint256 end = start + ((fieldCount + 7) & ~uint256(7)) * 4;
         require(end <= transcript.length, "TRANSCRIPT_END");
-        values = new uint256[](count);
         uint256 bad;
         assembly ("memory-safe") {
-            let src := add(transcript.offset, start)
-            for {
-                let dst := add(values, 32)
-                let last := add(dst, shl(5, count))
-            } lt(dst, last) {
-                dst := add(dst, 32)
-                src := add(src, 20)
-            } {
-                // Reverse bytes within every u32 lane without changing lane order.
-                let raw := calldataload(src)
+            // new uint256[](count) without zeroing: the loop writes every element. count is
+            // below transcript.length / 20 here, far from new's 2^64 limit.
+            values := mload(0x40)
+            mstore(values, count)
+            mstore(0x40, add(values, add(32, shl(5, count))))
+            // Reverse bytes within every u32 lane without changing lane order; the masks of the
+            // second step keep only the five lanes in the top 160 bits.
+            function decode(at) -> packed {
+                let raw := calldataload(at)
                 let pairs := or(
                     shl(8, and(raw, 0x00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff)),
                     shr(8, and(raw, 0xff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00))
                 )
-                let packed := and(
-                    or(
-                        shl(
-                            16,
-                            and(pairs, 0x0000ffff0000ffff0000ffff0000ffff0000ffff0000ffff0000ffff0000ffff)
-                        ),
-                        shr(
-                            16,
-                            and(pairs, 0xffff0000ffff0000ffff0000ffff0000ffff0000ffff0000ffff0000ffff0000)
-                        )
-                    ),
-                    0xffffffffffffffffffffffffffffffffffffffff000000000000000000000000
+                packed := or(
+                    shl(16, and(pairs, 0x0000ffff0000ffff0000ffff0000ffff0000ffff000000000000000000000000)),
+                    shr(16, and(pairs, 0xffff0000ffff0000ffff0000ffff0000ffff0000000000000000000000000000))
                 )
-                // A lane is below p = 2^31 - 2^24 + 1 exactly when its top bit is clear
-                // and adding 2^24 - 1 to it does not reach 2^31.
-                bad := or(
-                    bad,
-                    and(
-                        or(
-                            packed,
-                            add(
-                                and(packed, 0x7fffffff7fffffff7fffffff7fffffff7fffffff000000000000000000000000),
-                                0x00ffffff00ffffff00ffffff00ffffff00ffffff000000000000000000000000
-                            )
-                        ),
-                        0x8000000080000000800000008000000080000000000000000000000000000000
-                    )
-                )
-                mstore(dst, packed)
             }
+            // A lane is below p = 2^31 - 2^24 + 1 exactly when its top bit is clear and adding
+            // 2^24 - 1 to it does not reach 2^31. Lanes >= 2^32 - 2^24 + 1 carry into the next
+            // lane up, but have their own top bit set: the element is rejected either way, and
+            // without such a lane nothing carries. The top-bit mask is applied once, below, to
+            // the union over all elements.
+            function flags(packed) -> f {
+                f := or(packed, add(packed, 0x00ffffff00ffffff00ffffff00ffffff00ffffff000000000000000000000000))
+            }
+            let src := add(transcript.offset, start)
+            let any := 0
+            let dst := add(values, 32)
+            // two elements per iteration, then the odd one
+            for { let pairsEnd := add(dst, shl(6, shr(1, count))) } lt(dst, pairsEnd) {
+                dst := add(dst, 64)
+                src := add(src, 40)
+            } {
+                let a := decode(src)
+                let b := decode(add(src, 20))
+                mstore(dst, a)
+                mstore(add(dst, 32), b)
+                any := or(any, or(flags(a), flags(b)))
+            }
+            if and(count, 1) {
+                let a := decode(src)
+                mstore(dst, a)
+                any := or(any, flags(a))
+                src := add(src, 20)
+            }
+            bad := and(any, 0x8000000080000000800000008000000080000000000000000000000000000000)
             // The rest of the eight-scalar block, at most 28 bytes, must be zero.
             let padding := sub(add(transcript.offset, end), src)
             if padding { bad := or(bad, shr(sub(256, shl(3, padding)), calldataload(src))) }
@@ -226,9 +191,12 @@ library LeanVmTranscript {
     function digest(uint256[] memory limbs) internal pure returns (bytes32 result) {
         require(limbs.length == 8, "DIGEST_LENGTH");
         uint256 packed;
-        for (uint256 i; i < 8; ++i) {
-            require(limbs[i] < 1 << 30, "DIGEST_LIMB");
-            packed = (packed << 30) | limbs[i];
+        unchecked {
+            for (uint256 i; i < 8; ++i) {
+                uint256 limb = U.at(limbs, i); // i < 8 = limbs.length (required above)
+                require(limb < 1 << 30, "DIGEST_LIMB");
+                packed = (packed << 30) | limb;
+            }
         }
         result = bytes32(packed << 16);
     }

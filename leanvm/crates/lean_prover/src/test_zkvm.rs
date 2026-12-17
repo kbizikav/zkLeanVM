@@ -362,8 +362,7 @@ fn dump_test_vectors_for_python_verifier() {
     .unwrap();
 }
 
-// Lean profile vectors (`formal/`): proofs under an application-selected profile, plain, opened
-// with the hiding WHIR, and masked as well, each with the WHIR parameters the profile derives.
+// Lean profile vectors for plain and masked proofs with the WHIR parameters each profile derives.
 
 /// A WHIR configuration as `formal`'s verifier reads it (`ZkStatement.Verifier.WhirConfig`): one
 /// entry per sumcheck batch, the final one last, each with the grinding of its own folding.
@@ -419,15 +418,13 @@ fn dump_profile_vectors_for_lean() {
         rs_domain_initial_reduction_factor: 2,
         max_num_variables_to_send_coeffs: 5,
         log_inv_rate: 1,
-        zk_whir: false,
-        zk_piop: false,
+        zk: false,
     };
-    let hiding = WhirExecutionProfile { zk_whir: true, ..plain };
-    let masked = WhirExecutionProfile { zk_piop: true, ..hiding };
+    let masked = WhirExecutionProfile { zk: true, ..plain };
     let f = |x: F| x.as_canonical_u32();
     let fe = |xs: &[F]| xs.iter().map(|&x| f(x)).collect::<Vec<_>>();
-    for (index, profile) in [plain, hiding, masked].iter().enumerate() {
-        let (ext_len, bytecode_pad) = (2, [0, 300, 0][index]);
+    for (index, profile) in [plain, masked].iter().enumerate() {
+        let (ext_len, bytecode_pad) = (2, [0, 300][index]);
         let bytecode = compile_program_with_flags(
             &ProgramSource::Raw(ALL_PRECOMPILES_PROGRAM.to_string()),
             sweep_flags(200, 4, ext_len, bytecode_pad),
@@ -439,7 +436,7 @@ fn dump_profile_vectors_for_lean() {
         let max_send = profile.max_num_variables_to_send_coeffs;
         let configs: Vec<_> = (10..=30)
             .filter(|&n_vars| profile.validate_for_n_vars(n_vars).is_ok())
-            .map(|n_vars| match profile.zk_whir {
+            .map(|n_vars| match profile.zk {
                 true => {
                     let zk = crate::zk_whir_config(&profile.whir_config(), n_vars).unwrap();
                     lean_whir_config(&zk.whir, max_send, zk.mask_queries)
@@ -639,8 +636,7 @@ def fixed_address():
         rs_domain_initial_reduction_factor: 3,
         max_num_variables_to_send_coeffs: 4,
         log_inv_rate: 1,
-        zk_whir: false,
-        zk_piop: false,
+        zk: false,
     };
     let grinding = WhirExecutionProfile { security_bits: 60, grinding_bits: 12, ..no_grinding };
     let out_dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))

@@ -12,6 +12,7 @@ STATEMENT_OFFSET = INITIAL_FIAT_SHAMIR_CAP_OFFSET + DIGEST_LEN
 STEP_INFO_SIZE = STATEMENT_OFFSET + DIGEST_LEN
 STEP_INFO_NUM_CHUNKS = STEP_INFO_SIZE / DIGEST_LEN
 BYTECODE_SUMCHECK_PROOF_SIZE = BYTECODE_SUMCHECK_PROOF_SIZE_PLACEHOLDER
+PCD_REDUCTION_DOMAIN = PCD_REDUCTION_DOMAIN_PLACEHOLDER
 
 
 @inline
@@ -24,20 +25,24 @@ def ensure_well_formed_step_info(info):
     return
 
 
-# as in main.py
+# The lift keeps the original domain and zero padding. A masked step uses that same
+# block for its private nonce, before the batching challenge and all sumcheck rounds.
 def reduce_bytecode_claims(bytecode_claims, n_bytecode_claims, bytecode_claim_output, initial_fiat_shamir_cap):
     debug_assert(n_bytecode_claims != 0)
     bytecode_sumcheck_proof = Array(BYTECODE_SUMCHECK_PROOF_SIZE)
     hint_witness("bytecode_sumcheck_proof", bytecode_sumcheck_proof)
     reduction_capacity = Array(DIGEST_LEN)
-    reduction_capacity[0] = initial_fiat_shamir_cap[0] + 1
+    reduction_capacity[0] = initial_fiat_shamir_cap[0] + PCD_REDUCTION_DOMAIN
     for i in unroll(1, DIGEST_LEN):
         reduction_capacity[i] = initial_fiat_shamir_cap[i]
 
     count_block = Array(DIGEST_LEN)
     count_block[0] = n_bytecode_claims
-    for k in unroll(1, DIGEST_LEN):
-        count_block[k] = 0
+    if PCD_REDUCTION_DOMAIN == 1:
+        for k in unroll(1, DIGEST_LEN):
+            count_block[k] = 0
+    else:
+        hint_witness("pcd_reduction_nonce", count_block + 1)
     rc_buf = Array(n_bytecode_claims)
     rc_buf[0] = slice_hash_continue(reduction_capacity, count_block, 1)
 

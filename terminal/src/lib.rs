@@ -11,7 +11,7 @@ mod thread_cache;
 #[global_allocator]
 static ALLOCATOR: thread_cache::ThreadCache = thread_cache::ThreadCache;
 
-use backend::{Air, PrimeField32, RawProof, WhirConfig};
+use backend::{PrimeField32, RawProof, WhirConfig};
 use lean_prover::{WhirExecutionProfile, prove_execution::ExecutionProof};
 use lean_vm::{Bytecode, EF, F};
 use rec_aggregation::*;
@@ -50,13 +50,8 @@ pub fn report(
 ) -> usize {
     let dims: Vec<usize> =
         raw.transcript[..2 + lean_vm::N_TABLES].iter().map(|v| v.as_canonical_u32() as usize).collect();
-    let mut entries = 0;
-    let mut tallest = code.code().len();
-    for (i, table) in lean_vm::ALL_TABLES.iter().enumerate() {
-        entries += table.n_columns() << dims[i + 2];
-        tallest = tallest.max(1 << dims[i + 2]);
-    }
-    let variables = ((2usize << dims[1]) + tallest + entries).next_power_of_two().ilog2() as usize;
+    let heights = lean_vm::ALL_TABLES.into_iter().zip(dims[2..].iter().copied()).collect();
+    let (variables, _) = lean_prover::stacked_dimensions(dims[1], code.log_size(), &heights, profile.zk);
     log(&format!(
         "{name}: {seconds:.3} s, proof {} B, bytecode {} (2^{}), cycles {}, log memory {}, table logs {:?}, stacked 2^{variables}, peak memory {:.2} GiB",
         postcard::to_allocvec(&proof.proof).unwrap().len(),
@@ -69,7 +64,7 @@ pub fn report(
     ));
     let mut config = WhirConfig::<EF>::new(&profile.whir_config(), variables);
     let mut hiding = String::new();
-    if profile.zk_whir {
+    if profile.zk {
         let zk = lean_prover::zk_whir_config(&profile.whir_config(), variables).unwrap();
         hiding = format!(" (hiding, {} spot checks on the masks)", zk.mask_queries);
         config = zk.whir;

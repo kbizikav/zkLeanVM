@@ -1,6 +1,6 @@
 module
 
-public import ZkEvm.Merkle
+public import ZkEvm.Util
 
 @[expose] public section
 
@@ -67,10 +67,10 @@ theorem fun_log2_spec {x : Word} {Q : List Word → Machine → Prop}
   rw [h2, bool_ne_zero, decide_eq_true_iff, bool_eq_zero, decide_eq_false_iff_not] at hv2
   have hx1 : 1 ≤ x.toNat := Nat.pos_of_ne_zero fun e => hv2 (BitVec.eq_of_toNat_eq e)
   refine SExecs.loop ?_
-  refine STurns.inv (fun l m1 => ∃ (k : ℕ) (xc w2 w3 w4 : Word),
-      l = [xc, BitVec.ofNat 256 k, w2, w3, w4] ∧ m1 = m ∧ xc.toNat = x.toNat / 2 ^ k ∧
-      1 ≤ xc.toNat) ⟨0, x, _, _, _, rfl, rfl, by simp, hx1⟩ ?_
-  rintro l m1 ⟨k, xc, w2, w3, w4, rfl, hm, hxc, hpos⟩
+  refine STurns.inv (fun l m1 => ∃ (k : ℕ) (xc w2 w3 : Word),
+      l = [xc, BitVec.ofNat 256 k, w2, w3] ∧ m1 = m ∧ xc.toNat = x.toNat / 2 ^ k ∧
+      1 ≤ xc.toNat) ⟨0, x, _, _, rfl, rfl, by simp, hx1⟩ ?_
+  rintro l m1 ⟨k, xc, w2, w3, rfl, hm, hxc, hpos⟩
   subst m1
   yul_run
   · yul_vars
@@ -82,12 +82,12 @@ theorem fun_log2_spec {x : Word} {Q : List Word → Machine → Prop}
     rw [hk] at hx
     exact h k ((Nat.pow_lt_pow_iff_right (by decide)).mp hx) hk
   yul_vars
-  rename_i v0 v4 v1 hgt hv0 hv4 hov hv1
-  subst v0 v1 v4
+  rename_i v0 v1 hgt hv0 hv1
+  subst v0 v1
   rw [bool_ne_zero, decide_eq_true_iff, BitVec.lt_def, show (1#256 : Word).toNat = 1 from rfl] at hgt
   have e : BitVec.ofNat 256 k + 1#256 = BitVec.ofNat 256 (k + 1) := by rw [BitVec.ofNat_add]
   rw [e]
-  refine fun _ => ⟨k + 1, xc >>> 1, _, _, _, rfl, trivial, ?_, ?_⟩
+  refine fun _ => ⟨k + 1, xc >>> 1, _, _, rfl, trivial, ?_, ?_⟩
   · rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow, hxc, Nat.div_div_eq_div_mul,
       ← Nat.pow_add]
   · rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
@@ -114,10 +114,10 @@ theorem pow_window (b e w : ℕ) :
 
 /-- The table's size: a row of 512 bytes for every four bits. -/
 theorem table_size {bits : Word} (h : bits.toNat < 256) :
-    ((bits + 3#256) <<< 7 &&& 115792089237316195423570985008687907853269984665640564039457584007913129639424#256).toNat = 512 * ((bits.toNat + 3) / 4) := by
+    ((bits + 3#256) <<< 7 &&& ~~~511#256).toNat = 512 * ((bits.toNat + 3) / 4) := by
   rw [BitVec.toNat_and, BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, toNat_addLit (by omega),
     Nat.mod_eq_of_lt (by omega),
-    show (115792089237316195423570985008687907853269984665640564039457584007913129639424#256 : Word).toNat = 2 ^ 256 - 512 from rfl, and_split 9,
+    show (~~~511#256 : Word).toNat = 2 ^ 256 - 512 from rfl, and_split 9,
     show (2 ^ 256 - 512) % 2 ^ 9 = 0 from rfl, show (2 ^ 256 - 512) / 2 ^ 9 = 2 ^ 247 - 1 from rfl,
     Nat.and_zero, Nat.and_two_pow_sub_one_eq_mod]
   omega
@@ -156,14 +156,14 @@ theorem fun_powBaseMany_spec (henv : env.self.funs = funs) (hcd : env.calldata.s
   simp only [fun_powBaseMany, Nat.reduceSub, List.reduceReplicate, List.cons_append,
     List.nil_append]
   yul_run using henv
-  refine allocate_zero_spec henv hcd hf fun m1 hfr hfree => ?_
+  refine allocate_zero_d_spec henv hcd hf fun m1 hfr hfree => ?_
   intro w hw
   subst hw
   yul_run using henv
   yul_vars
   rename_i t0 v4 t1 v5 v6 t2 h5 h6
   subst v4 v6
-  have hTE : (bits + 3#256) <<< 7 &&& 115792089237316195423570985008687907853269984665640564039457584007913129639424#256 = BitVec.ofNat 256 (512 * ((bits.toNat + 3) / 4)) := by
+  have hTE : (bits + 3#256) <<< 7 &&& ~~~511#256 = BitVec.ofNat 256 (512 * ((bits.toNat + 3) / 4)) := by
     apply BitVec.eq_of_toNat_eq
     rw [table_size hbits, BitVec.toNat_ofNat]
     omega

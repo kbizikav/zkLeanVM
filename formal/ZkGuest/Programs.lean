@@ -137,7 +137,7 @@ theorem lift_recursion_returns {x : List F} {e : Execution}
 the memory `main` laid its constants in. -/
 theorem step0_recursion_returns {x : List F} {e : Execution}
     (h : e.Valid Poseidon.permute Step0.program x) :
-    Returns Poseidon.permute Step0.program e.memory e.steps 41382 := by
+    Returns Poseidon.permute Step0.program e.memory e.steps 41375 := by
   obtain ⟨-, h8, h32, hones⟩ := Step0.start Poseidon.permute h
   obtain ⟨⟨κ, hκ, -, hle⟩, -⟩ := h
   intro d fp s
@@ -150,7 +150,7 @@ theorem step0_recursion_returns {x : List F} {e : Execution}
 the memory `main` laid its constants in. -/
 theorem step1_recursion_returns {x : List F} {e : Execution}
     (h : e.Valid Poseidon.permute Step1.program x) :
-    Returns Poseidon.permute Step1.program e.memory e.steps 41382 := by
+    Returns Poseidon.permute Step1.program e.memory e.steps 41375 := by
   obtain ⟨-, h8, h32, hones⟩ := Step1.start Poseidon.permute h
   obtain ⟨⟨κ, hκ, -, hle⟩, -⟩ := h
   intro d fp s
@@ -171,7 +171,7 @@ theorem step1_ne_lift : Step1.program ≠ Lift.program := fun h => by
   exact absurd h66 (by decide)
 
 theorem step1_ne_step0 : Step1.program ≠ Step0.program := fun h => by
-  have h' : Step1.program.code[40902]? = Step0.program.code[40902]? := by rw [h]
+  have h' : Step1.program.code[40895]? = Step0.program.code[40895]? := by rw [h]
   simp only [guest_code] at h'
   exact absurd h' (by decide)
 
@@ -185,8 +185,8 @@ noncomputable def programs : Programs BClaim where
   lift := Lift.program
   pair := pairProgram Step0.program Step1.program
   step := ![Step0.program, Step1.program]
-  rule := ![fun cs s => ∃ e, StatedAt Poseidon.permute Step0.program 40902 2 e cs s,
-    fun cs s => ∃ e, StatedAt Poseidon.permute Step1.program 40902 2 e cs s]
+  rule := ![fun cs s => ∃ e, StatedAt Poseidon.permute Step0.program 40895 2 e cs s,
+    fun cs s => ∃ e, StatedAt Poseidon.permute Step1.program 40895 2 e cs s]
   maxChildren := fun _ => 2
   capOf := fun P => if P = Lift.program then Node.liftCap
     else if P = Step0.program then Node.halfCap 0 else Node.halfCap 1

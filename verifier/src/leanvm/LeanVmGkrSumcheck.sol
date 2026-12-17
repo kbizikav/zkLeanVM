@@ -132,9 +132,9 @@ library LeanVmGkrSumcheck {
             require(sum == target, "SUMCHECK_IDENTITY");
             uint256 challenge = samplePacked(state);
             point[i] = challenge;
-            target = EF.add(c2, Packed.mul(c3, challenge));
-            target = EF.add(c1, Packed.mul(target, challenge));
-            target = EF.add(c0, Packed.mul(target, challenge));
+            target = EF.mulAdd(c3, challenge, c2);
+            target = EF.mulAdd(target, challenge, c1);
+            target = EF.mulAdd(target, challenge, c0);
         }
         finalValue = target;
     }
@@ -154,9 +154,9 @@ library LeanVmGkrSumcheck {
             require(sum == target, "SUMCHECK_IDENTITY");
             uint256 challenge = samplePacked(state);
             point[rounds - 1 - i] = challenge;
-            target = EF.add(c2, Packed.mul(c3, challenge));
-            target = EF.add(c1, Packed.mul(target, challenge));
-            target = EF.add(c0, Packed.mul(target, challenge));
+            target = EF.mulAdd(c3, challenge, c2);
+            target = EF.mulAdd(target, challenge, c1);
+            target = EF.mulAdd(target, challenge, c0);
         }
         finalValue = target;
     }

@@ -3,7 +3,7 @@ use lean_compiler::{CompilationFlags, ProgramSource, compile_program_with_flags}
 use lean_prover::{
     GRINDING_BITS, MAX_NUM_VARIABLES_TO_SEND_COEFFS, RS_DOMAIN_INITIAL_REDUCTION_FACTOR, WHIR_INITIAL_FOLDING_FACTOR,
     WHIR_SUBSEQUENT_FOLDING_FACTOR, WhirExecutionProfile, ZK_PAD_VARS, ZK_PAD_WEIGHTS_ROW, ZK_WHIR_ELL,
-    default_whir_config, zk_pad_cells, zk_pad_layout, zk_piop_mode_observation, zk_whir_config,
+    default_whir_config, stacked_dimensions, zk_pad_cells, zk_pad_layout, zk_piop_mode_observation, zk_whir_config,
     zk_whir_mode_observation,
 };
 use lean_vm::*;
@@ -113,41 +113,25 @@ fn build_replacements_for_dimension(
     let mut replacements = BTreeMap::new();
     // A masked child proof is read by zk_recursion (zk_piop.py), which the lift calls; the plain
     // verifier, inlined nowhere, then stays out of the program.
-    let zk_piop = profile.is_some_and(|profile| profile.zk_piop);
+    let zk = profile.filter(|profile| profile.zk).map(|profile| {
+        let n_vars = child_num_variables.expect("the hiding opening is compiled for one child dimension");
+        zk_whir_config(&profile.whir_config(), n_vars).expect("validated with the child dimension")
+    });
+    replacements.extend(zk_whir_replacements(zk.as_ref()));
     replacements.extend(zk_piop_replacements(None));
     replacements.insert(
         "PLAIN_PIOP_ONLY_PLACEHOLDER".to_string(),
-        if zk_piop { "@inline" } else { "" }.to_string(),
+        if zk.is_some() { "@inline" } else { "" }.to_string(),
     );
     replacements.insert(
         "LIFT_RECURSION_PLACEHOLDER".to_string(),
-        if zk_piop {
+        if zk.is_some() {
             "zk_recursion(application_digest, child_cap, ZK_N_PADS)"
         } else {
             "recursion(application_digest, child_cap)"
         }
         .to_string(),
     );
-    let zk = profile.filter(|profile| profile.zk_whir).map(|profile| {
-        let n_vars = child_num_variables.expect("the hiding opening is compiled for one child dimension");
-        zk_whir_config(&profile.whir_config(), n_vars).expect("validated with the child dimension")
-    });
-    replacements.extend(zk_whir_replacements(zk.as_ref()));
-    // The compiler includes every function a program names: name only the opening in use.
-    // The plain text is the program's original one, so plain programs keep their bytecode.
-    let (commitment, open) = if zk.is_some() {
-        (
-            "fs, num_ood_at_commitment, whir_base_root, whir_base_ood_points, whir_base_ood_evals = zk_parse_commitment(fs, 1)",
-            "zk_whir_open(fs, whir_base_root, whir_sum, ZK_N_ROUNDS)",
-        )
-    } else {
-        (
-            "num_oods = get_num_oods(whir_log_inv_rate, stacked_n_vars)\n    num_ood_at_commitment = num_oods[0]\n    fs, whir_base_root, whir_base_ood_points, whir_base_ood_evals = parse_commitment(fs, num_ood_at_commitment)",
-            "whir_open(fs, stacked_n_vars, whir_log_inv_rate, whir_base_root, whir_base_ood_points, combination_randomness_powers, whir_sum)",
-        )
-    };
-    replacements.insert("WHIR_COMMITMENT_PLACEHOLDER".to_string(), commitment.to_string());
-    replacements.insert("WHIR_OPEN_PLACEHOLDER".to_string(), open.to_string());
     replacements.insert(
         "EXTENSION_SUBTRACTIONS_PLACEHOLDER".to_string(),
         usize::from(options.extension_subtractions).to_string(),
@@ -606,7 +590,6 @@ fn zk_whir_replacements(zk: Option<&ZkWhirConfig<EF>>) -> BTreeMap<String, Strin
         ("ZK_SCALES", scales),
     ];
     let scalars = [
-        ("ZK_WHIR", usize::from(zk.is_some())),
         ("ZK_SALT", ZK_LEAF_SALT),
         ("ZK_N_ROUNDS", n_rounds),
         ("ZK_FINAL_VARS", final_vars),
@@ -736,13 +719,12 @@ impl RecursiveChildShape {
             gkr_active_len += rows * (one_bus_count + 1);
             stacked_active_len += rows * table.n_columns();
         }
-        // a masked proof keeps its pads in the last cells
-        let pad_cells = if profile.zk_piop {
-            zk_pad_cells(self.log_memory, inner_bytecode.log_size(), &table_dimensions)
-        } else {
-            0
-        };
-        let stacked_n_vars = log2_ceil_usize(stacked_active_len + pad_cells);
+        let (stacked_n_vars, _) = stacked_dimensions(
+            self.log_memory,
+            inner_bytecode.log_size(),
+            &table_dimensions,
+            profile.zk,
+        );
         profile
             .validate_for_n_vars(stacked_n_vars)
             .expect("fixed child shape has invalid WHIR geometry");
@@ -754,7 +736,7 @@ impl RecursiveChildShape {
         );
 
         let mut replacements = BTreeMap::new();
-        if profile.zk_piop {
+        if profile.zk {
             let shape = (self.log_memory, inner_bytecode.log_size(), &table_dimensions);
             replacements.extend(zk_piop_replacements(Some(shape)));
         }
@@ -848,7 +830,8 @@ pub(crate) fn compile_recursive_entry_with_modules(
     modules: BTreeMap<String, String>,
 ) -> Bytecode {
     assert!(
-        matches!(entry, "lift_execution.py" | "pcd_step.py" | "lift_step.py") || profile.is_none_or(|profile| !profile.zk_piop),
+        matches!(entry, "lift_execution.py" | "pcd_step.py" | "lift_step.py")
+            || profile.is_none_or(|profile| !profile.zk),
         "only the lifts and the step of a chain read a masked proof"
     );
     let bytecode_zero_eval = inner_bytecode.instructions_multilinear()[0];
@@ -1321,8 +1304,7 @@ fn fixed_dimension_limits_generated_whir_geometry() {
         rs_domain_initial_reduction_factor: 1,
         max_num_variables_to_send_coeffs: 3,
         log_inv_rate: 4,
-        zk_whir: false,
-        zk_piop: false,
+        zk: false,
     };
     let replacements = build_replacements_for_dimension(
         18,
@@ -1367,8 +1349,7 @@ fn explicit_dimension_dispatch_rejects_derived_grinding_above_budget() {
         rs_domain_initial_reduction_factor: 1,
         max_num_variables_to_send_coeffs: 2,
         log_inv_rate: 1,
-        zk_whir: false,
-        zk_piop: false,
+        zk: false,
     };
     assert!(profile.validate_for_n_vars(18).is_ok());
     assert!(profile.validate_for_n_vars(26).is_err());

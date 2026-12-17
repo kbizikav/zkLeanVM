@@ -82,14 +82,13 @@ for target in "$@"; do
     ;;
   evm)
     step "the terminal verifier's contracts, as the Solidity compiler wrote them"
-    mkdir -p "$target_dir"/lean_evm
+    # The claims profile also emits a verifier. Select the deploy profile's verifier artifact.
+    (cd ../verifier && FOUNDRY_PROFILE=deploy forge build --extra-output-files irOptimized)
     yul=()
-    for pair in Verifier:src/leanvm/LeanVmGroupedTerminalVerifier.sol:LeanVmGroupedTerminalVerifier \
+    for pair in Verifier:LeanVmGroupedTerminalVerifier \
         Claims:LeanVmExecutionClaims Constraints:LeanVmConstraints Rounds:LeanVmWhirRounds; do
-      name=${pair%%:*}
-      (cd ../verifier && FOUNDRY_PROFILE=deploy forge inspect "${pair#*:}" irOptimized) \
-        > "$target_dir"/lean_evm/$name.yul
-      yul+=("$name=$target_dir/lean_evm/$name.yul")
+      contract=${pair#*:}
+      yul+=("${pair%%:*}=../verifier/out-deploy/$contract.sol/$contract.iropt")
     done
     python3 -I tools/gen_yul.py ZkEvm/Code.lean "${yul[@]}"
     step "no proof escape"
