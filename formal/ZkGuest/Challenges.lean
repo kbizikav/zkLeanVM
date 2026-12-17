@@ -35,8 +35,23 @@ def Draws (π : List F → List F) (m : Memory) (masked : Bool) (fp : F) : Prop 
     ∃ s, Pos π m g 8 s false none true ∧ cell m (s + 16) = cell m (g + 16) ∧
       Sampled π m 3 s (betaState m masked fp) (betaPtr m masked fp)
 
+/-- The masked quotient's two reads straddle a scalar from the first rate. -/
+def Masked.LineAt (π : List F → List F) (m : Memory) (fs frame : F) : Prop :=
+  cell m (frame + 15) = cell m (frame + 13) + 8 ∧
+  Receipt π m 20 fs (cell m (frame + 13)) (cell m (frame + 14)) ∧
+  Receipt π m 40 (cell m (frame + 13)) (cell m (frame + 17)) (cell m (frame + 18))
+
+abbrev Masked.Quotient.Post (π : List F → List F) (m : Memory) (fp : F) :=
+  Masked.LineAt π m (cell m (fp + 2)) fp
+
+def lineFrame (m : Memory) (fp : F) : F := cell m (fp + 9541)
+
+def LogUpStart (π : List F → List F) (m : Memory) (masked : Bool) (fp : F) : Prop :=
+  Draws π m masked fp ∧
+    if masked then Masked.LineAt π m (betaState m true fp) (lineFrame m fp) else True
+
 abbrev Masked.Initial.Post (π : List F → List F) (m : Memory) (fp : F) :=
-  Masked.Post π m fp ∧ Draws π m true fp
+  Masked.Post π m fp ∧ LogUpStart π m true fp
 
 theorem plain_draws {π : List F → List F} {m : Memory} {fp : F} (h : Rec1.Post π m fp) :
     Draws π m false fp := by

@@ -288,6 +288,16 @@ theorem ofBase_natToF_add (a b : ℕ) :
   rw [natToF_eq, natToF_eq, natToF_eq, Nat.cast_add]
   exact map_add ofBaseHom _ _
 
+theorem mleOfIndex_cons (p : EF) (rest : List EF) :
+    mleOfIndex (p :: rest) = p * EF.ofBase (natToF (2 ^ rest.length)) + mleOfIndex rest := by
+  simp only [mleOfIndex, sum_eq, List.length_cons, List.range_succ_eq_map, List.map_cons,
+    List.sum_cons, List.map_map]
+  congr 1
+  refine congrArg List.sum (List.map_congr_left fun i hi => ?_)
+  have hi := List.mem_range.mp hi
+  simp only [Function.comp_apply, List.getD_cons_succ]
+  rw [show rest.length + 1 - 1 - (i + 1) = rest.length - 1 - i by omega]
+
 /-- `mleOfIndex` is the extension of the table of the indices. -/
 theorem evalML_index : ∀ pt : List EF,
     evalMultilinearByEvals ((List.range (2 ^ pt.length)).map fun i => EF.ofBase (natToF i)) pt
@@ -310,16 +320,7 @@ theorem evalML_index : ∀ pt : List EF,
       have hi := List.mem_range.mp hi
       simp [List.getD, hi, ofBase_natToF_add]
     rw [hsplit, evalML_append p rest _ _ (by simp) (by simp), evalML_rows rest _ _ _ (by simp), ih]
-    have hidx : mleOfIndex (p :: rest)
-        = p * EF.ofBase (natToF (2 ^ rest.length)) + mleOfIndex rest := by
-      simp only [mleOfIndex, sum_eq, List.length_cons, List.range_succ_eq_map, List.map_cons,
-        List.sum_cons, List.map_map]
-      congr 1
-      refine congrArg List.sum (List.map_congr_left fun i hi => ?_)
-      have hi := List.mem_range.mp hi
-      simp only [Function.comp_apply, List.getD_cons_succ]
-      rw [show rest.length + 1 - 1 - (i + 1) = rest.length - 1 - i by omega]
-    rw [hidx]
+    rw [mleOfIndex_cons]
     simp only [List.map_cons, List.map_nil, List.sum_cons, List.sum_nil]
     rw [ih]
     ring

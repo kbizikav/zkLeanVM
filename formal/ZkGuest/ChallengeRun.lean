@@ -12,7 +12,7 @@ namespace ZkGuest.Reader
 
 open ZkStatement ZkStatement.Verifier ZkLeanVM ZkLeanVM.Guest
 
-private abbrev advance := Guest.duplex Poseidon.permute (List.replicate 8 0)
+abbrev advance := Guest.duplex Poseidon.permute (List.replicate 8 0)
 
 private theorem rates_last (k : ℕ) (v : List F) :
     rates Poseidon.permute (List.replicate 8 0) (k + 1) v =
@@ -22,7 +22,7 @@ private theorem rates_last (k : ℕ) (v : List F) :
   | succ k ih =>
     rw [rates, ih, rates, List.append_assoc, Function.iterate_succ_apply]
 
-private theorem duplex_run (s : State) :
+theorem duplex_run (s : State) :
     (Verifier.duplex (m := Id) Poseidon.permute).run s =
       pure ((), { s with sponge := advance s.sponge, rateFresh := true }) := by
   unfold advance Guest.duplex
@@ -56,7 +56,7 @@ private theorem embedded (xs : List EF) : embedEF (xs.flatMap EF.toList) = xs :=
     rw [List.flatMap_cons]
     exact congrArg (x :: ·) ih
 
-private theorem parsed (m : Memory) (a : F) {n k : ℕ} (h : 5 * n ≤ 8 * k) :
+theorem parsed (m : Memory) (a : F) {n k : ℕ} (h : 5 * n ≤ 8 * k) :
     embedEF ((cells m a (8 * k)).take (5 * n)) = efs m a n := by
   conv => lhs; arg 1; arg 2; arg 3; rw [← Nat.add_sub_of_le h]
   rw [cells_add, take_cells_append, ← flat_efs, embedded]
@@ -83,7 +83,7 @@ private theorem permuted (call : Pos Poseidon.permute m fs 8 new false none true
       pure ((), { s with sponge := cells m new 16, rateFresh := true }) := by
   rw [duplex_run, pos_duplex _ _ call, zero, hs]
 
-private theorem sample_gamma (hs : s.sponge = cells m fs 16) (hf : s.rateFresh = true) :
+theorem sample_gamma (hs : s.sponge = cells m fs 16) (hf : s.rateFresh = true) :
     (sampleEF (m := Id) Poseidon.permute).run s =
       pure (ef m (fs + 8), { s with rateFresh := false }) := by
   have flat : (sampleEFs (m := Id) Poseidon.permute 1).run s =

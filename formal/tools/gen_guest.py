@@ -3353,9 +3353,9 @@ def recursion(code, labels, namespace):
                               and "c" in f["res"]}
                     callees.setdefault(call["to"], []).append(terms[names[call["to"]]](consts))
             if part == 1:
-                # Keep the address check for the header along with its first state.
-                first_read = at["@function_fs_receive_chunks_n_chunks=1"]
-                callees[first_read][0] = ("Receive.receipt_1 permute m", False)
+                # The header and the first bus read bound the entire quotient transcript.
+                reads = callees[at["@function_fs_receive_chunks_n_chunks=1"]]
+                reads[0] = reads[1] = ("Receive.receipt_1 permute m", False)
             # (what the opening leaves is by its parameters, which are the program's)
             on = " permute m" + (f" {opened}" if at["@function_whir_open"] in callees else "")
             text += seg(code, start, c["ret"], f"part{part}", f"Rec{part}", callees, hyps, on,
@@ -3399,11 +3399,22 @@ theorem recursion {{n d : ℕ}} {{fp : F}} {binders}
     return out + f"end {namespace}.Recursion\n"
 
 
-def masked_header(kind: str, known: InstructionFacts, way: str) -> tuple[str, InstructionFacts]:
-    """Keep the first commitment and both duplexes up to the LogUp challenges."""
+def masked_line(kind: str, known: InstructionFacts, way: str) -> tuple[str, InstructionFacts]:
+    """Bind both transcript reads to the same masked GKR frame."""
     facts, x = zip(*known)
-    assert kind == "call" and not way and len(facts) >= 83
-    assert [i for i, c in enumerate(facts[:83]) if c is None] == [46, 49, 61, 65, 80]
+    assert kind == "fact" and not way and len(facts) >= 9
+    assert [i for i, c in enumerate(facts[:9]) if c is None] == [1, 6]
+    script = f"""  rw [{x[0]}, {x[2]}, {x[3]}] at {x[1]}
+  rw [{x[5]}, {x[7]}, {x[8]}] at {x[6]}
+"""
+    return script, [known[i] for i in (4, 1, 6)]
+
+
+def masked_header(kind: str, known: InstructionFacts, way: str) -> tuple[str, InstructionFacts]:
+    """Keep the commitment, duplexes and the first line of the masked quotient."""
+    facts, x = zip(*known)
+    assert kind == "call" and not way and len(facts) >= 91
+    assert [i for i, c in enumerate(facts[:91]) if c is None] == [46, 49, 61, 65, 80, 84, 90]
     assert [i for i, c in enumerate(facts[:83]) if c and c["op"] == "poseidon"] == [35, 42, 69, 76]
     tags = [", ".join("← " + f for f in x[i:29:2]) for i in (13, 14)]
     script = f"""  have cap := Reader.copied m H.2.2.1 {x[1]} {x[2]} {x[3]} {x[4]}
@@ -3435,13 +3446,14 @@ def masked_header(kind: str, known: InstructionFacts, way: str) -> tuple[str, In
       exact {x[71]}.trans {x[70]}.symm
     · simp only [guest_code]
       exact {x[78]}.trans {x[77]}.symm
+  unfold Reader.Masked.Quotient.Post at {x[90]}
+  rw [{x[86]}] at {x[90]}
 """
-    return script, [(None, "header"), (None, "draws")]
+    return script, [(None, "header"), (None, "draws"), known[90]]
 
 
 def zk(code: list[dict], labels: list[list], namespace: str) -> str:
-    """The masked reader checks the transcript header and returns. For auxiliary
-    functions called only here, only the return is needed."""
+    """The masked reader binds the header, draws and first quotient line before returning."""
     out = header(namespace, "Zk", "`zk_recursion`: the reader of a masked proof returns",
                  ["Piop", "Receive", "Sample", "EqMle", "Powers", "Eq", "Air", "NextMle", "Grinding",
                   "Decompose", "Merkle", "Sumloop", "Expand", "Final", "ReceiveEf"],
@@ -3453,7 +3465,10 @@ def zk(code: list[dict], labels: list[list], namespace: str) -> str:
     names = {pc: n[len("@function_"):] for n, pc in labels if n.startswith("@function_")}
     given = lambda k: f"(by rw [⟪{k}⟫]; rfl)"
     terms = terms_of(labels)
-    terms["fs_receive_chunks_n_chunks=1"] = lambda _: ("Receive.receipt_1 permute m", False)
+    for chunks in (1, 20, 40):
+        terms[f"fs_receive_chunks_n_chunks={chunks}"] = (
+            lambda _, chunks=chunks: (f"Receive.receipt_{chunks} permute m", False))
+    quotient = at["@function_zk_gkr_quotient_n_vars=24"]
     terms.update({
         "fs_grinding": lambda c: (
             f"(fun s => Grinding.grinding permute m hm {c[3]} (by decide) s {given(3)})", True),
@@ -3579,13 +3594,21 @@ def zk(code: list[dict], labels: list[list], namespace: str) -> str:
                 if a in top:
                     text += seg(code, a, b, f"{lean}_{i}", "Reader.Masked.Initial", callees, held,
                                 used=used, bundle=masked_header)
+                elif a == quotient:
+                    text += seg(code, a, b, f"{lean}_{i}", "Reader.Masked.Quotient", callees, held,
+                                used=used, bundle=masked_line)
                 else:
                     text += seg(code, a, b, f"{lean}_{i}", None, callees, held,
                                 tables=tabled(held) if b is None else (), used=used, plain=True)
             h = " H" if any(used) else ""
-            post = "Reader.Header permute m true fp" if pc in top else "True"
-            result = "header.1" if pc in top else "trivial"
-            steps = "".join(f"  obtain ⟨_, l{i}, s, {'header' if i == 1 and pc in top else '-'}⟩ := "
+            if pc in top:
+                post, result = "Reader.Header permute m true fp", "front.1"
+            elif pc == quotient:
+                post, result = "Reader.Masked.Quotient.Post permute m fp", "front"
+            else:
+                post, result = "True", "trivial"
+            first_result = "front" if pc in top or pc == quotient else "-"
+            steps = "".join(f"  obtain ⟨_, l{i}, s, {first_result if i == 1 else '-'}⟩ := "
                             f"{lean}_{i} permute m{' H' if u else ''} s\n"
                             for i, u in enumerate(used, 1))
             text += f"""theorem {lean} {{n d : ℕ}} {{fp : F}} {f"({held[0][0]} : {held[0][1]})" if h else ""}

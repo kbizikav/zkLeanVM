@@ -20,7 +20,7 @@ open ZkLeanVM.Chain ZkLeanVM.Fs ZkGuest.Recursion
 
 variable {α : Type} {q N Q : ℕ} {cfg : WhirConfig}
 
-theorem log_error : Reader.liftLayer.checkError keys liftCalls < 1 / 2 ^ 75 := by
+theorem log_error : Reader.liftLayer.checkError keys liftCalls < 1 / 2 ^ 81 := by
   rw [Layer.checkError, lift_size, show Reader.liftLayer.ε = 1 / 2 ^ 100 from rfl,
     show keys.length = 4 from rfl, Reduction.error, card_EF]
   decide +kernel
@@ -29,7 +29,7 @@ theorem log_error : Reader.liftLayer.checkError keys liftCalls < 1 / 2 ^ 75 := b
 queries and arbitrary selection from the resulting log. -/
 theorem ideal (game : Comp α) (budget : game.QueryCostAtMost permutationCallCost liftCalls) :
     Pr ((game.interp lazyPermutation).run [])
-      (fun a => ¬ Reader.liftLayer.Checks keys a.2) < 1 / 2 ^ 75 :=
+      (fun a => ¬ Reader.liftLayer.Checks keys a.2) < 1 / 2 ^ 81 :=
   lt_of_le_of_lt (Reader.liftLayer.pr_checks keys game (by decide +kernel) budget) log_error
 
 /-- The evidence must cover some eligible node on *every* input that
@@ -105,13 +105,13 @@ open Node in
 additional hypothesis is on the fixed-log bias and missing lifts. -/
 theorem tree_40 (B : Prover vectorConfig 23 (2 ^ 40)) (u : Ledger 23 liftCalls)
     (small : residual vectorProfile B u ≤ 1 / 2 ^ 63) :
-    extractionError vectorProfile B < 1 / 2 ^ 62 ∧
+    extractionError vectorProfile B < 1 / 2 ^ 81 + 1 / 2 ^ 63 ∧
       Pr (experiment vectorProfile B) (fun o => accepted 23 o ∧ ¬ ExecutionTree 23 (input o)) <
         1 / 2 ^ 61 := by
   have h := Classical.choose_spec node_config
   have ex := lt_of_le_of_lt (extraction_le vectorProfile B u (by decide +kernel))
     (add_lt_add_of_lt_of_le log_error small)
-  refine ⟨ex.trans (by decide +kernel), ?_⟩
+  refine ⟨ex, ?_⟩
   exact lt_of_le_of_lt (tree_error vectorProfile B le_rfl h.1 h.2)
     (lt_trans (add_lt_add_right ex _) (by decide +kernel))
 

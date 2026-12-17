@@ -505,6 +505,11 @@ info: 'ZkLeanVM.Fs.verifier_size' depends on axioms: [propext, Classical.choice,
 #guard_msgs in #print axioms ZkLeanVM.Fs.verifier_size
 
 /--
+info: 'ZkLeanVM.Fs.verifier_size_for' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkLeanVM.Fs.verifier_size_for
+
+/--
 info: 'ZkLeanVM.Fs.knowledge_soundness' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs in #print axioms ZkLeanVM.Fs.knowledge_soundness
@@ -859,6 +864,21 @@ info: 'ZkLeanVM.Chain.Protocol.order_witness' depends on axioms: [propext, Class
 #guard_msgs in #print axioms ZkLeanVM.Chain.Protocol.order_witness
 
 /--
+info: 'ZkLeanVM.Chain.Protocol.Ordered.sublist' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkLeanVM.Chain.Protocol.Ordered.sublist
+
+/--
+info: 'ZkLeanVM.Chain.Protocol.Breach.of_sublist' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkLeanVM.Chain.Protocol.Breach.of_sublist
+
+/--
+info: 'ZkLeanVM.Chain.Protocol.pr_sublist' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkLeanVM.Chain.Protocol.pr_sublist
+
+/--
 info: 'ZkLeanVM.Chain.Permutation.injective' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs in #print axioms ZkLeanVM.Chain.Permutation.injective
@@ -927,6 +947,11 @@ info: 'ZkLeanVM.Chain.Protocol.pr_selection' depends on axioms: [propext, Classi
 info: 'ZkLeanVM.Chain.Protocol.pr_selection_36' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs in #print axioms ZkLeanVM.Chain.Protocol.pr_selection_36
+
+/--
+info: 'ZkLeanVM.Chain.Protocol.pr_recorded_36' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkLeanVM.Chain.Protocol.pr_recorded_36
 
 /--
 info: 'ZkLeanVM.Guest.ofChunks_get' depends on axioms: [propext, Classical.choice, Quot.sound]

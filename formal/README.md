@@ -322,8 +322,29 @@ or opening is consumed during this interval.
 every completion of the frame's 16- or 24-cell prefix.
 `Reader.AtLogUp.stalled_iff` proves that a stall at this state is
 equivalent to the absence of an accepting proof extending the prefix.
-The correspondence of the subsequent LogUp, AIR and opening checks with
-the guest remains open.
+
+For a true unmasked claim, `Reader.Started.buses` continues to the first
+bus read. The prefix now contains 6,608 cells. The commitment uses 24,
+the 32 initial numerators and denominators use 320, and the 18 GKR
+layers use 6,264. `Reader.prefix_slice` derives the bounds of the entire
+slice from the header, the next receipt and the VM memory limit.
+`Reader.plain_quotient` checks the sum is zero and identifies the point,
+numerator and denominator handed to the bus checks. The verifier resumes
+at the same position and sponge state for every suffix and every choice
+of auxiliary openings.
+
+`Reader.returned` identifies the 21 coordinates of the claim in the
+caller with the last 17 coordinates of the GKR point followed by the
+four beta coordinates. Given the truth of that claim, `Reader.code_binding`
+recovers the bytecode fingerprint in `logupClaims` at that point. The
+remaining bus checks, AIR and opening have yet to be matched to the VM.
+
+For a masked proof, `ProofSite.at_line` matches the first line opening
+through offset 496. Starting at 16, both readers absorb 32 extension
+coefficients, draw the scalar from the resulting rate and absorb 64
+extension values. Both reads are bounds checked. This identifies the
+values used to construct the affine forms. The subsequent masked
+sumchecks, pad constraints and opening are still outstanding.
 
 `ExecutionTree N b` requires a single terminal witness for that input
 and table size, two matching lift executions, and finite trees of valid step
@@ -407,17 +428,21 @@ A bounded log can display a fault. `ZkGuest/Calls.lean` needs 17
 permutation calls for a record and at most 99 for a reduction. The
 sample's selected check uses at most 396 calls when both required
 lifts are valid. A successful standalone lift proof can be displayed
-in at most 29,389,179 calls (`Recursion.lift_size`). `Fixed.verifier_run`
+in at most 279,249 calls (`Recursion.lift_size`). A masked step uses at
+most 343,179 (`Recursion.step_size`). `Fs.verifier_size_for` charges the
+bytecode's actual 2^18 chunks. The WHIR count pays for the final
+polynomial at its dimension after folding and charges the commitment
+parse and opening together once. `Fixed.verifier_run`
 proves existence of a run with the fixed permutation. This is a support
 statement with no lower bound on its probability.
 
 `Recursion.Obstruction.isolate` reduces the original event to a
 bounded fault or a true lift request with neither a valid execution nor
 an accepting verifier proof. With the one unmasked capacity equality,
-`Node.unresolved_suffix` ties this last case to a 24-cell prefix in
-the actual frame for which no suffix succeeds after the LogUp
-challenges have been drawn. The other two capacity
-equalities remain explicit in `verified_resume`.
+`Node.unresolved_suffix` ties this last case to the actual frame. Every
+completion fails both at the 24-cell cut after the draws and at the
+6,608-cell cut before the bus checks. The other two capacity equalities
+remain explicit in `verified_resume`.
 
 `Node.delta_le` and `Fixture.extraction_le` give bounds of the form
 
@@ -444,13 +469,13 @@ acceptance without a tree, including the terminal cost.
 | --- | ---: | ---: | ---: |
 | `Node.delta_40` | 2^40 | ≤ 2^(-60) | < 2^(-58) |
 | `Node.delta_36` | 2^36 | ≤ 2^(-64) | < 2^(-61) |
-| `Node.delta_compact` | 29,389,179 | ≤ 2^(-63) | < 2^(-61) |
-| `Fixture.tree_40` | 29,389,179 | ≤ 2^(-63) | < 2^(-61) |
+| `Node.delta_compact` | 279,249 | ≤ 2^(-63) | < 2^(-61) |
+| `Fixture.tree_40` | 279,249 | ≤ 2^(-63) | < 2^(-61) |
 
 The original event tests reductions against all four tables at all four
 initial states. Its 16 keys and cycle test give an ideal cost below
-`2^(-75)` at the compact limit. The selected sample uses four intended
-keys and no cycle test. Its ideal cost is also below `2^(-75)`.
+`2^(-81)` at the compact limit. The selected sample uses four intended
+keys and no cycle test. Its ideal cost is also below `2^(-81)`.
 `Fixture.success_40` shows that for the original event the drift alone
 can be forced large by successful trees on the inputs of the counting
 argument. None of these numerical costs alone is a security level for a
@@ -502,6 +527,22 @@ at each index for any score, even with repeated calls, early stopping
 and a terminal prover chosen using the log. Inverse calls can specify
 the output and need the separate two-direction argument in
 `Protocol.pr_breach`. Neither result bounds β on fixed, selected logs.
+
+`Protocol.Breach.of_sublist` lets one charge the comparison to a
+longer trace. A failed verification, reduction or hash check on a
+subsequence remains a failure on the full log. So does an order
+violation if the subsequence preserves chronology. In the ideal game
+`Protocol.pr_sublist` permits choosing the evidence after all the calls
+without a union bound over subsequences. The game pays for every call.
+
+`Node.delta_recorded` applies this to the original fixed-permutation
+event. For a full log of at most `2^36` edges, it suffices to bound β
+on that log by `2^(-101)` and the probability of a missing lift or
+failure to find the displayed evidence in order by `2^(-65)`. The
+result includes the terminal term at `Q = 2^40` and is below `2^(-61)`.
+Neither the existence of a short display nor the Keccak budget
+guarantees these hypotheses. Calls from alternative executions may
+be absent from the prover's log.
 
 `Protocol.pr_selection_36` gives a joint bound below `2^(-61)` for
 acceptance without both derivations when the terminal bound above

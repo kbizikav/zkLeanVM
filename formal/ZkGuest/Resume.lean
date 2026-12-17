@@ -110,19 +110,37 @@ def Continuation (masked : Bool) (code x : List F)
       (WhirCommitment.parse (m := Id) Poseidon.permute cfg.numVariables
         (if p.zkWhir then 0 else cfg.commitmentOodSamples) >>= tail)
 
--- The unmasked verifier's continuation has no pad argument.
-private theorem ignorePad {p : (WhirCommitment → Rest) → Prop}
-    (h : ∃ k : WhirCommitment → EF → List EF → VerifierM Id Unit, p (fun w _ => k w)) :
-    ∃ rest, p rest := by
-  obtain ⟨k, hk⟩ := h
-  exact ⟨fun w _ => k w, hk⟩
+abbrev LineData := List EF × EF × List EF
+
+abbrev LineTail := WhirCommitment → List EF → EF → List EF → LineData → VerifierM Id Unit
+
+/-- The top line in the masked quotient sends 32 coefficients, draws one
+scalar, then sends 64 values. Allocation only updates the pad ledger. -/
+def topLine : VerifierM Id LineData := do
+  let sent ← nextEFs Poseidon.permute 32
+  let t ← sampleEF Poseidon.permute
+  let values ← nextEFs Poseidon.permute 64
+  pure (sent, t, values)
+
+def throughLine (k : LineTail) (w : WhirCommitment) : Rest := fun pad gamma beta =>
+  topLine >>= k w pad gamma beta
+
+abbrev BusTail := WhirCommitment → EF → List EF → (EF × List EF × EF × EF) → VerifierM Id Unit
+
+/-- In the unmasked profile the fraction sum must vanish before the bus claims are read. -/
+def throughQuotient (k : BusTail) (w : WhirCommitment) : Rest := fun _ gamma beta => do
+  let r ← verifyGkrQuotient Poseidon.permute 23
+  require (r.1 == 0)
+  k w gamma beta r
 
 set_option maxRecDepth 4000 in
 set_option maxHeartbeats 2000000 in
-theorem continuation_draws (masked : Bool) {code x : List F}
+theorem continuation_staged (masked : Bool) {code x : List F}
     (hc : code.length = 2 ^ 21) (hx : x.length = 8) :
-    ∃ rest : WhirCommitment → Rest,
-      Continuation masked code x (fun w => beforeLogUp masked (rest w)) := by
+    if masked then ∃ k : LineTail, Continuation true code x
+      (fun w => beforeLogUp true (throughLine k w))
+    else ∃ k : BusTail, Continuation false code x
+      (fun w => beforeLogUp false (throughQuotient k w)) := by
   have size : (code.length == 2 ^ Nat.log2 code.length && 4 ≤ Nat.log2 code.length) = true := by
     rw [hc]
     rfl
@@ -132,8 +150,8 @@ theorem continuation_draws (masked : Bool) {code x : List F}
   have hp : (some p).any (·.zkPiop) = masked := by cases masked <;> rfl
   dsimp only [p] at valid hw hp
   cases masked
-  case' false => apply ignorePad
   all_goals
+    simp only [Bool.false_eq_true, ↓reduceIte]
     apply Exists.intro
     unfold Continuation
     simp only [Bool.false_eq_true, ↓reduceIte] at valid hw hp ⊢
@@ -148,7 +166,25 @@ theorem continuation_draws (masked : Bool) {code x : List F}
     · simp only [hc]
       repeat refine pass rfl ?_
       simp only [beforeLogUp, Bool.false_eq_true, ↓reduceIte]
-      rfl
+      first
+      | simp only [throughQuotient, verifyLogup, hc, bind_assoc]
+        rfl
+      | simp only [throughLine, verifyLogupZk, verifyGkrQuotientZk, Verifier.line, alloc, hc,
+          StateT.run_bind, StateT.run_modifyGet, StateT.run_monadLift, StateT.run_pure,
+          bind_assoc, pure_bind]
+        rfl
+
+theorem continuation_draws (masked : Bool) {code x : List F}
+    (hc : code.length = 2 ^ 21) (hx : x.length = 8) :
+    ∃ rest : WhirCommitment → Rest,
+      Continuation masked code x (fun w => beforeLogUp masked (rest w)) := by
+  cases masked
+  · obtain ⟨k, hk⟩ := (show ∃ k : BusTail, Continuation false code x
+      (fun w => beforeLogUp false (throughQuotient k w)) from continuation_staged false hc hx)
+    exact ⟨_, hk⟩
+  · obtain ⟨k, hk⟩ := (show ∃ k : LineTail, Continuation true code x
+      (fun w => beforeLogUp true (throughLine k w)) from continuation_staged true hc hx)
+    exact ⟨_, hk⟩
 
 theorem continuation (masked : Bool) {code x : List F}
     (hc : code.length = 2 ^ 21) (hx : x.length = 8) :
@@ -231,6 +267,21 @@ def Aligned (m : Memory) (masked : Bool) (fp : F) (program : Program) (x cap fro
 def AtLogUp (m : Memory) (masked : Bool) (fp : F) (program : Program) (x cap front : List F) : Prop :=
   ∃ rest, Aligned m masked fp program x cap front rest
 
+theorem Header.align {m : Memory} {fp : F} {masked : Bool} {program : Program}
+    (h : Header Poseidon.permute m masked fp) (hc : program.bytecode.length = 2 ^ 21)
+    (eq : capacityFor (if masked then stepProfile else liftProfile) program =
+      some (cells m (cell m (fp + 3)) 8))
+    (zero : cells m 8 8 = List.replicate 8 0) (draws : Draws Poseidon.permute m masked fp)
+    {k : WhirCommitment → Rest}
+    (rest : Continuation masked program.bytecode (cells m (cell m (fp + 2)) 8)
+      (fun w => beforeLogUp masked (k w))) :
+    Aligned m masked fp program (cells m (cell m (fp + 2)) 8) (cells m (cell m (fp + 3)) 8)
+      (cells m (cell m (fp + 6)) (if masked then 16 else 24)) k := by
+  refine ⟨draws.next.trans ?_, rest, fun proof suffix ht => ?_⟩
+  · let xs := cells m (cell m (fp + 6)) (if masked then 16 else 24)
+    exact (h.verifier (proof := ⟨xs.toArray, []⟩) (suffix := []) (by simp [xs])).1
+  · exact (h.resume_with hc eq rest proof suffix ht).trans (Draws.run zero draws rfl rfl _)
+
 theorem Header.at_logup {m : Memory} {fp : F} {masked : Bool} {program : Program}
     (h : Header Poseidon.permute m masked fp) (hc : program.bytecode.length = 2 ^ 21)
     (eq : capacityFor (if masked then stepProfile else liftProfile) program =
@@ -239,10 +290,7 @@ theorem Header.at_logup {m : Memory} {fp : F} {masked : Bool} {program : Program
     AtLogUp m masked fp program (cells m (cell m (fp + 2)) 8) (cells m (cell m (fp + 3)) 8)
       (cells m (cell m (fp + 6)) (if masked then 16 else 24)) := by
   obtain ⟨k, rest⟩ := continuation_draws masked hc (length_cells m (cell m (fp + 2)) 8)
-  refine ⟨k, draws.next.trans ?_, rest, fun proof suffix ht => ?_⟩
-  · let xs := cells m (cell m (fp + 6)) (if masked then 16 else 24)
-    exact (h.verifier (proof := ⟨xs.toArray, []⟩) (suffix := []) (by simp [xs])).1
-  · exact (h.resume_with hc eq rest proof suffix ht).trans (Draws.run zero draws rfl rfl _)
+  exact ⟨k, h.align hc eq zero draws rest⟩
 
 /-- A failure after the VM's draws, for every extension of its actual prefix. -/
 def Stalled (m : Memory) (masked : Bool) (fp : F) (program : Program) (x cap front : List F) : Prop :=

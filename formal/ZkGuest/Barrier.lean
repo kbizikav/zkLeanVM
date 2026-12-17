@@ -169,7 +169,7 @@ separately, a successful proof is charged at its full joint mass. -/
 theorem success_40 {s : Half} (hs : s ∉ clearInputs) (u : Recording 23 liftCalls) :
     Pr (experiment vectorProfile B) (fun o => accepted 23 o ∧
       (input o).publicInput = List.ofFn s ∧ ExecutionTree 23 (input o)) <
-        1 / 2 ^ 75 + bias vectorProfile B u := by
+        1 / 2 ^ 81 + bias vectorProfile B u := by
   refine lt_of_le_of_lt ((Terminal.pr_mono _ ?_).trans
     (success_bias vectorProfile B u le_rfl (by decide +kernel))) (add_lt_add_left compact_error _)
   rintro o ⟨acc, eq, tree⟩

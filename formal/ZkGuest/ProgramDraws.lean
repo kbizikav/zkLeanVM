@@ -1,6 +1,7 @@
 module
 
 public import ZkGuest.Programs
+public import ZkGuest.ReaderLine
 
 @[expose] public section
 
@@ -36,7 +37,7 @@ theorem zero_chunk (v : RunsProgram e p)
 
 theorem lift_draws (v : e.Valid Poseidon.permute Lift.program x)
     (s : After Poseidon.permute Lift.program e.memory e.steps d ⟨41421, fp⟩) :
-    Reader.Draws Poseidon.permute e.memory true fp := by
+    Reader.LogUpStart Poseidon.permute e.memory true fp := by
   obtain ⟨-, h8, h32, ones⟩ := Lift.start Poseidon.permute v
   obtain ⟨⟨_, eq, -, le⟩, -⟩ := v
   obtain ⟨_, -, -, _, h⟩ := Lift.Zk.zk_recursion_n_pads_1768_1 Poseidon.permute e.memory
@@ -52,7 +53,7 @@ theorem ProofSite.zeros (h : ProofSite e p pc masked fp cap x c) :
 
 theorem ProofSite.draws (h : ProofSite e p pc masked fp cap x c)
     (s : After Poseidon.permute p e.memory e.steps d ⟨pc, fp⟩) :
-    Reader.Draws Poseidon.permute e.memory masked fp := by
+    Reader.LogUpStart Poseidon.permute e.memory masked fp := by
   cases h with
   | lift v => exact lift_draws v.choose_spec s
   | node v _ =>
@@ -61,7 +62,7 @@ theorem ProofSite.draws (h : ProofSite e p pc masked fp cap x c)
     obtain ⟨⟨_, eq, -, le⟩, -⟩ := v
     obtain ⟨_, -, -, post⟩ := Node.Recursion.recursion Poseidon.permute e.memory
       (by rw [eq]; exact Nat.pow_le_pow_right (by decide) le) ones h32 h8 s
-    exact Reader.plain_draws post.1
+    exact ⟨Reader.plain_draws post.1, trivial⟩
   | step v hp _ =>
     obtain ⟨_, v⟩ := v
     have bound : e.memory.size ≤ 2 ^ 26 := by
@@ -86,7 +87,17 @@ theorem ProofSite.at_logup (h : ProofSite e p pc masked fp cap x c)
     Reader.AtLogUp e.memory masked fp target x cap
       (cells e.memory (cell e.memory (fp + 6)) (if masked then 16 else 24)) := by
   obtain ⟨⟨_, call, hx, hc, _⟩, header⟩ := start
-  have run := header.at_logup len (eq.trans (congrArg some hc.symm)) h.zeros (h.draws call)
+  have run := header.at_logup len (eq.trans (congrArg some hc.symm)) h.zeros (h.draws call).1
+  rw [hx, hc] at run
+  exact run
+
+theorem ProofSite.at_line (h : ProofSite e p pc true fp cap x c)
+    (start : Reader.Started Poseidon.permute p pc true e fp cap x c)
+    {target : Program} (len : target.bytecode.length = 2 ^ 21)
+    (eq : Reader.capacityFor Reader.stepProfile target = some cap) :
+    ∃ k, Reader.AtLine e.memory fp target x cap k := by
+  obtain ⟨⟨_, call, hx, hc, _⟩, header⟩ := start
+  have run := header.line len (eq.trans (congrArg some hc.symm)) h.zeros (h.draws call)
   rw [hx, hc] at run
   exact run
 

@@ -2,6 +2,8 @@ module
 
 public import ZkLeanVM.Chain.Selection
 public import ZkLeanVM.Chain.Bounds
+public import ZkLeanVM.Chain.Window
+public import ZkLeanVM.Chain.Average
 
 @[expose] public section
 
@@ -90,6 +92,26 @@ theorem cost_36 (lift : D.lift.ε ≤ 1 / 2 ^ 100) (step : D.step.ε ≤ 1 / 2 ^
   refine lt_of_le_of_lt (add_le_add_left (add_le_add_right (add_le_add_left h _) _) _) ?_
   rw [Reduction.error, card_EF]
   decide +kernel
+
+/-- The comparison uses the complete trace. The short display may be
+selected afterwards. Missing calls and changes of order are charged. -/
+theorem pr_recorded_36 (display : α → Edges) {p gap : α → Prop}
+    (expose : ∀ a, p a → ¬ gap a → D.Breach (display a))
+    (budget : ∀ a, (log a).length ≤ 2 ^ 36)
+    (lift : D.lift.ε ≤ 1 / 2 ^ 100) (step : D.step.ε ≤ 1 / 2 ^ 100)
+    (keys : D.keys.length ≤ 16)
+    (mean : Trace.average coins log D.score (2 ^ 36) ≤ 1 / 2 ^ 101)
+    (loss : Pr coins (fun a => gap a ∨ ¬ (display a).Sublist (log a)) ≤ 1 / 2 ^ 65) :
+    Pr coins p < 1 / 2 ^ 61 - nodeError 23 17 8 (2 ^ 40) := by
+  have full := D.pr_breach_average coins log (by decide +kernel) budget
+  have cost := D.cost_36 lift step keys
+  have prod := mul_le_mul_of_nonneg_left mean (show 0 ≤ ((2 ^ 36 : ℕ) : ℚ) by positivity)
+  refine lt_of_le_of_lt ((pr_cover coins ?_).trans (add_le_add full loss)) ?_
+  · intro a bad
+    refine Classical.or_iff_not_imp_right.mpr fun h => ?_
+    exact (expose a bad (not_or.mp h).1).of_sublist (not_not.mp (not_or.mp h).2)
+  · push_cast at prod ⊢
+    linarith only [prod, cost]
 
 include spec table width in
 theorem pr_selection_36

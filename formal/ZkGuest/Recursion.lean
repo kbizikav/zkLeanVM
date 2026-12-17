@@ -98,7 +98,7 @@ def Post (permute : List F → List F) (m : Memory) (fp : F) : Prop :=
     ∧ Prefix.Spec m (cell m (fp + 77))
     ∧ cell m (cell m (fp + 77) + 5) = cell m (fp + 78)
     ∧ cell m (cell m (fp + 79) + 2) = cell m (fp + 70)
-    ∧ Received permute m 1 (cell m (cell m (fp + 79) + 2)) (cell m (cell m (fp + 79) + 3)) (cell m (cell m (fp + 79) + 4))
+    ∧ Receipt permute m 1 (cell m (cell m (fp + 79) + 2)) (cell m (cell m (fp + 79) + 3)) (cell m (cell m (fp + 79) + 4))
     ∧ cell m (cell m (fp + 79) + 3) = cell m (fp + 80)
     ∧ cell m (cell m (fp + 79) + 4) = cell m (fp + 81)
     ∧ cell m (cell m (fp + 81) + 5) = 0

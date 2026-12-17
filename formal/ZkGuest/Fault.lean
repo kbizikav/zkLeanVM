@@ -36,6 +36,13 @@ variable {root : Execution} {E : Edges} {i : Fin 2} {a b : StepInfo BClaim}
 def Checks (E : Edges) : Prop :=
   Reader.liftLayer.Checks audit.keys E ∧ Reduction.Timely E
 
+theorem Fault.breach (h : Fault root E) : audit.Breach E := by
+  cases h with
+  | reader _ _ _ hc bad => exact .reader (.inl rfl) hc bad
+  | reduction _ _ hk _ hc ht hw => exact .reduction hk hc ht hw
+  | collision _ _ ha hb ne => exact .collision ha hb ne
+  | cycle _ _ bad => exact .order bad
+
 theorem Fault.breaks (h : Fault root E) : ¬ Checks E := by
   rintro ⟨⟨reader, reductions⟩, timely⟩
   cases h with

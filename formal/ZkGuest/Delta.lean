@@ -2,7 +2,7 @@ module
 
 public import ZkGuest.Composition
 public import ZkGuest.Fault
-public import ZkLeanVM.Chain.Drift
+public import ZkLeanVM.Chain.SelectionBound
 
 @[expose] public section
 
@@ -82,6 +82,15 @@ theorem pr_checks (hi : q < stateCount) :
   unfold auditError bias
   exact le_of_eq (by ring)
 
+theorem Recording.display (lo : liftCalls ≤ q) {o : Outcome}
+    (bad : accepted N o ∧ Obstructed N (input o)) (h : ¬ unresolved N o) :
+    ∃ e, Witness N (input o) e ∧ Fault e (t.log o) := by
+  obtain ⟨ha, hex, obs⟩ := bad
+  by_contra none
+  refine h ⟨ha, hex, fun e he => ?_⟩
+  have node : RunsProgram e Node.program := ⟨_, he.valid⟩
+  exact ((obs e he).isolate lo node).resolve_left fun ev => none (t.covers o ha ⟨e, he, ev⟩)
+
 /-- No distributional assumptions on the recorded permutation calls.
 Their deviation from fresh draws is included in the remainder. -/
 theorem delta_le (lo : liftCalls ≤ q) (hi : q < stateCount) :
@@ -89,12 +98,10 @@ theorem delta_le (lo : liftCalls ≤ q) (hi : q < stateCount) :
   unfold delta remainder
   rw [← add_assoc]
   refine (Protocol.pr_cover _ ?_).trans (add_le_add (pr_checks profile A t hi) le_rfl)
-  rintro o ⟨ha, hex, obs⟩
-  refine Classical.or_iff_not_imp_left.mpr fun safe => ⟨ha, hex, fun e he => ?_⟩
-  have node : RunsProgram e Node.program := ⟨_, he.valid⟩
-  refine ((obs e he).isolate lo node).resolve_left fun ev => ?_
-  obtain ⟨_, _, fault⟩ := t.covers o ha ⟨e, he, ev⟩
-  exact safe fault.breaks
+  intro o bad
+  refine Classical.or_iff_not_imp_right.mpr fun h => ?_
+  obtain ⟨_, _, fault⟩ := t.display lo bad h
+  exact fault.breaks
 
 private theorem audit_formula (b : ℕ) :
     auditError b =
@@ -129,6 +136,26 @@ theorem ideal_cycle_40 {α : Type} (game : Comp α)
   decide +kernel
 
 variable (B : Prover vectorConfig 23 (2 ^ 40))
+
+/-- Select the record after seeing the full log. Only the full log is
+compared to fresh outputs, and the two lengths play different roles. -/
+theorem delta_recorded (u : Recording 23 liftCalls) (log : Outcome → Edges)
+    (budget : ∀ o, (log o).length ≤ 2 ^ 36)
+    (mean : Trace.average (experiment vectorProfile B) log audit.score (2 ^ 36) ≤ 1 / 2 ^ 101)
+    (loss : Pr (experiment vectorProfile B) (fun o => unresolved 23 o ∨
+      ¬ (u.log o).Sublist (log o)) ≤ 1 / 2 ^ 65) :
+    delta vectorProfile B < 1 / 2 ^ 61 - nodeError 23 17 8 (2 ^ 40) ∧
+      Pr (experiment vectorProfile B) (fun o => accepted 23 o ∧ ¬ ExecutionTree 23 (input o)) <
+        1 / 2 ^ 61 := by
+  have d : delta vectorProfile B < 1 / 2 ^ 61 - nodeError 23 17 8 (2 ^ 40) := by
+    refine audit.pr_recorded_36 _ log u.log (gap := unresolved 23) ?_ budget le_rfl le_rfl
+      le_rfl mean loss
+    intro o bad h
+    obtain ⟨_, _, fault⟩ := u.display le_rfl bad h
+    exact fault.breach
+  have h := Classical.choose_spec node_config
+  exact ⟨d, lt_of_le_of_lt (fixed_bound vectorProfile le_rfl h.1 h.2 B)
+    (by change nodeError 23 17 8 (2 ^ 40) + delta vectorProfile B < _; linarith only [d])⟩
 
 private theorem vector_bound (u : Recording 23 q)
     (lo : liftCalls ≤ q) (hi : q < stateCount) {r d f : ℚ}
@@ -168,17 +195,17 @@ theorem delta_36 (u : Recording 23 (2 ^ 36))
 
 /-- At this budget every non-reader fault fits, regardless of cycle
 length. A reader also fits as soon as its suffix can be completed. -/
-theorem compact_error : auditError liftCalls < 1 / 2 ^ 75 := by
+theorem compact_error : auditError liftCalls < 1 / 2 ^ 81 := by
   rw [audit_formula, lift_size]
   decide +kernel
 
 theorem delta_compact (u : Recording 23 liftCalls)
     (rem : remainder vectorProfile B u ≤ 1 / 2 ^ 63) :
-    delta vectorProfile B < 5 / 2 ^ 65 ∧
+    delta vectorProfile B < 1 / 2 ^ 81 + 1 / 2 ^ 63 ∧
       Pr (experiment vectorProfile B) (fun o => accepted 23 o ∧ ¬ ExecutionTree 23 (input o)) <
         1 / 2 ^ 61 := by
   refine vector_bound B u le_rfl (by decide +kernel) rem ?_ ?_
-  · exact lt_trans (add_lt_add_left compact_error _) (by decide +kernel)
+  · exact add_lt_add_left compact_error _
   · decide +kernel
 
 end ZkGuest.Node
