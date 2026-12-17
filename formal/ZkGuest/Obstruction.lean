@@ -96,44 +96,76 @@ private theorem successor (h : ¬ Obstruction root) (p : Pending root i a) :
   exact ⟨t.1, ⟨heq.trans cap, h₁, nt, child, t.2, r', rr, heq.symm ▸ check, h₂⟩,
     child, r', v, rfl, cap, ha, h₁, t, ht, rfl, h₂⟩
 
+/-- A non-terminating path must repeat a value of any finite label. -/
+theorem repeated {α β : Type} [Finite β] {R : α → α → Prop} (f : α → β)
+    (P : α → Prop) (start : ∃ a, P a) (move : ∀ a, P a → ∃ b, P b ∧ R a b) :
+    ∃ a b, P a ∧ P b ∧ Relation.TransGen R a b ∧ f a = f b := by
+  obtain ⟨a, ha⟩ := start
+  have step (x : {x // P x}) : ∃ y : {y // P y}, R x.val y.val := by
+    obtain ⟨b, hb, edge⟩ := move _ x.property
+    exact ⟨⟨b, hb⟩, edge⟩
+  choose next edge using step
+  let path (n : ℕ) := (next^[n] ⟨a, ha⟩).val
+  have stay (n : ℕ) : P (path n) := (next^[n] ⟨a, ha⟩).property
+  have follow (n : ℕ) : R (path n) (path (n + 1)) := by
+    unfold path
+    rw [Function.iterate_succ_apply']
+    exact edge _
+  have walk (j k : ℕ) (lt : j < k) : Relation.TransGen R (path j) (path k) := by
+    induction k, lt using Nat.le_induction with
+    | base => exact .single (follow j)
+    | succ k _ ih => exact ih.tail (follow k)
+  obtain ⟨j, k, ne, eq⟩ := Finite.exists_ne_map_eq_of_infinite (fun n => f (path n))
+  rcases lt_or_gt_of_ne ne with lt | gt
+  · exact ⟨_, _, stay j, stay k, walk j k lt, eq⟩
+  · exact ⟨_, _, stay k, stay j, walk k j gt, eq.symm⟩
+
 /-- The public inputs are eight field elements. An infinite sequence
 therefore repeats a digest. Either the records collide or the segment
 between the two copies is a nonempty closed walk. -/
 private theorem no_pending (h : ¬ Obstruction root) (p : Pending root i a) : False := by
-  let A := {b // Pending root i b}
-  have step (x : A) : ∃ y : A, Child root i x.1 y.1 := by
-    obtain ⟨b, hb, edge⟩ := successor h x.2
-    exact ⟨⟨b, hb⟩, edge⟩
-  choose next edge using step
-  let path (n : ℕ) : A := next^[n] ⟨a, p⟩
-  have follow (n : ℕ) : Child root i (path n).1 (path (n + 1)).1 := by
-    rw [show path (n + 1) = next (path n) from Function.iterate_succ_apply' _ _ _]
-    exact edge _
-  let digest (n : ℕ) (j : Fin publicInputLen) := (programs.hashStep (path n).1).getD j.val 0
-  have len (n : ℕ) : (programs.hashStep (path n).1).length = publicInputLen := by
-    obtain ⟨_, _, v, _⟩ := follow n
-    exact v.2.1
-  obtain ⟨j, k, lt, eq⟩ : ∃ j k, j < k ∧ digest j = digest k := by
-    obtain ⟨j, k, ne, eq⟩ := Finite.exists_ne_map_eq_of_infinite digest
-    rcases lt_or_gt_of_ne ne with lt | gt
-    · exact ⟨j, k, lt, eq⟩
-    · exact ⟨k, j, gt, eq.symm⟩
-  have same : (path j).1 = (path k).1 := by
-    obtain ⟨_, _, _, _, _, r₁, read₁, _⟩ := (path j).2
-    obtain ⟨_, _, _, _, _, r₂, read₂, _⟩ := (path k).2
+  let digest (b : StepInfo BClaim) (j : Fin publicInputLen) := (programs.hashStep b).getD j.val 0
+  obtain ⟨u, v, pu, pv, walk, eq⟩ :=
+    repeated digest (Pending root i) ⟨a, p⟩ (fun _ => successor h)
+  have len {b} (hb : Pending root i b) : (programs.hashStep b).length = publicInputLen := by
+    obtain ⟨_, _, _, _, valid, _⟩ := successor h hb
+    exact valid.2.1
+  have same : u = v := by
+    have ⟨_, _, _, _, _, r₁, read₁, _⟩ := pu
+    have ⟨_, _, _, _, _, r₂, read₂, _⟩ := pv
     by_contra ne
     refine h (.stepHash r₁ r₂ read₁ read₂ ?_ ne)
-    apply List.ext_getElem ((len j).trans (len k).symm)
+    apply List.ext_getElem ((len pu).trans (len pv).symm)
     intro t hj hk
-    have he := congrFun eq ⟨t, hj.trans_eq (len j)⟩
+    have he := congrFun eq ⟨t, hj.trans_eq (len pu)⟩
     simpa [digest, List.getD_eq_getElem?_getD, hj, hk] using he
-  have walk : Relation.TransGen (Child root i) (path j).1 (path k).1 := by
-    clear eq same
-    induction k, lt using Nat.le_induction with
-    | base => exact .single (follow j)
-    | succ k _ ih => exact ih.tail (follow k)
   rw [same] at walk
   exact h (.cycle walk)
+
+/-- In the absence of obstructions both lift executions are reachable
+and their two step claims are true. -/
+theorem clear_lift {N b} (he : Node.Witness N b root) (h : ¬ Obstruction root) (i : Fin 2) :
+    programs.TrueOf programs.lift (Node.claims root i) ∧
+    programs.TrueOf (programs.step i) (Node.leaves root i).claim ∧
+    ∃ l, Reached root l ∧
+      Execution.Valid Poseidon.permute programs.lift (programs.hashLeaf (Node.leaves root i)) l ∧
+      Lift.leaf l = Node.leaves root i ∧
+      programs.TrueOf (programs.step i) (Lift.child l).claim ∧
+      programs.TrueOf (programs.step i) (Lift.childClaim l) := by
+  have r : Reached root root := .node
+  have run : RunsProgram root Node.program := ⟨b.publicInput, he.valid⟩
+  have lifts := correct h r (.inl rfl) (.nodeLift run) he.lift
+  have pair := correct h r (.inr (.inl rfl)) (.nodePair run) he.pair
+  obtain ⟨hc, ha⟩ := Node.child_claims lifts pair i
+  obtain ⟨_, _, read, call⟩ := node_calls he.valid i
+  obtain ⟨l, rl, v⟩ := read_child h r (.inl rfl) call hc
+  obtain ⟨hash, read', _⟩ := lift_calls v
+  have same : Lift.leaf l = Node.leaves root i := by
+    by_contra ne
+    exact h (.leafHash rl r read' read hash ne)
+  have inputs := correct h rl (.inr (.inr ⟨i, rfl⟩)) (.lift ⟨_, v⟩)
+    (by rw [same]; exact ha)
+  exact ⟨hc, ha, l, rl, v, same, inputs _ (.head _), inputs _ (.tail _ (.head _))⟩
 
 /-- This alternative holds for every terminal witness individually.
 It assumes neither an ideal family nor access to a permutation oracle. -/
@@ -141,25 +173,14 @@ theorem tree_or_obstruction {N b} (he : Node.Witness N b root) :
     ExecutionTree N b ∨ Obstruction root := by
   by_cases h : Obstruction root
   · exact .inr h
-  have r : Reached root root := .node
-  have run : RunsProgram root Node.program := ⟨b.publicInput, he.valid⟩
-  have lifts := correct h r (.inl rfl) (.nodeLift run) he.lift
-  have pair := correct h r (.inr (.inl rfl)) (.nodePair run) he.pair
   refine .inl ⟨root, he, fun i => ?_⟩
-  obtain ⟨hc, ha⟩ := Node.child_claims lifts pair i
-  obtain ⟨cap, _, read, call⟩ := node_calls he.valid i
-  obtain ⟨l, rl, v⟩ := read_child h r (.inl rfl) call hc
-  obtain ⟨hash, read', rr, heq, _, checked⟩ := lift_calls v
-  have same : Lift.leaf l = Node.leaves root i := by
-    by_contra ne
-    exact h (.leafHash rl r read' read hash ne)
-  have inputs := correct h rl (.inr (.inr ⟨i, rfl⟩)) (.lift ⟨_, v⟩)
-    (by rw [same]; exact ha)
-  have verified := inputs _ (.tail _ (.head _))
+  obtain ⟨hc, ha, l, rl, v, same, child, verified⟩ := clear_lift he h i
+  have cap := (node_calls he.valid i).1
+  obtain ⟨_, _, rr, heq, _, checked⟩ := lift_calls v
   refine ⟨hc, ha, l, v, same, verified, ?_⟩
   by_contra hn
   exact no_pending (a := Lift.child l) (i := i) h
-    ⟨by rw [heq, same, cap], inputs _ (.head _), hn, l, _, rl, rr, heq.symm ▸ checked, verified⟩
+    ⟨by rw [heq, same, cap], child, hn, l, _, rl, rr, heq.symm ▸ checked, verified⟩
 
 /-- If no execution tree exists, *every* choice of terminal witness has
 a reachable obstruction. Its probability is a separate obligation. -/

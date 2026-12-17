@@ -198,7 +198,7 @@ theorem step1_ne_step0 : Step1.program ≠ Step0.program := fun h => by
 
 /-! ## The chain's programs -/
 
-private theorem computation {e : Execution} {p : Program} {pc fp offset : F} {width : ℕ}
+theorem ReductionFrame.computed {e : Execution} {p : Program} {pc fp offset : F} {width : ℕ}
     {cap : List F} {cs : List BClaim} {out : BClaim}
     (h : ReductionFrame Poseidon.permute p pc width e fp cap cs out)
     (hc : 2 ≤ cs.length ∧ cs.length ≤ 4) (ones : Ones e.memory) (one : ef e.memory 32 = 1)
@@ -217,7 +217,7 @@ private theorem computation {e : Execution} {p : Program} {pc fp offset : F} {wi
     simp [claimAt, efs]]
   exact h
 
-private theorem step_count {ch : List (StepInfo BClaim × BClaim)}
+theorem Step.reduction_count {ch : List (StepInfo BClaim × BClaim)}
     (h : ch.length ≤ 2) (hne : ch ≠ []) :
     let cs := ch.flatMap fun c => [c.1.claim, c.2]
     2 ≤ cs.length ∧ cs.length ≤ 4 := by
@@ -272,29 +272,29 @@ theorem ReductionSite.computed {e fs cap cs out} (s : ReductionSite e fs cap cs 
     obtain ⟨_, _, _, one, ones⟩ := Node.start Poseidon.permute v
     obtain ⟨_, call, _⟩ := Node.node_spec Poseidon.permute (node_recursion_returns v)
       (node_reductions_return v _ (.inl rfl)) (node_reductions_return v _ (.inr rfl)) v
-    exact computation call (by simp) ones one (Node.Reduce.reduce_bytecode_claims _ _)
+    exact ReductionFrame.computed call (by simp) ones one (Node.Reduce.reduce_bytecode_claims _ _)
   | nodePair h =>
     obtain ⟨_, v⟩ := h
     obtain ⟨_, _, _, one, ones⟩ := Node.start Poseidon.permute v
     obtain ⟨_, _, call⟩ := Node.node_spec Poseidon.permute (node_recursion_returns v)
       (node_reductions_return v _ (.inl rfl)) (node_reductions_return v _ (.inr rfl)) v
-    exact computation call (by simp) ones one (Node.Reduce.reduce_original_bytecode_claims _ _)
+    exact ReductionFrame.computed call (by simp) ones one (Node.Reduce.reduce_original_bytecode_claims _ _)
   | lift h =>
     obtain ⟨_, v⟩ := h
     obtain ⟨_, _, one, ones⟩ := Lift.start Poseidon.permute v
     obtain ⟨_, _, _, _, _, _, call⟩ :=
       Lift.lift_spec Poseidon.permute (lift_recursion_returns v) (lift_reduction_returns v) v
-    exact computation call (by simp) ones one (Lift.Reduce.reduce_bytecode_claims _ _)
+    exact ReductionFrame.computed call (by simp) ones one (Lift.Reduce.reduce_bytecode_claims _ _)
   | step h hne =>
     rcases h with ⟨_, v⟩ | ⟨_, v⟩
     · obtain ⟨_, _, one, ones⟩ := Step0.start Poseidon.permute v
       obtain ⟨_, _, hl, _, _, call⟩ :=
         Step0.step_spec Poseidon.permute (step0_recursion_returns v) (step0_reduction_returns v) v
-      exact computation (call hne) (step_count hl hne) ones one (Step0.Reduce.reduce_bytecode_claims _ _)
+      exact ReductionFrame.computed (call hne) (Step.reduction_count hl hne) ones one (Step0.Reduce.reduce_bytecode_claims _ _)
     · obtain ⟨_, _, one, ones⟩ := Step1.start Poseidon.permute v
       obtain ⟨_, _, hl, _, _, call⟩ :=
         Step1.step_spec Poseidon.permute (step1_recursion_returns v) (step1_reduction_returns v) v
-      exact computation (call hne) (step_count hl hne) ones one (Step1.Reduce.reduce_bytecode_claims _ _)
+      exact ReductionFrame.computed (call hne) (Step.reduction_count hl hne) ones one (Step1.Reduce.reduce_bytecode_claims _ _)
 
 open Classical in
 /-- **The chain's programs.** A step's rule is its rule's function being asked in a run; the

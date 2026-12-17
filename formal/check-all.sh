@@ -73,7 +73,7 @@ for target in "$@"; do
         "$target_dir"/lean_node_vectors/0/"$(echo $name | tr A-Z a-z)"_program.json \
         ZkGuest.$name ZkGuest/$name
     done
-    # the two step programs differ by a constant of their rule, which the proof does not use
+    # Main follows the same control flow in both steps. BaseRun checks each rule's own salt.
     sed 's/Step0/Step1/g' ZkGuest/Step0/Main.lean > ZkGuest/Step1/Main.lean
     step "no proof escape"
     python3 -I tools/escape-scan.py ZkGuest

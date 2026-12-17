@@ -339,7 +339,7 @@ to cover all failures of extraction.
   either a collision or such a cycle.
 
 These are mathematical witnesses. The proof gives no efficient way to
-find one or probability estimate for their occurrence. With `N = 23` and
+find one. With `N = 23` and
 `Q = 2^40`, including fixed-tree hashing, `nodeError_40` places the
 terminal term alone strictly between `2^(-62)` and `2^(-61)`.
 `Node.fixed_40` specializes the joint bound to this profile, retaining
@@ -348,6 +348,137 @@ The budget counts input bytes plus one per hash. For `nodeTable 6 23`,
 `setupCost_node` reserves 3,288,334,270 for the fixed tree.
 `setup_budget` shows that a proposal costing at most 1,096,223,293,506
 for each possible root then fits in the total budget of `2^40`.
+
+### Why the original δ can charge successful extractions
+
+`ZkGuest/Delta.lean` names the joint probability above `Node.delta`.
+An alternative execution on a digest is reachable even when the
+prover has never looked for it. Consequently a small bound on δ would
+also have to rule out many successes of the sample programs.
+
+* `Fixture.Base.leaf` runs the 214 instructions of each sample step's
+  zero-child path on a constructed memory. Every record with a
+  21-coordinate point, a value, an eight-cell capacity and an eight-cell
+  statement has a valid execution on its own digest.
+* `Fixture.unique_of_clear` shows why this matters. For an unobstructed
+  witness each of the two step records requested by its lifts must be
+  the **only** sized record hashing to that digest. The programs have
+  different capacities, so each such public input needs two distinct
+  digests, neither available to any other input.
+* `Fixture.majority` proves that **more than half** of the `P^8` public
+  inputs force every matching witness to be obstructed. This holds
+  across all terminal inputs and sizes. For each such statement `s`,
+  `Fixture.point_delta_40` gives
+  `δ > Pr[accepted and publicInput = s] - 2^(-61)` for the vector profile.
+  `Fixture.completeness_barrier` thus rules out a uniformly small δ
+  **if** every statement admits a prover with high acceptance within
+  budget. It does not establish completeness, estimate any concrete
+  prover's acceptance, or exhibit an attack.
+
+`Fixture.delta_split` proves an exact identity on the same terminal coins.
+
+```text
+δ = Pr[accepted and a matching witness exists and no ExecutionTree]
+  + Pr[accepted and Obstructed and an ExecutionTree exists].
+```
+
+The first summand is `Fixture.extractionError`. `ZkGuest/Selection.lean`
+prefers a matching lift and closes each sample step with a real
+zero-child execution. These two sample-specific arguments do not apply
+to an arbitrary application.
+
+### Bounds on the original terminal coins
+
+A bounded log can display a fault. `ZkGuest/Calls.lean` needs 17
+permutation calls for a record and at most 99 for a reduction. The
+sample's selected check uses at most 396 calls when both required
+lifts are valid. A successful standalone lift proof can be displayed
+in at most 29,389,179 calls (`Recursion.lift_size`). `Fixed.verifier_run`
+proves existence of a run with the fixed permutation. This is a support
+statement with no lower bound on its probability.
+
+`Recursion.Obstruction.isolate` reduces the original event to a
+bounded fault or a true lift request with neither a valid execution nor
+an accepting verifier proof. With the one unmasked capacity equality,
+`Node.unresolved_suffix` ties this last case to a 24-cell prefix in
+the actual frame for which no suffix succeeds. The other two capacity
+equalities remain explicit in `verified_resume`.
+
+`Node.delta_le` and `Fixture.extraction_le` give bounds of the form
+
+```text
+error ≤ ideal cost(q) + drift of the selected log
+                      + Pr[accepted with a witness and all witnesses missing a lift].
+```
+
+Here `q` bounds the distinct permutation calls displayed, independently
+of the terminal budget `Q`. It does not account for the work of finding
+the evidence. `Trace.excess` sums positive differences in expected
+potential between the actual next edge and a fresh output at the same
+prefix and input. It averages over the terminal coins at each index
+before taking the positive part. Both the fixed permutation and any
+selection after seeing the outcome can contribute. The log existence
+lemmas give **no** small bound on this term.
+
+For the vector profile with `Q = 2^40`, the following are **conditional**
+bounds. The residual in each row is the corresponding drift plus the
+missing-lift probability. The last column bounds the joint probability of
+acceptance without a tree, including the terminal cost.
+
+| Theorem | Display limit | Required residual | Joint bound |
+| --- | ---: | ---: | ---: |
+| `Node.delta_40` | 2^40 | ≤ 2^(-60) | < 2^(-58) |
+| `Node.delta_36` | 2^36 | ≤ 2^(-64) | < 2^(-61) |
+| `Node.delta_compact` | 29,389,179 | ≤ 2^(-63) | < 2^(-61) |
+| `Fixture.tree_40` | 29,389,179 | ≤ 2^(-63) | < 2^(-61) |
+
+The original event tests reductions against all four tables at all four
+initial states. Its 16 keys and cycle test give an ideal cost below
+`2^(-75)` at the compact limit. The selected sample uses four intended
+keys and no cycle test. Its ideal cost is also below `2^(-75)`.
+`Fixture.success_40` shows that for the original event the drift alone
+can be forced large by successful trees on the inputs of the counting
+argument. None of these numerical costs alone is a security level for a
+fixed implementation.
+
+### Selecting executions for arbitrary rules
+
+`Protocol.Selection.derived` in `Chain/Selection.lean` works for both
+rules of any `Programs.Spec` with the actual table truth predicate and
+21-variable steps. A selected family contains a matching terminal node
+and closes under its true reader calls. Disagreements must exhibit the
+two hashes, invalid reads must supply verifier evidence and relevant
+reductions must be logged. No height bound is assumed.
+
+`Reduction.Key.Checked.rank_lt` orders carried claims by the first
+occurrence of the first coordinate in the permutation inputs. On an
+ordered log the rank strictly decreases toward a child. The extra
+timing cost for forward and inverse queries together is
+`q^2 P^11 / (P^16 - q)`, below `2^(-74)` at `q = 2^40`.
+`Recursion.descent` and `Protocol.order_witness` reduce a repeated
+coordinate on an arbitrarily long path to a violation on at most three
+edges from a shortest supporting log.
+
+`Protocol.pr_breach_average` in `Chain/Average.lean` gives another way
+to evaluate the concrete error. Add the two reader potentials, the
+potentials for the intended reduction keys and the timing indicator,
+then cap the score at one. Every breach has score one. Choose a uniform
+index independently of the terminal coins (`Trace.average_coin`).
+Let β be the expected score after the actual next call minus its
+expected score with a fresh unused output on the same prefix and input.
+Positions past the end contribute zero. For a log of length at most
+`q < P^16` the probability of a breach is at most
+`recursionError(q) + q · β`. This comparison allows cancellation across
+indices. The score is a mathematical function without an efficiency
+guarantee. Selecting a log after seeing the outcome can make β large.
+
+`Protocol.pr_selection_36` gives a joint bound below `2^(-61)` for
+acceptance without both derivations when the terminal bound above
+holds, the log has at most `2^36` edges, both layer errors are at most
+`2^(-100)` and there are at most 16 keys. Its remaining hypothesis
+bounds the drift plus the accepted mass with a witness but no selection
+on that log by `2^(-64)`. The meaning of a rule derivation must still
+be proved for each application.
 
 ### What the permutation experiment proves
 

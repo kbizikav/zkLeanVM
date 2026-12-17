@@ -39,7 +39,7 @@ noncomputable def logError (N : ℕ) : ℚ :=
   N * fsDelta D.lift.ε N + N * fsDelta D.step.ε N +
     D.keys.length * (N * fsDelta Reduction.error N)
 
-private theorem pr_bad_keys (hN : N < stateCount) (hc : game.QueryCostAtMost permutationCallCost N)
+theorem pr_bad_keys (hN : N < stateCount) (hc : game.QueryCostAtMost permutationCallCost N)
     (keys : List Reduction.Key) :
     Pr ((game.interp lazyPermutation).run []) (fun a => ¬ ∀ k ∈ keys, k.Good a.2) ≤
       keys.length * (N * fsDelta Reduction.error N) := by

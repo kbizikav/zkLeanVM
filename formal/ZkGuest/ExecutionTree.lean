@@ -95,7 +95,7 @@ structure LoggedCalls (D : Protocol) (E : Edges) (root : Execution) : Prop where
 
 variable {D : Protocol} {E cut : Edges} {root e : Execution}
 
-private theorem info {a : StepInfo BClaim} {tag : List F} (ht : tag.length = 8)
+theorem info {a : StepInfo BClaim} {tag : List F} (ht : tag.length = 8)
     (r : ReadsInfo e a)
     (h : Logged Poseidon.permute E 17 [136, 0, 0, 0, 0, 0, 0, 0] (infoCells tag a)) :
     InfoHash E tag a (hashInfo Poseidon.permute tag a) := by
@@ -124,7 +124,7 @@ private theorem LoggedCalls.reduce_true (log : LoggedCalls D E root) (good : D.G
   rw [hn] at hc rounds
   exact Reduction.Key.sound (good.2.2 k (hk.symm ▸ mem)) (hc.checked _ _ hi start rounds) ht
 
-private theorem step_key (i : Fin 2) :
+theorem step_key (i : Fin 2) :
     key (programs.step i) (Node.halfCap i) 21 ∈ keys ∧
     (Node.halfCap i).modifyHead (· + 1) =
       List.ofFn (key (programs.step i) (Node.halfCap i) 21).iv := by

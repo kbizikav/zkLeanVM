@@ -83,22 +83,21 @@ theorem fixed_replay_40 {α β : Type} (D : Protocol) (game : Comp α)
 private theorem fsDelta_mono_error {ε ε' : ℚ} (h : ε ≤ ε') (N : ℕ) :
     fsDelta ε N ≤ fsDelta ε' N := by unfold fsDelta; gcongr
 
+theorem logError_le (D : Protocol) {q m : ℕ} (hq : q < stateCount)
+    {l s : ℚ} (hl : D.lift.ε ≤ l) (hs : D.step.ε ≤ s) (hk : D.keys.length ≤ m) :
+    D.logError q ≤ q * fsDelta l q + q * fsDelta s q + m * (q * fsDelta Reduction.error q) := by
+  have hn := fsDelta_nonneg (ε := Reduction.error) (by unfold Reduction.error; positivity) hq
+  unfold logError
+  exact add_le_add (add_le_add
+    (mul_le_mul_of_nonneg_left (fsDelta_mono_error hl _) (by positivity))
+    (mul_le_mul_of_nonneg_left (fsDelta_mono_error hs _) (by positivity)))
+    (mul_le_mul_of_nonneg_right (by exact_mod_cast hk) (mul_nonneg (by positivity) hn))
+
 theorem error_40 (D : Protocol)
     (hl : D.lift.ε ≤ 1 / 2 ^ 100) (hs : D.step.ε ≤ 1 / 2 ^ 99) (hk : D.keys.length ≤ 16) :
     nodeError 23 17 8 (2 ^ 40) + D.logError (2 ^ 40) +
       ((2 ^ 40 : ℕ) : ℚ) * fsDelta InfoHash.matchError (2 ^ 40) < 1 / 2 ^ 58 := by
-  have hN : 2 ^ 40 < stateCount := by decide +kernel
-  have hn := fsDelta_nonneg (ε := Reduction.error) (by unfold Reduction.error; positivity) hN
-  have bound : D.logError (2 ^ 40) ≤
-      (2 ^ 40 : ℚ) * fsDelta (1 / 2 ^ 100) (2 ^ 40) +
-      (2 ^ 40 : ℚ) * fsDelta (1 / 2 ^ 99) (2 ^ 40) +
-      16 * ((2 ^ 40 : ℚ) * fsDelta Reduction.error (2 ^ 40)) := by
-    unfold logError
-    push_cast
-    exact add_le_add (add_le_add
-      (mul_le_mul_of_nonneg_left (fsDelta_mono_error hl _) (by positivity))
-      (mul_le_mul_of_nonneg_left (fsDelta_mono_error hs _) (by positivity)))
-      (mul_le_mul_of_nonneg_right (by exact_mod_cast hk) (mul_nonneg (by positivity) hn))
+  have bound := D.logError_le (q := 2 ^ 40) (by decide +kernel) hl hs hk
   refine lt_of_le_of_lt (add_le_add_left (add_le_add_right bound _) _) ?_
   rw [Reduction.error, card_EF, InfoHash.matchError, show Fintype.card Rate = P ^ 8 from card_half]
   decide +kernel

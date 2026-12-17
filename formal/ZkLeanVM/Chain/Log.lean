@@ -71,6 +71,15 @@ variable {S α : Type}
 def Reliable (fam : Family S) (E : Edges) : Prop :=
   NoFail E ∧ ¬ Accepts fam E
 
+theorem Ψ_relabel_fwd (fam : Family S) (σ : Relabel) {N : ℕ} (hN : N < stateCount)
+    (E : Edges) (x : PoseidonState) (hlen : E.length < N) (hx : List.lookup x E = none) :
+    Ex (freshState (E.map Prod.snd)) (fun y => Ψ fam (relabel σ ((x, y) :: E))) ≤
+      Ψ fam (relabel σ E) + fsDelta fam.ε N := by
+  have hf := Ψ_fwd fam hN _ _ (by simpa [relabel] using hlen) (lookup_relabel σ hx)
+  rw [show (relabel σ E).map Prod.snd = (E.map Prod.snd).map σ by
+    simp [relabel, Function.comp_def], ← fresh_relabel σ _ (by simpa using hlen.trans hN)] at hf
+  exact hf
+
 /-- The log left by the game is retained in the outcome. No independence
 between sessions is needed, and there is no factor for the recursion depth. -/
 theorem pr_not_reliable (fam : Family S) (σ : Relabel) (game : Comp α)
@@ -79,11 +88,7 @@ theorem pr_not_reliable (fam : Family S) (σ : Relabel) (game : Comp α)
       N * fsDelta fam.ε N := by
   let Φ := fun E => Ψ fam (relabel σ E)
   have h := ex_run_le_potential Φ (fun _ => Ψ_nonneg _ _) N _ (fsDelta_nonneg fam.ε_nonneg hN)
-    (fun E x hlen hx => by
-      have hf := Ψ_fwd fam hN _ _ (by simpa [relabel] using hlen) (lookup_relabel σ hx)
-      rw [show (relabel σ E).map Prod.snd = (E.map Prod.snd).map σ by
-        simp [relabel, Function.comp_def], ← fresh_relabel σ _ (by simpa using hlen.trans hN)] at hf
-      exact hf)
+    (Ψ_relabel_fwd fam σ hN)
     (fun E y hlen hy => by
       have hs : (relabel σ E).map Prod.swap = relabel σ (E.map Prod.swap) := by
         simp [relabel, Function.comp_def, Prod.map_def]

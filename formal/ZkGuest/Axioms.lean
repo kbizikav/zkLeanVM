@@ -5,6 +5,7 @@ import ZkGuest.Programs
 import ZkGuest.Fixture
 import ZkGuest.Replay
 import ZkGuest.Composition
+import ZkGuest.Barrier
 import ZkGuest.Node.GenSumcheck
 import ZkGuest.Node.GenCommit
 import ZkGuest.Node.GenPowers
@@ -212,6 +213,101 @@ info: 'ZkGuest.Node.replay_40' depends on axioms: [propext, Classical.choice, Qu
 info: 'ZkGuest.Node.fixed_40' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs in #print axioms ZkGuest.Node.fixed_40
+
+/--
+info: 'ZkGuest.Recursion.descent' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Recursion.descent
+
+/--
+info: 'ZkGuest.Recursion.Obstruction.isolate' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Recursion.Obstruction.isolate
+
+/--
+info: 'ZkGuest.Node.recording_exists' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.recording_exists
+
+/--
+info: 'ZkGuest.Node.unresolved_suffix' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.unresolved_suffix
+
+/--
+info: 'ZkGuest.Node.delta_le' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.delta_le
+
+/--
+info: 'ZkGuest.Node.ideal_cycle_40' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.ideal_cycle_40
+
+/--
+info: 'ZkGuest.Node.ideal_40' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.ideal_40
+
+/--
+info: 'ZkGuest.Node.delta_40' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.delta_40
+
+/--
+info: 'ZkGuest.Node.delta_36' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.delta_36
+
+/--
+info: 'ZkGuest.Node.delta_compact' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.delta_compact
+
+/--
+info: 'ZkGuest.Fixture.Base.leaf' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Fixture.Base.leaf
+
+/--
+info: 'ZkGuest.Fixture.ledger_exists' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Fixture.ledger_exists
+
+/--
+info: 'ZkGuest.Fixture.tree_40' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Fixture.tree_40
+
+/--
+info: 'ZkGuest.Fixture.delta_split' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Fixture.delta_split
+
+/--
+info: 'ZkGuest.Fixture.majority' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Fixture.majority
+
+/--
+info: 'ZkGuest.Fixture.uniform_delta' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Fixture.uniform_delta
+
+/--
+info: 'ZkGuest.Fixture.point_delta_40' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Fixture.point_delta_40
+
+/--
+info: 'ZkGuest.Fixture.completeness_barrier' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Fixture.completeness_barrier
+
+/--
+info: 'ZkGuest.Fixture.success_40' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Fixture.success_40
 
 /--
 info: 'ZkGuest.Node.checked_replay_40' depends on axioms: [propext, Classical.choice, Quot.sound]
