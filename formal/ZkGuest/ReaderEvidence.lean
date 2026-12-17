@@ -2,6 +2,7 @@ module
 
 public import ZkGuest.BaseRun
 public import ZkGuest.Calls
+public import ZkGuest.ProgramDraws
 public import ZkLeanVM.Chain.Simulate
 
 @[expose] public section
@@ -83,11 +84,7 @@ def SuffixGap (e : Execution) : Prop :=
     Reader.Started Poseidon.permute Node.program 40198 false e fp Node.liftCap
       (liftInput e j) (Node.claims e j) ∧
     ∃ front, e.memory.readSlice (cell e.memory (fp + 6)) 24 = some front ∧
-    ∃ tail, Reader.Continuation false programs.lift.bytecode (liftInput e j) tail ∧
-      ∀ (proof : Proof) suffix, proof.transcript.toList = front ++ suffix →
-        ((tail (Reader.commitmentAt e.memory fp false)).run { State.start Node.liftCap proof with
-          sponge := cells e.memory (cell e.memory (fp + 40)) 16, rateFresh := true, offset := 24 }).run =
-            none
+    Reader.Stalled e.memory false fp programs.lift (liftInput e j) Node.liftCap front
 
 /-- A missing lift implies failure of every suffix at the actual
 node frame. Only the unmasked initial capacity is used here. -/
@@ -102,17 +99,10 @@ theorem MissingLift.suffix (cap : Reader.capacityFor Reader.liftProfile Lift.pro
   have size : programs.lift.bytecode.length = 2 ^ 21 := by
     rw [length_bytecode]
     exact congrArg (16 * ·) Lift.size_eq
-  obtain ⟨_, _, hx, hc, _⟩ := frame
-  have resume := header.resume size (cap.trans (congrArg some hc.symm))
-  rw [hx, hc] at resume
-  obtain ⟨tail, cont, eq⟩ := resume
-  refine ⟨j, truth, started, _, header.read_slice, tail, cont, ?_⟩
-  intro proof suffix pref
-  have run := eq proof suffix pref
-  simp only [Bool.false_eq_true, ↓reduceIte] at run
-  rw [← run]
-  by_contra fail
-  exact missing ⟨proof, Option.isSome_iff_ne_none.mpr fail⟩
+  have site := ProofSite.node (e := root) ⟨_, v⟩ j
+  have run := site.at_logup started size cap
+  refine ⟨j, truth, started, _, header.read_slice, run.stalled_iff.mpr ?_⟩
+  exact fun ⟨proof, _, ok⟩ => missing ⟨proof, ok⟩
 
 private theorem masked_valid {caller pc fp cap} (i : Fin 2)
     (site : ProofSite e caller pc true fp cap x c) :

@@ -360,6 +360,36 @@ info: 'ZkGuest.verified_resume' depends on axioms: [propext, Classical.choice, Q
 #guard_msgs in #print axioms ZkGuest.verified_resume
 
 /--
+info: 'ZkGuest.Reader.plain_draws' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Reader.plain_draws
+
+/--
+info: 'ZkGuest.Reader.Draws.run' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Reader.Draws.run
+
+/--
+info: 'ZkGuest.Reader.Header.at_logup' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Reader.Header.at_logup
+
+/--
+info: 'ZkGuest.Reader.AtLogUp.stalled_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Reader.AtLogUp.stalled_iff
+
+/--
+info: 'ZkGuest.ProofSite.draws' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.ProofSite.draws
+
+/--
+info: 'ZkGuest.verified_logup' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.verified_logup
+
+/--
 info: 'ZkGuest.Reader.liftLayer' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs in #print axioms ZkGuest.Reader.liftLayer

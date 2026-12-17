@@ -1,0 +1,118 @@
+module
+
+public import ZkGuest.Programs
+
+@[expose] public section
+
+/-! LogUp challenges at the compiled programs' actual reader calls. -/
+
+namespace ZkGuest
+
+open ZkStatement ZkStatement.Verifier ZkLeanVM ZkLeanVM.Guest ZkLeanVM.Chain
+
+variable {e : Execution} {p : Program} {pc fp : F} {x cap : List F} {c : BClaim}
+    {masked : Bool} {d : ℕ}
+
+/-- All eight cells matter. The extension-field zero from the usual
+preamble lemma accounts for only the first five. -/
+theorem zero_chunk (v : RunsProgram e p)
+    (role : p = Node.program ∨ p = Lift.program ∨ p = Step0.program ∨ p = Step1.program) :
+    cells e.memory 8 8 = List.replicate 8 0 := by
+  have bound : p.code.size ≤ P := by
+    rcases role with rfl | rfl | rfl | rfl
+    · exact Node.size_le
+    · exact Lift.size_le
+    · exact Step0.size_le
+    · exact Step1.size_le
+  have s := sem_of_after Poseidon.permute p e.memory bound _ 10 _ _ _
+    (after_of_valid _ _ v.choose_spec)
+  rcases role with rfl | rfl | rfl | rfl
+  all_goals
+    sem_simp at s
+    sem_split s
+    rw [← e1] at e2 e3 e4 e5 e6 e7 e8 e9
+    rw [cells_eight, e2, e3, e4, e5, e6, e7, e8, e9]
+    rfl
+
+theorem lift_draws (v : e.Valid Poseidon.permute Lift.program x)
+    (s : After Poseidon.permute Lift.program e.memory e.steps d ⟨41421, fp⟩) :
+    Reader.Draws Poseidon.permute e.memory true fp := by
+  obtain ⟨-, h8, h32, ones⟩ := Lift.start Poseidon.permute v
+  obtain ⟨⟨_, eq, -, le⟩, -⟩ := v
+  obtain ⟨_, -, -, _, h⟩ := Lift.Zk.zk_recursion_n_pads_1768_1 Poseidon.permute e.memory
+    ⟨by rw [eq]; exact Nat.pow_le_pow_right (by decide) le, ones, h32, h8⟩ s
+  exact h
+
+theorem ProofSite.zeros (h : ProofSite e p pc masked fp cap x c) :
+    cells e.memory 8 8 = List.replicate 8 0 := by
+  cases h with
+  | node v _ => exact zero_chunk v (.inl rfl)
+  | lift v => exact zero_chunk v (.inr (.inl rfl))
+  | step v hp _ => exact zero_chunk v (.inr (.inr hp))
+
+theorem ProofSite.draws (h : ProofSite e p pc masked fp cap x c)
+    (s : After Poseidon.permute p e.memory e.steps d ⟨pc, fp⟩) :
+    Reader.Draws Poseidon.permute e.memory masked fp := by
+  cases h with
+  | lift v => exact lift_draws v.choose_spec s
+  | node v _ =>
+    obtain ⟨_, v⟩ := v
+    obtain ⟨-, -, h8, h32, ones⟩ := Node.start Poseidon.permute v
+    obtain ⟨⟨_, eq, -, le⟩, -⟩ := v
+    obtain ⟨_, -, -, post⟩ := Node.Recursion.recursion Poseidon.permute e.memory
+      (by rw [eq]; exact Nat.pow_le_pow_right (by decide) le) ones h32 h8 s
+    exact Reader.plain_draws post.1
+  | step v hp _ =>
+    obtain ⟨_, v⟩ := v
+    have bound : e.memory.size ≤ 2 ^ 26 := by
+      obtain ⟨⟨_, eq, -, le⟩, -⟩ := v
+      rw [eq]
+      exact Nat.pow_le_pow_right (by decide) le
+    rcases hp with rfl | rfl
+    · obtain ⟨-, h8, h32, ones⟩ := Step0.start Poseidon.permute v
+      obtain ⟨_, -, -, _, h⟩ := Step0.Zk.zk_recursion_n_pads_1768_1 Poseidon.permute e.memory
+        ⟨bound, ones, h32, h8⟩ s
+      exact h
+    · obtain ⟨-, h8, h32, ones⟩ := Step1.start Poseidon.permute v
+      obtain ⟨_, -, -, _, h⟩ := Step1.Zk.zk_recursion_n_pads_1768_1 Poseidon.permute e.memory
+        ⟨bound, ones, h32, h8⟩ s
+      exact h
+
+theorem ProofSite.at_logup (h : ProofSite e p pc masked fp cap x c)
+    (start : Reader.Started Poseidon.permute p pc masked e fp cap x c)
+    {target : Program} (len : target.bytecode.length = 2 ^ 21)
+    (eq : Reader.capacityFor (if masked then Reader.stepProfile else Reader.liftProfile)
+      target = some cap) :
+    Reader.AtLogUp e.memory masked fp target x cap
+      (cells e.memory (cell e.memory (fp + 6)) (if masked then 16 else 24)) := by
+  obtain ⟨⟨_, call, hx, hc, _⟩, header⟩ := start
+  have run := header.at_logup len (eq.trans (congrArg some hc.symm)) h.zeros (h.draws call)
+  rw [hx, hc] at run
+  exact run
+
+/-- For every completion of the actual prefix, the verifier is now
+at LogUp with the frame's challenges and its unread proof data. -/
+theorem verified_logup (caps : CapacitiesMatch) (h : programs.Verified e cap x c) :
+    ∃ caller pc z fp front,
+      ProofSite e caller pc z fp cap x c ∧
+      Reader.Started Poseidon.permute caller pc z e fp cap x c ∧
+      e.memory.readSlice (cell e.memory (fp + 6)) (if z then 16 else 24) = some front ∧
+      ∀ i, (z = true → cap = Node.halfCap i) →
+        Reader.AtLogUp e.memory z fp (if z then programs.step i else programs.lift)
+          x cap front := by
+  obtain ⟨caller, pc, z, fp, site, started⟩ := h
+  refine ⟨caller, pc, z, fp, _, site, started, started.2.read_slice, fun i inherited => ?_⟩
+  apply site.at_logup started
+  · rw [length_bytecode]
+    cases z
+    · exact congrArg (16 * ·) Lift.size_eq
+    · fin_cases i
+      · exact congrArg (16 * ·) Step0.size_eq
+      · exact congrArg (16 * ·) Step1.size_eq
+  · cases z
+    · cases site
+      exact caps.1
+    · rw [inherited rfl]
+      exact caps.2 i
+
+end ZkGuest

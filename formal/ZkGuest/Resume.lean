@@ -1,11 +1,11 @@
 module
 
-public import ZkGuest.Commitment
+public import ZkGuest.ChallengeRun
 
 @[expose] public section
 
 /-!
-# From the statement verifier to the reader's first commitment
+# Resuming the statement verifier at the first commitment and at LogUp
 
 The continuation comes from unfolding `verifyExecutionM`. Its code and
 the initial capacity are independent of the proof supplied to the VM.
@@ -110,11 +110,19 @@ def Continuation (masked : Bool) (code x : List F)
       (WhirCommitment.parse (m := Id) Poseidon.permute cfg.numVariables
         (if p.zkWhir then 0 else cfg.commitmentOodSamples) >>= tail)
 
+-- The unmasked verifier's continuation has no pad argument.
+private theorem ignorePad {p : (WhirCommitment → Rest) → Prop}
+    (h : ∃ k : WhirCommitment → EF → List EF → VerifierM Id Unit, p (fun w _ => k w)) :
+    ∃ rest, p rest := by
+  obtain ⟨k, hk⟩ := h
+  exact ⟨fun w _ => k w, hk⟩
+
 set_option maxRecDepth 4000 in
 set_option maxHeartbeats 2000000 in
-theorem continuation (masked : Bool) {code x : List F}
+theorem continuation_draws (masked : Bool) {code x : List F}
     (hc : code.length = 2 ^ 21) (hx : x.length = 8) :
-    ∃ tail, Continuation masked code x tail := by
+    ∃ rest : WhirCommitment → Rest,
+      Continuation masked code x (fun w => beforeLogUp masked (rest w)) := by
   have size : (code.length == 2 ^ Nat.log2 code.length && 4 ≤ Nat.log2 code.length) = true := by
     rw [hc]
     rfl
@@ -124,6 +132,7 @@ theorem continuation (masked : Bool) {code x : List F}
   have hp : (some p).any (·.zkPiop) = masked := by cases masked <;> rfl
   dsimp only [p] at valid hw hp
   cases masked
+  case' false => apply ignorePad
   all_goals
     apply Exists.intro
     unfold Continuation
@@ -138,7 +147,14 @@ theorem continuation (masked : Bool) {code x : List F}
       rfl
     · simp only [hc]
       repeat refine pass rfl ?_
+      simp only [beforeLogUp, Bool.false_eq_true, ↓reduceIte]
       rfl
+
+theorem continuation (masked : Bool) {code x : List F}
+    (hc : code.length = 2 ^ 21) (hx : x.length = 8) :
+    ∃ tail, Continuation masked code x tail := by
+  obtain ⟨_, hh⟩ := continuation_draws masked hc hx
+  exact ⟨_, hh⟩
 
 /-- The continuation is common to all completions of this proof prefix.
 It need not succeed on the remaining proof. -/
@@ -154,14 +170,22 @@ def Resumes (m : Memory) (masked : Bool) (fp : F) (program : Program)
       (tail (commitmentAt m fp masked)).run { State.start cap proof with
         sponge := cells m post 16, rateFresh := true, offset := if masked then 16 else 24 }
 
-theorem Header.resume {m : Memory} {fp : F} {masked : Bool} {program : Program}
+theorem Header.resume_with {m : Memory} {fp : F} {masked : Bool} {program : Program}
     (h : Header Poseidon.permute m masked fp) (hc : program.bytecode.length = 2 ^ 21)
     (eq : capacityFor (if masked then stepProfile else liftProfile) program =
-      some (cells m (cell m (fp + 3)) 8)) :
-    Resumes m masked fp program (cells m (cell m (fp + 2)) 8) (cells m (cell m (fp + 3)) 8)
-      (cells m (cell m (fp + 6)) (if masked then 16 else 24)) := by
-  obtain ⟨tail, rest⟩ := continuation masked hc (length_cells m (cell m (fp + 2)) 8)
-  refine ⟨tail, rest, fun proof suffix ht => ?_⟩
+      some (cells m (cell m (fp + 3)) 8))
+    {tail : WhirCommitment → VerifierM Id Unit}
+    (rest : Continuation masked program.bytecode (cells m (cell m (fp + 2)) 8) tail)
+    (proof : Proof) (suffix : List F) (ht : proof.transcript.toList =
+      cells m (cell m (fp + 6)) (if masked then 16 else 24) ++ suffix) :
+    (verifyExecutionM (m := Id) Poseidon.permute (row (if masked then stepConfig else liftConfig))
+      (some (if masked then stepProfile else liftProfile)) program.bytecode
+      (cells m (cell m (fp + 2)) 8) proof).run (State.start [] proof) =
+    (tail (commitmentAt m fp masked)).run
+      { State.start (cells m (cell m (fp + 3)) 8) proof with
+        sponge := cells m (cell m (fp + if masked then 98 else 40)) 16
+        rateFresh := true
+        offset := if masked then 16 else 24 } := by
   have hcap := (capacityFor_eq hc).mp eq
   obtain ⟨body, start, parse⟩ := rest
   have front : proof.transcript.toList.take 8 = cells m (cell m (fp + 6)) 8 := by
@@ -175,5 +199,79 @@ theorem Header.resume {m : Memory} {fp : F} {masked : Bool} {program : Program}
   have result := (h.verifier ht).2
   simp only [readPrefix, StateT.run_bind, first, pure_bind] at result
   simp only [start, hcap, pure_bind, StateT.run_bind, StateT.run_set, first, parse, result]
+
+theorem Header.resume {m : Memory} {fp : F} {masked : Bool} {program : Program}
+    (h : Header Poseidon.permute m masked fp) (hc : program.bytecode.length = 2 ^ 21)
+    (eq : capacityFor (if masked then stepProfile else liftProfile) program =
+      some (cells m (cell m (fp + 3)) 8)) :
+    Resumes m masked fp program (cells m (cell m (fp + 2)) 8) (cells m (cell m (fp + 3)) 8)
+      (cells m (cell m (fp + 6)) (if masked then 16 else 24)) := by
+  obtain ⟨tail, rest⟩ := continuation masked hc (length_cells m (cell m (fp + 2)) 8)
+  exact ⟨tail, rest, h.resume_with hc eq rest⟩
+
+def afterDraws (m : Memory) (masked : Bool) (fp : F) (cap : List F)
+    (rest : WhirCommitment → Rest) (proof : Proof) :=
+  (rest (commitmentAt m fp masked) (padAt m masked fp) (gammaAt m masked fp)
+    (betaAt m masked fp)).run { State.start cap proof with
+      sponge := cells m (betaState m masked fp) 16
+      rateFresh := false
+      offset := if masked then 16 else 24 }
+
+def Aligned (m : Memory) (masked : Bool) (fp : F) (program : Program) (x cap front : List F)
+    (rest : WhirCommitment → Rest) : Prop :=
+  let p := if masked then stepProfile else liftProfile
+  let cfg := if masked then stepConfig else liftConfig
+  cell m (betaState m masked fp + 16) = cell m (fp + 6) + natToF (if masked then 16 else 24) ∧
+  Continuation masked program.bytecode x (fun w => beforeLogUp masked (rest w)) ∧
+  ∀ (proof : Proof) suffix, proof.transcript.toList = front ++ suffix →
+    (verifyExecutionM (m := Id) Poseidon.permute (row cfg) (some p)
+      program.bytecode x proof).run (State.start [] proof) =
+    afterDraws m masked fp cap rest proof
+
+def AtLogUp (m : Memory) (masked : Bool) (fp : F) (program : Program) (x cap front : List F) : Prop :=
+  ∃ rest, Aligned m masked fp program x cap front rest
+
+theorem Header.at_logup {m : Memory} {fp : F} {masked : Bool} {program : Program}
+    (h : Header Poseidon.permute m masked fp) (hc : program.bytecode.length = 2 ^ 21)
+    (eq : capacityFor (if masked then stepProfile else liftProfile) program =
+      some (cells m (cell m (fp + 3)) 8))
+    (zero : cells m 8 8 = List.replicate 8 0) (draws : Draws Poseidon.permute m masked fp) :
+    AtLogUp m masked fp program (cells m (cell m (fp + 2)) 8) (cells m (cell m (fp + 3)) 8)
+      (cells m (cell m (fp + 6)) (if masked then 16 else 24)) := by
+  obtain ⟨k, rest⟩ := continuation_draws masked hc (length_cells m (cell m (fp + 2)) 8)
+  refine ⟨k, draws.next.trans ?_, rest, fun proof suffix ht => ?_⟩
+  · let xs := cells m (cell m (fp + 6)) (if masked then 16 else 24)
+    exact (h.verifier (proof := ⟨xs.toArray, []⟩) (suffix := []) (by simp [xs])).1
+  · exact (h.resume_with hc eq rest proof suffix ht).trans (Draws.run zero draws rfl rfl _)
+
+/-- A failure after the VM's draws, for every extension of its actual prefix. -/
+def Stalled (m : Memory) (masked : Bool) (fp : F) (program : Program) (x cap front : List F) : Prop :=
+  ∃ rest, Aligned m masked fp program x cap front rest ∧
+    ∀ (proof : Proof) suffix, proof.transcript.toList = front ++ suffix →
+      (afterDraws m masked fp cap rest proof).run = none
+
+variable {m : Memory} {masked : Bool} {fp : F} {program : Program} {x cap front : List F}
+
+theorem Aligned.accepts {rest : WhirCommitment → Rest}
+    (h : Aligned m masked fp program x cap front rest)
+    {proof : Proof} {suffix : List F} (ht : proof.transcript.toList = front ++ suffix) :
+    verifier (m := Id) Poseidon.permute (layer masked).configs (layer masked).profile
+      program x proof = true ↔ (afterDraws m masked fp cap rest proof).run ≠ none := by
+  rw [← h.2.2 proof suffix ht]
+  cases masked <;> exact Option.isSome_iff_ne_none
+
+theorem AtLogUp.stalled_iff (h : AtLogUp m masked fp program x cap front) :
+    Stalled m masked fp program x cap front ↔
+      ¬ ∃ proof : Proof, front <+: proof.transcript.toList ∧
+        verifier (m := Id) Poseidon.permute (layer masked).configs (layer masked).profile
+          program x proof = true := by
+  constructor
+  · rintro ⟨_, align, reject⟩ ⟨proof, ⟨suffix, eq⟩, ok⟩
+    exact (align.accepts eq.symm).mp ok (reject proof suffix eq.symm)
+  · intro no
+    obtain ⟨k, align⟩ := h
+    exact ⟨k, align, fun proof suffix eq => by
+      by_contra success
+      exact no ⟨proof, ⟨suffix, eq.symm⟩, (align.accepts eq).mpr success⟩⟩
 
 end ZkGuest.Reader

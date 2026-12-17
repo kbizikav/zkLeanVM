@@ -37,6 +37,7 @@ import ZkLeanVM.Chain.Table
 import ZkLeanVM.Chain.Bounds
 import ZkLeanVM.Chain.SelectionBound
 import ZkLeanVM.Chain.Average
+import ZkLeanVM.Chain.Online
 import ZkLeanVM.Chain.Window
 import ZkLeanVM.Chain.Simulate
 import ZkLeanVM.Guest.Chunks
@@ -891,6 +892,21 @@ info: 'ZkLeanVM.Chain.Protocol.score_hit' depends on axioms: [propext, Classical
 info: 'ZkLeanVM.Chain.Protocol.pr_breach_average' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs in #print axioms ZkLeanVM.Chain.Protocol.pr_breach_average
+
+/--
+info: 'ZkLeanVM.Chain.Trace.difference_zero' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkLeanVM.Chain.Trace.difference_zero
+
+/--
+info: 'ZkLeanVM.Chain.Trace.average_zero' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkLeanVM.Chain.Trace.average_zero
+
+/--
+info: 'ZkLeanVM.Chain.Trace.joint_zero' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkLeanVM.Chain.Trace.joint_zero
 
 /--
 info: 'ZkLeanVM.Chain.Protocol.Selection.derived' depends on axioms: [propext, Classical.choice, Quot.sound]

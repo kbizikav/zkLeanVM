@@ -308,8 +308,22 @@ the compiled node's constants. This test supplies no kernel proof or axiom.
 
 The node passes the fixed lift capacity. For a masked read, the caller
 still has to pass the capacity of the selected child. That depends on the
-records of the execution. The proof stops at the first commitment and
-does not yet show that the guest implements the continuation.
+records of the execution.
+
+`verified_logup` takes the same three equalities. It advances the
+comparison to the entry of LogUp. The masked reader draws three pad
+challenges from two rates. Both readers draw gamma from one rate and
+four beta coordinates from three rates. `ProofSite.zeros` checks all
+eight zero cells used for duplexing. `Reader.Draws.run` matches these
+draws, the updated sponge and its freshness flag. No transcript cell
+or opening is consumed during this interval.
+
+`Reader.Header.at_logup` proves the equality of the two runs for
+every completion of the frame's 16- or 24-cell prefix.
+`Reader.AtLogUp.stalled_iff` proves that a stall at this state is
+equivalent to the absence of an accepting proof extending the prefix.
+The correspondence of the subsequent LogUp, AIR and opening checks with
+the guest remains open.
 
 `ExecutionTree N b` requires a single terminal witness for that input
 and table size, two matching lift executions, and finite trees of valid step
@@ -401,7 +415,8 @@ statement with no lower bound on its probability.
 bounded fault or a true lift request with neither a valid execution nor
 an accepting verifier proof. With the one unmasked capacity equality,
 `Node.unresolved_suffix` ties this last case to a 24-cell prefix in
-the actual frame for which no suffix succeeds. The other two capacity
+the actual frame for which no suffix succeeds after the LogUp
+challenges have been drawn. The other two capacity
 equalities remain explicit in `verified_resume`.
 
 `Node.delta_le` and `Fixture.extraction_le` give bounds of the form
@@ -471,6 +486,14 @@ Positions past the end contribute zero. For a log of length at most
 `recursionError(q) + q · β`. This comparison allows cancellation across
 indices. The score is a mathematical function without an efficiency
 guarantee. Selecting a log after seeing the outcome can make β large.
+
+`Trace.difference_zero` and `Trace.joint_zero` in `Chain/Online.lean`
+prove the reference value β = 0 for the complete log of an adaptive
+forward-only game against the lazily sampled permutation. This holds
+at each index for any score, even with repeated calls, early stopping
+and a terminal prover chosen using the log. Inverse calls can specify
+the output and need the separate two-direction argument in
+`Protocol.pr_breach`. Neither result bounds β on fixed, selected logs.
 
 `Protocol.pr_selection_36` gives a joint bound below `2^(-61)` for
 acceptance without both derivations when the terminal bound above

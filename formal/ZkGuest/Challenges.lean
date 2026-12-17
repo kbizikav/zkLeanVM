@@ -1,0 +1,61 @@
+module
+
+public import ZkGuest.Reader
+
+@[expose] public section
+
+/-!
+# From the first commitment to the LogUp challenges
+
+The masked reader takes two rates for three pad challenges. Both readers
+then take one rate for gamma and three for beta. Duplexing between these
+draws consumes no proof cells, but changes the sponge.
+-/
+
+namespace ZkGuest.Reader
+
+open ZkStatement ZkLeanVM.Guest
+
+def gammaState (m : Memory) (masked : Bool) (fp : F) : F :=
+  cell m (fp + if masked then 104 else 40)
+
+def betaState (m : Memory) (masked : Bool) (fp : F) : F :=
+  cell m (fp + if masked then 9536 else 66)
+
+def betaPtr (m : Memory) (masked : Bool) (fp : F) : F :=
+  cell m (fp + if masked then 9537 else 67)
+
+def Draws (π : List F → List F) (m : Memory) (masked : Bool) (fp : F) : Prop :=
+  let g := gammaState m masked fp
+  (if masked then
+    let a := cell m (fp + 102)
+    Sampled π m 2 (cell m (fp + 98)) a (cell m (fp + 103)) ∧
+      Pos π m a 8 g false none true ∧ cell m (g + 16) = cell m (a + 16)
+   else True) ∧
+    ∃ s, Pos π m g 8 s false none true ∧ cell m (s + 16) = cell m (g + 16) ∧
+      Sampled π m 3 s (betaState m masked fp) (betaPtr m masked fp)
+
+abbrev Masked.Initial.Post (π : List F → List F) (m : Memory) (fp : F) :=
+  Masked.Post π m fp ∧ Draws π m true fp
+
+theorem plain_draws {π : List F → List F} {m : Memory} {fp : F} (h : Rec1.Post π m fp) :
+    Draws π m false fp := by
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _,
+    _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _,
+    next, pos, ptr, ptr', sample, rates, state, beta, _⟩ := h
+  rw [sample, next, state, beta] at rates
+  refine ⟨trivial, _, pos, ?_, rates⟩
+  simp only [guest_code]
+  exact ptr'.trans ptr.symm
+
+theorem Draws.next {π : List F → List F} {m : Memory} {fp : F} {masked : Bool}
+    (h : Draws π m masked fp) :
+    cell m (betaState m masked fp + 16) =
+      cell m (cell m (fp + if masked then 98 else 40) + 16) := by
+  obtain ⟨pad, _, _, same, sampled⟩ := h
+  rw [sampled.2.2, same]
+  cases masked
+  · rfl
+  · exact pad.2.2.trans pad.1.2.2
+
+end ZkGuest.Reader

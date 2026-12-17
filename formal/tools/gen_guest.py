@@ -3400,11 +3400,11 @@ theorem recursion {{n d : ℕ}} {{fp : F}} {binders}
 
 
 def masked_header(kind: str, known: InstructionFacts, way: str) -> tuple[str, InstructionFacts]:
-    """The first two permutations absorb interleaved WHIR and PIOP constants."""
+    """Keep the first commitment and both duplexes up to the LogUp challenges."""
     facts, x = zip(*known)
-    assert kind == "call" and not way and len(facts) >= 64
-    assert [i for i, c in enumerate(facts[:64]) if c is None] == [46, 49, 61]
-    assert [i for i, c in enumerate(facts[:64]) if c and c["op"] == "poseidon"] == [35, 42]
+    assert kind == "call" and not way and len(facts) >= 83
+    assert [i for i, c in enumerate(facts[:83]) if c is None] == [46, 49, 61, 65, 80]
+    assert [i for i, c in enumerate(facts[:83]) if c and c["op"] == "poseidon"] == [35, 42, 69, 76]
     tags = [", ".join("← " + f for f in x[i:29:2]) for i in (13, 14)]
     script = f"""  have cap := Reader.copied m H.2.2.1 {x[1]} {x[2]} {x[3]} {x[4]}
   rw [{x[0]}] at cap
@@ -3424,8 +3424,19 @@ def masked_header(kind: str, known: InstructionFacts, way: str) -> tuple[str, In
       rfl)
   rw [{x[60]}, {x[62]}, {x[63]}] at {x[61]}
   have header : Reader.Header permute m true fp := ⟨dims, {x[61]}⟩
+  rw [{x[64]}, {x[66]}, {x[67]}] at {x[65]}
+  rw [{x[79]}, {x[75]}, {x[81]}, {x[82]}] at {x[80]}
+  have draws : Reader.Draws permute m true fp := by
+    refine ⟨⟨{x[65]}, ?_, ?_⟩, _, {x[76]}, ?_, {x[80]}⟩
+    · change Pos permute m _ 8 (cell m (fp + 104)) false none true
+      rw [{x[68]}]
+      exact {x[69]}
+    · simp only [Reader.gammaState, ↓reduceIte, {x[68]}, guest_code]
+      exact {x[71]}.trans {x[70]}.symm
+    · simp only [guest_code]
+      exact {x[78]}.trans {x[77]}.symm
 """
-    return script, [(None, "header")]
+    return script, [(None, "header"), (None, "draws")]
 
 
 def zk(code: list[dict], labels: list[list], namespace: str) -> str:
@@ -3434,7 +3445,7 @@ def zk(code: list[dict], labels: list[list], namespace: str) -> str:
     out = header(namespace, "Zk", "`zk_recursion`: the reader of a masked proof returns",
                  ["Piop", "Receive", "Sample", "EqMle", "Powers", "Eq", "Air", "NextMle", "Grinding",
                   "Decompose", "Merkle", "Sumloop", "Expand", "Final", "ReceiveEf"],
-                 ["ZkGuest.Stir", "ZkGuest.Reader"])
+                 ["ZkGuest.Stir", "ZkGuest.Challenges"])
     at = dict(map(tuple, labels))
     top = [pc for n, pc in labels if n.startswith("@function_zk_recursion_n_pads=")]
     if not top:  # (the node reads proofs that are not masked)
@@ -3566,14 +3577,14 @@ def zk(code: list[dict], labels: list[list], namespace: str) -> str:
             text, used = "", []
             for i, (a, b) in enumerate(cuts + [(start, None)], 1):
                 if a in top:
-                    text += seg(code, a, b, f"{lean}_{i}", "Reader.Masked", callees, held,
+                    text += seg(code, a, b, f"{lean}_{i}", "Reader.Masked.Initial", callees, held,
                                 used=used, bundle=masked_header)
                 else:
                     text += seg(code, a, b, f"{lean}_{i}", None, callees, held,
                                 tables=tabled(held) if b is None else (), used=used, plain=True)
             h = " H" if any(used) else ""
             post = "Reader.Header permute m true fp" if pc in top else "True"
-            result = "header" if pc in top else "trivial"
+            result = "header.1" if pc in top else "trivial"
             steps = "".join(f"  obtain ⟨_, l{i}, s, {'header' if i == 1 and pc in top else '-'}⟩ := "
                             f"{lean}_{i} permute m{' H' if u else ''} s\n"
                             for i, u in enumerate(used, 1))
