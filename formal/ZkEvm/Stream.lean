@@ -8,15 +8,12 @@ public import Batteries.Control.Lemmas
 /-!
 # The contracts' transcript library on the challenger
 
-`LeanVmTranscript` holds a pointer to the challenger's state and reads it at each call. What a
-caller holds in the memory apart from the challenger (`Held`: here that pointer) it keeps over
-the challenger's functions, and so `sample` is five elements drawn one after the other, an
-extension element in the contracts' form (`fun_sample_spec`), and `duplex` is the Lean
-verifier's `absorbZeros` (`fun_duplex_spec`).
+The caller's memory (`Held`) survives a change to the challenger. The draw helpers below
+describe the verifier's repeated sampling. The optimized code's batch reads are proved in
+`ZkEvm.Sampling`.
 
-The four contracts are compiled apart, and where the compiler inlined differently a function
-has two forms (`fun_sample_b`, `fun_duplex_b`, and `fun_sampleBase_b` with the draw of four bytes
-inlined): both are proved, `sample` once for the two by the function it calls (`sampleCode`).
+The compiler emits both a transcript wrapper (`fun_duplex`) and a direct call on the
+challenger (`fun_appendWord8`). Both absorb eight zeros with the verifier's `absorbZeros` effect.
 -/
 
 namespace ZkEvm
@@ -125,148 +122,10 @@ theorem packN_lt : ∀ xs : List F, packN xs < 2 ^ (32 * xs.length) := by
 theorem toNat_ofNat_small {n : ℕ} (h : n ≤ 2 ^ 32) : (BitVec.ofNat 256 n).toNat = n := by
   rw [BitVec.toNat_ofNat]; exact Nat.mod_eq_of_lt (by omega)
 
-/-- `sample`'s code, by the function it draws an element with: the contracts differ in it. -/
-def sampleCode (k : ℕ) : Fun := ⟨1, [1], 3,
-    [.set [1] (.lit 0), .set [2] (.lit 0), .set [2] (.lit 0), .loop (.op .lt [(.var 2), (.lit 5)])
-    [.set [2] (.op .add [(.var 2), (.lit 1)])] [.set [1] (.op .or [(.op .shl [(.lit 32), (.var 1)]),
-    (.call k [(.op .mload [(.var 0)])])])], .set [1] (.op .shl [(.lit 96), (.var 1)])]⟩
-
-/-- What is asked of the function `sample` draws with: `sampleBase`'s specification. -/
-def DrawsBase (R : Array UInt8 → Prop) (env : Env) (g : Fun) : Prop :=
-  ∀ (m : Machine) (self : Word) (s : KState) (Q : List Word → Machine → Prop), KRel m self s →
-    (∀ m' fuel x s', runK (drawBaseFuel khash fuel) s = some (x, s') → KRel m' self s' →
-      Step m m' self → Q [BitVec.ofNat 256 x.val] m') → SCall R env g [self] m Q
-
-theorem sampleCode_spec {k : ℕ} {g : Fun} (hg : env.self.funs k = some g)
-    (hbase : DrawsBase R env g) {st ch : Word} {s : KState}
-    {Q : List Word → Machine → Prop} (hch : m.load st = ch) (hr : KRel m ch s)
-    (hh : Held m ch st.toNat (st.toNat + 32))
-    (h : ∀ m' fuel x0 x1 x2 x3 x4 s',
-      runK (drawBases fuel 5) s = some ([x0, x1, x2, x3, x4], s') → KRel m' ch s' →
-      Step m m' ch → Q [packed ⟨x0, x1, x2, x3, x4⟩] m') :
-    SCall R env (sampleCode k) [st] m Q := by
-  refine SCall.intro ?_
-  simp only [sampleCode, Nat.reduceSub, List.reduceReplicate, List.cons_append,
-    List.nil_append]
-  yul_run
-  yul_vars
-  subst_vars
-  refine SExecs.loop ?_
-  refine STurns.inv (fun l m1 => ∃ (i : ℕ) (v : Word) (s1 : KState) (fuel : ℕ) (xs : List F),
-      l = [st, v, BitVec.ofNat 256 i] ∧ i ≤ 5 ∧ KRel m1 (m.load st) s1 ∧ Step m m1 (m.load st) ∧
-      xs.length = i ∧ runK (drawBases fuel i) s = some (xs, s1) ∧ v.toNat = packN xs)
-    ⟨0, _, s, 0, [], rfl, by decide, hr, Step.refl _ _, rfl, rfl, rfl⟩ ?_
-  rintro l m1 ⟨i, v, s1, fuel, xs, rfl, hi, hr1, hst1, hlen, hrun, hv⟩
-  yul_run
-  · yul_vars
-    subst_vars
-    have hz : Evm.bool (decide (BitVec.ofNat 256 xs.length < 5#256)) = 0 := by
-      with_reducible assumption
-    rw [bool_eq_zero, decide_eq_false_iff_not, BitVec.lt_def, toNat_ofNat_small (by omega)] at hz
-    have h5 : xs.length = 5 := by
-      have : (5#256 : Word).toNat = 5 := rfl
-      omega
-    rw [h5] at hrun
-    rcases xs with _ | ⟨x0, _ | ⟨x1, _ | ⟨x2, _ | ⟨x3, _ | ⟨x4, _ | ⟨x5, t⟩⟩⟩⟩⟩⟩ <;>
-      simp only [List.length_cons, List.length_nil] at h5 <;> try omega
-    have hx0 : x0.val < 2 ^ 31 := lt_trans x0.isLt (by decide)
-    have hx1 : x1.val < 2 ^ 31 := lt_trans x1.isLt (by decide)
-    have hx2 : x2.val < 2 ^ 31 := lt_trans x2.isLt (by decide)
-    have hx3 : x3.val < 2 ^ 31 := lt_trans x3.isLt (by decide)
-    have hx4 : x4.val < 2 ^ 31 := lt_trans x4.isLt (by decide)
-    have hp : packN [x0, x1, x2, x3, x4] =
-        ((((0 * 2 ^ 32 + x0.val) * 2 ^ 32 + x1.val) * 2 ^ 32 + x2.val) * 2 ^ 32 + x3.val) * 2 ^ 32 +
-          x4.val := rfl
-    have e : (v <<< 96).toNat = packedNat ⟨x0, x1, x2, x3, x4⟩ := by
-      rw [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, hv, hp, packedNat]
-      show _ = x0.val * 2 ^ 224 + x1.val * 2 ^ 192 + x2.val * 2 ^ 160 + x3.val * 2 ^ 128 +
-        x4.val * 2 ^ 96
-      omega
-    rw [word_eq_ofNat e]
-    exact h m1 fuel x0 x1 x2 x3 x4 s1 hrun hr1 hst1
-  · refine SEval1.call hg ?_
-    yul_run
-    yul_vars
-    rw [Held.load hh hst1]
-    refine hbase _ _ _ _ hr1 fun m2 fuel2 x s2 hrun2 hr2 hst2 => ?_
-    yul_run
-    yul_vars
-    subst_vars
-    have hlt : Evm.bool (decide (BitVec.ofNat 256 xs.length < 5#256)) ≠ 0 := by
-      with_reducible assumption
-    rw [bool_ne_zero, decide_eq_true_iff, BitVec.lt_def, toNat_ofNat_small (by omega)] at hlt
-    have hlt' : xs.length < 5 := hlt
-    have hx : x.val < 2 ^ 32 := lt_trans x.isLt (by decide)
-    have hp := packN_lt xs
-    have hT : 2 ^ (32 * xs.length) ≤ 2 ^ 128 := Nat.pow_le_pow_right (by norm_num) (by omega)
-    intro _
-    refine ⟨xs.length + 1, _, s2, max fuel fuel2, xs ++ [x], by rw [BitVec.ofNat_add], by omega,
-      hr2, hst1.trans hst2, by rw [List.length_append]; rfl, ?_, ?_⟩
-    · rw [runK_drawBases_succ, drawBases_le (le_max_left _ _) _ hrun]
-      show (runK (drawBaseFuel khash (max fuel fuel2)) s1).map _ = _
-      rw [drawBaseFuel_le (le_max_right _ _) hrun2]
-      rfl
-    · rw [BitVec.toNat_or, BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, hv, toNat_ofNat_small (by omega),
-        Nat.mod_eq_of_lt (by omega), Nat.mul_comm, or_disj 32 _ _ hx, packN_snoc]
-      omega
-
-/-- `sample`: five elements drawn, an extension element in the contracts' form. -/
-theorem fun_sample_spec (henv : env.self.funs = funs) {st ch : Word} {s : KState}
-    {Q : List Word → Machine → Prop} (hch : m.load st = ch) (hr : KRel m ch s)
-    (hh : Held m ch st.toNat (st.toNat + 32))
-    (h : ∀ m' fuel x0 x1 x2 x3 x4 s',
-      runK (drawBases fuel 5) s = some ([x0, x1, x2, x3, x4], s') → KRel m' ch s' →
-      Step m m' ch → Q [packed ⟨x0, x1, x2, x3, x4⟩] m') :
-    SCall R env fun_sample [st] m Q :=
-  sampleCode_spec (k := 61) (congrFun henv _)
-    (fun _ _ _ _ hr h => fun_sampleBase_spec henv hr h) hch hr hh h
-
-/-- `sample`, as the other contracts have it. -/
-theorem fun_sample_b_spec (henv : env.self.funs = funs) {st ch : Word} {s : KState}
-    {Q : List Word → Machine → Prop} (hch : m.load st = ch) (hr : KRel m ch s)
-    (hh : Held m ch st.toNat (st.toNat + 32))
-    (h : ∀ m' fuel x0 x1 x2 x3 x4 s',
-      runK (drawBases fuel 5) s = some ([x0, x1, x2, x3, x4], s') → KRel m' ch s' →
-      Step m m' ch → Q [packed ⟨x0, x1, x2, x3, x4⟩] m') :
-    SCall R env fun_sample_b [st] m Q :=
-  sampleCode_spec (k := 88) (congrFun henv _)
-    (fun _ _ _ _ hr h => fun_sampleBase_b_spec henv hr h) hch hr hh h
-
 /-- The Lean verifier's state after an element is absorbed. -/
 def absorbed (x : F) (s : KState) : KState :=
   { s with input := s.input ++ leBytes x, remaining := 0 }
 
-/-- A word whose first four bytes are an element's, stored past the bytes absorbed in a buffer
-grown to hold it: the element absorbed. -/
-theorem absorb_word {m m1 : Machine} {ch : Word} {s : KState} (hr : KRel m ch s) {W : Word}
-    {x : F} (hb : (bytesOfWord W).take 4 = leBytes x)
-    (hG : (m.load (ch + 32#256) + 32#256).toNat ≤ 2 ^ 40 →
-      Grown m m1 ch (m.load (ch + 32#256) + 32#256) s.input (wordOfBytes s.output)
-        (BitVec.ofNat 256 s.remaining))
-    (t1 : tooFar (m1.load ch + m.load (ch + 32#256) + 32#256) 32 = false) :
-    KRel (((m1.store (m1.load ch + m.load (ch + 32#256) + 32#256) W).store (ch + 32#256)
-      (m.load (ch + 32#256) + 4#256)).store (ch + 96#256) 0#256) ch (absorbed x s) ∧
-    Step m (((m1.store (m1.load ch + m.load (ch + 32#256) + 32#256) W).store (ch + 32#256)
-      (m.load (ch + 32#256) + 4#256)).store (ch + 96#256) 0#256) ch := by
-  have hlen := hr.chal.len
-  have htop := hr.chal.top
-  have l32 : (m.load (ch + 32#256) + 32#256).toNat = s.input.length + 32 := by
-    rw [toNat_addLit (by omega), hlen]
-  have hG' := hG (by rw [l32]; omega)
-  have hcap := hG'.cap
-  have htop1 := hG'.chal.top
-  rw [l32] at hcap
-  have ad : (m1.load ch + m.load (ch + 32#256) + 32#256).toNat =
-      (m1.load ch).toNat + s.input.length + 32 := by
-    have e1 : (m1.load ch + m.load (ch + 32#256)).toNat = (m1.load ch).toNat + s.input.length := by
-      rw [BitVec.toNat_add, hlen]; exact Nat.mod_eq_of_lt (by omega)
-    rw [toNat_addLit (by omega), e1]
-  have t1' := tooFar32 t1
-  obtain ⟨hC, hS⟩ := append_word W (k := 4) (by decide) hG'.chal rfl hlen hcap (by omega)
-  rw [hb] at hC
-  exact ⟨⟨hC, rfl, Nat.zero_le _, fun h0 => absurd rfl h0⟩, hG'.step.trans hS⟩
-
-theorem zero_bytes : (bytesOfWord 0#256).take 4 = leBytes 0 := by decide
 
 theorem runK_absorbZeros (s : KState) :
     runK absorbZeros s = some ((), (absorbed 0)^[8] s) := by
@@ -274,86 +133,166 @@ theorem runK_absorbZeros (s : KState) :
     List.append_assoc]
   rfl
 
-/-- `duplex` absorbs eight zeros: the Lean verifier's `absorbZeros`. -/
-theorem fun_duplex_spec (henv : env.self.funs = funs) {st ch : Word} {s : KState}
-    {Q : List Word → Machine → Prop} (hch : m.load st = ch) (hr : KRel m ch s)
-    (hh : Held m ch st.toNat (st.toNat + 32))
-    (h : ∀ m' s', runK absorbZeros s = some ((), s') → KRel m' ch s' → Step m m' ch → Q [] m') :
+
+/-! ## The input buffer -/
+
+/-- Bytes written past those absorbed, in a buffer that has room for them: they are absorbed. -/
+theorem append_bytes {m m' : Machine} {self : Word} {input : List UInt8} (bs : List UInt8)
+    {out idx out' idx' : Word} (hc : Chal m self input out idx)
+    (hcap : input.length + bs.length ≤ (m.load (m.load self)).toNat)
+    (htop : (m.load self).toNat + 32 + input.length + bs.length ≤ 2 ^ 32)
+    (hnew : readBytes m'.memory ((m.load self).toNat + 32 + input.length) bs.length = bs)
+    (hlen : (m'.load (self + 32#256)).toNat = input.length + bs.length)
+    (hout : m'.load (self + 64#256) = out') (hidx : m'.load (self + 96#256) = idx')
+    (kept : ∀ i, ¬((m.load self).toNat + 32 + input.length ≤ i ∧
+        i < (m.load self).toNat + 32 + (m.load (m.load self)).toNat) →
+      ¬(self.toNat + 32 ≤ i ∧ i < self.toNat + 128) → m'.byte i = m.byte i) :
+    Chal m' self (input ++ bs) out' idx' ∧ Step m m' self := by
+  have hlo := hc.lo
+  have hhi := hc.hi
+  have hF : free m < 2 ^ 256 := (m.load 64#256).isLt
+  have c64 := c64
+  have hbuf := hc.buf
+  have hcap0 := hc.cap
+  have e0 : m'.load self = m.load self :=
+    load_kept fun i h1 h2 => kept i (by omega) (by omega)
+  have e2 : m'.load (m.load self) = m.load (m.load self) :=
+    load_kept fun i h1 h2 => kept i (by omega) (by omega)
+  have ef : free m' = free m := by
+    show (m'.load 64#256).toNat = (m.load 64#256).toNat
+    rw [load_kept fun i h1 h2 => kept i (by omega) (by omega)]
+  refine ⟨⟨hlo, by omega, ?_, hout, hidx, ?_, ?_, ?_, ?_⟩, ⟨by omega, ?_, ?_⟩⟩
+  · rw [hlen, List.length_append]
+  · rw [e0, e2, List.length_append]; exact hcap
+  · rw [e0, List.length_append, readBytes_add]
+    refine congrArg₂ (· ++ ·) ?_ hnew
+    exact (Machine.read_congr fun i hi => kept _ (by omega) (by omega)).trans hc.bytes
+  · rw [e0, List.length_append]; omega
+  · rw [e0, e2, ef]; exact hbuf
+  · intro i hi hs hf hb
+    exact kept i (fun h => hb ⟨by omega, h.2⟩) (by omega)
+  · exact fun i hi => moved_of_kept (fun j hj => kept j (by omega) (by omega)) i hi |> Or.inl
+
+
+/-- Eight successive four-byte appends use two overlapping writes. The first clears the
+last 28 bytes beyond the new input, which is why 60 bytes of capacity are required. -/
+def write8 (m : Machine) (ch len w : Word) : Machine :=
+  (((m.store (m.load ch + len + 60#256) 0#256).store (m.load ch + len + 32#256) w).store
+    (ch + 32#256) (len + 32#256)).store (ch + 96#256) 0#256
+
+theorem write8_spec {m' : Machine} {ch : Word} {s : KState} (w : Word)
+    (hr : KRel m ch s) (hc : Chal m' ch s.input (wordOfBytes s.output) (BitVec.ofNat 256 s.remaining))
+    (hs : Step m m' ch)
+    (hcap : (m.load (ch + 32#256) + 60#256).toNat ≤ (m'.load (m'.load ch)).toNat)
+    (tdst : tooFar (m'.load ch + m.load (ch + 32#256) + 32#256) 32 = false) :
+    KRel (write8 m' ch (m.load (ch + 32#256)) w) ch
+      { s with input := s.input ++ bytesOfWord w, remaining := 0 } ∧
+    Step m (write8 m' ch (m.load (ch + 32#256)) w) ch := by
+  have hlen := hr.chal.len
+  have htop := hr.chal.top
+  have htop' := hc.top
+  have hbuf := hc.buf
+  have hhi := hc.hi
+  have hF : free m' < 2 ^ 256 := (m'.load 64#256).isLt
+  have ad := tooFar32 tdst
+  generalize m.load (ch + 32#256) = len at hlen ad hcap ⊢
+  rw [toNat_addLit (by omega), hlen] at hcap
+  have a32 : (ch + 32#256).toNat = ch.toNat + 32 := toNat_addLit (by omega)
+  have a64 : (ch + 64#256).toNat = ch.toNat + 64 := toNat_addLit (by omega)
+  have a96 : (ch + 96#256).toNat = ch.toNat + 96 := toNat_addLit (by omega)
+  have a : (m'.load ch + len).toNat = (m'.load ch).toNat + s.input.length := by
+    rw [BitVec.toNat_add, hlen, Nat.mod_eq_of_lt (by omega)]
+  have a1 : (m'.load ch + len + 32#256).toNat = (m'.load ch).toNat + 32 + s.input.length := by
+    rw [toNat_addLit (by omega), a]; omega
+  have a2 : (m'.load ch + len + 60#256).toNat = (m'.load ch).toNat + 60 + s.input.length := by
+    rw [toNat_addLit (by omega), a]; omega
+  have hl := bytesOfWord_length w
+  unfold write8
+  refine (fun r => ?_) (append_bytes (bytesOfWord w) hc (by omega) (by omega)
+    (m' := (((m'.store (m'.load ch + len + 60#256) 0#256).store
+      (m'.load ch + len + 32#256) w).store (ch + 32#256) (len + 32#256)).store
+      (ch + 96#256) 0#256)
+    ?_ ?_ (out' := wordOfBytes s.output) ?_ (idx' := 0#256) (Machine.load_store _ _ _) ?_)
+  · exact ⟨⟨r.1, rfl, Nat.zero_le _, fun h0 => absurd rfl h0⟩, hs.trans r.2⟩
+  · rw [hl, ← a1]
+    refine Eq.trans (Machine.read_congr fun i hi => ?_)
+      (Machine.read_store (m'.store (m'.load ch + len + 60#256) 0#256) (m'.load ch + len + 32#256) w)
+    rw [Machine.byte_store_ne _ _ (by omega), Machine.byte_store_ne _ _ (by omega)]
+  · rw [Machine.load_store_ne _ _ (by omega), Machine.load_store, toNat_addLit (by omega), hlen, hl]
+  · rw [Machine.load_store_ne _ _ (by omega), Machine.load_store_ne _ _ (by omega),
+      Machine.load_store_ne _ _ (by omega), Machine.load_store_ne _ _ (by omega), hc.block]
+  · intro i hi hc'
+    rw [Machine.byte_store_ne _ _ (by omega), Machine.byte_store_ne _ _ (by omega),
+      Machine.byte_store_ne _ _ (by omega), Machine.byte_store_ne _ _ (by omega)]
+
+theorem append8_bound {ch : Word} {s : KState} (hr : KRel m ch s) :
+    (m.load (ch + 32#256) + 32#256).toNat ≤ 2 ^ 40 ∧
+    (m.load (ch + 32#256) + 60#256).toNat ≤ 2 ^ 40 ∧
+    Evm.bool (decide (Evm.bool (decide
+      (m.load (ch + 32#256) + 60#256 < m.load (ch + 32#256) + 32#256)) = 0)) ≠ 0 := by
+  have hlen := hr.chal.len
+  have htop := hr.chal.top
+  rw [bool_ne_zero, decide_eq_true_iff, bool_eq_zero, decide_eq_false_iff_not, BitVec.lt_def,
+    toNat_addLit (by omega), toNat_addLit (by omega)]
+  omega
+
+theorem append8_capacity {n cap : Word} (h : 0 = Evm.bool (decide (cap < n))) :
+    n.toNat ≤ cap.toNat := by
+  symm at h
+  rwa [bool_eq_zero, decide_eq_false_iff_not, BitVec.lt_def, Nat.not_lt] at h
+
+/-- The compiler inlines the two guarded grow calls with distinct local numbers at
+the two zero-append sites and at the digest site. -/
+macro "yul_append8 " henv:ident hr:ident w:term:max finish:ident : tactic => `(tactic| (
+  have bounds := append8_bound $hr
+  yul_run using $henv
+  all_goals yul_vars
+  all_goals subst_vars
+  · refine fun_ensureCapacity_spec (KRel.chal $hr) fun m1 hg => ?_
+    have h1 := hg bounds.1
+    yul_run using $henv
+    yul_vars
+    refine fun_ensureCapacity_spec h1.chal fun m2 hg' => ?_
+    have h2 := hg' bounds.2.1
+    yul_run
+    yul_vars
+    subst_vars
+    obtain ⟨hk, hs⟩ := write8_spec $w $hr h2.chal (h1.step.trans h2.step) h2.cap
+      (by with_reducible assumption)
+    exact $finish _ hk hs
+  · obtain ⟨hk, hs⟩ := write8_spec $w $hr (KRel.chal $hr) (Step.refl _ _)
+      (append8_capacity (by with_reducible assumption)) (by with_reducible assumption)
+    exact $finish _ hk hs
+  · exact absurd (by with_reducible assumption) bounds.2.2
+  · have hz : Evm.bool (decide ((0 : Word) = 0)) = 0 := by with_reducible assumption
+    exact absurd hz (by decide)))
+
+theorem absorbZeros_word (s : KState) :
+    runK absorbZeros s = some ((), { s with input := s.input ++ bytesOfWord 0#256, remaining := 0 }) := by
+  rw [runK_absorbZeros]
+  simp only [Function.iterate_succ, Function.iterate_zero, Function.comp, id, absorbed,
+    List.append_assoc]
+  rfl
+
+/-- The transcript wrapper reads its challenger pointer once, before the two writes. -/
+theorem fun_duplex_spec (henv : env.self.funs = funs) {st : Word} {s : KState}
+    {Q : List Word → Machine → Prop} (hr : KRel m (m.load st) s)
+    (h : ∀ m' s', runK absorbZeros s = some ((), s') → KRel m' (m.load st) s' →
+      Step m m' (m.load st) → Q [] m') :
     SCall R env fun_duplex [st] m Q := by
   refine SCall.intro ?_
-  simp only [fun_duplex, Nat.reduceSub, List.reduceReplicate, List.cons_append,
-    List.nil_append]
-  yul_run using henv
-  yul_vars
-  subst_vars
-  refine SExecs.loop ?_
-  refine STurns.inv (fun l m1 => ∃ (i : ℕ) (v2 v3 v4 v5 v6 : Word),
-      l = [st, BitVec.ofNat 256 i, v2, v3, v4, v5, v6] ∧ i ≤ 8 ∧
-      KRel m1 (m.load st) ((absorbed 0)^[i] s) ∧ Step m m1 (m.load st))
-    ⟨0, _, _, _, _, _, rfl, by decide, hr, Step.refl _ _⟩ ?_
-  rintro l m1 ⟨i, v2, v3, v4, v5, v6, rfl, hi, hr1, hst1⟩
-  have c8 : (8#256 : Word).toNat = 8 := rfl
-  yul_run using henv
-  · yul_vars
-    have hz : Evm.bool (decide (BitVec.ofNat 256 i < 8#256)) = 0 := by with_reducible assumption
-    rw [bool_eq_zero, decide_eq_false_iff_not, BitVec.lt_def, toNat_ofNat_small (by omega)] at hz
-    obtain rfl : i = 8 := by omega
-    exact h m1 _ (runK_absorbZeros s) hr1 hst1
-  · yul_vars
-    subst_vars
-    have hlt : Evm.bool (decide (BitVec.ofNat 256 i < 8#256)) ≠ 0 := by with_reducible assumption
-    rw [bool_ne_zero, decide_eq_true_iff, BitVec.lt_def, toNat_ofNat_small (by omega)] at hlt
-    rw [Held.load hh hst1]
-    refine fun_ensureCapacity_spec hr1.chal fun m2 hG => ?_
-    yul_run
-    yul_vars
-    subst_vars
-    have t1 : tooFar (m2.load (m.load st) + m1.load (m.load st + 32#256) + 32#256) 32 = false := by
-      with_reducible assumption
-    obtain ⟨hK, hS⟩ := absorb_word hr1 zero_bytes hG t1
-    refine fun _ => ⟨i + 1, _, _, _, _, _, by rw [BitVec.ofNat_add], by omega, ?_, hst1.trans hS⟩
-    rw [Function.iterate_succ_apply']
-    exact hK
+  simp only [fun_duplex, Nat.reduceSub, List.reduceReplicate, List.cons_append, List.nil_append]
+  have finish := fun m' => h m' _ (absorbZeros_word s)
+  yul_append8 henv hr 0#256 finish
 
-/-- `duplex`, as the other contracts have it. -/
-theorem fun_duplex_b_spec (henv : env.self.funs = funs) {st ch : Word} {s : KState}
-    {Q : List Word → Machine → Prop} (hch : m.load st = ch) (hr : KRel m ch s)
-    (hh : Held m ch st.toNat (st.toNat + 32))
+/-- The other call sites pass the challenger itself to `appendWord8`. -/
+theorem fun_appendWord8_spec (henv : env.self.funs = funs) {ch : Word} {s : KState}
+    {Q : List Word → Machine → Prop} (hr : KRel m ch s)
     (h : ∀ m' s', runK absorbZeros s = some ((), s') → KRel m' ch s' → Step m m' ch → Q [] m') :
-    SCall R env fun_duplex_b [st] m Q := by
+    SCall R env fun_appendWord8 [ch] m Q := by
   refine SCall.intro ?_
-  simp only [fun_duplex_b, Nat.reduceSub, List.reduceReplicate, List.cons_append,
-    List.nil_append]
-  yul_run using henv
-  yul_vars
-  subst_vars
-  refine SExecs.loop ?_
-  refine STurns.inv (fun l m1 => ∃ (i : ℕ) (v2 v3 v4 v5 v6 v7 : Word),
-      l = [st, BitVec.ofNat 256 i, v2, v3, v4, v5, v6, v7] ∧ i ≤ 8 ∧
-      KRel m1 (m.load st) ((absorbed 0)^[i] s) ∧ Step m m1 (m.load st))
-    ⟨0, _, _, _, _, _, _, rfl, by decide, hr, Step.refl _ _⟩ ?_
-  rintro l m1 ⟨i, v2, v3, v4, v5, v6, v7, rfl, hi, hr1, hst1⟩
-  have c8 : (8#256 : Word).toNat = 8 := rfl
-  yul_run using henv
-  · yul_vars
-    have hz : Evm.bool (decide (BitVec.ofNat 256 i < 8#256)) = 0 := by with_reducible assumption
-    rw [bool_eq_zero, decide_eq_false_iff_not, BitVec.lt_def, toNat_ofNat_small (by omega)] at hz
-    obtain rfl : i = 8 := by omega
-    exact h m1 _ (runK_absorbZeros s) hr1 hst1
-  · yul_vars
-    subst_vars
-    have hlt : Evm.bool (decide (BitVec.ofNat 256 i < 8#256)) ≠ 0 := by with_reducible assumption
-    rw [bool_ne_zero, decide_eq_true_iff, BitVec.lt_def, toNat_ofNat_small (by omega)] at hlt
-    rw [Held.load hh hst1]
-    refine fun_ensureCapacity_spec hr1.chal fun m2 hG => ?_
-    yul_run
-    yul_vars
-    subst_vars
-    have t1 : tooFar (m2.load (m.load st) + m1.load (m.load st + 32#256) + 32#256) 32 = false := by
-      with_reducible assumption
-    obtain ⟨hK, hS⟩ := absorb_word hr1 zero_bytes hG t1
-    refine fun _ => ⟨i + 1, _, _, _, _, _, _, by rw [BitVec.ofNat_add], by omega, ?_, hst1.trans hS⟩
-    rw [Function.iterate_succ_apply']
-    exact hK
+  simp only [fun_appendWord8, Nat.reduceSub, List.reduceReplicate, List.cons_append, List.nil_append]
+  have finish := fun m' => h m' _ (absorbZeros_word s)
+  yul_append8 henv hr 0#256 finish
 
 end ZkEvm

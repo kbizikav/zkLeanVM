@@ -436,40 +436,6 @@ theorem SExecs.cons {s : Stmt} {ss : List Stmt} {Q : Flow → List Word → Mach
     | cont => exact Spec.ok hr
     | leave => exact Spec.ok hr
 
-/-- Statements, then more statements. -/
-theorem SExecs.append {ss2 : List Stmt} {Q : Flow → List Word → Machine → Prop} :
-    ∀ (ss1 : List Stmt) {l : List Word} {m : Machine},
-      SExecs R env ss1 l m (andThen R env ss2 Q) → SExecs R env (ss1 ++ ss2) l m Q := by
-  have key : ∀ (n : Nat) (ss1 : List Stmt) (vars : Array Word) (m : Machine),
-      Spec R (execs n env ss1 vars m) (fun r => andThen R env ss2 Q r.1 r.2.1.toList r.2.2) →
-      Spec R (execs n env (ss1 ++ ss2) vars m) fun r => Q r.1 r.2.1.toList r.2.2 := by
-    intro n
-    induction n with
-    | zero => intro ss1 vars m _; simp only [execs]; exact Spec.fuel
-    | succ k ih =>
-      intro ss1 vars m h
-      cases ss1 with
-      | nil =>
-        simp only [execs] at h
-        have h' := h.1 _ rfl
-        exact h' (k + 1)
-      | cons s ss1 =>
-        simp only [List.cons_append, execs] at h ⊢
-        cases hx : exec k env s vars m with
-        | error e =>
-          rw [hx] at h
-          exact ⟨nofun, fun d hd => h.2 d hd⟩
-        | ok r =>
-          rw [hx] at h
-          obtain ⟨fl, vars', m'⟩ := r
-          cases fl with
-          | next => exact ih ss1 vars' m' h
-          | brk => exact Spec.ok (h.1 _ rfl)
-          | cont => exact Spec.ok (h.1 _ rfl)
-          | leave => exact Spec.ok (h.1 _ rfl)
-  intro ss1 l m h n
-  exact key n ss1 l.toArray m (h n)
-
 /-- Variables set to an expression's values. -/
 theorem SExecs.setOf {xs : List Nat} {e : Expr} {ss : List Stmt}
     {Q : Flow → List Word → Machine → Prop}

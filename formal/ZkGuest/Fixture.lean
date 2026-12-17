@@ -40,25 +40,25 @@ private theorem statement_cells (salt : F) (s : List F) (hs : s.length = 8) :
 
 private theorem rule_at (p : Program) (salt : F) (s : List F) (hs : s.length = 8)
     (ending : p.endingPc = 131071)
-    (check : p.code[40902]? = some
+    (check : p.code[40895]? = some
       (.computation .add (.constant 0) (.memoryAfterFp 5) (.constant salt)))
-    (ret : p.code[40903]? = some
+    (ret : p.code[40896]? = some
       (.jump (.constant 1) (.memoryAfterFp 0) (.memoryAfterFp 1))) :
-    ∃ e, StatedAt Poseidon.permute p 40902 2 e [] s := by
+    ∃ e, StatedAt Poseidon.permute p 40895 2 e [] s := by
   let m := fixtureFrame salt s
   refine ⟨⟨m, 0, 2⟩, 0, 0, ?_, rfl, ?_, ?_, statement_cells salt s hs⟩
   · obtain ⟨hc, ec⟩ := Array.getElem?_eq_some_iff.mp check
     obtain ⟨hr, er⟩ := Array.getElem?_eq_some_iff.mp ret
     refine ⟨2, rfl, ⟨131071, 0⟩, ?_, by rw [ending]; rfl⟩
-    change ZkStatement.run Poseidon.permute p m 2 ⟨40902, 0⟩ = some ⟨131071, 0⟩
-    simp only [ZkStatement.run, show (40902 : F).val = 40902 from rfl, hc, ↓reduceDIte, ec]
-    have step1 : step Poseidon.permute m ⟨40902, 0⟩
+    change ZkStatement.run Poseidon.permute p m 2 ⟨40895, 0⟩ = some ⟨131071, 0⟩
+    simp only [ZkStatement.run, show (40895 : F).val = 40895 from rfl, hc, ↓reduceDIte, ec]
+    have step1 : step Poseidon.permute m ⟨40895, 0⟩
         (.computation .add (.constant 0) (.memoryAfterFp 5) (.constant salt))
-        = some ⟨40903, 0⟩ := by
+        = some ⟨40896, 0⟩ := by
       have hread : m.read 5 = some salt := rfl
       simp [step, MemOrConstant.value, MemOrFpOrConstant.value, Operation.apply, hread]
       rfl
-    simp only [step1, Option.bind_some, show (40903 : F).val = 40903 from rfl, hr, ↓reduceDIte, er]
+    simp only [step1, Option.bind_some, show (40896 : F).val = 40896 from rfl, hr, ↓reduceDIte, er]
     rfl
   · intro i hi
     exact False.elim (Nat.not_lt_zero i hi)
@@ -74,7 +74,7 @@ private theorem rule (s : List F) (hs : s.length = 8) (i : Fin 2) :
       (by simp only [guest_code]) (by simp only [guest_code])
 
 private theorem stated_length {p : Program} {e : Execution} {cs : List (List F)} {s : List F}
-    (h : StatedAt Poseidon.permute p 40902 2 e cs s) : s.length = 8 := by
+    (h : StatedAt Poseidon.permute p 40895 2 e cs s) : s.length = 8 := by
   obtain ⟨_, _, _, _, _, _, rfl⟩ := h
   exact length_cells _ _ _
 

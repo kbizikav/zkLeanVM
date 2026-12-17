@@ -40,7 +40,7 @@ theorem size_le : program.code.size ≤ P := by
 /-- The run read a proof (`zk_recursion`). -/
 def Verified (e : Execution) (calls : List ((StepInfo BClaim × BClaim) × F))
     (cap : List F) (c : StepInfo BClaim × BClaim) : Prop :=
-  ∃ fp, (c, fp) ∈ calls ∧ ReaderFrame permute program 41382 e fp cap (hashStep permute c.1) c.2
+  ∃ fp, (c, fp) ∈ calls ∧ ReaderFrame permute program 41375 e fp cap (hashStep permute c.1) c.2
 
 /-- The run reduced claims (`reduce_bytecode_claims`). -/
 def Reduced (e : Execution) : List BClaim → BClaim → Prop :=
@@ -69,7 +69,7 @@ theorem start {publicInput : List F} {e : Execution} (h : e.Valid permute progra
 
 /-- The padding, and the code that never runs: `runtime_zero` returns zero. -/
 theorem head {n d : ℕ} {fp : F} (h : After permute program m n d ⟨66, fp⟩) :
-    ∃ d', After permute program m n d' ⟨45809, fp⟩ := by
+    ∃ d', After permute program m n d' ⟨45802, fp⟩ := by
   have s := sem_of_after' permute program m size_le h 6
   sem_simp at s
   sem_split s
@@ -93,12 +93,12 @@ theorem head {n d : ℕ} {fp : F} (h : After permute program m n d ⟨66, fp⟩)
 /-- The step's info, the count of its children, at most two, and the call of the loop over
 them. -/
 theorem info (hm : m.size ≤ 2 ^ 26) {n d : ℕ} {fp : F}
-    (h : After permute program m n d ⟨45809, fp⟩) :
+    (h : After permute program m n d ⟨45802, fp⟩) :
     ∃ d', After permute program m n d' ⟨120, cell m (fp + 178)⟩
       ∧ cells m (fp + 18) 8 = stepHead ∧ cell m (fp + 136) = 0 ∧ cell m (fp + 137) = 0
       ∧ cell m (fp + 17) = fp + 18 ∧ cell m (fp + 154) = fp + 138
       ∧ (cell m (fp + 155)).val ≤ 2
-      ∧ cell m (cell m (fp + 178)) = 49011 ∧ cell m (cell m (fp + 178) + 1) = fp
+      ∧ cell m (cell m (fp + 178)) = 49004 ∧ cell m (cell m (fp + 178) + 1) = fp
       ∧ cell m (cell m (fp + 178) + 2) = 0
       ∧ cell m (cell m (fp + 178) + 3) = cell m (fp + 177)
       ∧ cell m (cell m (fp + 178) + 4) = fp + 138
@@ -132,7 +132,7 @@ theorem info (hm : m.size ≤ 2 ^ 26) {n d : ℕ} {fp : F}
 theorem loop_head {n d : ℕ} {fp : F} (h : After permute program m n d ⟨120, fp⟩) :
     (cell m (fp + 2) = cell m (fp + 6) → After permute program m n (d + 5) ⟨125, fp⟩)
       ∧ (cell m (fp + 2) ≠ cell m (fp + 6) →
-        After permute program m n (d + 5) ⟨41979, fp⟩) := by
+        After permute program m n (d + 5) ⟨41972, fp⟩) := by
   have s := sem_of_after' permute program m size_le h 5
   sem_simp at s
   sem_split s
@@ -154,14 +154,14 @@ set_option maxRecDepth 8192 in
 /-- A child: its info, with the step's capacity, the info's hash, the claim it passes on among
 the claims to reduce, and the call that reads its proof. -/
 theorem child (h32 : ef m 32 = 1) {n d : ℕ} {fp : F}
-    (h : After permute program m n d ⟨41979, fp⟩) :
-    After permute program m n (d + 55) ⟨41382, cell m (fp + 317)⟩
+    (h : After permute program m n d ⟨41972, fp⟩) :
+    After permute program m n (d + 55) ⟨41375, cell m (fp + 317)⟩
       ∧ cells m (fp + 132) 8 = cells m (cell m (fp + 4)) 8
       ∧ InN m (fp + 12) 136
       ∧ cells m (fp + 150) 8 = hashStep permute (infoAt m (fp + 12))
       ∧ cell m (fp + 316) = cell m (fp + 3) + 2 * cell m (fp + 2)
       ∧ cell m (cell m (fp + 316)) = fp + 20
-      ∧ cell m (cell m (fp + 317)) = 47011 ∧ cell m (cell m (fp + 317) + 1) = fp
+      ∧ cell m (cell m (fp + 317)) = 47004 ∧ cell m (cell m (fp + 317) + 1) = fp
       ∧ cell m (cell m (fp + 317) + 2) = fp + 150
       ∧ cell m (cell m (fp + 317) + 3) = cell m (fp + 4)
       ∧ cell m (fp + 294) = fp + 140 := by
@@ -199,7 +199,7 @@ theorem child (h32 : ef m 32 = 1) {n d : ℕ} {fp : F}
 /-- After a child's proof: the claim it left is among the claims to reduce, what the child
 states among what the children state, and the loop is called for the next. -/
 theorem child_done (h32 : ef m 32 = 1) {n d : ℕ} {fp : F}
-    (h : After permute program m n d ⟨47011, fp⟩) :
+    (h : After permute program m n d ⟨47004, fp⟩) :
     After permute program m n (d + 17) ⟨120, cell m (fp + 324)⟩
       ∧ cell m (cell m (fp + 316) + 1) = cell m (cell m (fp + 317) + 4)
       ∧ cell m (cell m (fp + 324)) = cell m fp
@@ -222,7 +222,7 @@ theorem child_done (h32 : ef m 32 = 1) {n d : ℕ} {fp : F}
 proofs under the step's capacity, of the hashes of infos with that capacity; the claims they
 pass on and the ones their proofs leave are, two by child, the claims to reduce, and what they
 state is, one by one, what the children state. -/
-theorem children (e : Execution) (hrec : Returns permute program e.memory e.steps 41382)
+theorem children (e : Execution) (hrec : Returns permute program e.memory e.steps 41375)
     (h32 : ef e.memory 32 = 1) : ∀ (k j : ℕ) {d : ℕ} {fp : F},
     After permute program e.memory e.steps d ⟨120, fp⟩ → cell e.memory (fp + 2) = natToF j →
     cell e.memory (fp + 6) = natToF (j + k) → j + k < P →
@@ -297,7 +297,7 @@ theorem children (e : Execution) (hrec : Returns permute program e.memory e.step
 two. -/
 theorem zeros_head {n d : ℕ} {fp : F} (h : After permute program m n d ⟨126, fp⟩) :
     (cell m (fp + 2) = natToF 2 → After permute program m n (d + 5) ⟨131, fp⟩)
-      ∧ (cell m (fp + 2) ≠ natToF 2 → After permute program m n (d + 5) ⟨42036, fp⟩) := by
+      ∧ (cell m (fp + 2) ≠ natToF 2 → After permute program m n (d + 5) ⟨42029, fp⟩) := by
   have s := sem_of_after' permute program m size_le h 5
   sem_simp at s
   sem_split s
@@ -354,9 +354,9 @@ theorem zeros (h8 : ef m 8 = 0) (h32 : ef m 32 = 1) {n : ℕ} : ∀ (k j : ℕ) 
 /-- What the children that are not state is zeros, and the rule is asked what the step
 states. -/
 theorem stated (h8 : ef m 8 = 0) (h32 : ef m 32 = 1) {n d : ℕ} {fp : F}
-    (hk : (cell m (fp + 155)).val ≤ 2) (h : After permute program m n d ⟨49011, fp⟩) :
-    ∃ d' d'' G, After permute program m n d' ⟨49024, fp⟩
-      ∧ After permute program m n d'' ⟨40902, G⟩
+    (hk : (cell m (fp + 155)).val ≤ 2) (h : After permute program m n d ⟨49004, fp⟩) :
+    ∃ d' d'' G, After permute program m n d' ⟨49017, fp⟩
+      ∧ After permute program m n d'' ⟨40895, G⟩
       ∧ cell m (G + 2) = cell m (fp + 155) ∧ cell m (G + 3) = cell m (fp + 159)
       ∧ cell m (G + 4) = cell m (fp + 17) + 128
       ∧ ∀ i < 2 - (cell m (fp + 155)).val,
@@ -385,8 +385,8 @@ theorem reduce {n : ℕ}
       (∃ K, 2 ≤ K ∧ K ≤ 4 ∧ cell m (fp + 3) = natToF K) →
       ∃ d', After permute program m n d' ⟨cell m fp, cell m (fp + 1)⟩)
     {d : ℕ} {fp : F} (hk : (cell m (fp + 155)).val ≤ 2)
-    (h : After permute program m n d ⟨49024, fp⟩) :
-    ∃ d', After permute program m n d' ⟨45844, fp⟩ ∧ (cell m (fp + 155) ≠ 0 →
+    (h : After permute program m n d ⟨49017, fp⟩) :
+    ∃ d', After permute program m n d' ⟨45837, fp⟩ ∧ (cell m (fp + 155) ≠ 0 →
       ∃ d'', let R := cell m (fp + 188)
         After permute program m n d'' ⟨40819, R⟩
         ∧ cell m (R + 2) = cell m (fp + 177) ∧ cell m (R + 3) = 2 * cell m (fp + 155)
@@ -420,7 +420,7 @@ set_option maxRecDepth 8192 in
 /-- The step's info is hashed into the public input. -/
 theorem publish (h32 : ef m 32 = 1) {n d : ℕ} {fp : F} (hhead : cells m (fp + 18) 8 = stepHead)
     (z136 : cell m (fp + 136) = 0) (z137 : cell m (fp + 137) = 0)
-    (h : After permute program m n d ⟨45844, fp⟩) :
+    (h : After permute program m n d ⟨45837, fp⟩) :
     InN m (fp + 18) 136 ∧ cells m 0 8 = hashStep permute (infoAt m (fp + 18)) := by
   have s := sem_of_after' permute program m size_le h 32
   sem_simp at s
@@ -452,7 +452,7 @@ state; and with a child, it reduces the claims the children pass on and the ones
 leave to the one its info has. The two functions that are not read here return to their
 caller in the run (`hrec`; `hred`: the reduction, on the two or four claims it is given). -/
 theorem step_spec {x : List F} {e : Execution}
-    (hrec : Returns permute program e.memory e.steps 41382)
+    (hrec : Returns permute program e.memory e.steps 41375)
     (hred : ∀ d fp, After permute program e.memory e.steps d ⟨40819, fp⟩ →
       (∃ K, 2 ≤ K ∧ K ≤ 4 ∧ cell e.memory (fp + 3) = natToF K) →
       ∃ d', After permute program e.memory e.steps d' ⟨cell e.memory fp, cell e.memory (fp + 1)⟩)
@@ -462,7 +462,7 @@ theorem step_spec {x : List F} {e : Execution}
     hashStep permute info = x ∧ ReadsInfo e info ∧ children.length ≤ 2
       ∧ (∀ c ∈ children, c.1.cap = info.cap ∧ ReadsInfo e c.1
         ∧ Verified permute e (Step.calls e) info.cap c)
-      ∧ StatedAt permute program 40902 2 e (children.map (·.1.statement)) info.statement
+      ∧ StatedAt permute program 40895 2 e (children.map (·.1.statement)) info.statement
       ∧ (children ≠ [] →
         Reduced permute e (children.flatMap fun c => [c.1.claim, c.2]) info.claim) := by
   obtain ⟨s, h8, h32, -⟩ := start permute h

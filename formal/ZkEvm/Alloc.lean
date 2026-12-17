@@ -1,6 +1,6 @@
 module
 
-public import ZkEvm.Shared
+public import ZkEvm.Parts
 
 @[expose] public section
 
@@ -31,7 +31,7 @@ theorem allocate_Cache_spec (henv : env.self.funs = funs) (hf : 128 ≤ free m)
     List.reduceReplicate, List.nil_append]
   yul_run using henv
   yul_vars
-  refine finalize_allocation_47816_spec fun h1 h2 => ?_
+  refine finalize_allocation_44534_spec fun h1 h2 => ?_
   yul_run
   yul_vars
   rename_i _ p hp w hw _ _
@@ -60,7 +60,7 @@ theorem allocate_Constraints_spec (henv : env.self.funs = funs) (hf : 128 ≤ fr
     List.reduceReplicate, List.nil_append]
   yul_run using henv
   yul_vars
-  refine finalize_allocation_47807_spec fun h1 h2 => ?_
+  refine finalize_allocation_44528_spec fun h1 h2 => ?_
   yul_run
   yul_vars
   rename_i _ p hp w hw _ _ _
@@ -91,7 +91,7 @@ theorem allocate_Commitment_spec (henv : env.self.funs = funs) (hf : 128 ≤ fre
     List.reduceReplicate, List.nil_append]
   yul_run using henv
   yul_vars
-  refine finalize_allocation_47807_spec fun h1 h2 => ?_
+  refine finalize_allocation_44528_spec fun h1 h2 => ?_
   yul_run
   yul_vars
   rename_i _ p hp w hw _ _ _
@@ -123,7 +123,7 @@ theorem allocate_Reduced_spec (henv : env.self.funs = funs) (hf : 128 ≤ free m
     List.reduceReplicate, List.nil_append]
   yul_run using henv
   yul_vars
-  refine finalize_allocation_47814_spec fun h1 h2 => ?_
+  refine finalize_allocation_44535_spec fun h1 h2 => ?_
   yul_run
   yul_vars
   rename_i _ p hp w hw _ _ _ _
@@ -158,7 +158,7 @@ theorem allocate_TwoCommitmentInitial_spec (henv : env.self.funs = funs) (hf : 1
     List.reduceReplicate, List.nil_append]
   yul_run using henv
   yul_vars
-  refine finalize_allocation_47808_spec fun h1 h2 => ?_
+  refine finalize_allocation_44529_spec fun h1 h2 => ?_
   yul_run
   yul_vars
   rename_i _ p hp w hw _ _ _ _ _
@@ -180,16 +180,16 @@ theorem allocate_TwoCommitmentInitial_spec (henv : env.self.funs = funs) (hf : 1
   · rw [Machine.byte_store_ne _ _ (by omega), Machine.byte_store_ne _ _ (by omega), Machine.byte_store_ne _ _ (by omega), Machine.byte_store_ne _ _ (by omega), Machine.byte_store_ne _ _ (by omega), Machine.byte_store_ne _ _ (by omega)]
 
 /-- A new `Statement`, where the compiler did not share the allocation. -/
-theorem allocate_Statement_b_spec (hf : 128 ≤ free m)
+theorem allocate_Statement_c_spec (hf : 128 ≤ free m)
     {Q : List Word → Machine → Prop}
     (h : ∀ m', m'.load (m.load 64#256) = 0#256 → m'.load (m.load 64#256 + 32#256) = 96#256 →
       m'.load (m.load 64#256 + 64#256) = 96#256 → m'.load (m.load 64#256 + 96#256) = 96#256 →
       m'.load (m.load 64#256 + 128#256) = 0#256 →
       free m' = free m + 160 → free m' < 2 ^ 64 →
       (∀ i, i < free m → ¬(64 ≤ i ∧ i < 96) → m'.byte i = m.byte i) → Q [m.load 64#256] m') :
-    SCall R env allocate_and_zero_memory_struct_struct_Statement_b [] m Q := by
+    SCall R env allocate_and_zero_memory_struct_struct_Statement_c [] m Q := by
   refine SCall.intro ?_
-  simp only [allocate_and_zero_memory_struct_struct_Statement_b, Nat.reduceSub,
+  simp only [allocate_and_zero_memory_struct_struct_Statement_c, Nat.reduceSub,
     List.reduceReplicate, List.nil_append]
   yul_run
   yul_vars
@@ -228,5 +228,76 @@ theorem allocate_Statement_b_spec (hf : 128 ≤ free m)
   · rw [Machine.byte_store_ne _ _ (by omega), Machine.byte_store_ne _ _ (by omega),
       Machine.byte_store_ne _ _ (by omega), Machine.byte_store_ne _ _ (by omega),
       Machine.byte_store_ne _ _ (by omega), Machine.byte_store_ne _ _ (by omega)]
+
+theorem allocationLimit {p : Word} {k : ℕ} (hk : k < 2 ^ 64)
+    (hz : (ZkLeanVM.Evm.bool (18446744073709551615#256 < p + BitVec.ofNat 256 k) |||
+      ZkLeanVM.Evm.bool (p + BitVec.ofNat 256 k < p)) = 0#256) :
+    p.toNat + k < 2 ^ 64 := by
+  obtain ⟨z1, z2⟩ := BitVec.or_eq_zero_iff.mp hz
+  rw [show (0#256 : Word) = 0 from rfl, bool_eq_zero, decide_eq_false_iff_not, BitVec.lt_def,
+    Nat.not_lt] at z1 z2
+  rw [show (18446744073709551615#256 : Word).toNat = 18446744073709551615 from rfl] at z1
+  have := p.isLt
+  rw [toNat_addLit (by omega)] at z1
+  omega
+
+theorem allocate_memory_37062_spec {Q : List Word → Machine → Prop}
+    (h : free m + 160 < 2 ^ 64 →
+      Q [m.load 64#256] (m.store 64#256 (m.load 64#256 + 160#256))) :
+    SCall R env allocate_memory_37062 [] m Q := by
+  refine SCall.intro ?_
+  simp only [allocate_memory_37062, Nat.reduceSub, List.reduceReplicate, List.nil_append]
+  yul_run
+  yul_vars
+  subst_vars
+  rename_i hz
+  exact h (allocationLimit (k := 160) (by decide) hz)
+
+theorem allocate_memory_68348_spec {Q : List Word → Machine → Prop}
+    (h : free m + 96 < 2 ^ 64 →
+      Q [m.load 64#256] (m.store 64#256 (m.load 64#256 + 96#256))) :
+    SCall R env allocate_memory_68348 [] m Q := by
+  refine SCall.intro ?_
+  simp only [allocate_memory_68348, Nat.reduceSub, List.reduceReplicate, List.nil_append]
+  yul_run
+  yul_vars
+  subst_vars
+  rename_i hz
+  exact h (allocationLimit (k := 96) (by decide) hz)
+
+theorem allocate_memory_37067_spec {Q : List Word → Machine → Prop}
+    (h : free m + 256 < 2 ^ 64 →
+      Q [m.load 64#256] (m.store 64#256 (m.load 64#256 + 256#256))) :
+    SCall R env allocate_memory_37067 [] m Q := by
+  refine SCall.intro ?_
+  simp only [allocate_memory_37067, Nat.reduceSub, List.reduceReplicate, List.nil_append]
+  yul_run
+  yul_vars
+  subst_vars
+  rename_i hz
+  exact h (allocationLimit (k := 256) (by decide) hz)
+
+/-- The constraints contract inlines the free pointer check for its arrays. -/
+theorem allocate_zero_c_spec (henv : env.self.funs = funs) (hcd : env.calldata.size < 2 ^ 256)
+    (hf : 128 ≤ free m) {n : Word} {Q : List Word → Machine → Prop}
+    (h : ∀ m', Fresh m m' n → free m' < 2 ^ 64 → Q [m.load 64#256] m') :
+    SCall R env allocate_and_zero_memory_array_array_uint256_dyn_c [n] m Q := by
+  refine SCall.intro ?_
+  simp only [allocate_and_zero_memory_array_array_uint256_dyn_c, Nat.reduceSub,
+    List.reduceReplicate, List.cons_append, List.nil_append]
+  yul_run using henv
+  refine array_allocation_size_spec fun hn => ?_
+  yul_run using henv
+  yul_vars
+  subst_vars
+  refine array_allocation_size_spec fun _ => ?_
+  yul_run
+  yul_vars
+  rename_i hz _ _
+  obtain ⟨hA, hB⟩ := BitVec.or_eq_zero_iff.mp hz
+  rw [show (0#256 : Word) = 0 from rfl, bool_eq_zero, decide_eq_false_iff_not, BitVec.lt_def,
+    Nat.not_lt] at hA hB
+  obtain ⟨hF, hlt⟩ := alloc_fresh hcd hf hn (Nat.lt_succ_of_le hA) hB
+  exact h _ hF (lt_of_eq_of_lt hF.free hlt)
 
 end ZkEvm

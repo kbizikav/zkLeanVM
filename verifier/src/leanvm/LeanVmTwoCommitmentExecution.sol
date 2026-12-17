@@ -8,6 +8,7 @@ import { LeanVmPackedPolynomial as PackedPoly } from "./LeanVmPackedPolynomial.s
 import { LeanVmWhir as Whir } from "./LeanVmWhir.sol";
 import { LeanVmAir as Air } from "./LeanVmAir.sol";
 import { LeanVmLogUp as LogUp } from "./LeanVmLogUp.sol";
+import { LeanVmUnchecked as U } from "./LeanVmUnchecked.sol";
 
 library LeanVmTwoCommitmentExecution {
     using Transcript for Transcript.State;
@@ -180,7 +181,10 @@ library LeanVmTwoCommitmentExecution {
         returns (uint256)
     {
         EF.validatePacked(value);
-        require(at <= encoded.length && 5 <= encoded.length - at, "FIXED_PROGRAM_OBSERVATION");
+        // `at <= length` is tested first, so the subtraction cannot wrap.
+        unchecked {
+            require(at <= encoded.length && 5 <= encoded.length - at, "FIXED_PROGRAM_OBSERVATION");
+        }
         assembly ("memory-safe") {
             let destination := add(add(encoded, 32), shl(5, at))
             mstore(destination, shr(224, value))
@@ -189,7 +193,9 @@ library LeanVmTwoCommitmentExecution {
             mstore(add(destination, 96), and(shr(128, value), 0xffffffff))
             mstore(add(destination, 128), and(shr(96, value), 0xffffffff))
         }
-        return at + 5;
+        unchecked {
+            return at + 5; // at + 5 <= encoded.length
+        }
     }
 
     /// @dev Canonical Rust-compatible observation of the two application-supplied
@@ -218,8 +224,10 @@ library LeanVmTwoCommitmentExecution {
         for (uint256 i; i < padding + 1; ++i) {
             at = appendExtension(encoded, at, 0);
         }
-        for (uint256 i; i < claims.sparkPoint.length; ++i) {
-            at = appendExtension(encoded, at, claims.sparkPoint[i]);
+        // i < the length of the array read, in this loop and the lift loop below.
+        uint256[] memory sparkPoint = claims.sparkPoint;
+        for (uint256 i; i < sparkPoint.length; ++i) {
+            at = appendExtension(encoded, at, U.at(sparkPoint, i));
         }
         encoded[at++] = 0;
         at = appendExtension(encoded, at, claims.sparkValue);
@@ -233,8 +241,9 @@ library LeanVmTwoCommitmentExecution {
         }
         at = appendExtension(encoded, at, ONE);
         at = appendExtension(encoded, at, 0);
-        for (uint256 i; i < claims.liftPoint.length; ++i) {
-            at = appendExtension(encoded, at, claims.liftPoint[i]);
+        uint256[] memory liftPoint = claims.liftPoint;
+        for (uint256 i; i < liftPoint.length; ++i) {
+            at = appendExtension(encoded, at, U.at(liftPoint, i));
         }
         encoded[at++] = 0;
         at = appendExtension(encoded, at, claims.liftValue);
@@ -249,11 +258,15 @@ library LeanVmTwoCommitmentExecution {
     ) internal pure returns (uint256[] memory out) {
         require(start + length <= prefix.length, "FIXED_PROGRAM_PREFIX");
         out = new uint256[](length + point.length);
-        for (uint256 i; i < length; ++i) {
-            out[i] = prefix[start + i];
-        }
-        for (uint256 i; i < point.length; ++i) {
-            out[length + i] = point[i];
+        // start + i < start + length <= prefix.length (checked above, no wrap); out has
+        // length + point.length slots, which the allocation already summed checked.
+        unchecked {
+            for (uint256 i; i < length; ++i) {
+                U.put(out, i, U.at(prefix, start + i));
+            }
+            for (uint256 i; i < point.length; ++i) {
+                U.put(out, length + i, U.at(point, i));
+            }
         }
     }
 
@@ -262,10 +275,16 @@ library LeanVmTwoCommitmentExecution {
         pure
         returns (uint256)
     {
-        require(at <= publicMemory.length && 5 <= publicMemory.length - at, "FIXED_PROGRAM_MEMORY");
-        for (uint256 i; i < 5; ++i) {
-            uint256 coefficient = (value >> (224 - 32 * i)) & 0xffffffff;
-            require(publicMemory[at++] == coefficient, "FIXED_PROGRAM_MEMORY");
+        // The require proves at + 5 <= publicMemory.length, so the five reads are in range
+        // (the subtraction runs only when at <= length).
+        unchecked {
+            require(
+                at <= publicMemory.length && 5 <= publicMemory.length - at, "FIXED_PROGRAM_MEMORY"
+            );
+            for (uint256 i; i < 5; ++i) {
+                uint256 coefficient = (value >> (224 - 32 * i)) & 0xffffffff;
+                require(U.at(publicMemory, at++) == coefficient, "FIXED_PROGRAM_MEMORY");
+            }
         }
         return at;
     }
@@ -276,14 +295,17 @@ library LeanVmTwoCommitmentExecution {
         FixedProgramClaims memory claims
     ) internal pure {
         uint256 at = twoCommitment.secondaryStatementPublicMemoryOffsets[0];
-        for (uint256 i; i < claims.sparkPoint.length; ++i) {
-            at = matchPublicMemoryExtension(publicMemory, at, claims.sparkPoint[i]);
+        // i < the length of the array read, here and in the lift loop below.
+        uint256[] memory sparkPoint = claims.sparkPoint;
+        for (uint256 i; i < sparkPoint.length; ++i) {
+            at = matchPublicMemoryExtension(publicMemory, at, U.at(sparkPoint, i));
         }
         matchPublicMemoryExtension(publicMemory, at, claims.sparkValue);
 
         at = twoCommitment.secondaryStatementPublicMemoryOffsets[1];
-        for (uint256 i; i < claims.liftPoint.length; ++i) {
-            at = matchPublicMemoryExtension(publicMemory, at, claims.liftPoint[i]);
+        uint256[] memory liftPoint = claims.liftPoint;
+        for (uint256 i; i < liftPoint.length; ++i) {
+            at = matchPublicMemoryExtension(publicMemory, at, U.at(liftPoint, i));
         }
         matchPublicMemoryExtension(publicMemory, at, claims.liftValue);
     }
@@ -416,15 +438,13 @@ library LeanVmTwoCommitmentExecution {
         uint256 initial;
         uint256 alphaOffset;
         for (uint256 t; t < 3; ++t) {
-            initial = EF.add(
-                initial,
-                Packed.mul(
-                    alphas[alphaOffset],
-                    t == 0 ? logup.numerators[t] : EF.sub(0, logup.numerators[t])
-                )
+            initial = EF.mulAdd(
+                alphas[alphaOffset],
+                t == 0 ? logup.numerators[t] : EF.sub(0, logup.numerators[t]),
+                initial
             );
-            initial = EF.add(
-                initial, Packed.mul(alphas[alphaOffset + 1], EF.sub(gamma, logup.denominators[t]))
+            initial = EF.mulAdd(
+                alphas[alphaOffset + 1], EF.sub(gamma, logup.denominators[t]), initial
             );
             alphaOffset += constraints(t);
         }
@@ -450,7 +470,7 @@ library LeanVmTwoCommitmentExecution {
                 product(Poly.slice(airPoint, 0, airPoint.length - layout.heights[t])),
                 PackedPoly.eqPolynomial(suffix(logup.point, layout.heights[t]), airPoints[t])
             );
-            actualAir = EF.add(actualAir, Packed.mul(factor, evaluation));
+            actualAir = EF.mulAdd(factor, evaluation, actualAir);
         }
         require(actualAir == airValue, "AIR_EVALUATION");
         uint256[] memory publicPoint = state.sampleMany(3);

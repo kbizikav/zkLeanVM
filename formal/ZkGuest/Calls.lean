@@ -98,18 +98,17 @@ private theorem aligned {n : ℕ} (hn : n = 21 ∨ n = 22) (cs : List BClaim)
 claim, one count block and two blocks per round. -/
 def reductionCalls : ℕ := 4 * 14 + 1 + 2 * 21
 
-theorem computed_evidence {m fs} {cap : List F} {cs : List BClaim} {out : BClaim} {k : Reduction.Key}
-    (hc : ClaimReduction.Computed m Poseidon.permute out.1.length fs
-      (cap.modifyHead (· + 1)) cs out)
-    (hi : cap.modifyHead (· + 1) = List.ofFn k.iv) (hn : out.1.length = k.n)
+theorem computed_evidence {m fs} {cap : ClaimReduction.Start} {cs : List BClaim} {out : BClaim} {k : Reduction.Key}
+    (hc : ClaimReduction.Computed m Poseidon.permute out.1.length fs cap cs out)
+    (hi : cap.iv = List.ofFn k.iv) (hn : out.1.length = k.n)
     (size : k.n = 21 ∨ k.n = 22) (width : out.1.length = 21 ∨ cs.length = 2) :
     Evidence reductionCalls (fun E => k.Checked E cs out) := by
   rw [hn] at hc
   have len := aligned size cs hc.2.2.1
   have start := logged (k := (cs.flatMap flatClaim).length / 8 + 1)
-    (st := cap.modifyHead (· + 1)) (xs := ClaimReduction.countBlock cs.length ++ cs.flatMap flatClaim)
+    (st := cap.iv) (xs := cap.block cs.length ++ cs.flatMap flatClaim)
     (by rw [hi]; simp) (by
-      rw [List.length_append, show (ClaimReduction.countBlock cs.length).length = 8 from rfl]
+      rw [List.length_append, cap.block_length]
       omega)
   have rounds := logged (k := 2 * k.n) (st := cells m fs 16)
     (xs := cells m (cell m (fs + 16)) (16 * k.n))
@@ -120,7 +119,7 @@ theorem computed_evidence {m fs} {cap : List F} {cs : List BClaim} {out : BClaim
   split at len <;> omega
 
 theorem reduction_evidence {fs cap cs out} {k : Reduction.Key} (s : ReductionSite e fs cap cs out)
-    (hi : cap.modifyHead (· + 1) = List.ofFn k.iv) (hn : out.1.length = k.n)
+    (hi : cap.iv = List.ofFn k.iv) (hn : out.1.length = k.n)
     (size : k.n = 21 ∨ k.n = 22) :
     Evidence reductionCalls (fun E => k.Checked E cs out) := by
   refine computed_evidence s.computed hi hn size ?_
@@ -130,7 +129,7 @@ noncomputable def tables : List Program :=
   [programs.lift, programs.pair, programs.step 0, programs.step 1]
 
 /-- The obstruction tests every table even at a reduction meant for a
-different one. For this event the four intended keys alone do not suffice. -/
+different one. For this event the six intended keys alone do not suffice. -/
 noncomputable def audit : Protocol :=
   ⟨Reader.liftLayer, Reader.stepLayer,
     tables.flatMap fun p => keys.map fun k => {k with table := p}⟩
@@ -149,19 +148,20 @@ theorem audit_key {k : Reduction.Key} {p : Program} (hk : k ∈ keys) (hp : p �
   List.mem_flatMap.mpr ⟨p, hp, List.mem_map.mpr ⟨k, hk, rfl⟩⟩
 
 theorem site_key {fs cap cs out} (s : ReductionSite e fs cap cs out) (ih : Inherits e) :
-    ∃ k ∈ keys, cap.modifyHead (· + 1) = List.ofFn k.iv ∧ out.1.length = k.n ∧
+    ∃ k ∈ keys, cap.iv = List.ofFn k.iv ∧ out.1.length = k.n ∧
       (k.n = 21 ∨ k.n = 22) := by
-  have step {v} (h : Known v) : ∃ k ∈ keys, v.modifyHead (· + 1) = List.ofFn k.iv ∧ 21 = k.n := by
+  have step (masked : Bool) {v} (h : Known v) :
+      ∃ k ∈ keys, ClaimReduction.ivFor masked v = List.ofFn k.iv ∧ 21 = k.n := by
     obtain ⟨i, rfl⟩ := h
-    exact ⟨_, (step_key i).1, (step_key i).2, rfl⟩
+    exact ⟨_, (step_key i masked).1, (step_key i masked).2, rfl⟩
   cases s with
   | nodeLift => exact ⟨_, .head _, rfl, rfl, .inl rfl⟩
   | nodePair => exact ⟨_, .tail _ (.head _), rfl, rfl, .inr rfl⟩
   | lift h =>
-    obtain ⟨k, hk, hi, hn⟩ := step (ih.1 h)
+    obtain ⟨k, hk, hi, hn⟩ := step false (ih.1 h)
     exact ⟨k, hk, hi, hn, .inl hn.symm⟩
   | step h _ =>
-    obtain ⟨k, hk, hi, hn⟩ := step (ih.2 h)
+    obtain ⟨k, hk, hi, hn⟩ := step true (ih.2 h)
     exact ⟨k, hk, hi, hn, .inl hn.symm⟩
 
 end ZkGuest.Recursion

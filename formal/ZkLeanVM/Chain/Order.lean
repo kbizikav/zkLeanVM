@@ -150,7 +150,7 @@ theorem Key.Checked.rank_lt {k : Key} {E : Edges} {cs : List BClaim} {out c : BC
     (hc : k.Checked E cs out) (hn : k.n = 21) (ht : Timely E)
     (hf : NoFail (relabel (rename k.iv) E)) (hmem : c ∈ cs) :
     rank E c < rank E out := by
-  obtain ⟨e, x, y, he, ch⟩ := hc.first (by omega)
+  obtain ⟨e, x, y, nonce, he, ch⟩ := hc.first (by omega)
   obtain ⟨s, _, hcs, _⟩ := hc
   have width (a) (ha : a ∈ cs) : a.1.length = 21 := (s.width a (hcs.symm ▸ ha)).trans hn
   unfold rank

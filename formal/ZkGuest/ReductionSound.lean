@@ -44,11 +44,11 @@ def BadChallenge (m : Memory) (fs : F) (p : Program) (cs : List BClaim) (out : B
 /-- Even for a fixed permutation, a false input and a true output force
 a root at the batching draw or at one of the actual sumcheck draws. -/
 theorem Computed.bad_of_false {m : Memory} {π : List F → List F} {p : Program}
-    {n : ℕ} {iv : List F} {fs : F} {cs : List BClaim} {out : BClaim}
+    {n : ℕ} {iv : Start} {fs : F} {cs : List BClaim} {out : BClaim}
     (h : Computed m π n fs iv cs out) (ht : trueOf p out)
     (hw : ¬ ∀ c ∈ cs, trueOf p c) : BadChallenge m fs p cs out := by
   obtain ⟨hn, hc, hwidth, _, target, new, final, ch, hr, hfirst, hpoint, hlast⟩ := h
-  let s : Reduction.Batch n := ⟨cs, hc, hwidth⟩
+  let s : Reduction.Batch n := ⟨cs, iv.nonce, hc, hwidth⟩
   have ho : out.1.length = n := by simp [hpoint, efs]
   have wrong : Reduction.Wrong (progTable p) s := fun he => hw (s.true_of_values ho ht he)
   by_cases ha : ef m (fs + 8) ∈

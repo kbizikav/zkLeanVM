@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Contracts' optimized Yul (`forge inspect <contract> irOptimized`) as Lean: the code the
+"""Contracts' optimized Yul (`forge build --extra-output-files irOptimized`) as Lean: the code the
 contracts are deployed with, in the terms of `ZkLeanVM/Evm/Yul.lean`.
 
     gen_yul.py <out.lean> <Name>=<contract.yul> ...

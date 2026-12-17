@@ -35,8 +35,7 @@ fn a_masked_lift_reads_a_masked_lift() {
                 rs_domain_initial_reduction_factor: 2,
                 max_num_variables_to_send_coeffs: 5,
                 log_inv_rate: env("RATE", 1),
-                zk_whir: env("ZK", 1) == 1,
-                zk_piop: env("ZK", 1) == 1,
+                zk: env("ZK", 1) == 1,
             };
             let options = RecursiveVerifierOptions {
                 horner_evaluation: true,

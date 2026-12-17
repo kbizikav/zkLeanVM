@@ -5,6 +5,7 @@ import { KoalaBearPackedField as Packed } from "../field/KoalaBearPackedField.so
 import { LeanVmAir as Air } from "./LeanVmAir.sol";
 import { LeanVmPolynomial as Poly } from "./LeanVmPolynomial.sol";
 import { LeanVmPackedPolynomial as PackedPoly } from "./LeanVmPackedPolynomial.sol";
+import { LeanVmUnchecked as U } from "./LeanVmUnchecked.sol";
 
 /// @dev Group kinds are memory, bytecode, execution, extension operations and Poseidon.
 /// All values are canonical packed quintic elements authenticated by the enclosing PCS.
@@ -124,10 +125,25 @@ library LeanVmGroupedLogUp {
         return PackedPoly.eqTable(point, 0, point.length);
     }
 
+    /// @dev sum_i point[i] 2^(n - 1 - i) by the doubling Horner rule. The former form, with
+    /// point[i].mulBase(1 << (n - 1 - i)), reverted at the first i whose shift lay in [31, 255]
+    /// (shifts past 255 are zero), i.e. exactly when n > 31; the same error is kept.
     function integerMle(uint256[] memory point) private pure returns (uint256 out) {
-        for (uint256 i; i < point.length; ++i) {
-            out = out.add(point[i].mulBase(uint256(1) << (point.length - i - 1)));
+        uint256 n = point.length;
+        if (n > 31) revert EF.BaseScalarOutOfRange(uint256(1) << (n > 256 ? 255 : n - 1));
+        // i < n = point.length.
+        unchecked {
+            for (uint256 i; i < n; ++i) {
+                out = out.add(out).add(U.at(point, i));
+            }
         }
+    }
+
+    /// @dev The first i in 1..7 with i << height outside the base field (EF.fromBase reverts
+    /// on it), or 8. 7 << 28 < p; past 255 every shift is zero.
+    function firstUnencodable(uint256 height) private pure returns (uint256 i) {
+        if (height < 29) return 8;
+        for (i = 1; i < 8 && (i << height) < 2_130_706_433; ++i) { }
     }
 
     /// @dev Multiplies by the extension generator X, using X^5 = 1 - X^2.
@@ -137,10 +153,13 @@ library LeanVmGroupedLogUp {
     }
 
     /// @dev values[start] + values[start + 1] X + ... + values[start + 4] X^4.
+    /// Callers ensure start + 4 < values.length (see section).
     function helper(uint256[] memory values, uint256 start) private pure returns (uint256 out) {
-        out = values[start + 4];
-        for (uint256 k = 4; k != 0; --k) {
-            out = values[start + k - 1].add(timesX(out));
+        unchecked {
+            out = U.at(values, start + 4);
+            for (uint256 k = 4; k != 0; --k) {
+                out = U.at(values, start + k - 1).add(timesX(out));
+            }
         }
     }
 
@@ -156,104 +175,97 @@ library LeanVmGroupedLogUp {
         }
     }
 
-    function fingerprint(uint256 a, uint256 b, uint256 c, uint256 domain, uint256[] memory beta)
-        private
-        pure
-        returns (uint256)
-    {
-        return beta[0].mul(a).add(beta[1].mul(b)).add(beta[2].mul(c)).add(beta[15].mul(domain));
-    }
-
-    function virtualBus(uint256 kind, uint256[] memory f, uint256[] memory beta)
-        private
-        pure
-        returns (uint256 numerator, uint256 fp)
-    {
-        if (kind == 2) {
-            uint256[3] memory nu;
-            for (uint256 i; i < 3; ++i) {
-                uint256 flag = f[i == 2 ? 14 : 15];
-                uint256 nf = ONE.sub(f[11 + i]).sub(flag);
-                nu[i] =
-                    f[11 + i].mul(f[8 + i]).add(nf.mul(f[5 + i])).add(flag.mul(f[1].add(f[8 + i])));
-            }
-            uint256 add = f[18].mulBase(2).sub(f[18].square());
-            uint256 deref = f[18].mul(f[18].sub(ONE)).mulBase(1_065_353_217);
-            numerator = ONE.sub(add).sub(f[16]).sub(deref).sub(f[17]);
-            fp = fingerprint(nu[0], nu[1], nu[2], f[19], beta);
-        } else if (kind == 3) {
-            numerator = EF.sub(0, f[1].mul(f[3].add(f[4]).add(f[5])));
-            uint256 domain = f[0].mulBase(4).add(f[3].mulBase(8)).add(f[4].mulBase(16))
-                .add(f[5].mulBase(32)).add(f[2].mulBase(64));
-            fp = fingerprint(f[6], f[7], f[13], domain, beta);
-        } else {
-            numerator = EF.sub(0, f[0]);
-            uint256 domain = EF.fromBase(3).add(f[9].mulBase(2)).add(f[4].mulBase(4))
-                .add(f[5].mulBase(8)).add(f[5].mul(f[6]).mulBase(16));
-            fp = fingerprint(f[8].sub(ONE.sub(f[5]).mulBase(4)), f[1], f[2], domain, beta);
-        }
-    }
-
+    /// @dev For kind >= 2, `air` holds the table's AIR constraint values, whose first two are
+    /// the bus multiplicity and fingerprint (LeanVmAir._bus): the virtual bus fraction is
+    /// -multiplicity / (gamma - fingerprint), +multiplicity for the execution table.
     function fractions(
         uint256 kind,
         uint256 height,
         uint256[] memory point,
         uint256[] memory f,
-        Challenges memory c
+        Challenges memory c,
+        uint256[] memory air
     ) private pure returns (uint256[] memory nums, uint256[] memory dens) {
         uint256 count = kind < 2 ? 8 : (kind == 2 ? 5 : (kind == 3 ? 16 : 33));
         nums = new uint256[](count);
         dens = new uint256[](count);
+        uint256[] memory beta = c.betaEq;
         if (kind < 2) {
             uint256 busAddress = integerMle(point);
-            for (uint256 i; i < 8; ++i) {
-                uint256 indexedAddress = busAddress.add(EF.fromBase(i << height));
-                uint256 fp = kind == 0
-                    ? c.betaEq[0].mul(indexedAddress).add(c.betaEq[1].mul(f[2 * i]))
-                        .add(c.betaEq[15])
-                    : f[2 * i].add(c.betaEq[12].mul(indexedAddress)).add(c.betaEq[15].mulBase(2));
-                nums[i] = EF.sub(0, f[2 * i + 1]);
-                dens[i] = c.gamma.sub(fp);
+            // Shape checks hoisted from the reads of the former loop, in its failure order:
+            // iteration i read beta[0..15], f[2i] and f[2i + 1] after EF.fromBase(i << height),
+            // which reverted first at i = `bad`; section's helper then reads f[16..20].
+            uint256 bad = firstUnencodable(height);
+            U.inBounds(beta.length > 15 && f.length >= 2 * bad);
+            if (bad < 8) revert EF.BaseScalarOutOfRange(bad << height);
+            U.inBounds(f.length > 20);
+            unchecked {
+                // b (beta[0] or beta[12]) times busAddress + fromBase(i << height), as
+                // b * busAddress plus i times b * 2^height: every i << height < p here (or all
+                // are zero past 255), and the field is a ring, so the canonical results agree.
+                uint256 b = U.at(beta, kind == 0 ? 0 : 12);
+                uint256 step = b.mulBase(uint256(1) << height);
+                uint256 term = b.mul(busAddress);
+                uint256 last = U.at(beta, 15);
+                if (kind == 1) last = last.add(last);
+                for (uint256 i; i < 8; ++i) {
+                    uint256 fp = kind == 0
+                        ? term.add(U.at(beta, 1).mul(U.at(f, 2 * i))).add(last)
+                        : U.at(f, 2 * i).add(term).add(last);
+                    // i < 8 = count = nums.length = dens.length for kind < 2.
+                    U.put(nums, i, EF.sub(0, U.at(f, 2 * i + 1)));
+                    U.put(dens, i, c.gamma.sub(fp));
+                    term = term.add(step);
+                }
             }
             return (nums, dens);
         }
-        (uint256 numerator, uint256 fp) = virtualBus(kind, f, c.betaEq);
-        nums[0] = numerator;
-        dens[0] = c.gamma.sub(fp);
-        for (uint256 i = 1; i < count; ++i) {
-            nums[i] = ONE;
-            if (kind == 2 && i == 1) {
-                fp = c.betaEq[12].mul(f[0]).add(c.betaEq[15].mulBase(2));
-                for (uint256 k; k < 12; ++k) {
-                    fp = fp.add(c.betaEq[k].mul(f[8 + k]));
-                }
-            } else {
-                uint256 busAddress;
-                uint256 value;
-                if (kind == 2) {
-                    busAddress = f[i];
-                    value = f[i + 3];
-                } else if (kind == 3) {
-                    uint256 section = (i - 1) / 5;
-                    uint256 k = (i - 1) % 5;
-                    busAddress = f[section == 0 ? 6 : (section == 1 ? 7 : 13)].add(EF.fromBase(k));
-                    value = f[14 + section * 5 + k];
-                } else if (i <= 4) {
-                    busAddress = f[7].add(EF.fromBase(i - 1));
-                    value = f[9 + i];
-                } else if (i <= 8) {
-                    busAddress = f[8].add(EF.fromBase(i - 5));
-                    value = f[9 + i];
-                } else if (i <= 16) {
-                    busAddress = f[1].add(EF.fromBase(i - 9));
-                    value = f[9 + i];
+        // air.length >= 14 (14, 35, 96 for kinds 2, 3, 4).
+        uint256 numerator = U.at(air, 0);
+        uint256 fp = U.at(air, 1);
+        if (kind != 2) numerator = EF.sub(0, numerator);
+        // count >= 5 = nums.length = dens.length; i < count. For kind >= 2, section's
+        // slices ensure f.length >= claimCount(kind) (27, 52, 135), above every index read
+        // below (at most 19, 28, 109), and the AIR above checked beta.length >= 16.
+        U.put(nums, 0, numerator);
+        U.put(dens, 0, c.gamma.sub(fp));
+        unchecked {
+            // beta[0] * (f[column] + k) for the k-th address of a run starting at f[column],
+            // as beta[0] * f[column] plus k additions of beta[0] (exact in the field).
+            uint256 term;
+            for (uint256 i = 1; i < count; ++i) {
+                U.put(nums, i, ONE);
+                if (kind == 2 && i == 1) {
+                    fp = U.at(beta, 12).mul(U.at(f, 0)).add(U.at(beta, 15).add(U.at(beta, 15)));
+                    for (uint256 k; k < 12; ++k) {
+                        fp = fp.add(U.at(beta, k).mul(U.at(f, 8 + k)));
+                    }
                 } else {
-                    busAddress = f[2].add(EF.fromBase(i - 17));
-                    value = f[77 + i];
+                    // Nonzero where a run of addresses f[column] + 0, 1, ... starts.
+                    uint256 column;
+                    uint256 value;
+                    if (kind == 2) {
+                        column = i;
+                        value = U.at(f, i + 3);
+                    } else if (kind == 3) {
+                        // Runs of five at 6, 7, 13; values f[14 + 5 * section + k] = f[13 + i].
+                        if ((i - 1) % 5 == 0) column = i == 1 ? 6 : (i == 6 ? 7 : 13);
+                        value = U.at(f, 13 + i);
+                    } else {
+                        // Runs at 7 (i = 1..4), 8 (5..8), 1 (9..16) and 2 (17..32).
+                        if (i == 1) column = 7;
+                        else if (i == 5) column = 8;
+                        else if (i == 9) column = 1;
+                        else if (i == 17) column = 2;
+                        value = U.at(f, i <= 16 ? 9 + i : 77 + i);
+                    }
+                    term = column != 0
+                        ? U.at(beta, 0).mul(U.at(f, column))
+                        : term.add(U.at(beta, 0));
+                    fp = term.add(U.at(beta, 1).mul(value)).add(U.at(beta, 15));
                 }
-                fp = c.betaEq[0].mul(busAddress).add(c.betaEq[1].mul(value)).add(c.betaEq[15]);
+                U.put(dens, i, c.gamma.sub(fp));
             }
-            dens[i] = c.gamma.sub(fp);
         }
     }
 
@@ -271,42 +283,64 @@ library LeanVmGroupedLogUp {
         if (kind >= 2) {
             uint256 n = columns(kind - 2);
             uint256[] memory flat = Poly.slice(values, 0, n);
-            uint256[] memory shift = Poly.slice(values, n + 5 * groups(kind), shifts(kind - 2));
+            uint256[] memory shift;
+            unchecked {
+                shift = Poly.slice(values, n + 5 * groups(kind), shifts(kind - 2));
+            }
             air = kind == 2
                 ? Air.executionConstraints(flat, shift, c.betaEq)
                 : (kind == 3
                         ? Air.extensionConstraints(flat, shift, c.betaEq)
                         : Air.poseidonConstraints(flat, c.betaEq));
         }
-        (uint256[] memory nums, uint256[] memory dens) = fractions(kind, height, point, values, c);
+        (uint256[] memory nums, uint256[] memory dens) =
+            fractions(kind, height, point, values, c, air);
         uint256 count = groups(kind);
         uint256[] memory checks = new uint256[](count);
-        for (uint256 group; group < count; ++group) {
-            uint256 j = group * 8;
-            uint256 limit = j + 8 < nums.length ? j + 8 : nums.length;
-            uint256 numerator = nums[j];
-            uint256 denominator = dens[j];
-            for (++j; j < limit; ++j) {
-                // Most numerators are one.
-                numerator = numerator.mul(dens[j])
-                    .add(nums[j] == ONE ? denominator : nums[j].mul(denominator));
-                denominator = denominator.mul(dens[j]);
+        // nums and dens both have fractions()'s count (8, 8, 5, 16, 33 for kinds 0..4) and
+        // groups(kind) is 1, 1, 1, 2, 5, so j = 8 * group < nums.length and limit <= nums.length.
+        // group < count = checks.length (count >= 1); i - 1 < air.length. helper reads
+        // values[helperStart(kind) + 5 * group + 0..4], below claimCount(kind) <= values.length
+        // (kind < 2: checked at the end of fractions; kind >= 2: the slices above).
+        unchecked {
+            for (uint256 group; group < count; ++group) {
+                uint256 j = group * 8;
+                uint256 limit = j + 8 < nums.length ? j + 8 : nums.length;
+                uint256 numerator = U.at(nums, j);
+                uint256 denominator = U.at(dens, j);
+                for (++j; j < limit; ++j) {
+                    // Most numerators are one.
+                    uint256 num = U.at(nums, j);
+                    uint256 den = U.at(dens, j);
+                    numerator = numerator.mul(den).add(num == ONE ? denominator : num.mul(denominator));
+                    denominator = denominator.mul(den);
+                }
+                uint256 inverse = helper(values, helperStart(kind) + group * 5);
+                U.put(checks, group, inverse.mul(denominator).sub(ONE));
+                balance = balance.add(inverse.mul(numerator));
             }
-            uint256 inverse = helper(values, helperStart(kind) + group * 5);
-            checks[group] = inverse.mul(denominator).sub(ONE);
-            balance = balance.add(inverse.mul(numerator));
-        }
-        // Horner's rule from the last constraint back to the first.
-        constraint = checks[count - 1];
-        for (uint256 group = count - 1; group != 0; --group) {
-            constraint = constraint.mul(c.alpha).add(checks[group - 1]);
-        }
-        for (uint256 i = air.length; i > 2; --i) {
-            constraint = constraint.mul(c.alpha).add(air[i - 1]);
-            ++count;
+            // Horner's rule from the last constraint back to the first.
+            constraint = U.at(checks, count - 1);
+            for (uint256 group = count - 1; group != 0; --group) {
+                constraint = constraint.mul(c.alpha).add(U.at(checks, group - 1));
+            }
+            for (uint256 i = air.length; i > 2; --i) {
+                constraint = constraint.mul(c.alpha).add(U.at(air, i - 1));
+                ++count;
+            }
         }
         constraint = constraint.mul(alphaPower);
         nextAlpha = alphaPower.mul(power(c.alpha, count));
+    }
+
+    /// @dev a[i] for i < 5, unchecked.
+    function at5(uint256[5] memory a, uint256 i) private pure returns (uint256 value) {
+        assembly ("memory-safe") { value := mload(add(a, shl(5, i))) }
+    }
+
+    /// @dev a[i] for i < 5, unchecked.
+    function group(uint256[][5] memory a, uint256 i) private pure returns (uint256[] memory value) {
+        assembly ("memory-safe") { value := mload(add(a, shl(5, i))) }
     }
 
     function evaluate(
@@ -322,17 +356,21 @@ library LeanVmGroupedLogUp {
         uint256 padding = ONE;
         uint256 padded;
         for (uint256 i; i < 5; ++i) {
-            uint256 kind = l.order[i];
+            uint256 kind = at5(l.order, i);
+            // Checked: kind is the caller's; past here kind < 5.
             uint256 h = l.heights[kind];
-            (uint256 constraint, uint256 balance, uint256 next) =
-                section(kind, h, claims.points[kind], claims.values[kind], c, alphaPower);
+            (uint256 constraint, uint256 balance, uint256 next) = section(
+                kind, h, group(claims.points, kind), group(claims.values, kind), c, alphaPower
+            );
             alphaPower = next;
-            require(padded <= point.length - h, "GROUPED_ORDER");
-            for (; padded < point.length - h; ++padded) {
-                padding = padding.mul(point[padded]);
+            uint256 lead = point.length - h;
+            require(padded <= lead, "GROUPED_ORDER");
+            // padded < lead <= point.length.
+            for (; padded < lead; ++padded) {
+                padding = padding.mul(U.at(point, padded));
             }
             uint256 equality = PackedPoly.eqPolynomial(
-                Poly.slice(c.equality, c.equality.length - h, h), claims.points[kind]
+                Poly.slice(c.equality, c.equality.length - h, h), group(claims.points, kind)
             );
             total = total.add(padding.mul(equality.mul(constraint).add(c.balance.mul(balance))));
         }

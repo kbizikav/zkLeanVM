@@ -22,7 +22,7 @@ variable {α : Type} {q N Q : ℕ} {cfg : WhirConfig}
 
 theorem log_error : Reader.liftLayer.checkError keys liftCalls < 1 / 2 ^ 81 := by
   rw [Layer.checkError, lift_size, show Reader.liftLayer.ε = 1 / 2 ^ 100 from rfl,
-    show keys.length = 4 from rfl, Reduction.error, card_EF]
+    show keys.length = 6 from rfl, Reduction.error, card_EF]
   decide +kernel
 
 /-- A single permutation experiment allows both directions, adaptive

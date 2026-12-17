@@ -65,14 +65,15 @@ theorem Node.child_claims {e : Execution}
 
 namespace Recursion
 
-def key (p : Program) (cap : List F) (n : ℕ) : Reduction.Key :=
-  ⟨p, fun i => (cap.modifyHead (· + 1)).getD i.val 0, n⟩
+def key (p : Program) (cap : List F) (n : ℕ) (masked : Bool := false) : Reduction.Key :=
+  ⟨p, fun i => (ClaimReduction.ivFor masked cap).getD i.val 0, n⟩
 
 /-- After matching the two copies of a record, its capacity is the
 one passed down by the caller. No new key is needed at greater depth. -/
 noncomputable def keys : List Reduction.Key :=
   [key programs.lift Node.liftCap 21, key programs.pair Node.pairCap 22,
-    key (programs.step 0) (Node.halfCap 0) 21, key (programs.step 1) (Node.halfCap 1) 21]
+    key (programs.step 0) (Node.halfCap 0) 21, key (programs.step 1) (Node.halfCap 1) 21,
+    key (programs.step 0) (Node.halfCap 0) 21 true, key (programs.step 1) (Node.halfCap 1) 21 true]
 
 /-- The remaining correspondence with the log. The reader must supply
 a checked verifier transcript at the current cut. Hashing and reduction
@@ -89,7 +90,7 @@ structure LoggedCalls (D : Protocol) (E : Edges) (root : Execution) : Prop where
     Logged Poseidon.permute E 17 [136, 0, 0, 0, 0, 0, 0, 0] (infoCells leafHead a)
   reduce : ∀ {e fs cap cs out}, D.seen programs E root e → ReductionSite e fs cap cs out →
     Logged Poseidon.permute E ((cs.flatMap flatClaim).length / 8 + 1)
-      (cap.modifyHead (· + 1)) (ClaimReduction.countBlock cs.length ++ cs.flatMap flatClaim) ∧
+      cap.iv (cap.block cs.length ++ cs.flatMap flatClaim) ∧
     Logged Poseidon.permute E (2 * out.1.length) (cells e.memory fs 16)
       (cells e.memory (cell e.memory (fs + 16)) (16 * out.1.length))
 
@@ -117,20 +118,22 @@ private theorem LoggedCalls.next (log : LoggedCalls D E root) (good : D.Good E)
 private theorem LoggedCalls.reduce_true (log : LoggedCalls D E root) (good : D.Good E)
     (hk : D.keys = keys) {fs cap cs out} (seen : D.seen programs E root e)
     (s : ReductionSite e fs cap cs out) (k : Reduction.Key) (mem : k ∈ keys)
-    (hi : cap.modifyHead (· + 1) = List.ofFn k.iv) (hn : out.1.length = k.n)
+    (hi : cap.iv = List.ofFn k.iv) (hn : out.1.length = k.n)
     (ht : trueOf k.table out) : ∀ c ∈ cs, trueOf k.table c := by
   have hc := s.computed
   obtain ⟨start, rounds⟩ := log.reduce seen s
   rw [hn] at hc rounds
   exact Reduction.Key.sound (good.2.2 k (hk.symm ▸ mem)) (hc.checked _ _ hi start rounds) ht
 
-theorem step_key (i : Fin 2) :
-    key (programs.step i) (Node.halfCap i) 21 ∈ keys ∧
-    (Node.halfCap i).modifyHead (· + 1) =
-      List.ofFn (key (programs.step i) (Node.halfCap i) 21).iv := by
-  fin_cases i
+theorem step_key (i : Fin 2) (masked : Bool := false) :
+    key (programs.step i) (Node.halfCap i) 21 masked ∈ keys ∧
+    ClaimReduction.ivFor masked (Node.halfCap i) =
+      List.ofFn (key (programs.step i) (Node.halfCap i) 21 masked).iv := by
+  cases masked <;> fin_cases i
   · exact ⟨.tail _ (.tail _ (.head _)), rfl⟩
   · exact ⟨.tail _ (.tail _ (.tail _ (.head _))), rfl⟩
+  · exact ⟨.tail _ (.tail _ (.tail _ (.tail _ (.head _)))), rfl⟩
+  · exact ⟨.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.head _))))), rfl⟩
 
 private theorem LoggedCalls.step_tree (log : LoggedCalls D E root) (good : D.Good E)
     (hk : D.keys = keys) (i : Fin 2) {a : StepInfo BClaim} {c : BClaim}
@@ -151,7 +154,7 @@ private theorem LoggedCalls.step_tree (log : LoggedCalls D E root) (good : D.Goo
     have inputs : ∀ t ∈ Step.children child, programs.TrueOf (programs.step i) t.1.claim ∧
         programs.TrueOf (programs.step i) t.2 := by
       intro t ht
-      obtain ⟨mem, hi⟩ := step_key i
+      obtain ⟨mem, hi⟩ := step_key i true
       have h := log.reduce_true good hk seen.seen (.step run (List.ne_nil_of_mem ht)) _ mem
         (by rw [cap, capOf_step]; exact hi) rfl ha
       exact ⟨h _ (List.mem_flatMap.mpr ⟨t, ht, by simp⟩),
@@ -162,8 +165,8 @@ private theorem LoggedCalls.step_tree (log : LoggedCalls D E root) (good : D.Goo
     exact ih _ (hlt.trans_eq hn) seen r (heq.trans cap) (heq.symm ▸ v)
       (inputs t ht).2 (inputs t ht).1 rfl
 
-/-- A tree of actual executions, using two node keys and one key per step
-program. The child proofs can share queries and have different depths. -/
+/-- A tree of actual executions, using two node keys and both domains of
+each step program. The child proofs can share queries and have different depths. -/
 theorem LoggedCalls.tree (log : LoggedCalls D E root) (good : D.Good E) (hk : D.keys = keys)
     {N b} (he : Node.Witness N b root) : ExecutionTree N b := by
   have visit : D.Visit programs E root E root := .node

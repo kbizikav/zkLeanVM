@@ -20,6 +20,18 @@ def byteAt (a : Array UInt8) (i : Nat) : UInt8 := a.getD i 0
 theorem readBytes_length (a : Array UInt8) (p n : Nat) : (readBytes a p n).length = n := by
   simp only [readBytes, List.length_map, List.length_range]
 
+theorem readBytes_add (a : Array UInt8) (p n1 n2 : Nat) :
+    readBytes a p (n1 + n2) = readBytes a p n1 ++ readBytes a (p + n1) n2 := by
+  simp only [readBytes, List.range_add, List.map_append, List.map_map]
+  congr 1
+  refine List.map_congr_left fun i _ => ?_
+  simp only [Function.comp, Nat.add_assoc]
+
+theorem readBytes_take (a : Array UInt8) (p : Nat) {k n : Nat} (h : k ≤ n) :
+    (readBytes a p n).take k = readBytes a p k := by
+  rw [readBytes, ← List.map_take, List.take_range, Nat.min_eq_left h]
+  rfl
+
 theorem getD_readBytes (a : Array UInt8) (p n i : Nat) :
     (readBytes a p n).getD i 0 = if i < n then byteAt a (p + i) else 0 := by
   by_cases h : i < n

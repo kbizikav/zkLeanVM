@@ -83,10 +83,10 @@ theorem pr_selection {ε : ℚ}
   rintro ⟨e, h, U, he, sel⟩
   exact bad (sel.derived safe spec table width he h.toNodeEvidence)
 
-/-- The numerical budget for two readers, up to sixteen table/IV pairs
+/-- The numerical budget for two readers, up to 24 table/IV pairs
 and the global ordering test. It does not include the residual. -/
 theorem cost_36 (lift : D.lift.ε ≤ 1 / 2 ^ 100) (step : D.step.ε ≤ 1 / 2 ^ 100)
-    (keys : D.keys.length ≤ 16) :
+    (keys : D.keys.length ≤ keyBudget) :
     nodeError 23 17 8 (2 ^ 40) + D.recursionError (2 ^ 36) + 1 / 2 ^ 64 < 1 / 2 ^ 61 := by
   have h := D.logError_le (q := 2 ^ 36) (by decide +kernel) lift step keys
   refine lt_of_le_of_lt (add_le_add_left (add_le_add_right (add_le_add_left h _) _) _) ?_
@@ -99,7 +99,7 @@ theorem pr_recorded_36 (display : α → Edges) {p gap : α → Prop}
     (expose : ∀ a, p a → ¬ gap a → D.Breach (display a))
     (budget : ∀ a, (log a).length ≤ 2 ^ 36)
     (lift : D.lift.ε ≤ 1 / 2 ^ 100) (step : D.step.ε ≤ 1 / 2 ^ 100)
-    (keys : D.keys.length ≤ 16)
+    (keys : D.keys.length ≤ keyBudget)
     (mean : Trace.average coins log D.score (2 ^ 36) ≤ 1 / 2 ^ 101)
     (loss : Pr coins (fun a => gap a ∨ ¬ (display a).Sublist (log a)) ≤ 1 / 2 ^ 65) :
     Pr coins p < 1 / 2 ^ 61 - nodeError 23 17 8 (2 ^ 40) := by
@@ -119,7 +119,7 @@ theorem pr_selection_36
       nodeError 23 17 8 (2 ^ 40))
     (budget : ∀ a, (log a).length ≤ 2 ^ 36)
     (lift : D.lift.ε ≤ 1 / 2 ^ 100) (step : D.step.ε ≤ 1 / 2 ^ 100)
-    (keys : D.keys.length ≤ 16)
+    (keys : D.keys.length ≤ keyBudget)
     (rem : D.selectionResidual coins log C 23 cap input accepted (2 ^ 36) ≤ 1 / 2 ^ 64) :
     Pr coins (fun a => accepted a ∧
       ¬ ∀ i, Derivable (C.rule i) (C.maxChildren i) (input a).publicInput) < 1 / 2 ^ 61 :=

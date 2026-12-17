@@ -171,9 +171,8 @@ fn verify_execution_inner(
     two_commitment_input: Option<TwoCommitmentWhirVerifierInput>,
     grouped_logup: bool,
 ) -> Result<(ProofVerificationDetails, RawProof<F>), ProofError> {
-    let zk_whir = profile.is_some_and(|profile| profile.zk_whir);
-    let zk_piop = profile.is_some_and(|profile| profile.zk_piop);
-    if zk_whir && (two_commitment_input.is_some() || grouped_logup || hash_profile != ProofHashProfile::Poseidon1) {
+    let masked = profile.is_some_and(|profile| profile.zk);
+    if masked && (two_commitment_input.is_some() || grouped_logup || hash_profile != ProofHashProfile::Poseidon1) {
         return Err(ProofError::InvalidProof);
     }
     if let Some(region) = public_memory_region {
@@ -207,10 +206,8 @@ fn verify_execution_inner(
     if grouped_logup {
         verifier_state.observe_scalars(&crate::grouped_logup_mode_observation());
     }
-    if zk_whir {
+    if masked {
         verifier_state.observe_scalars(&crate::zk_whir_mode_observation());
-    }
-    if zk_piop {
         verifier_state.observe_scalars(&crate::zk_piop_mode_observation());
     }
     verifier_state.observe_scalars(public_input);
@@ -269,32 +266,16 @@ fn verify_execution_inner(
         return Err(ProofError::InvalidProof);
     }
 
-    let pad_cells = if zk_piop {
-        zk_pad_cells(log_memory, bytecode.log_size(), &table_n_vars)
-    } else {
-        0
-    };
+    let (n_vars, pad_cells) = stacked_dimensions(log_memory, bytecode.log_size(), &table_n_vars, masked);
     if let Some(profile) = profile {
-        let max_height = table_n_vars.values().copied().max().unwrap().max(bytecode.log_size());
-        let entries = 2 * (1 << log_memory)
-            + (1 << max_height)
-            + table_n_vars
-                .iter()
-                .map(|(table, height)| table.n_columns() * (1 << height))
-                .sum::<usize>();
         profile
-            .validate_for_n_vars(log2_ceil_usize(entries + pad_cells))
+            .validate_for_n_vars(n_vars)
             .map_err(|_| ProofError::InvalidProof)?;
     }
-    let (parsed_commitment, secondary_commitment) = if zk_whir {
-        // The hiding commitment is a root alone.
-        let parsed_commitment = stacked_pcs_parse_commitment_without_ood(
-            &whir_config,
-            &mut verifier_state,
-            log_memory,
-            bytecode.log_size(),
-            &table_n_vars,
-        )?;
+    let (parsed_commitment, secondary_commitment) = if masked {
+        // The hiding commitment is a root alone, over the full polynomial including the pads.
+        let parsed_commitment =
+            WhirConfig::new(&whir_config, n_vars).parse_commitment_without_ood(&mut verifier_state)?;
         (parsed_commitment, None)
     } else if let Some(input) = &two_commitment_input {
         let parsed_commitment = stacked_pcs_parse_commitment_without_ood(
@@ -326,14 +307,8 @@ fn verify_execution_inner(
         )
     };
 
-    // Pads: the last cells of the committed polynomial, which then may need a variable more.
-    let mut parsed_commitment = parsed_commitment;
     let mut pad_zeta = vec![];
-    if zk_piop {
-        let entries = (2 << log_memory)
-            + (1 << bytecode.log_size().max(*table_n_vars.values().max().unwrap()))
-            + table_n_vars.iter().map(|(table, height)| table.n_columns() << height).sum::<usize>();
-        parsed_commitment.num_variables = log2_ceil_usize(entries + pad_cells);
+    if masked {
         pad_zeta = verifier_state.sample_vec(ZK_PAD_VARS);
         verifier_state.duplex();
     }
@@ -367,7 +342,7 @@ fn verify_execution_inner(
     let mut zkv = ZkVerifier::new(&mut verifier_state);
     let bytecode_multilinear = bytecode.instructions_multilinear();
     #[rustfmt::skip]
-    let logup_forms = if zk_piop {
+    let logup_forms = if masked {
         Some(verify_generic_logup_zk(&mut zkv, logup_c, &logup_alphas, &logup_alphas_eq_poly, log_memory, bytecode_multilinear, &table_n_vars)?)
     } else {
         None
@@ -506,7 +481,7 @@ fn verify_execution_inner(
 
     let whir = WhirConfig::new(&whir_config, parsed_commitment.num_variables);
     let mut zk_pad_weights = vec![];
-    if zk_whir {
+    if masked {
         let n_vars = parsed_commitment.num_variables;
         let point = zk_whir_config(&whir_config, n_vars)
             .map_err(|_| ProofError::InvalidProof)?

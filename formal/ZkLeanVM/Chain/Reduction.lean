@@ -24,6 +24,7 @@ open ZkStatement ZkStatement.Verifier ZkStatement.Rpm ZkLeanVM.Fs
 /-- A node or lift reduces two claims. A step with two children reduces four. -/
 structure Batch (n : ℕ) where
   claims : List BClaim
+  nonce : Fin 7 → F
   count : claims.length ≤ 4
   width : ∀ c ∈ claims, c.1.length = n
 
@@ -117,7 +118,9 @@ private theorem flat_claims {xs ys : List BClaim} (hl : xs.length = ys.length)
       obtain ⟨hc, ht'⟩ := List.append_inj h hf
       rw [flatClaim_inj (hx.1.trans hy.1.symm) hc, he ht']
 
-def Batch.countBlock (s : Batch n) := natToF s.claims.length :: List.replicate 7 0
+/-- The seven cells are chosen before the batching challenge. Soundness
+does not require the prover to draw them uniformly or to keep them secret. -/
+def Batch.countBlock (s : Batch n) := natToF s.claims.length :: List.ofFn s.nonce
 
 def Batch.chunks (s : Batch n) := chunks8 (s.claims.flatMap flatClaim)
 
@@ -127,7 +130,8 @@ private theorem seed_inj (s t : Batch n) (l l' : List (List F)) (hc : s.countBlo
   have hl := Terminal.natToF_inj_lt (lt_of_le_of_lt s.count (by decide))
     (lt_of_le_of_lt t.count (by decide)) (List.cons.inj hc).1
   obtain ⟨hf, he⟩ := flat_claims hl s.width t.width
-  have := he (encoded_inj hf hs)
+  have hclaims := he (encoded_inj hf hs)
+  have hnonce : s.nonce = t.nonce := List.ofFn_injective (List.cons.inj hc).2
   cases s; cases t; congr
 
 noncomputable def family (B : List EF) (n : ℕ) : Family (Batch n) where

@@ -2,8 +2,8 @@
 pragma solidity ^0.8.28;
 
 import { LeanVmGroupedTerminalVerifier } from "./leanvm/LeanVmGroupedTerminalVerifier.sol";
-import { LeanVmExecutionClaims } from "./leanvm/LeanVmExecutionClaims.sol";
-import { LeanVmWhirRounds } from "./leanvm/LeanVmWhirRounds.sol";
+import { ILeanVmExecutionClaims } from "./leanvm/ILeanVmTerminal.sol";
+import { ILeanVmWhirRounds } from "./leanvm/ILeanVmCallees.sol";
 
 /// Entry point of the browser demo: verifies a terminal proof of any program and logs what was
 /// proved. For XMSS aggregation, `applicationRoot` is the Poseidon digest that commits to the
@@ -11,7 +11,7 @@ import { LeanVmWhirRounds } from "./leanvm/LeanVmWhirRounds.sol";
 contract TerminalDemo is LeanVmGroupedTerminalVerifier {
     event Verified(address indexed sender, bytes32 indexed programId, uint256[8] applicationRoot);
 
-    constructor(LeanVmExecutionClaims executionClaims, LeanVmWhirRounds whirRounds)
+    constructor(ILeanVmExecutionClaims executionClaims, ILeanVmWhirRounds whirRounds)
         LeanVmGroupedTerminalVerifier(executionClaims, whirRounds)
     { }
 

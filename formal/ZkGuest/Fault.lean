@@ -24,7 +24,7 @@ inductive Fault (root : Execution) (E : Edges) : Prop
       programs.TrueOf p c → Reader.liftLayer.Checked E p x →
       ¬ ValidExecution Poseidon.permute p x → Fault root E
   | reduction {e fs cap cs out k} : Reached root e → ReductionSite e fs cap cs out →
-      k ∈ audit.keys → cap.modifyHead (· + 1) = List.ofFn k.iv → k.Checked E cs out →
+      k ∈ audit.keys → cap.iv = List.ofFn k.iv → k.Checked E cs out →
       trueOf k.table out → (¬ ∀ c ∈ cs, trueOf k.table c) → Fault root E
   | collision {a b t u d} : RecordAt root t a → RecordAt root u b →
       InfoHash E t a d → InfoHash E u b d → a ≠ b → Fault root E
@@ -66,8 +66,8 @@ theorem Child.evidence (h : Child root i a b) : Evidence reductionCalls
   obtain ⟨e, _, v, rfl, cap, _, _, t, mem, rfl, _⟩ := h
   have run := (step_calls i v).2.2.2.2.2
   have site : ReductionSite .. := .step run (List.ne_nil_of_mem mem)
-  obtain ⟨hk, hi⟩ := step_key i
-  let k := key (programs.step i) (Node.halfCap i) 21
+  obtain ⟨hk, hi⟩ := step_key i true
+  let k := key (programs.step i) (Node.halfCap i) 21 true
   have ev := reduction_evidence (k := k) site (by rw [cap, capOf_step]; exact hi) rfl (.inl rfl)
   exact ev.map le_rfl fun _ hc =>
     ⟨_, audit_key hk (table_mem (.inr (.inr ⟨i, rfl⟩))), rfl, _, hc,

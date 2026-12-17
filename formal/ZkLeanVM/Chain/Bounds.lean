@@ -93,8 +93,11 @@ theorem logError_le (D : Protocol) {q m : ℕ} (hq : q < stateCount)
     (mul_le_mul_of_nonneg_left (fsDelta_mono_error hs _) (by positivity)))
     (mul_le_mul_of_nonneg_right (by exact_mod_cast hk) (mul_nonneg (by positivity) hn))
 
+/-- Four program tables and six reduction seeds, including both Step domains. -/
+def keyBudget : ℕ := 24
+
 theorem error_40 (D : Protocol)
-    (hl : D.lift.ε ≤ 1 / 2 ^ 100) (hs : D.step.ε ≤ 1 / 2 ^ 99) (hk : D.keys.length ≤ 16) :
+    (hl : D.lift.ε ≤ 1 / 2 ^ 100) (hs : D.step.ε ≤ 1 / 2 ^ 99) (hk : D.keys.length ≤ keyBudget) :
     nodeError 23 17 8 (2 ^ 40) + D.logError (2 ^ 40) +
       ((2 ^ 40 : ℕ) : ℚ) * fsDelta InfoHash.matchError (2 ^ 40) < 1 / 2 ^ 58 := by
   have bound := D.logError_le (q := 2 ^ 40) (by decide +kernel) hl hs hk
@@ -111,7 +114,7 @@ theorem missing_40 {α β : Type} (D : Protocol) (game : Comp α)
     (accepted : β → Prop) (st : β → List F)
     (ht : ∀ a, Pr (finish a) (fun b => accepted b ∧ ¬ ∃ e, NodeEvidence C e (st b)) ≤
       nodeError 23 17 8 (2 ^ 40))
-    (hl : D.lift.ε ≤ 1 / 2 ^ 100) (hs : D.step.ε ≤ 1 / 2 ^ 99) (hk : D.keys.length ≤ 16) :
+    (hl : D.lift.ε ≤ 1 / 2 ^ 100) (hs : D.step.ε ≤ 1 / 2 ^ 99) (hk : D.keys.length ≤ keyBudget) :
     Pr (joint game finish) (fun o => accepted o.2) - 1 / 2 ^ 58 <
       Pr (joint game finish) (fun o => accepted o.2 ∧ D.Missing C o.1 (st o.2)) := by
   exact lt_of_lt_of_le (sub_lt_sub_left (D.error_40 hl hs hk) _)

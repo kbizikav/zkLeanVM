@@ -80,9 +80,8 @@ library LeanVmLogUp {
         uint256 half = uint256(1) << (remaining - 1);
         uint256 coordinate = point[offset];
         if (zeros < half) {
-            return EF.add(
-                Packed.mul(EF.sub(ONE, coordinate), zerosThenOnesAt(zeros, point, offset + 1)),
-                coordinate
+            return EF.mulAdd(
+                EF.sub(ONE, coordinate), zerosThenOnesAt(zeros, point, offset + 1), coordinate
             );
         }
         return Packed.mul(coordinate, zerosThenOnesAt(zeros - half, point, offset + 1));
@@ -101,7 +100,7 @@ library LeanVmLogUp {
     {
         require(betaEq.length > values.length, "FINGERPRINT");
         for (uint256 i; i < values.length; ++i) {
-            out = EF.add(out, Packed.mul(betaEq[i], values[i]));
+            out = EF.mulAdd(betaEq[i], values[i], out);
         }
         out = EF.add(out, EF.mulBase(betaEq[betaEq.length - 1], domain));
     }
@@ -135,18 +134,19 @@ library LeanVmLogUp {
             (uint256[] memory point, uint256 value) = Cubic.verifyReversedWithTail(
                 state,
                 transcript,
-                EF.add(result.numerator, Packed.mul(alpha, result.denominator)),
+                EF.mulAdd(alpha, result.denominator, result.numerator),
                 layer
             );
             uint256[] memory child = state.readExtension(transcript, 4);
-            uint256 step = EF.add(
-                Packed.mul(alpha, Packed.mul(child[2], child[3])),
+            uint256 step = EF.mulAdd(
+                alpha,
+                Packed.mul(child[2], child[3]),
                 EF.add(Packed.mul(child[0], child[3]), Packed.mul(child[1], child[2]))
             );
             require(value == Packed.mul(eqPrefix(result.point, point), step), "GKR_STEP");
             uint256 beta = state.sample();
-            result.numerator = EF.add(child[0], Packed.mul(beta, EF.sub(child[1], child[0])));
-            result.denominator = EF.add(child[2], Packed.mul(beta, EF.sub(child[3], child[2])));
+            result.numerator = EF.mulAdd(beta, EF.sub(child[1], child[0]), child[0]);
+            result.denominator = EF.mulAdd(beta, EF.sub(child[3], child[2]), child[2]);
             point[point.length - 1] = beta;
             result.point = point;
         }
@@ -178,8 +178,8 @@ library LeanVmLogUp {
         for (uint256 i = 1; i < 32; ++i) {
             // Padding contributes the neutral fraction 0/1.
             if (numerators[i] == 0 && denominators[i] == ONE) continue;
-            numerator = EF.add(
-                Packed.mul(numerator, denominators[i]), Packed.mul(numerators[i], denominator)
+            numerator = EF.mulAdd(
+                numerators[i], denominator, Packed.mul(numerator, denominators[i])
             );
             denominator = Packed.mul(denominator, denominators[i]);
         }
@@ -268,7 +268,7 @@ library LeanVmLogUp {
         pure
         returns (uint256 out)
     {
-        out = EF.add(Packed.mul(betaEq[0], first), Packed.mul(betaEq[1], second));
+        out = EF.mulAdd(betaEq[1], second, Packed.mul(betaEq[0], first));
         return EF.add(out, EF.mulBase(betaEq[betaEq.length - 1], domain));
     }
 
@@ -336,14 +336,13 @@ library LeanVmLogUp {
         out.bytecodeAcc = state.readOneExtension(transcript);
         uint256 codeFingerprint = EF.add(
             fixedBytecodeValue,
-            EF.add(
-                Packed.mul(integerMle(bytecodePoint), betaEq[12]),
-                EF.mulBase(betaEq[betaEq.length - 1], 2)
+            EF.mulAdd(
+                integerMle(bytecodePoint), betaEq[12], EF.mulBase(betaEq[betaEq.length - 1], 2)
             )
         );
         weight = pref(result.point, offset, bytecodeLog);
         numerator = EF.sub(numerator, Packed.mul(weight, out.bytecodeAcc));
-        denominator = EF.add(denominator, Packed.mul(weight, EF.sub(gamma, codeFingerprint)));
+        denominator = EF.mulAdd(weight, EF.sub(gamma, codeFingerprint), denominator);
         uint256 padded = max(bytecodeLog, layout.maximum);
         denominator = EF.add(
             denominator,
@@ -376,8 +375,8 @@ library LeanVmLogUp {
             weight = busWeights[weightIndex++];
             out.numerators[table] = state.readOneExtension(transcript);
             out.denominators[table] = state.readOneExtension(transcript);
-            numerator = EF.add(numerator, Packed.mul(weight, out.numerators[table]));
-            denominator = EF.add(denominator, Packed.mul(weight, out.denominators[table]));
+            numerator = EF.mulAdd(weight, out.numerators[table], numerator);
+            denominator = EF.mulAdd(weight, out.denominators[table], denominator);
             offset += uint256(1) << layout.heights[table];
             uint256 busCount = table == 1 ? 4 : 5;
             for (uint256 bus = 1; bus < busCount; ++bus) {
@@ -393,9 +392,8 @@ library LeanVmLogUp {
                         tuple[0] = EF.add(tuple[0], EF.fromBase(term));
                         weight = busWeights[weightIndex++];
                         numerator = EF.add(numerator, weight);
-                        denominator = EF.add(
-                            denominator,
-                            Packed.mul(weight, EF.sub(gamma, fingerprint(domain, tuple, betaEq)))
+                        denominator = EF.mulAdd(
+                            weight, EF.sub(gamma, fingerprint(domain, tuple, betaEq)), denominator
                         );
                         offset += uint256(1) << layout.heights[table];
                     }
@@ -426,14 +424,14 @@ library LeanVmLogUp {
                     weight = busWeights[weightIndex++];
                     busWeight = EF.add(busWeight, weight);
                     weightedAddresses = EF.add(weightedAddresses, EF.mulBase(weight, term));
-                    weightedValues = EF.add(weightedValues, Packed.mul(weight, secondValue));
+                    weightedValues = EF.mulAdd(weight, secondValue, weightedValues);
                 }
-                weightedAddresses = EF.add(weightedAddresses, Packed.mul(busWeight, firstValue));
+                weightedAddresses = EF.mulAdd(busWeight, firstValue, weightedAddresses);
                 busWeightSum = EF.add(busWeightSum, busWeight);
             }
         }
         numerator = EF.add(numerator, busWeightSum);
-        denominator = EF.add(denominator, Packed.mul(busWeightSum, EF.sub(gamma, betaEq[15])));
+        denominator = EF.mulAdd(busWeightSum, EF.sub(gamma, betaEq[15]), denominator);
         denominator = EF.sub(denominator, Packed.mul(betaEq[0], weightedAddresses));
         denominator = EF.sub(denominator, Packed.mul(betaEq[1], weightedValues));
         denominator = EF.add(denominator, zerosThenOnes(finalOffset, result.point));

@@ -1,413 +1,559 @@
 module
 
-public import ZkEvm.Merkle
+public import ZkEvm.MerkleKeys
+public import ZkEvm.Inline
 
 @[expose] public section
 
 /-!
-# The contracts sort the indices they open
+# Mapping each Merkle query to a row
 
-`_sortedUnique` sorts the query indices by insertion, each with the place it stood at in its
-low sixteen bits, then writes the distinct indices over the keys and, for each query, which of
-them is its own. What the opening needs of it is only that last: every index given is in the
-new list at the place `rows` says (`fun_sortedUnique_spec`).
+The optimized code writes keys to a temporary array and indices to a separate, strided
+frontier. A single-tree query gets a byte offset into the proof. A three-tree query gets
+the position itself. Both are the same lookup with different row bases and scales.
+
+Every query is found at the reported place, even when repeated. The proof does not
+require the keys to be sorted.
 -/
 
 namespace ZkEvm
 
 open ZkLeanVM.Evm ZkStatement ZkLeanVM ZkLeanVM.Terminal
 
-/-- An index and where it stood, in one word: what the contracts sort. -/
-def keyOf (v : Word) (t : ℕ) : Word := v <<< 16 ||| BitVec.ofNat 256 t
+/-- The row identifier stored for the original query. -/
+def rowAt (base scale : Word) (k : ℕ) : Word := base + BitVec.ofNat 256 k * scale
 
-/-- The key as a number. -/
-theorem keyOf_toNat {v : Word} {t : ℕ} (hv : v.toNat < 2 ^ 240) (ht : t < 65536) :
-    (keyOf v t).toNat = 2 ^ 16 * v.toNat + t := by
-  rw [keyOf, BitVec.toNat_or, BitVec.toNat_shiftLeft, BitVec.toNat_ofNat, Nat.shiftLeft_eq,
-    Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega), ← Nat.shiftLeft_eq,
-    ← Nat.shiftLeft_add_eq_or_of_lt (by omega : t < 2 ^ 16), Nat.shiftLeft_eq]
+/-- Every frontier entry comes from a query. For every query, the recorded row points to
+an entry with the original index. Both pointers refer to data, past any array length. -/
+structure RowLookup (m : Machine) (front rows rb rs : Word) (stride n u : ℕ)
+    (a : ℕ → Word) : Prop where
+  bound : u ≤ n
+  source : ∀ k, k < u → ∃ t, t < n ∧ m.load (slotAt front stride k) = a t
+  lookup : ∀ t, t < n → ∃ k, k < u ∧ m.load (slotAt rows 32 t) = rowAt rb rs k ∧
+    m.load (slotAt front stride k) = a t
+
+/-- Only the two output arrays are touched by the second pass. -/
+def RowFrame (m m' : Machine) (front rows : Word) (stride n : ℕ) : Prop :=
+  ∀ b, (b < front.toNat ∨ front.toNat + stride * n ≤ b) →
+    (b < rows.toNat ∨ rows.toNat + 32 * n ≤ b) → m'.byte b = m.byte b
+
+private structure Layout (base front rows : Word) (stride n : ℕ) : Prop where
+  count : n < 65536
+  size : 32 ≤ stride
+  rowsEnd : rows.toNat + 32 * n ≤ base.toNat
+  keysEnd : base.toNat + 32 * n = front.toNat
+  space : front.toNat + stride * n < 2 ^ 256
+
+private theorem slot_le {stride k n : ℕ} (hs : 32 ≤ stride) (hk : k < n) :
+    stride * k + 32 ≤ stride * n := by
+  have := Nat.mul_le_mul_left stride (Nat.succ_le_of_lt hk)
+  rw [Nat.mul_succ] at this
   omega
 
-/-- The index of a key. -/
-theorem keyOf_shr {v : Word} {t : ℕ} (hv : v.toNat < 2 ^ 240) (ht : t < 65536) :
-    keyOf v t >>> 16 = v := by
-  apply BitVec.eq_of_toNat_eq
-  rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow, keyOf_toNat hv ht]
-  omega
+private theorem rowAt_succ (rb rs : Word) (k : ℕ) : rowAt rb rs (k + 1) = rowAt rb rs k + rs := by
+  rw [rowAt, rowAt, BitVec.ofNat_add, BitVec.add_mul, BitVec.one_mul, BitVec.add_assoc]
 
-/-- Where a key's index stood, as an offset into `rows`. -/
-theorem keyOf_low {v : Word} {t : ℕ} (hv : v.toNat < 2 ^ 240) (ht : t < 65536) :
-    keyOf v t <<< 5 &&& 2097120#256 = BitVec.ofNat 256 t <<< 5 := by
-  apply BitVec.eq_of_toNat_eq
-  rw [BitVec.toNat_and, BitVec.toNat_shiftLeft, BitVec.toNat_shiftLeft, keyOf_toNat hv ht,
-    BitVec.toNat_ofNat, BitVec.toNat_ofNat, Nat.shiftLeft_eq, Nat.shiftLeft_eq,
-    show 2097120 % 2 ^ 256 = 2097120 from rfl, and_split 5,
-    show 2097120 % 2 ^ 5 = 0 from rfl, Nat.and_zero,
-    show 2097120 / 2 ^ 5 = 2 ^ 16 - 1 from rfl, Nat.and_two_pow_sub_one_eq_mod]
-  omega
+private theorem rowAt_prev (rb rs : Word) {u : ℕ} (hu : 0 < u) :
+    rowAt rb rs u - rs = rowAt rb rs (u - 1) := by
+  obtain ⟨u, rfl⟩ := Nat.exists_eq_succ_of_ne_zero (Nat.ne_of_gt hu)
+  rw [rowAt_succ, BitVec.add_sub_cancel, Nat.succ_sub_one]
 
-/-- Keys of different places differ. -/
-theorem keyOf_inj {v v' : Word} {t t' : ℕ} (hv : v.toNat < 2 ^ 240) (ht : t < 65536)
-    (hv' : v'.toNat < 2 ^ 240) (ht' : t' < 65536) (h : keyOf v t = keyOf v' t') : t = t' := by
-  have := congrArg BitVec.toNat h
-  rw [keyOf_toNat hv ht, keyOf_toNat hv' ht'] at this
-  omega
+private structure UniquePrefix (m m' : Machine) (base front rows rb rs : Word)
+    (stride n j u : ℕ) (last : Word) (a : ℕ → Word) : Prop where
+  read : j ≤ n
+  used : u ≤ j
+  source : ∀ k, k < u → ∃ t, t < n ∧ m'.load (slotAt front stride k) = a t
+  empty : u = 0 → last = ~~~0#256
+  recent : 0 < u → m'.load (slotAt front stride (u - 1)) = last
+  lookup : ∀ t, t < n → (∃ i, i < j ∧ m.load (slotAt base 32 i) = keyOf (a t) t) →
+    ∃ k, k < u ∧ m'.load (slotAt rows 32 t) = rowAt rb rs k ∧
+      m'.load (slotAt front stride k) = a t
+  kept : RowFrame m m' front rows stride n
 
-/-- A flag kept through a check. -/
-theorem and_bool {a : Word} {b : Bool} (h : a &&& Evm.bool b ≠ 0) : a ≠ 0 ∧ b = true := by
-  cases b
-  · exact absurd (show a &&& 0#256 = 0 from BitVec.and_zero) h
-  · exact ⟨fun ha => h (by rw [ha]; exact BitVec.zero_and), rfl⟩
+variable {R : Array UInt8 → Prop} {env : Env} {m m' : Machine} {base front rows rb rs last : Word}
+  {stride n j u : ℕ} {a : ℕ → Word}
 
-/-- A word less 32. -/
-theorem sub32 {x : Word} (h : 32 ≤ x.toNat) :
-    (x + 115792089237316195423570985008687907853269984665640564039457584007913129639904#256).toNat =
-      x.toNat - 32 := by
-  have := x.isLt
-  rw [BitVec.toNat_add, show (115792089237316195423570985008687907853269984665640564039457584007913129639904#256 : Word).toNat = 2 ^ 256 - 32 from rfl]
-  omega
+private theorem UniquePrefix.start :
+    UniquePrefix m m base front rows rb rs stride n 0 0 (~~~0#256) a :=
+  ⟨Nat.zero_le _, Nat.le_refl _, fun _ h => absurd h (Nat.not_lt_zero _), fun _ => rfl,
+    fun h => absurd h (Nat.lt_irrefl _), fun _ _ h => absurd h.choose_spec.1 (Nat.not_lt_zero _),
+    fun _ _ _ => rfl⟩
 
-variable {R : Array UInt8 → Prop} {env : Env} {m : Machine}
+private theorem UniquePrefix.readKey (hp : UniquePrefix m m' base front rows rb rs stride n j u last a)
+    (hl : Layout base front rows stride n) (hk : Keys m base n a) (hj : j < n) :
+    ∃ t, t < n ∧ m'.load (slotAt base 32 j) = keyOf (a t) t ∧
+      m.load (slotAt base 32 j) = keyOf (a t) t := by
+  obtain ⟨t, ht, ek⟩ := hk.fromQuery j hj
+  have := hl.rowsEnd
+  have := hl.keysEnd
+  have := front.isLt
+  have nb : (slotAt base 32 j).toNat = base.toNat + 32 * j := slotAt_toNat (by omega)
+  refine ⟨t, ht, ?_, ek⟩
+  rw [← ek]
+  exact Machine.load_congr fun b hb => hp.kept _ (by omega) (by omega)
 
+private theorem UniquePrefix.nonempty (hp : UniquePrefix m m' base front rows rb rs stride n j u last a)
+    {v : Word} (hv : v.toNat < 2 ^ 240) (he : v = last) : 0 < u := by
+  by_contra h
+  rw [he, hp.empty (by omega)] at hv
+  exact absurd hv (by decide)
+
+/-- After writing a new index, or reusing the previous one, write the row for this tag.
+Any other tag already recorded must have come from an earlier key. -/
+private theorem UniquePrefix.step (hp : UniquePrefix m m' base front rows rb rs stride n j u last a)
+    (hl : Layout base front rows stride n) (ha : ∀ t, t < n → (a t).toNat < 2 ^ 240)
+    (hj : j < n) {t : ℕ} (ht : t < n) (ek : m.load (slotAt base 32 j) = keyOf (a t) t)
+    {M : Machine} {u' : ℕ}
+    (hstep : (u' = u + 1 ∧ M = m'.store (slotAt front stride u) (a t)) ∨
+      (u' = u ∧ a t = last ∧ M = m')) :
+    UniquePrefix m (M.store (slotAt rows 32 t) (rowAt rb rs (u' - 1)))
+      base front rows rb rs stride n (j + 1) u' (a t) a := by
+  have hcnt := hl.count
+  have hrow := hl.rowsEnd
+  have hkey := hl.keysEnd
+  have hspace := hl.space
+  have hu := hp.used
+  have hus := slot_le hl.size (show u < n from by omega)
+  have hf : ∀ k, k < n → (slotAt front stride k).toNat = front.toNat + stride * k :=
+    fun k hk => slotAt_toNat (by have := slot_le hl.size hk; omega)
+  have hr : ∀ i, i < n → (slotAt rows 32 i).toNat = rows.toNat + 32 * i :=
+    fun i hi => slotAt_toNat (by omega)
+  have rt := hr t ht
+  have fu := hf u (by omega)
+  have bounds : 0 < u' ∧ u ≤ u' ∧ u' ≤ u + 1 := by
+    rcases hstep with ⟨he, -⟩ | ⟨he, hv, -⟩
+    · omega
+    · have := hp.nonempty (ha t ht) hv
+      omega
+  have same : ∀ b, (b < front.toNat + stride * u ∨ front.toNat + stride * u + 32 ≤ b) →
+      M.byte b = m'.byte b := by
+    intro b hb
+    rcases hstep with ⟨-, rfl⟩ | ⟨-, -, rfl⟩
+    · exact Machine.byte_store_ne _ _ (by omega)
+    · rfl
+  let M' := M.store (slotAt rows 32 t) (rowAt rb rs (u' - 1))
+  have old : ∀ k, k < u → M'.load (slotAt front stride k) = m'.load (slotAt front stride k) := by
+    intro k hk
+    have := hf k (by omega)
+    have := slot_le hl.size hk
+    unfold M'
+    rw [Machine.load_store_ne _ _ (by omega)]
+    exact Machine.load_congr fun b hb => same _ (by omega)
+  have recent : M'.load (slotAt front stride (u' - 1)) = a t := by
+    rcases hstep with ⟨he, hM⟩ | ⟨he, hv, -⟩
+    · unfold M'
+      rw [he, Nat.add_sub_cancel, hM, Machine.load_store_ne _ _ (by omega), Machine.load_store]
+    · rw [he, old _ (by omega), hp.recent (by omega), hv]
+  refine ⟨hj, by omega, fun k hk => ?_, fun he => by omega, fun _ => recent, ?_, ?_⟩
+  · by_cases hku : k < u
+    · obtain ⟨t', ht', e⟩ := hp.source k hku
+      exact ⟨t', ht', (old k hku).trans e⟩
+    · exact ⟨t, ht, by rw [show k = u' - 1 from by omega]; exact recent⟩
+  · intro t' ht' hex
+    by_cases htt : t' = t
+    · subst t'
+      exact ⟨u' - 1, by omega, Machine.load_store _ _ _, recent⟩
+    obtain ⟨i, hi, e⟩ := hex
+    have hij : i ≠ j := by
+      intro h
+      rw [h, ek] at e
+      exact htt (keyOf_inj (ha t' ht') (by omega) (ha t ht) (by omega) e.symm)
+    obtain ⟨k, hk, er, ef⟩ := hp.lookup t' ht' ⟨i, by omega, e⟩
+    have := hr t' ht'
+    refine ⟨k, by omega, ?_, (old k hk).trans ef⟩
+    rw [Machine.load_store_ne _ _ (by omega), ← er]
+    exact Machine.load_congr fun b hb => same _ (by omega)
+  · intro b hb1 hb2
+    rw [Machine.byte_store_ne _ _ (by omega), same b (by omega)]
+    exact hp.kept b hb1 hb2
+
+private theorem UniquePrefix.done (hp : UniquePrefix m m' base front rows rb rs stride n n u last a)
+    (hk : Keys m base n a) : RowLookup m' front rows rb rs stride n u a :=
+  ⟨hp.used, hp.source, fun t ht => hp.lookup t ht (hk.hasKey t ht)⟩
+
+private theorem UniquePrefix.decode (hp : UniquePrefix m m' base front rows rb rs stride n j u last a)
+    (hl : Layout base front rows stride n) (hk : Keys m base n a)
+    (ha : ∀ t, t < n → (a t).toNat < 2 ^ 240) (hj : j < n) :
+    ∃ t, t < n ∧ m.load (slotAt base 32 j) = keyOf (a t) t ∧
+      m'.load (slotAt base 32 j) >>> 16 = a t ∧
+      rows + (m'.load (slotAt base 32 j) <<< 5 &&& 2097120#256) = slotAt rows 32 t := by
+  obtain ⟨t, ht, e, ek⟩ := hp.readKey hl hk hj
+  have ht' := lt_trans ht hl.count
+  refine ⟨t, ht, ek, ?_, ?_⟩
+  · rw [e, keyOf_shr (ha t ht) ht']
+  · rw [e, keyOf_low (ha t ht) ht']
+    exact slotAt_shl rows 5 t
+
+/-- The single-tree pass stores an offset with the caller's base and row size. -/
+theorem usr_writeUnique_84913_spec {Q : List Word → Machine → Prop}
+    (hn : n < 65536) (hrows : rows.toNat + 32 * n ≤ base.toNat)
+    (hfront : base.toNat + 32 * n = front.toNat)
+    (hspace : front.toNat + 64 * n < 2 ^ 256)
+    (hk : Keys m base n a) (ha : ∀ t, t < n → (a t).toNat < 2 ^ 240)
+    (h : ∀ m' unique, RowLookup m' front rows rb rs 64 n unique.toNat a →
+      RowFrame m m' front rows 64 n → Q [unique] m') :
+    SCall R env usr_writeUnique_84913 [base, front, front - 64#256, rows, rb - rs, rs] m Q := by
+  have hl : Layout base front rows 64 n := ⟨hn, by decide, hrows, hfront, hspace⟩
+  refine SCall.intro ?_
+  simp only [usr_writeUnique_84913, Nat.reduceSub, List.reduceReplicate, List.cons_append,
+    List.nil_append]
+  yul_run
+  yul_vars
+  subst_vars
+  refine SExecs.loop ?_
+  refine STurns.inv (fun l m' => ∃ (j u : ℕ) (last x y : Word),
+    l = [slotAt base 32 j, front, slotAt front 64 u - 64#256, rows, rowAt rb rs u - rs, rs,
+      BitVec.ofNat 256 u, last, x, y] ∧ UniquePrefix m m' base front rows rb rs 64 n j u last a)
+    ⟨0, 0, ~~~0#256, 0, 0, by simp [slotAt, rowAt], UniquePrefix.start⟩ ?_
+  rintro l m' ⟨j, u, last, x, y, rfl, hp⟩
+  have hj := hp.read
+  have hu := hp.used
+  have nj : (slotAt base 32 j).toNat = base.toNat + 32 * j := slotAt_toNat (by omega)
+  yul_run
+  · yul_vars
+    rename_i hone
+    exact absurd hone (by decide)
+  · yul_vars
+    rename_i hone hc
+    rw [bool_ne_zero, decide_eq_true_iff, bool_eq_zero, decide_eq_false_iff_not, BitVec.lt_def, nj]
+      at hc
+    have he : j = n := by omega
+    subst j
+    refine h m' (BitVec.ofNat 256 u) ?_ hp.kept
+    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+    exact hp.done hk
+  · yul_vars
+    subst_vars
+    rename_i hc _ _ _ _
+    rw [bool_bool_zero, decide_eq_true_iff, BitVec.lt_def, nj] at hc
+    have hj' : j < n := by omega
+    obtain ⟨t, ht, ek, ev, er⟩ := hp.decode hl hk ha hj'
+    rw [ev, er, slotAt_succ, BitVec.sub_add_cancel, BitVec.sub_add_cancel, ← BitVec.ofNat_add]
+    have step := hp.step hl ha hj' ht ek (M := m'.store (slotAt front 64 u) (a t))
+      (u' := u + 1) (Or.inl ⟨rfl, rfl⟩)
+    rw [Nat.add_sub_cancel] at step
+    refine fun _ => ⟨j + 1, u + 1, a t, m'.load (slotAt base 32 j), a t, ?_, step⟩
+    rw [← slotAt_succ front, BitVec.add_sub_cancel, rowAt_succ, BitVec.add_sub_cancel]
+  yul_vars
+  subst_vars
+  rename_i hc _ _ same
+  rw [bool_bool_zero, decide_eq_true_iff, BitVec.lt_def, nj] at hc
+  have hj' : j < n := by omega
+  obtain ⟨t, ht, ek, ev, er⟩ := hp.decode hl hk ha hj'
+  rw [ev, bool_bool_zero, decide_eq_true_iff] at same
+  have pos := hp.nonempty (ha t ht) same
+  have step := hp.step hl ha hj' ht ek (M := m') (u' := u) (Or.inr ⟨rfl, same, rfl⟩)
+  rw [← rowAt_prev rb rs pos, same] at step
+  rw [er, slotAt_succ]
+  exact fun _ => ⟨j + 1, u, last, _, _, rfl, step⟩
+
+/-- The three-tree pass stores the ordinal of each row. -/
+theorem usr_writeUnique_spec {Q : List Word → Machine → Prop}
+    (hn : n < 65536) (hrows : rows.toNat + 32 * n ≤ base.toNat)
+    (hfront : base.toNat + 32 * n = front.toNat)
+    (hspace : front.toNat + 128 * n < 2 ^ 256)
+    (hk : Keys m base n a) (ha : ∀ t, t < n → (a t).toNat < 2 ^ 240)
+    (h : ∀ m' unique, RowLookup m' front rows 0 1 128 n unique.toNat a →
+      RowFrame m m' front rows 128 n → Q [unique] m') :
+    SCall R env usr_writeUnique [base, front, front - 128#256, rows] m Q := by
+  have hl : Layout base front rows 128 n := ⟨hn, by decide, hrows, hfront, hspace⟩
+  refine SCall.intro ?_
+  simp only [usr_writeUnique, Nat.reduceSub, List.reduceReplicate, List.cons_append,
+    List.nil_append]
+  yul_run
+  yul_vars
+  subst_vars
+  refine SExecs.loop ?_
+  refine STurns.inv (fun l m' => ∃ (j u : ℕ) (last x y : Word),
+    l = [slotAt base 32 j, front, slotAt front 128 u - 128#256, rows, BitVec.ofNat 256 u,
+      rowAt 0 1#256 u - 1#256, last, x, y] ∧ UniquePrefix m m' base front rows 0 1 128 n j u last a)
+    ⟨0, 0, ~~~0#256, 0, 0, by simp [slotAt, rowAt], UniquePrefix.start⟩ ?_
+  rintro l m' ⟨j, u, last, x, y, rfl, hp⟩
+  have hj := hp.read
+  have hu := hp.used
+  have nj : (slotAt base 32 j).toNat = base.toNat + 32 * j := slotAt_toNat (by omega)
+  yul_run
+  · yul_vars
+    rename_i hone
+    exact absurd hone (by decide)
+  · yul_vars
+    rename_i hone hc
+    rw [bool_ne_zero, decide_eq_true_iff, bool_eq_zero, decide_eq_false_iff_not, BitVec.lt_def, nj]
+      at hc
+    have he : j = n := by omega
+    subst j
+    refine h m' (BitVec.ofNat 256 u) ?_ hp.kept
+    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+    exact hp.done hk
+  · yul_vars
+    subst_vars
+    rename_i hc _ _ _ _
+    rw [bool_bool_zero, decide_eq_true_iff, BitVec.lt_def, nj] at hc
+    have hj' : j < n := by omega
+    obtain ⟨t, ht, ek, ev, er⟩ := hp.decode hl hk ha hj'
+    rw [ev, er, slotAt_succ, BitVec.sub_add_cancel, BitVec.sub_add_cancel, ← BitVec.ofNat_add]
+    have step := hp.step hl ha hj' ht ek (M := m'.store (slotAt front 128 u) (a t))
+      (u' := u + 1) (Or.inl ⟨rfl, rfl⟩)
+    rw [Nat.add_sub_cancel] at step
+    refine fun _ => ⟨j + 1, u + 1, a t, m'.load (slotAt base 32 j), a t, ?_, step⟩
+    rw [← slotAt_succ front, BitVec.add_sub_cancel, rowAt_succ, BitVec.add_sub_cancel]
+  yul_vars
+  subst_vars
+  rename_i hc _ _ same
+  rw [bool_bool_zero, decide_eq_true_iff, BitVec.lt_def, nj] at hc
+  have hj' : j < n := by omega
+  obtain ⟨t, ht, ek, ev, er⟩ := hp.decode hl hk ha hj'
+  rw [ev, bool_bool_zero, decide_eq_true_iff] at same
+  have pos := hp.nonempty (ha t ht) same
+  have step := hp.step hl ha hj' ht ek (M := m') (u' := u) (Or.inr ⟨rfl, same, rfl⟩)
+  rw [← rowAt_prev 0 1 pos, same] at step
+  rw [er, slotAt_succ]
+  exact fun _ => ⟨j + 1, u, last, _, _, rfl, step⟩
+
+/-! ## Both copies of the inlined sort -/
+
+/-- The source array has its length before the data; the frontier holds only entries. -/
+def queryIndex (m : Machine) (indices : Word) (t : ℕ) : Word :=
+  m.load (slotAt (indices + 32#256) 32 t)
+
+/-- Allocation and lookup at the end of the inlined block. The key array is temporary but
+is included in the free pointer until the opening releases the workspace. -/
+structure SortedRows (m m' : Machine) (indices rows height front unique rb rs : Word)
+    (stride : ℕ) : Prop where
+  memory : 128 ≤ free m ∧ free m + 32 ≤ 2 ^ 32
+  heightBound : height.toNat ≤ 240
+  count : (m.load indices).toNat < 65536
+  start : front.toNat = free m + 32 * (m.load indices).toNat
+  valid : ∀ t, t < (m.load indices).toNat → (queryIndex m indices t).toNat < 2 ^ height.toNat
+  positions : RowLookup m' front (rows + 32#256) rb rs stride (m.load indices).toNat
+    unique.toNat (queryIndex m indices)
+  after : free m' = front.toNat + stride * (m.load indices).toNat
+
+private theorem sortedRows_finish {mid : Machine} {indices height unique next : Word}
+    (hH : height.toNat ≤ 240) (hb : free m + 32 ≤ 2 ^ 32)
+    (hn : n = (m.load indices).toNat) (hc : n < 65536)
+    (hI : 96 ≤ indices.toNat ∧ indices.toNat + 32 + 32 * n ≤ free m)
+    (hR : 96 ≤ rows.toNat ∧ rows.toNat + 32 + 32 * n ≤ free m)
+    (hf : front.toNat = free m + 32 * n) (he : next.toNat = front.toNat + stride * n)
+    (hv : ∀ t, t < n → queryIndex (m.store 64#256 next) indices t < 1#256 <<< height.toNat)
+    (hf1 : ∀ b, b < free m → mid.byte b = (m.store 64#256 next).byte b)
+    (hf2 : RowFrame mid m' front (rows + 32#256) stride n)
+    (hl : RowLookup m' front (rows + 32#256) rb rs stride n unique.toNat
+      (fun t => index240 (queryIndex (m.store 64#256 next) indices t))) :
+    SortedRows m m' indices rows height front unique rb rs stride ∧
+    ∀ i, i < free m → ¬(64 ≤ i ∧ i < 96) →
+      ¬(rows.toNat + 32 ≤ i ∧ i < rows.toNat + 32 + 32 * n) → m'.byte i = m.byte i := by
+  subst n
+  have hmax : free m < 2 ^ 256 := (m.load 64#256).isLt
+  have e64 : (64#256 : Word).toNat = 64 := rfl
+  have er : (rows + 32#256).toNat = rows.toNat + 32 := toNat_addLit (by omega)
+  have ei : (indices + 32#256).toNat = indices.toNat + 32 := toNat_addLit (by omega)
+  have eq : ∀ t, t < (m.load indices).toNat →
+      queryIndex (m.store 64#256 next) indices t = queryIndex m indices t := by
+    intro t ht
+    unfold queryIndex
+    exact Machine.load_store_ne _ _ (by rw [slotAt_toNat (by omega)]; omega)
+  have valid : ∀ t, t < (m.load indices).toNat →
+      (queryIndex m indices t).toNat < 2 ^ height.toNat := by
+    intro t ht
+    have h := hv t ht
+    rw [eq t ht, BitVec.lt_def, BitVec.toNat_shiftLeft, Nat.shiftLeft_eq,
+      show (1#256 : Word).toNat = 1 from rfl, Nat.one_mul] at h
+    exact lt_of_lt_of_le h (Nat.mod_le _ _)
+  have orig : ∀ t, t < (m.load indices).toNat →
+      index240 (queryIndex (m.store 64#256 next) indices t) = queryIndex m indices t := by
+    intro t ht
+    rw [eq t ht]
+    exact index240_eq (lt_of_lt_of_le (valid t ht) (Nat.pow_le_pow_right (by decide) hH))
+  refine ⟨⟨⟨by omega, hb⟩, hH, hc, hf, valid, ⟨hl.bound, ?_, ?_⟩, ?_⟩, ?_⟩
+  · intro k hk
+    obtain ⟨t, ht, e⟩ := hl.source k hk
+    exact ⟨t, ht, e.trans (orig t ht)⟩
+  · intro t ht
+    obtain ⟨k, hk, e, eg⟩ := hl.lookup t ht
+    exact ⟨k, hk, e, eg.trans (orig t ht)⟩
+  · have e : m'.load 64#256 = (m.store 64#256 next).load 64#256 :=
+      Machine.load_congr fun b hb => (hf2 _ (by omega) (by omega)).trans (hf1 _ (by omega))
+    rw [free, e, Machine.load_store, he]
+  · intro i hi h1 h2
+    rw [hf2 i (by omega) (by omega), hf1 i hi, Machine.byte_store_ne _ _ (by omega)]
+
+/-- In a one-tree opening the row scale is four bytes per scalar, five scalars per extension
+element, and the base is the proof cursor before the leaves. -/
+def stirSortedUniqueBlock : List Stmt := (fun_stirWithCodec.body.drop 31).take 9
+
+set_option maxRecDepth 4096 in
 set_option maxHeartbeats 1600000 in
-/-- `_sortedUnique`: a new array that begins with `unique` indices, and in `rows`, for each
-index given, a place below `unique` at which the new array holds it. That the new array is in
-order and without repeats is not said: nothing that follows needs it. -/
-theorem fun_sortedUnique_spec (henv : env.self.funs = funs) (hcd : env.calldata.size < 2 ^ 256)
-    (hf : 128 ≤ free m) {height indices rows : Word} {Q : List Word → Machine → Prop}
+theorem stir_sortedUnique_spec (henv : env.self.funs = funs)
+    {l : List Word} (hl : 52 ≤ l.length) {indices height leafLog : Word}
+    (h14 : l.getD 14 0 = leafLog) (h15 : l.getD 15 0 = height) (h17 : l.getD 17 0 = indices)
+    (h42 : l.getD 42 0 = rb) (h45 : l.getD 45 0 = rows)
     (hH : height.toNat ≤ 240)
     (hI : 96 ≤ indices.toNat ∧ indices.toNat + 32 + 32 * (m.load indices).toNat ≤ free m)
     (hR : 96 ≤ rows.toNat ∧ rows.toNat + 32 + 32 * (m.load indices).toNat ≤ free m)
-    (h : ∀ m' unique, m'.load (m.load 64#256) = m.load indices →
-      unique.toNat ≤ (m.load indices).toNat →
-      (∀ t, t < (m.load indices).toNat →
-        (m'.load (rows + BitVec.ofNat 256 t <<< 5 + 32#256)).toNat < unique.toNat ∧
-        m'.load (m.load 64#256 + m'.load (rows + BitVec.ofNat 256 t <<< 5 + 32#256) <<< 5 + 32#256) =
-          m.load (indices + BitVec.ofNat 256 t <<< 5 + 32#256)) →
-      free m' = free m + 32 + 32 * (m.load indices).toNat →
+    {Q : Flow → List Word → Machine → Prop}
+    (h : ∀ l' m' front unique, l'.length = l.length → (∀ i, i < 46 → l'.getD i 0 = l.getD i 0) →
+      l'.getD 47 0 = 5#256 <<< leafLog.toNat <<< 2 →
+      l'.getD 49 0 = front → l'.getD 51 0 = unique →
+      SortedRows m m' indices rows height front unique rb (5#256 <<< leafLog.toNat <<< 2) 64 →
       (∀ i, i < free m → ¬(64 ≤ i ∧ i < 96) →
         ¬(rows.toNat + 32 ≤ i ∧ i < rows.toNat + 32 + 32 * (m.load indices).toNat) →
-        m'.byte i = m.byte i) →
-      Q [m.load 64#256, unique] m') :
-    SCall R env fun_sortedUnique [height, indices, rows] m Q := by
-  refine SCall.intro ?_
-  simp only [fun_sortedUnique, Nat.reduceSub, List.reduceReplicate, List.cons_append,
-    List.nil_append]
+        m'.byte i = m.byte i) → Q .next l' m') :
+    SExecs R env stirSortedUniqueBlock l m Q := by
   yul_run using henv
-  yul_vars
-  rename_i v4 h4 vc t1 hc hlt
-  subst v4 vc
-  replace hlt := bool_bool_zero.mp hlt
-  rw [decide_eq_true_iff, BitVec.lt_def] at hlt
-  refine allocate_zero_spec henv hcd hf fun m0 hF hF64 => ?_
-  intro w hw
-  subst hw
-  have hfm : free m = (m.load 64#256).toNat := rfl
-  have hlen := hF.len
-  have hfree := hF.free
-  have hkept := hF.kept
-  clear hF
-  generalize m.load 64#256 = S at *
-  generalize m.load indices = cnt at *
-  replace hlt : cnt.toNat < 65536 := hlt
-  have sA : ∀ t, t ≤ cnt.toNat → (S + BitVec.ofNat 256 t <<< 5 + 32#256).toNat = S.toNat + 32 * t + 32 := fun t ht =>
-    elem_toNat (by omega)
-  have iA : ∀ t, t ≤ cnt.toNat → (indices + BitVec.ofNat 256 t <<< 5 + 32#256).toNat = indices.toNat + 32 * t + 32 :=
-    fun t ht => elem_toNat (by omega)
-  have rA : ∀ t, t ≤ cnt.toNat → (rows + BitVec.ofNat 256 t <<< 5 + 32#256).toNat = rows.toNat + 32 * t + 32 :=
-    fun t ht => elem_toNat (by omega)
-  have nA : ∀ t, t ≤ cnt.toNat → (BitVec.ofNat 256 t : Word).toNat = t := fun t ht => by
-    rw [BitVec.toNat_ofNat]
-    omega
-  have hlim : (1#256 <<< height.toNat : Word).toNat ≤ 2 ^ 240 := by
-    rw [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, show (1#256 : Word).toNat = 1 from rfl,
-      Nat.one_mul]
-    exact le_trans (Nat.mod_le _ _) (Nat.pow_le_pow_right (by norm_num) hH)
+  yul_locals
+  rename_i _ v46 h46 v47 v48 v49 _ h47 _ h48 hc h49
+  rw [h14] at h47
+  rw [h17] at h48
+  subst v46 v47 v48 v49
+  rw [h17, h15]
+  rw [bool_bool_zero, decide_eq_true_iff, BitVec.lt_def] at hc
+  replace hc : (m.load indices).toNat < 65536 := hc
+  have hmax : free m < 2 ^ 256 := (m.load 64#256).isLt
+  have hi : (indices + 32#256).toNat = indices.toNat + 32 := toNat_addLit (by omega)
+  have hr : (rows + 32#256).toNat = rows.toNat + 32 := toNat_addLit (by omega)
+  have ep : (m.load 64#256).toNat = free m := rfl
+  refine usr_sortKeys_spec (by omega) hc fun mid inR hb hk hin hf1 => ?_
+  intro v hv
+  subst v
   yul_run using henv
-  yul_vars
-  rename_i v6 h6 v7 v8 v9 h9 h7 h8
-  subst v6 v7 v8 v9
-  refine SExecs.loop ?_
-  refine STurns.inv (fun l m1 => ∃ (i : ℕ) (kf : ℕ → Word)
-      (inR w10 w11 w12 w13 w14 w15 w16 w17 w18 : Word),
-      l = [height, indices, rows, S, 0#256, cnt, inR, 1#256 <<< height.toNat, S + 32#256,
-        BitVec.ofNat 256 i, w10, w11, w12, w13, w14, w15, w16, w17, w18] ∧ i ≤ cnt.toNat ∧
-      (∀ t, t < i → m1.load (S + BitVec.ofNat 256 t <<< 5 + 32#256) = kf t) ∧
-      (∀ t, t < i → ∃ t', t' < i ∧ kf t = keyOf (m.load (indices + BitVec.ofNat 256 t' <<< 5 + 32#256)) t') ∧
-      (∀ t', t' < i → ∃ t, t < i ∧ kf t = keyOf (m.load (indices + BitVec.ofNat 256 t' <<< 5 + 32#256)) t') ∧
-      (inR ≠ 0#256 → ∀ t, t < i → (m.load (indices + BitVec.ofNat 256 t <<< 5 + 32#256)).toNat < 2 ^ 240) ∧
-      (∀ b, ¬(S.toNat + 32 ≤ b ∧ b < S.toNat + 32 + 32 * cnt.toNat) → m1.byte b = m0.byte b))
-    ⟨0, fun _ => 0#256, 1#256, 0#256, 0#256, 0#256, 0#256, 0#256, 0#256, 0#256, 0#256, 0#256, rfl,
-      Nat.zero_le _, fun t ht => absurd ht (Nat.not_lt_zero _),
-      fun t ht => absurd ht (Nat.not_lt_zero _), fun t ht => absurd ht (Nat.not_lt_zero _),
-      fun _ t ht => absurd ht (Nat.not_lt_zero _), fun _ _ => rfl⟩ ?_
-  rintro l m1 ⟨i, kf, inR, w10, w11, w12, w13, w14, w15, w16, w17, w18, rfl, hic, hkf, hk1, hk2,
-    hin, hfr⟩
+  yul_locals
+  rw [h45, h42, show (~~~63#256 : Word) = -64#256 from by decide, ← BitVec.sub_eq_add_neg]
+  let front := m.load 64#256 + m.load indices <<< 5
+  have ef : front.toNat = free m + 32 * (m.load indices).toNat := by
+    unfold front
+    rw [slotAt_shl_word, slotAt_toNat (by omega)]
+    rfl
+  have en : (front + m.load indices <<< 6).toNat = front.toNat + 64 * (m.load indices).toNat := by
+    rw [slotAt_shl_word, slotAt_toNat (by omega)]
+    rfl
+  refine usr_writeUnique_84913_spec (front := front) hc (by omega) ef.symm (by omega) hk
+    (fun _ _ => index240_lt _) fun m' unique pos hf2 => ?_
+  intro v hv
+  subst v
+  yul_run
+  yul_locals
+  rename_i hvalid
+  rw [bool_eq_zero, decide_eq_false_iff_not] at hvalid
+  obtain ⟨hs, hf⟩ := sortedRows_finish hH hb rfl hc hI hR ef en (hin hvalid)
+    (fun b hb => hf1 b (Or.inl hb)) hf2 pos
+  refine h _ _ _ _ ?_ ?_ ?_ ?_ ?_ hs hf
+  · yul_locals
+  · intro i hi
+    yul_locals
+  · yul_locals
+  · yul_locals
+    rfl
+  · yul_locals
+
+private theorem SortedRows.saveCount {indices height unique : Word}
+    (hs : SortedRows m m' indices rows height front unique 0 1 128)
+    (hR : 320 ≤ rows.toNat ∧ rows.toNat + 32 + 32 * (m.load indices).toNat ≤ free m) :
+    SortedRows m (m'.store 320#256 unique) indices rows height front unique 0 1 128 := by
+  have e320 : (320#256 : Word).toNat = 320 := rfl
+  have hmax : free m < 2 ^ 256 := (m.load 64#256).isLt
+  have hmax' : free m' < 2 ^ 256 := (m'.load 64#256).isLt
+  rw [hs.after] at hmax'
+  have hf := hs.start
+  have hu := hs.positions.bound
+  have hr : (rows + 32#256).toNat = rows.toNat + 32 := toNat_addLit (by omega)
+  have keep : ∀ k, k < unique.toNat →
+      (m'.store 320#256 unique).load (slotAt front 128 k) = m'.load (slotAt front 128 k) :=
+    fun k hk => Machine.load_store_ne _ _ (by rw [slotAt_toNat (by omega)]; omega)
+  refine ⟨hs.memory, hs.heightBound, hs.count, hs.start, hs.valid, ⟨hu, ?_, ?_⟩, ?_⟩
+  · intro k hk
+    rw [keep k hk]
+    exact hs.positions.source k hk
+  · intro t ht
+    obtain ⟨k, hk, er, e⟩ := hs.positions.lookup t ht
+    refine ⟨k, hk, ?_, (keep k hk).trans e⟩
+    rw [Machine.load_store_ne _ _ (by rw [slotAt_toNat (by omega)]; omega), er]
+  · rw [free, Machine.load_store_ne _ _ (by decide)]
+    exact hs.after
+
+/-- In three trees the recorded word itself is the position, with no arithmetic to undo. -/
+theorem SortedRows.ordinal {indices height unique : Word}
+    (hs : SortedRows m m' indices rows height front unique 0 1 128) (t : ℕ)
+    (ht : t < (m.load indices).toNat) :
+    (m'.load (slotAt (rows + 32#256) 32 t)).toNat < unique.toNat ∧
+    m'.load (slotAt front 128 (m'.load (slotAt (rows + 32#256) 32 t)).toNat) =
+      queryIndex m indices t := by
+  obtain ⟨k, hk, er, e⟩ := hs.positions.lookup t ht
+  have := unique.isLt
+  have hrow : rowAt 0 1 k = BitVec.ofNat 256 k := by simp [rowAt]
+  rw [er, hrow, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+  exact ⟨hk, e⟩
+
+/-- The shared three-tree branch of the WHIR rounds contract. -/
+def roundsSortedUniqueBlock : List Stmt :=
+  ((noAt (loopAt (yesAt (yesAt Rounds.main 1) 0) 118) 58).drop 34).take 7
+
+set_option maxRecDepth 8192 in
+set_option maxHeartbeats 2000000 in
+theorem rounds_sortedUnique_spec (henv : env.self.funs = funs)
+    {l : List Word} (hl : 149 ≤ l.length) {indices height : Word}
+    (h768 : m.load 768#256 = indices) (h832 : m.load 832#256 = height)
+    (h352 : m.load 352#256 = rows) (hf : 864 ≤ free m)
+    (hH : height.toNat ≤ 240)
+    (hI : 96 ≤ indices.toNat ∧ indices.toNat + 32 + 32 * (m.load indices).toNat ≤ free m)
+    (hR : 320 ≤ rows.toNat ∧ rows.toNat + 32 + 32 * (m.load indices).toNat ≤ free m)
+    {Q : Flow → List Word → Machine → Prop}
+    (h : ∀ l' m' front unique, l'.length = l.length → (∀ i, i < 146 → l'.getD i 0 = l.getD i 0) →
+      l'.getD 146 0 = m.load 64#256 →
+      l'.getD 147 0 = m.load indices → m'.load 320#256 = unique →
+      SortedRows m m' indices rows height front unique 0 1 128 →
+      (∀ i, i < free m → ¬(64 ≤ i ∧ i < 96) → ¬(320 ≤ i ∧ i < 352) →
+        ¬(rows.toNat + 32 ≤ i ∧ i < rows.toNat + 32 + 32 * (m.load indices).toNat) →
+        m'.byte i = m.byte i) → Q .next l' m') :
+    SExecs R env roundsSortedUniqueBlock l m Q := by
   yul_run using henv
-  swap
-  · -- an index is put among those before it
-    yul_vars
-    rename_i v10 v11 v6 v12 v13 hc h10 t1 h11 h6 h12 h13
-    subst v10 v11 v6 v12 v13
-    rw [bool_ne_zero, decide_eq_true_iff, BitVec.lt_def, nA i hic] at hc
-    have hidx : m1.load (indices + BitVec.ofNat 256 i <<< 5 + 32#256) = m.load (indices + BitVec.ofNat 256 i <<< 5 + 32#256) := by
-      have a := iA i hic
-      exact Machine.load_congr fun b hb => by rw [hfr _ (by omega), hkept _ (by omega) (by omega)]
-    rw [hidx]
-    have close : ∀ (s : ℕ) (m2 : Machine), s ≤ i →
-        (∀ t, t < s → m2.load (S + BitVec.ofNat 256 t <<< 5 + 32#256) = kf t) →
-        (∀ t, s ≤ t → t < i → m2.load (S + BitVec.ofNat 256 (t + 1) <<< 5 + 32#256) = kf t) →
-        (∀ b, ¬(S.toNat + 32 ≤ b ∧ b < S.toNat + 32 + 32 * cnt.toNat) → m2.byte b = m0.byte b) →
-        (∀ t, t < i + 1 → (m2.store (S + BitVec.ofNat 256 s <<< 5 + 32#256) (m.load (indices + BitVec.ofNat 256 i <<< 5 + 32#256) <<< 16 ||| BitVec.ofNat 256 i)).load (S + BitVec.ofNat 256 t <<< 5 + 32#256) = (if t < s then kf t else if t = s then (m.load (indices + BitVec.ofNat 256 i <<< 5 + 32#256) <<< 16 ||| BitVec.ofNat 256 i) else kf (t - 1))) ∧
-        (∀ t, t < i + 1 → ∃ t', t' < i + 1 ∧ (if t < s then kf t else if t = s then (m.load (indices + BitVec.ofNat 256 i <<< 5 + 32#256) <<< 16 ||| BitVec.ofNat 256 i) else kf (t - 1)) = keyOf (m.load (indices + BitVec.ofNat 256 t' <<< 5 + 32#256)) t') ∧
-        (∀ t', t' < i + 1 → ∃ t, t < i + 1 ∧ (if t < s then kf t else if t = s then (m.load (indices + BitVec.ofNat 256 i <<< 5 + 32#256) <<< 16 ||| BitVec.ofNat 256 i) else kf (t - 1)) = keyOf (m.load (indices + BitVec.ofNat 256 t' <<< 5 + 32#256)) t') ∧
-        (∀ b, ¬(S.toNat + 32 ≤ b ∧ b < S.toNat + 32 + 32 * cnt.toNat) → (m2.store (S + BitVec.ofNat 256 s <<< 5 + 32#256) (m.load (indices + BitVec.ofNat 256 i <<< 5 + 32#256) <<< 16 ||| BitVec.ofNat 256 i)).byte b = m0.byte b) := by
-      intro s m2 hs h1 h2 h3
-      have as := sA s (by omega)
-      refine ⟨fun t ht => ?_, fun t ht => ?_, fun t' ht' => ?_, fun b hb => ?_⟩
-      · have at_ := sA t (by omega)
-        by_cases c1 : t < s
-        · rw [ite_eq_left c1, Machine.load_store_ne _ _ (by omega)]
-          exact h1 t c1
-        · by_cases c2 : t = s
-          · rw [ite_eq_right c1, ite_eq_left c2, c2, Machine.load_store]
-          · rw [ite_eq_right c1, ite_eq_right c2, Machine.load_store_ne _ _ (by omega)]
-            have := h2 (t - 1) (by omega) (by omega)
-            rwa [show t - 1 + 1 = t from by omega] at this
-      · by_cases c1 : t < s
-        · obtain ⟨t', ht', e⟩ := hk1 t (by omega)
-          exact ⟨t', by omega, by rw [ite_eq_left c1]; exact e⟩
-        · by_cases c2 : t = s
-          · exact ⟨i, by omega, by rw [ite_eq_right c1, ite_eq_left c2]; rfl⟩
-          · obtain ⟨t', ht', e⟩ := hk1 (t - 1) (by omega)
-            exact ⟨t', by omega, by rw [ite_eq_right c1, ite_eq_right c2]; exact e⟩
-      · by_cases c : t' = i
-        · exact ⟨s, by omega, by rw [ite_eq_right (Nat.lt_irrefl s), ite_eq_left rfl, c]; rfl⟩
-        · obtain ⟨t, ht, e⟩ := hk2 t' (by omega)
-          by_cases c1 : t < s
-          · exact ⟨t, by omega, by rw [ite_eq_left c1]; exact e⟩
-          · exact ⟨t + 1, by omega, by
-              rw [ite_eq_right (by omega), ite_eq_right (by omega), Nat.add_sub_cancel]; exact e⟩
-      · rw [Machine.byte_store_ne _ _ (by omega)]
-        exact h3 b hb
-    have hinr : inR &&& Evm.bool (decide (m.load (indices + BitVec.ofNat 256 i <<< 5 + 32#256) < 1#256 <<< height.toNat)) ≠ 0#256 →
-        ∀ t, t < i + 1 → (m.load (indices + BitVec.ofNat 256 t <<< 5 + 32#256)).toNat < 2 ^ 240 := by
-      intro hne t ht
-      obtain ⟨ha, hb⟩ := and_bool hne
-      rw [decide_eq_true_iff, BitVec.lt_def] at hb
-      by_cases c : t < i
-      · exact hin ha t c
-      · have e : t = i := by omega
-        rw [e]
-        exact lt_of_lt_of_le hb hlim
-    refine SExecs.loop ?_
-    refine STurns.inv (fun l m2 => ∃ (s : ℕ) (w14 : Word),
-        l = [height, indices, rows, S, 0#256, cnt,
-          inR &&& Evm.bool (decide (m.load (indices + BitVec.ofNat 256 i <<< 5 + 32#256) < 1#256 <<< height.toNat)), 1#256 <<< height.toNat,
-          S + 32#256, BitVec.ofNat 256 i, BitVec.ofNat 256 i <<< 5, m.load (indices + BitVec.ofNat 256 i <<< 5 + 32#256), m.load (indices + BitVec.ofNat 256 i <<< 5 + 32#256) <<< 16 ||| BitVec.ofNat 256 i,
-          S + BitVec.ofNat 256 s <<< 5 + 32#256, w14, w15, w16, w17, w18] ∧ s ≤ i ∧
-        (∀ t, t < s → m2.load (S + BitVec.ofNat 256 t <<< 5 + 32#256) = kf t) ∧
-        (∀ t, s ≤ t → t < i → m2.load (S + BitVec.ofNat 256 (t + 1) <<< 5 + 32#256) = kf t) ∧
-        (∀ b, ¬(S.toNat + 32 ≤ b ∧ b < S.toNat + 32 + 32 * cnt.toNat) → m2.byte b = m0.byte b))
-      ⟨i, w14, rfl, Nat.le_refl _, hkf, fun t h1 h2 => absurd h2 (Nat.not_lt_of_le h1), hfr⟩ ?_
-    rintro l m2 ⟨s, w14', rfl, hsi, h1, h2, h3⟩
-    have as := sA s (by omega)
-    have e32 : (S + 32#256).toNat = S.toNat + 32 := toNat_addLit (by omega)
-    yul_run using henv
-    · -- the first place is reached
-      yul_vars
-      rename_i vi hc0 t2 hvi
-      subst vi
-      obtain ⟨c1, c2, c3, c4⟩ := close s m2 hsi h1 h2 h3
-      exact fun _ => ⟨i + 1, fun t => (if t < s then kf t else if t = s then (m.load (indices + BitVec.ofNat 256 i <<< 5 + 32#256) <<< 16 ||| BitVec.ofNat 256 i) else kf (t - 1)), _, _, _, _, _, _, _, _, _, _,
-        by rw [BitVec.ofNat_add], hc, c1, c2, c3, hinr, c4⟩
-    · -- a smaller one is before
-      yul_vars
-      rename_i v14 vi hc0 t2 h14 hlt2 t3 hvi
-      subst v14 vi
-      obtain ⟨c1, c2, c3, c4⟩ := close s m2 hsi h1 h2 h3
-      exact fun _ => ⟨i + 1, fun t => (if t < s then kf t else if t = s then (m.load (indices + BitVec.ofNat 256 i <<< 5 + 32#256) <<< 16 ||| BitVec.ofNat 256 i) else kf (t - 1)), _, _, _, _, _, _, _, _, _, _,
-        by rw [BitVec.ofNat_add], hc, c1, c2, c3, hinr, c4⟩
-    · -- one moves up
-      yul_vars
-      rename_i v14 vs hc0 t2 h14 hlt2 t3 hvs
-      subst v14 vs
-      rw [bool_ne_zero, decide_eq_true_iff, BitVec.lt_def, e32, as] at hc0
-      have as' := sA (s - 1) (by omega)
-      have e : S + BitVec.ofNat 256 s <<< 5 + 32#256 + 115792089237316195423570985008687907853269984665640564039457584007913129639904#256 = S + BitVec.ofNat 256 (s - 1) <<< 5 + 32#256 :=
-        BitVec.eq_of_toNat_eq (by rw [sub32 (by omega), as, as']; omega)
-      rw [e, h1 (s - 1) (by omega)]
-      refine fun _ => ⟨s - 1, _, rfl, by omega, fun t ht => ?_, fun t ht1 ht2 => ?_, fun b hb => ?_⟩
-      · have at_ := sA t (by omega)
-        rw [Machine.load_store_ne _ _ (by omega)]
-        exact h1 t (by omega)
-      · by_cases c : t = s - 1
-        · rw [c, show s - 1 + 1 = s from by omega, Machine.load_store]
-        · have at_ := sA (t + 1) (by omega)
-          rw [Machine.load_store_ne _ _ (by omega)]
-          exact h2 t (by omega) ht2
-      · rw [Machine.byte_store_ne _ _ (by omega)]
-        exact h3 b hb
-  yul_vars
-  rename_i v15 h15 v16 h16 hc
-  subst v15 v16
-  rw [bool_eq_zero, decide_eq_false_iff_not, BitVec.lt_def, nA i hic] at hc
-  have hi : i = cnt.toNat := by omega
-  subst i
-  by_cases hz : inR = 0#256
-  · -- an index out of range: the call reverts at the end
-    subst hz
-    refine SExecs.loop ?_
-    refine STurns.inv (fun l _ => ∃ (u w9 w10 w11 w12 w13 w14 w15 w16 w17 w18 : Word),
-        l = [height, indices, rows, S, u, cnt, 0#256, 1#256 <<< height.toNat, S + 32#256, w9, w10,
-          w11, w12, w13, w14, w15, w16, w17, w18]) ⟨_, _, _, _, _, _, _, _, _, _, _, rfl⟩ ?_
-    rintro l m2 ⟨u, w9, w10, w11, w12, w13, w14, w15, w16, w17, w18, rfl⟩
-    yul_run using henv
-    · yul_vars
-      rename_i hx
-      exact absurd hx (by decide)
-    · yul_vars
-      exact fun _ => ⟨_, _, _, _, _, _, _, _, _, _, _, rfl⟩
-    · yul_vars
-      exact fun _ => ⟨_, _, _, _, _, _, _, _, _, _, _, rfl⟩
-  have hv := hin hz
-  refine SExecs.loop ?_
-  refine STurns.inv (fun l m2 => ∃ (j u : ℕ) (vf : ℕ → Word) (last w17 w18 : Word),
-      l = [height, indices, rows, S, BitVec.ofNat 256 u, cnt, inR, 1#256 <<< height.toNat,
-        S + 32#256, BitVec.ofNat 256 cnt.toNat, w10, w11, w12, w13, w14, last, BitVec.ofNat 256 j,
-        w17, w18] ∧ j ≤ cnt.toNat ∧ u ≤ j ∧
-      (∀ t, j ≤ t → t < cnt.toNat → m2.load (S + BitVec.ofNat 256 t <<< 5 + 32#256) = kf t) ∧
-      (∀ t, t < u → m2.load (S + BitVec.ofNat 256 t <<< 5 + 32#256) = vf t) ∧
-      (u = 0 → last = ~~~0#256) ∧ (0 < u → vf (u - 1) = last) ∧
-      (∀ t, t < cnt.toNat → (∃ j', j' < j ∧ kf j' = keyOf (m.load (indices + BitVec.ofNat 256 t <<< 5 + 32#256)) t) →
-        (m2.load (rows + BitVec.ofNat 256 t <<< 5 + 32#256)).toNat < u ∧
-        vf (m2.load (rows + BitVec.ofNat 256 t <<< 5 + 32#256)).toNat = m.load (indices + BitVec.ofNat 256 t <<< 5 + 32#256)) ∧
-      (∀ b, ¬(S.toNat + 32 ≤ b ∧ b < S.toNat + 32 + 32 * cnt.toNat) →
-        ¬(rows.toNat + 32 ≤ b ∧ b < rows.toNat + 32 + 32 * cnt.toNat) → m2.byte b = m1.byte b))
-    ⟨0, 0, fun _ => 0#256, ~~~0#256, w17, w18, rfl, Nat.zero_le _, Nat.le_refl _,
-      fun t _ ht => hkf t ht, fun t ht => absurd ht (Nat.not_lt_zero _), fun _ => rfl,
-      fun h0 => absurd h0 (Nat.lt_irrefl 0),
-      fun t _ hj => absurd hj.choose_spec.1 (Nat.not_lt_zero _), fun _ _ _ => rfl⟩ ?_
-  rintro l m2 ⟨j, u, vf, last, w17', w18', rfl, hjc, huj, hun, hvl, hl0, hl1, hrw, hfr2⟩
-  have e64 : (64#256 : Word).toNat = 64 := rfl
+  yul_locals
+  rename_i _ v146 h146 _ _ v147 h147 _ _ _ hc
+  rw [h768] at h147
+  subst v146 v147
+  rw [Machine.load_store_ne _ _ (by decide), Machine.load_store_ne _ _ (by decide), h768, h832]
+  rw [bool_bool_zero, decide_eq_true_iff, BitVec.lt_def] at hc
+  replace hc : (m.load indices).toNat < 65536 := hc
+  have hmax : free m < 2 ^ 256 := (m.load 64#256).isLt
+  have hi : (indices + 32#256).toNat = indices.toNat + 32 := toNat_addLit (by omega)
+  have hr : (rows + 32#256).toNat = rows.toNat + 32 := toNat_addLit (by omega)
+  have ep : (m.load 64#256).toNat = free m := rfl
+  refine usr_sortKeys_spec (by omega) hc fun mid inR hb hk hin hf1 => ?_
+  intro v hv
+  subst v
   yul_run using henv
-  · -- all are read
-    yul_vars
-    rename_i hcj hx
-    rw [bool_eq_zero, decide_eq_false_iff_not, BitVec.lt_def, nA j hjc] at hcj
-    have hj : j = cnt.toNat := by omega
-    subst j
-    refine h m2 (BitVec.ofNat 256 u) ?_ ?_ ?_ ?_ ?_
-    · rw [← hlen]
-      exact Machine.load_congr fun b hb => by rw [hfr2 _ (by omega) (by omega), hfr _ (by omega)]
-    · rw [nA u (by omega)]
-      omega
-    · intro t ht
-      obtain ⟨j', hj', e⟩ := hk2 t ht
-      obtain ⟨p1, p2⟩ := hrw t ht ⟨j', hj', e⟩
-      have e2 := hvl _ p1
-      rw [BitVec.ofNat_toNat, BitVec.setWidth_eq] at e2
-      rw [nA u (by omega), e2, p2]
-      exact ⟨p1, rfl⟩
-    · rw [← hfree]
-      exact congrArg BitVec.toNat (Machine.load_congr fun b hb => by
-        rw [e64, hfr2 _ (by omega) (by omega), hfr _ (by omega)])
-    · intro b hb1 hb2 hb3
-      rw [hfr2 b (by omega) hb3, hfr b (by omega)]
-      exact hkept b hb1 hb2
-  · -- an index not yet seen: it is the next of the list
-    yul_vars
-    rename_i vk vv vl vu vj hcj t1 hk hvv hx hvl' t2 hvu t3 hvj
-    subst vk vv vl vu vj
-    rw [bool_ne_zero, decide_eq_true_iff, BitVec.lt_def, nA j hjc] at hcj
-    obtain ⟨t0, ht0, ek⟩ := hk1 j hcj
-    have hv0 := hv t0 ht0
-    have ht0' : t0 < 65536 := by omega
-    have aj := sA j hjc
-    have au := sA u (by omega)
-    have ar := rA t0 (by omega)
-    rw [hun j (Nat.le_refl _) hcj, ek, keyOf_shr hv0 ht0'] at hx
-    rw [hun j (Nat.le_refl _) hcj, ek, keyOf_shr hv0 ht0', keyOf_low hv0 ht0']
-    rw [bool_ne_zero, decide_eq_true_iff, bool_eq_zero, decide_eq_false_iff_not] at hx
-    rw [BitVec.add_assoc (BitVec.ofNat 256 u), show (1#256 : Word) + ~~~0#256 = 0#256 from by decide,
-      BitVec.add_zero]
-    refine fun _ => ⟨j + 1, u + 1, fun t => if t = u then m.load (indices + BitVec.ofNat 256 t0 <<< 5 + 32#256) else vf t, _, _, _,
-      by rw [BitVec.ofNat_add, BitVec.ofNat_add], hcj, by omega, fun t h1 h2 => ?_, fun t ht => ?_,
-      fun h0 => absurd h0 (Nat.succ_ne_zero u), fun _ => ?_, fun t ht hex => ?_, fun b hb1 hb2 => ?_⟩
-    · have at_ := sA t (by omega)
-      rw [Machine.load_store_ne _ _ (by omega), Machine.load_store_ne _ _ (by omega)]
-      exact hun t (by omega) h2
-    · have at_ := sA t (by omega)
-      rw [Machine.load_store_ne _ _ (by omega)]
-      show _ = if t = u then _ else vf t
-      by_cases c : t = u
-      · rw [ite_eq_left c, c, Machine.load_store]
-      · rw [ite_eq_right c, Machine.load_store_ne _ _ (by omega)]
-        exact hvl t (by omega)
-    · show (if u + 1 - 1 = u then _ else _) = _
-      rw [ite_eq_left (by omega)]
-    · show ((_ : Machine).load _).toNat < u + 1 ∧ (if _ = u then _ else _) = _
-      by_cases c : t = t0
-      · rw [c, Machine.load_store, nA u (by omega)]
-        exact ⟨Nat.lt_succ_self u, by rw [ite_eq_left rfl]⟩
-      · obtain ⟨j', hj', e⟩ := hex
-        have hne : j' ≠ j := by
-          intro hjj
-          rw [hjj, ek] at e
-          exact c (keyOf_inj (hv t ht) (by omega) hv0 ht0' e.symm)
-        obtain ⟨p1, p2⟩ := hrw t ht ⟨j', by omega, e⟩
-        have at_ := rA t (by omega)
-        rw [Machine.load_store_ne _ _ (by omega), Machine.load_store_ne _ _ (by omega)]
-        exact ⟨by omega, by rw [ite_eq_right (by omega)]; exact p2⟩
-    · rw [Machine.byte_store_ne _ _ (by omega), Machine.byte_store_ne _ _ (by omega)]
-      exact hfr2 b hb1 hb2
-  · -- the index seen last, again
-    yul_vars
-    rename_i vk vv vj hcj t1 hk hvv hx t3 hvj
-    subst vk vv vj
-    rw [bool_ne_zero, decide_eq_true_iff, BitVec.lt_def, nA j hjc] at hcj
-    obtain ⟨t0, ht0, ek⟩ := hk1 j hcj
-    have hv0 := hv t0 ht0
-    have ht0' : t0 < 65536 := by omega
-    have aj := sA j hjc
-    have au := sA u (by omega)
-    have ar := rA t0 (by omega)
-    rw [hun j (Nat.le_refl _) hcj, ek, keyOf_shr hv0 ht0'] at hx
-    rw [hun j (Nat.le_refl _) hcj, ek, keyOf_shr hv0 ht0', keyOf_low hv0 ht0']
-    replace hx := bool_bool_zero.mp hx
-    rw [decide_eq_true_iff] at hx
-    have hu : 0 < u := by
-      by_contra h0
-      have e := hx.trans (hl0 (by omega))
-      rw [e] at hv0
-      exact absurd hv0 (by decide)
-    have ed : BitVec.ofNat 256 u + ~~~0#256 = BitVec.ofNat 256 (u - 1) := BitVec.eq_of_toNat_eq (by
-      rw [BitVec.toNat_add, nA u (by omega), nA (u - 1) (by omega),
-        show (~~~0#256 : Word).toNat = 2 ^ 256 - 1 from by decide]
-      omega)
-    rw [ed]
-    refine fun _ => ⟨j + 1, u, vf, last, _, _, by rw [BitVec.ofNat_add], hcj, by omega,
-      fun t h1 h2 => ?_, fun t ht => ?_, hl0, hl1, fun t ht hex => ?_, fun b hb1 hb2 => ?_⟩
-    · have at_ := sA t (by omega)
-      rw [Machine.load_store_ne _ _ (by omega)]
-      exact hun t (by omega) h2
-    · have at_ := sA t (by omega)
-      rw [Machine.load_store_ne _ _ (by omega)]
-      exact hvl t ht
-    · show ((_ : Machine).load _).toNat < u ∧ _
-      by_cases c : t = t0
-      · rw [c, Machine.load_store, nA (u - 1) (by omega), hl1 hu]
-        exact ⟨by omega, hx.symm⟩
-      · obtain ⟨j', hj', e⟩ := hex
-        have hne : j' ≠ j := by
-          intro hjj
-          rw [hjj, ek] at e
-          exact c (keyOf_inj (hv t ht) (by omega) hv0 ht0' e.symm)
-        obtain ⟨p1, p2⟩ := hrw t ht ⟨j', by omega, e⟩
-        have at_ := rA t (by omega)
-        rw [Machine.load_store_ne _ _ (by omega)]
-        exact ⟨p1, p2⟩
-    · rw [Machine.byte_store_ne _ _ (by omega)]
-      exact hfr2 b hb1 hb2
+  yul_locals
+  let front := m.load 64#256 + m.load indices <<< 5
+  let next := front + m.load indices <<< 7
+  have ef : front.toNat = free m + 32 * (m.load indices).toNat := by
+    unfold front
+    rw [slotAt_shl_word, slotAt_toNat (by omega)]
+    rfl
+  have en : next.toNat = front.toNat + 128 * (m.load indices).toNat := by
+    unfold next
+    rw [slotAt_shl_word, slotAt_toNat (by omega)]
+    rfl
+  have er : mid.load 352#256 = (m.store 64#256 next).load 352#256 := by
+    have e352 : (352#256 : Word).toNat = 352 := rfl
+    exact Machine.load_congr fun b h => hf1 _ (Or.inl (by omega))
+  rw [er, Machine.load_store_ne _ _ (by decide), h352,
+    show (~~~127#256 : Word) = -128#256 from by decide, ← BitVec.sub_eq_add_neg]
+  refine usr_writeUnique_spec (front := front) hc (by omega) ef.symm (by omega) hk
+    (fun _ _ => index240_lt _) fun m' unique pos hf2 => ?_
+  yul_run
+  yul_locals
+  rename_i hvalid
+  rw [bool_eq_zero, decide_eq_false_iff_not] at hvalid
+  obtain ⟨hs, kept⟩ := sortedRows_finish hH hb rfl hc hI ⟨by omega, hR.2⟩ ef en (hin hvalid)
+    (fun b hb => hf1 b (Or.inl hb)) hf2 pos
+  refine h _ _ _ _ ?_ ?_ ?_ ?_ (Machine.load_store _ _ _) (hs.saveCount hR) ?_
+  · yul_locals
+  · intro i hi
+    yul_locals
+  · yul_locals
+  · yul_locals
+  · intro i hi h1 h2 h3
+    rw [Machine.byte_store_ne _ _ (by have : (320#256 : Word).toNat = 320 := rfl; omega)]
+    exact kept i hi h1 h3
 
 end ZkEvm

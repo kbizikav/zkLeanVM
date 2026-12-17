@@ -1922,8 +1922,7 @@ mod tests {
             rs_domain_initial_reduction_factor: 2,
             max_num_variables_to_send_coeffs: 3,
             log_inv_rate: 1,
-            zk_whir: false,
-            zk_piop: false,
+            zk: false,
         }
     }
 

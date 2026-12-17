@@ -148,7 +148,7 @@ theorem lift_recursion_returns {x : List F} {e : Execution}
 the memory `main` laid its constants in. -/
 theorem step0_reader {x : List F} {e : Execution}
     (h : e.Valid Poseidon.permute Step0.program x) :
-    Reader.Runs Poseidon.permute Step0.program 41382 true e := by
+    Reader.Runs Poseidon.permute Step0.program 41375 true e := by
   obtain ⟨-, h8, h32, hones⟩ := Step0.start Poseidon.permute h
   obtain ⟨⟨κ, hκ, -, hle⟩, -⟩ := h
   intro d fp s
@@ -158,7 +158,7 @@ theorem step0_reader {x : List F} {e : Execution}
 
 theorem step0_recursion_returns {x : List F} {e : Execution}
     (h : e.Valid Poseidon.permute Step0.program x) :
-    Returns Poseidon.permute Step0.program e.memory e.steps 41382 :=
+    Returns Poseidon.permute Step0.program e.memory e.steps 41375 :=
   (step0_reader h).returns
 
 /-- **A step's reader of a masked proof returns to its caller**, in a valid execution:
@@ -166,7 +166,7 @@ theorem step0_recursion_returns {x : List F} {e : Execution}
 the memory `main` laid its constants in. -/
 theorem step1_reader {x : List F} {e : Execution}
     (h : e.Valid Poseidon.permute Step1.program x) :
-    Reader.Runs Poseidon.permute Step1.program 41382 true e := by
+    Reader.Runs Poseidon.permute Step1.program 41375 true e := by
   obtain ⟨-, h8, h32, hones⟩ := Step1.start Poseidon.permute h
   obtain ⟨⟨κ, hκ, -, hle⟩, -⟩ := h
   intro d fp s
@@ -176,7 +176,7 @@ theorem step1_reader {x : List F} {e : Execution}
 
 theorem step1_recursion_returns {x : List F} {e : Execution}
     (h : e.Valid Poseidon.permute Step1.program x) :
-    Returns Poseidon.permute Step1.program e.memory e.steps 41382 :=
+    Returns Poseidon.permute Step1.program e.memory e.steps 41375 :=
   (step1_reader h).returns
 
 /-! ## The programs differ -/
@@ -192,13 +192,13 @@ theorem step1_ne_lift : Step1.program ≠ Lift.program := fun h => by
   exact absurd h66 (by decide)
 
 theorem step1_ne_step0 : Step1.program ≠ Step0.program := fun h => by
-  have h' : Step1.program.code[40902]? = Step0.program.code[40902]? := by rw [h]
+  have h' : Step1.program.code[40895]? = Step0.program.code[40895]? := by rw [h]
   simp only [guest_code] at h'
   exact absurd h' (by decide)
 
 /-! ## The chain's programs -/
 
-theorem ReductionFrame.computed {e : Execution} {p : Program} {pc fp offset : F} {width : ℕ}
+theorem ReductionFrame.computed {e : Execution} {p : Program} {pc fp offset : F} {width : ℕ} {masked : Bool}
     {cap : List F} {cs : List BClaim} {out : BClaim}
     (h : ReductionFrame Poseidon.permute p pc width e fp cap cs out)
     (hc : 2 ≤ cs.length ∧ cs.length ≤ 4) (ones : Ones e.memory) (one : ef e.memory 32 = 1)
@@ -207,9 +207,9 @@ theorem ReductionFrame.computed {e : Execution} {p : Program} {pc fp offset : F}
       After Poseidon.permute p e.memory n d ⟨pc, fp⟩ →
       ∃ d', d ≤ d' ∧ After Poseidon.permute p e.memory n d'
         ⟨cell e.memory fp, cell e.memory (fp + 1)⟩ ∧
-        ClaimReduction.Spec e.memory Poseidon.permute width offset fp) :
+        ClaimReduction.Spec e.memory Poseidon.permute width offset masked fp) :
     ClaimReduction.Computed e.memory Poseidon.permute out.1.length (fp + offset)
-      (cap.modifyHead (· + 1)) cs out := by
+      (ClaimReduction.startAt e.memory masked fp cap) cs out := by
   obtain ⟨d, s, rfl, rfl, rfl⟩ := h
   simp only [ClaimReduction.inputs, List.length_map, List.length_range] at hc
   obtain ⟨_, _, _, h⟩ := run ones one _ hc.1 hc.2 (natToF_val_self _).symm s
@@ -244,28 +244,31 @@ inductive ProofSite (e : Execution) : Program → F → Bool → F → List F �
         (hashStep Poseidon.permute (Lift.child e)) (Lift.childClaim e)
   | step {p} (h : RunsProgram e p) (hp : p = Step0.program ∨ p = Step1.program)
       {c frame} (hc : (c, frame) ∈ Step.calls e) :
-      ProofSite e p 41382 true frame (Step.record e).cap (hashStep Poseidon.permute c.1) c.2
+      ProofSite e p 41375 true frame (Step.record e).cap (hashStep Poseidon.permute c.1) c.2
 
-inductive ReductionSite (e : Execution) : F → List F → List BClaim → BClaim → Prop
+inductive ReductionSite (e : Execution) : F → ClaimReduction.Start → List BClaim → BClaim → Prop
   | nodeLift (h : RunsProgram e Node.program) :
-      ReductionSite e (cell e.memory (e.fp + 636) + 542) Node.liftCap
+      ReductionSite e (cell e.memory (e.fp + 636) + 542)
+        (ClaimReduction.startAt e.memory false (cell e.memory (e.fp + 636)) Node.liftCap)
         [Node.claims e 0, Node.claims e 1] (Node.nodeLift e)
   | nodePair (h : RunsProgram e Node.program) :
-      ReductionSite e (cell e.memory (e.fp + 647) + 568) Node.pairCap
+      ReductionSite e (cell e.memory (e.fp + 647) + 568)
+        (ClaimReduction.startAt e.memory false (cell e.memory (e.fp + 647)) Node.pairCap)
         [halfClaim 0 (Node.leaves e 0).claim, halfClaim 1 (Node.leaves e 1).claim]
         (Node.nodePair e)
   | lift (h : RunsProgram e Lift.program) :
-      ReductionSite e (cell e.memory (e.fp + 455) + 542) (Lift.leaf e).cap
+      ReductionSite e (cell e.memory (e.fp + 455) + 542)
+        (ClaimReduction.startAt e.memory false (cell e.memory (e.fp + 455)) (Lift.leaf e).cap)
         [(Lift.child e).claim, Lift.childClaim e] (Lift.leaf e).claim
   | step (h : RunsStep e) (hne : Step.children e ≠ []) :
-      ReductionSite e (cell e.memory (e.fp + 188) + 542) (Step.record e).cap
+      ReductionSite e (cell e.memory (e.fp + 188) + 542)
+        (ClaimReduction.startAt e.memory true (cell e.memory (e.fp + 188)) (Step.record e).cap)
         ((Step.children e).flatMap fun c => [c.1.claim, c.2]) (Step.record e).claim
 
 /-- The state and the capacity are determined by the call site, including
 the two different domains used in the same execution of the node. -/
 theorem ReductionSite.computed {e fs cap cs out} (s : ReductionSite e fs cap cs out) :
-    ClaimReduction.Computed e.memory Poseidon.permute out.1.length fs
-      (cap.modifyHead (· + 1)) cs out := by
+    ClaimReduction.Computed e.memory Poseidon.permute out.1.length fs cap cs out := by
   cases s with
   | nodeLift h =>
     obtain ⟨_, v⟩ := h
@@ -304,8 +307,8 @@ noncomputable def programs : Programs BClaim where
   lift := Lift.program
   pair := pairProgram Step0.program Step1.program
   step := ![Step0.program, Step1.program]
-  rule := ![fun cs s => ∃ e, StatedAt Poseidon.permute Step0.program 40902 2 e cs s,
-    fun cs s => ∃ e, StatedAt Poseidon.permute Step1.program 40902 2 e cs s]
+  rule := ![fun cs s => ∃ e, StatedAt Poseidon.permute Step0.program 40895 2 e cs s,
+    fun cs s => ∃ e, StatedAt Poseidon.permute Step1.program 40895 2 e cs s]
   maxChildren := fun _ => 2
   capOf := fun P => if P = Lift.program then Node.liftCap
     else if P = Step0.program then Node.halfCap 0 else Node.halfCap 1
@@ -420,14 +423,14 @@ theorem step_calls (i : Fin 2) {e : Execution} {x : List F}
       have run : RunsStep e := .inl ⟨x, h⟩
       refine ⟨h1, ⟨hr, .inr ⟨run, .inl rfl⟩⟩, h2, fun c hc => ?_, ⟨e, h4⟩, run⟩
       obtain ⟨cap, read, fp, mem, call⟩ := h3 c hc
-      exact ⟨cap, ⟨read, .inr ⟨run, .inr ⟨c, hc, rfl⟩⟩⟩, Step0.program, 41382, true, fp,
+      exact ⟨cap, ⟨read, .inr ⟨run, .inr ⟨c, hc, rfl⟩⟩⟩, Step0.program, 41375, true, fp,
         .step ⟨x, h⟩ (.inl rfl) mem, (step0_reader h).started call⟩
     · obtain ⟨h1, hr, h2, h3, h4, _⟩ :=
         Step1.step_spec Poseidon.permute (step1_recursion_returns h) (step1_reduction_returns h) h
       have run : RunsStep e := .inr ⟨x, h⟩
       refine ⟨h1, ⟨hr, .inr ⟨run, .inl rfl⟩⟩, h2, fun c hc => ?_, ⟨e, h4⟩, run⟩
       obtain ⟨cap, read, fp, mem, call⟩ := h3 c hc
-      exact ⟨cap, ⟨read, .inr ⟨run, .inr ⟨c, hc, rfl⟩⟩⟩, Step1.program, 41382, true, fp,
+      exact ⟨cap, ⟨read, .inr ⟨run, .inr ⟨c, hc, rfl⟩⟩⟩, Step1.program, 41375, true, fp,
         .step ⟨x, h⟩ (.inr rfl) mem, (step1_reader h).started call⟩
 
 theorem lift_calls {e : Execution} {x : List F} (h : e.Valid Poseidon.permute programs.lift x) :

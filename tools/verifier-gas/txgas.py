@@ -37,13 +37,18 @@ try:
     addr = deploy(art, claims, deploy(parts["LeanVmWhirRounds"]))
     used = int(send({"to": addr, "data": "0x" + data.hex()})["gasUsed"], 16)
     bad = bytearray(data); bad[len(bad) // 2] ^= 1          # the same build must reject a corrupted proof
-    try: rpc("eth_call", [{"from": sender, "to": addr, "data": "0x" + bad.hex(), "gas": hex(900_000_000)}, "latest"]); rejected = False
-    except RuntimeError: rejected = True
-    assert rejected, "corrupted proof was accepted"
+    try:
+        rpc("eth_call", [{"from": sender, "to": addr, "data": "0x" + bad.hex(), "gas": hex(900_000_000)}, "latest"])
+    except RuntimeError as error:
+        # Only Anvil's execution revert counts as rejection of the corrupted proof.
+        if error.args[0].get("code") != 3:
+            raise
+    else:
+        raise RuntimeError("corrupted proof was accepted")
 finally:
     node.terminate()
 cd = sum(4 if b == 0 else 16 for b in data)
 tokens = sum(1 if b == 0 else 4 for b in data)
 print(json.dumps({"hardfork": hardfork, "tx_gas": used, "calldata_bytes": len(data), "calldata_gas": cd,
                   "execution_gas": used - 21000 - cd, "eip7623_floor": 21000 + 10 * tokens,
-                  "runtime_bytes": runtime, "rejects_corrupted": rejected}))
+                  "runtime_bytes": runtime, "rejects_corrupted": True}))

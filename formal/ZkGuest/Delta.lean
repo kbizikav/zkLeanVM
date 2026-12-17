@@ -106,7 +106,7 @@ theorem delta_le (lo : liftCalls ≤ q) (hi : q < stateCount) :
 private theorem audit_formula (b : ℕ) :
     auditError b =
       b * Fs.fsDelta (1 / 2 ^ 100) b +
-        16 * (b * Fs.fsDelta (3 / (↑(P ^ 5) : ℚ)) b) + b * Reduction.predictionCost b := by
+        24 * (b * Fs.fsDelta (3 / (↑(P ^ 5) : ℚ)) b) + b * Reduction.predictionCost b := by
   rw [auditError, Layer.checkError, Reduction.error, card_EF]
   rfl
 
@@ -132,7 +132,7 @@ theorem ideal_cycle_40 {α : Type} (game : Comp α)
     Pr ((game.interp lazyPermutation).run [])
       (fun a => ∃ c, Relation.TransGen (audit.Depends a.2) c c) < 1 / 2 ^ 74 := by
   refine lt_of_le_of_lt (audit.pr_cycle game (by decide +kernel) hc) ?_
-  rw [show audit.keys.length = 16 from rfl, Reduction.error, card_EF]
+  rw [show audit.keys.length = 24 from rfl, Reduction.error, card_EF]
   decide +kernel
 
 variable (B : Prover vectorConfig 23 (2 ^ 40))

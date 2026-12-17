@@ -15,14 +15,14 @@ Application / Recursive Step        Lift                Terminal Node           
 ```
 
 - **Inner layers (Poseidon)** are fast to recurse and small enough for client-side proving in a browser tab.
-- **Terminal layer (Keccak)** switches to Keccak Merkle trees and grouped LogUp so Ethereum can verify the proof in a transaction of ~8.0M–9.2M gas.
+- **Terminal layer (Keccak)** uses Keccak Merkle trees and grouped LogUp. The two bundled proof fixtures use about 5.90M and 6.63M gas per verification transaction. See the [optimization notes](OPTIMIZATION.md) ([日本語](OPTIMIZATION.ja.md)) for the original measurements and limitations.
 - **Universal Solidity verifier (`LeanVmGroupedTerminalVerifier`)** takes the verifying key (`Program`) as an argument to `verify(program, proof)` and returns `programId = keccak256(abi.encode(program))`. One deployment verifies any program; callers must check `programId` and `proof.applicationRoot` against expected values.
 
 ## Repository Layout
 
 | Path | Description |
 |---|---|
-| `leanvm/` | Forked leanVM with WASM/SIMD support, ZK masking (`zk_whir` / `zk_piop`), recursive PCD (`rec_aggregation`), XMSS signature aggregation (`xmss_aggregation`), and a SHA-256 guest |
+| `leanvm/` | Forked leanVM with WASM/SIMD support, ZK masking (`zk`), recursive PCD (`rec_aggregation`), XMSS signature aggregation (`xmss_aggregation`), and a SHA-256 guest |
 | `terminal/` | Lift and terminal node over a proof, the calldata of the Solidity verifier, and the WebAssembly allocator and thread pool |
 | `prover/` | Native and WebAssembly prover, XMSS signature aggregation demo, browser UI (`web/`), and WHIR profiles |
 | `verifier/` | Foundry project for the split Solidity terminal verifier and differential/end-to-end tests |
@@ -63,15 +63,30 @@ To submit proofs to a pre-deployed Sepolia verifier, open:
 
 ## Verifier Deployment
 
-To stay within Ethereum's 24 KB contract size limit (EIP-170), verification is split across 4 contracts: `LeanVmGroupedTerminalVerifier`, `LeanVmExecutionClaims`, `LeanVmConstraints`, and `LeanVmWhirRounds`.
+Verification uses `LeanVmGroupedTerminalVerifier` and three helper contracts to stay within the EIP-170 runtime size limit. The demo script deploys `TerminalDemo` as the entry point. It inherits `verify` and adds `submit`, which emits a `Verified` event.
 
-Build and deploy with `FOUNDRY_PROFILE=deploy` (strips revert strings; requires `forge` 1.10+):
+With Forge 1.10+, build the deployable contracts first. The deploy profile strips revert strings, selects optimizer runs per contract and skips scripts and tests. Run the script under the default profile so it loads the creation code from `out-deploy`.
 
 ```sh
 cd verifier
-FOUNDRY_PROFILE=deploy forge script script/TerminalDemo.s.sol:Deploy \
+FOUNDRY_PROFILE=deploy forge build
+forge script script/TerminalDemo.s.sol:Deploy \
   --rpc-url <sepolia-rpc> --private-key <key> --broadcast
 ```
+
+Check runtime sizes after any compiler or source change. With solc 0.8.28 the deploy profile produces the following runtime sizes.
+
+| Contract | Bytes | Bytes below the 24,576-byte limit |
+| --- | ---: | ---: |
+| `LeanVmGroupedTerminalVerifier` | 21,268 | 3,308 |
+| `TerminalDemo` (demo entry point) | 21,352 | 3,224 |
+| `LeanVmConstraints` | 24,512 | 64 |
+| `LeanVmExecutionClaims` | 17,781 | 6,795 |
+| `LeanVmWhirRounds` | 24,187 | 389 |
+
+Projects compiling the Solidity sources directly should carry over the optimizer settings in [foundry.toml](verifier/foundry.toml). In the zERC20 v3 integration, solc 0.8.39 needed the custom Yul optimizer steps to avoid a stack-too-deep error.
+
+Run `./formal/check-all.sh vectors evm` to generate a node proof, check the [function-level proofs](formal/README.md) against the optimized Yul from the deploy profile, and run that Yul on the node proof and twelve mutations. The proofs cover individual functions and inlined blocks. Equivalence of the complete Solidity verifier to the Lean terminal verifier remains open.
 
 ## Prover Profiles
 
@@ -79,17 +94,21 @@ Profiles (`prover/profiles/*.json`) set the WHIR parameters and padded table siz
 
 | Profile | Security | Calldata | Tx Gas | Browser-ready | Notes |
 |---|---|---|---|---|---|
-| `upstream_100` | 100-bit | ~102 KB | ~8.0M | No (~9 GiB) | Native proving |
-| `upstream_100_zk` | 100-bit | ~100 KB | ~8.0M | App layer only (~0.6 GiB) | ZK app proof in tab; server wraps lift + terminal |
-| `demo_90_n3` | 90-bit | ~122 KB | ~9.0M | Yes (~3.3 GiB) | Full 3-layer proof in browser |
-| `demo_90_n3_g24` | 90-bit | ~128 KB | ~9.2M | Yes | Faster browser proving (24-bit PoW vs 28-bit) |
+| `upstream_100` | 100-bit | ~102 KB | ~5.9M | No (~9 GiB) | Native proving |
+| `upstream_100_zk` | 100-bit | ~102 KB | ~5.9M | App layer only (~0.6 GiB) | ZK app proof in tab, server wraps lift + terminal |
+| `demo_90_n3` | 90-bit | ~122 KB | ~6.6M | Yes (~3.3 GiB) | Full 3-layer proof in browser |
+| `demo_90_n3_g24` | 90-bit | ~128 KB | ~6.9M | Yes | Faster browser proving (24-bit PoW vs 28-bit) |
 
-Only `upstream_100_zk` enables zero-knowledge masking. See [`leanvm/SECURITY_ACCOUNTING.md`](leanvm/SECURITY_ACCOUNTING.md) for security parameter details.
+Only `upstream_100_zk` sets `"zk": true` in `direct`. This enables both execution masking and hiding WHIR openings. Omission defaults to `false`. PCD steps and the private WASM entry points require `direct.zk` to be true. The standard lift and terminal profiles remain plain. See [`leanvm/SECURITY_ACCOUNTING.md`](leanvm/SECURITY_ACCOUNTING.md) for security parameter details.
+
+Update the prover and WASM before switching profiles. Older clients can silently ignore `zk` and produce plain proofs. The new reader accepts legacy JSON when `zk_whir` and `zk_piop` are both present and equal. It rejects partial, conflicting, and mixed settings. Regenerate binary profiles because the two booleans are now one.
 
 ## Zero-Knowledge & Recursive Proofs
 
-- **Zero-knowledge application layer (`zk_whir` + `zk_piop`):** Combines hiding WHIR ([`leanvm/crates/whir/src/zk.rs`](leanvm/crates/whir/src/zk.rs)) with random polynomial padding and Libra sumcheck masking ([`leanvm/crates/sub_protocols/src/zk_pads.rs`](leanvm/crates/sub_protocols/src/zk_pads.rs)). The Merkle leaves of the hiding opening are salted. Table heights and the memory size (pad the former with `min_table_logs`; a `StepProgram` pads both to its shape), public inputs, and the program remain public by design.
-- **Recursive chains (`rec_aggregation::StepProgram`):** Proves fixed-shape steps that verify child proofs of themselves with custom guest rules (including a SHA-256 guest for EVM compatibility). The last proofs of two chains, each of its own step program, that state the same thing wrap via one lift + a terminal node over both into Solidity calldata (`step_calldata` in `terminal/src/lib.rs`, ~102 KB / ~8.0M tx gas, of which the verifier executes ~6.5M): the program a proof is checked against is of the two as a pair, so one of them is replaced while the proofs of the other stay readable. A step proves in a browser tab within ~1.5 GiB of wasm memory (`node run-node.mjs pcd 20,19,18,15 2 profiles/upstream_100_zk.json 2`). Built as the proving backend for `zerc20v3`.
+- **The application layer** combines [hiding WHIR](leanvm/crates/whir/src/zk.rs) with [random polynomial padding and Libra sumcheck masking](leanvm/crates/sub_protocols/src/zk_pads.rs) when `zk` is enabled. The Merkle leaves of the hiding opening are salted. Table heights, memory size, public inputs, and the program remain public. Use `min_table_logs` to pad table heights. A `StepProgram` pads both tables and memory to its fixed shape.
+- **Recursive chains** use `rec_aggregation::StepProgram` for fixed-shape steps with custom guest rules, including SHA-256 for EVM compatibility. Each step verifies child proofs of its own program. When two chains agree on a statement, `step_calldata` in `terminal/src/lib.rs` wraps their final proofs with a lift and a terminal node. The verifier binds both programs as a pair, so one can change while proofs of the other remain readable. In a local `zerc20v3` exit, the verification transaction used ~102 KB of calldata and ~5.9M gas, including ~4.3M for execution. A step fits in ~1.5 GiB of WASM memory (`node run-node.mjs pcd 20,19,18,15 2 profiles/upstream_100_zk.json 2`).
+
+Each PCD parent uses a fresh private nonce in the existing claim-count block before sampling the reduction challenge. Reusing a prepared witness repeats its public claim, so call `prepare` afresh for each proof. Recompile step programs and update their pinned IDs together. Old proofs need the original program for verification.
 
 **Known limitations:**
 - Multi-threaded WASM PCD runs at 8 threads intermittently hit an out-of-bounds memory error (2 threads is stable).

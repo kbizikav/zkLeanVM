@@ -7,16 +7,28 @@ script = "script"
 solc = "0.8.28"
 via_ir = true
 optimizer = true
-# Measured on the terminal verifier (tools/verifier-gas/measure.sh): gas falls up to about
-# 2000-2800 runs, because frequent 32-byte constants turn from code copies into literals.
-# Somewhere between 2800 and 3000 the runtime jumps past 80 KiB and gas gets worse, so stay
-# well below that.
+# With the constant optimizer off (below), 2000-2400 runs give identical bytecode; from 2500
+# runs LeanVmConstraints passes the 24,576 bytes of EIP-170.
 optimizer_runs = 2000
 # Tests deploy the build that keeps revert reasons, which is larger than the deployable one.
 code_size_limit = 1048576
 fs_permissions = [
-  { access = "read", path = "./testdata" }
+  { access = "read", path = "./testdata" },
+  # script/TerminalDemo.s.sol deploys the bytecode the deploy profile built.
+  { access = "read", path = "./out-deploy" }
 ]
+
+# Measured (tx gas -163,761 / -182,741 on the two fixtures).
+[profile.default.optimizer_details]
+# Keep every 32-byte constant a PUSH32 literal instead of a cheaper-to-store computed form.
+constantOptimizer = false
+yul = true
+
+[profile.default.optimizer_details.yulDetails]
+stackAllocation = true
+# The 0.8.28 default prefix, then its SSA/simplify block and a second SSA/reverse-SSA pass
+# iterated together to a fixed point, then the default tail and cleanup sequence.
+optimizerSteps = "dhfoDgvulfnTUtnIf[xa[r]EscLMVcul [j]Trpeulxa[r]cLgvifMCTUca[r]LSsTFOtfDnca[r]Iulc xa[r]EscLMcCTUtTOntnfDIulLculVcul]jmul[jul] VcTOcul jmul:fDnTOcmuO"
 
 # The deployable build, without revert reasons. Each of the four contracts stays under the
 # 24,576 bytes of EIP-170, which the chain and the anvil of tools/verifier-gas/txgas.py enforce;
@@ -25,6 +37,24 @@ fs_permissions = [
 revert_strings = "strip"
 out = "out-deploy"
 cache_path = "cache-deploy"
+# Only the sources: the tests import all four contracts, which the per-contract runs below
+# cannot satisfy at once (and leaving them out of the job also changes the code solc emits).
+skip = ["*/test/**", "*/script/**"]
+# Optimizer runs per deployed contract. The contracts call each other through ILeanVm*.sol, so
+# a restriction on one file reaches no other contract. The terminal verifier stays unrestricted
+# at the 2000 above: LeanVmExecutionClaims imports its file for the argument types. Each value
+# keeps its contract under EIP-170 with spare room; measured and
+# re-measured on the grown sources (C 516, W 755 bytes spare).
+additional_compiler_profiles = [
+  { name = "constraints", optimizer_runs = 900 },
+  { name = "claims", optimizer_runs = 5000 },
+  { name = "whir", optimizer_runs = 900 },
+]
+compilation_restrictions = [
+  { paths = "src/leanvm/LeanVmConstraints.sol", optimizer_runs = 900 },
+  { paths = "src/leanvm/LeanVmExecutionClaims.sol", optimizer_runs = 5000 },
+  { paths = "src/leanvm/LeanVmWhirRounds.sol", optimizer_runs = 900 },
+]
 
 [fmt]
 line_length = 100

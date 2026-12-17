@@ -1,6 +1,6 @@
 module
 
-public import ZkEvm.Merkle
+public import ZkEvm.Walk
 
 @[expose] public section
 
@@ -111,182 +111,162 @@ theorem levels3_length (sib : Word → D3) (fr : List (Word × D3)) (c : Word) (
 def sib3At (cd : Array UInt8) (T c : Word) : D3 :=
   (sibAt cd c, sibAt cd (c + T), sibAt cd (c + T + T))
 
-/-- A node of the frontier in the memory: its index, and its three digests together. -/
-def At3 (m : Machine) (first dgs : Word) (k : ℕ) (x : Word × D3) : Prop :=
-  m.load (first + BitVec.ofNat 256 (32 * k)) = x.1 ∧ m.load (dgs + BitVec.ofNat 256 (96 * k)) = x.2.1 ∧
-    m.load (dgs + BitVec.ofNat 256 (96 * k) + 32#256) = x.2.2.1 ∧ m.load (dgs + BitVec.ofNat 256 (96 * k) + 64#256) = x.2.2.2
+/-- The packed frontier stores one index followed by three padded digests. -/
+structure At3 (m : Machine) (p : Word) (x : Word × D3) : Prop where
+  index : m.load p = x.1
+  d0 : m.load (p + 32#256) = x.2.1
+  d1 : m.load (p + 64#256) = x.2.2.1
+  d2 : m.load (p + 96#256) = x.2.2.2
+  range : x.1.toNat < 2 ^ 240
+  low0 : Low0 x.2.1
+  low1 : Low0 x.2.2.1
+  low2 : Low0 x.2.2.2
 
-/-- A frontier of three trees in the memory. -/
-def Front3 (m : Machine) (first dgs : Word) (fr : List (Word × D3)) : Prop :=
-  ∀ k, k < fr.length → At3 m first dgs k (fr.getD k (0, 0, 0, 0))
+abbrev Front3 := Frontier At3 128
 
-/-- What a walk of three leaves of the memory. -/
-def WFrame3 (m m' : Machine) (first dgs buf : Word) (L : ℕ) : Prop :=
-  ∀ i, (i < first.toNat ∨ first.toNat + 32 * L ≤ i) → (i < dgs.toNat ∨ dgs.toNat + 96 * L ≤ i) →
-    (i < buf.toNat ∨ buf.toNat + 65 ≤ i) → m'.byte i = m.byte i
+theorem At3.locality : EntryLocal At3 128 := by
+  intro m m' p x h e
+  have e0 := e 0 (by decide)
+  rw [BitVec.add_zero] at e0
+  exact ⟨e0.trans h.index, (e 32 (by decide)).trans h.d0, (e 64 (by decide)).trans h.d1,
+    (e 96 (by decide)).trans h.d2, h.range, h.low0, h.low1, h.low2⟩
 
-theorem g_succ (a : Word) (j : ℕ) :
-    a + BitVec.ofNat 256 (96 * j) + 96#256 = a + BitVec.ofNat 256 (96 * (j + 1)) := by
-  rw [BitVec.add_assoc, ← BitVec.ofNat_add, Nat.mul_succ]
+/-- A digest is computed after the preceding fields of this output entry may have been
+written. In particular the write position may coincide with the read position. -/
+private def WritesDigest (m : Machine) (buf out : Word) (k : ℕ)
+    (f : Machine → Machine) (d : Word) : Prop :=
+  Low0 d ∧ ∀ M, Changes m M buf out.toNat (out.toNat + k) →
+    Changes M (f M) buf (out + BitVec.ofNat 256 k).toNat ((out + BitVec.ofNat 256 k).toNat + 32) ∧
+      (f M).load (out + BitVec.ofNat 256 k) = d
 
-theorem g_succ2 (a : Word) (j : ℕ) :
-    a + BitVec.ofNat 256 (96 * j) + 192#256 = a + BitVec.ofNat 256 (96 * (j + 2)) := by
-  rw [BitVec.add_assoc, ← BitVec.ofNat_add, Nat.mul_add]
+/-- The input either has just this entry, or also its adjacent sibling. -/
+private structure TurnSpace (buf out rd : Word) (size : ℕ) : Prop where
+  scratch : buf.toNat + 65 ≤ 2 ^ 32
+  order : out.toNat ≤ rd.toNat
+  endOfRead : rd.toNat + size ≤ 2 ^ 32
+  apart : buf.toNat + 65 ≤ out.toNat ∨ rd.toNat + size ≤ buf.toNat
 
-theorem g_succ32 (a : Word) (j : ℕ) :
-    a + BitVec.ofNat 256 (96 * j) + 128#256 = a + BitVec.ofNat 256 (96 * (j + 1)) + 32#256 := by
-  rw [← g_succ]; bv_omega
+variable {m M : Machine} {buf out rd d s : Word} {size k : ℕ}
 
-theorem g_succ64 (a : Word) (j : ℕ) :
-    a + BitVec.ofNat 256 (96 * j) + 160#256 = a + BitVec.ofNat 256 (96 * (j + 1)) + 64#256 := by
-  rw [← g_succ]; bv_omega
+private theorem TurnSpace.outside (hs : TurnSpace buf out rd size) (hk : k + 32 ≤ size) :
+    OutsideBuffer buf (out + BitVec.ofNat 256 k) := by
+  obtain ⟨_, _, _, _⟩ := hs
+  unfold OutsideBuffer
+  rw [toNat_addLit (by omega)]
+  omega
 
-/-- A node is the same where its four words are. -/
-theorem At3.frame {M M' : Machine} {first dgs : Word} {k L : ℕ} {x : Word × D3}
-    (hF : first.toNat + 32 * L ≤ 2 ^ 32) (hD : dgs.toNat + 96 * L ≤ 2 ^ 32) (hk : k < L)
-    (h : At3 M first dgs k x)
-    (hf : ∀ i, (first.toNat + 32 * k ≤ i ∧ i < first.toNat + 32 * k + 32) ∨
-      (dgs.toNat + 96 * k ≤ i ∧ i < dgs.toNat + 96 * k + 96) → M'.byte i = M.byte i) :
-    At3 M' first dgs k x := by
-  have a0 : (first + BitVec.ofNat 256 (32 * k)).toNat = first.toNat + 32 * k := toNat_addLit (by omega)
-  have a1 : (dgs + BitVec.ofNat 256 (96 * k)).toNat = dgs.toNat + 96 * k := toNat_addLit (by omega)
-  have a2 : (dgs + BitVec.ofNat 256 (96 * k) + 32#256).toNat = dgs.toNat + 96 * k + 32 := by
-    rw [toNat_addLit (by omega), a1]
-  have a3 : (dgs + BitVec.ofNat 256 (96 * k) + 64#256).toNat = dgs.toNat + 96 * k + 64 := by
-    rw [toNat_addLit (by omega), a1]
-  obtain ⟨h0, h1, h2, h3⟩ := h
-  exact ⟨by rw [load_kept fun i _ _ => hf i (by omega)]; exact h0,
-    by rw [load_kept fun i _ _ => hf i (by omega)]; exact h1,
-    by rw [load_kept fun i _ _ => hf i (by omega)]; exact h2,
-    by rw [load_kept fun i _ _ => hf i (by omega)]; exact h3⟩
+private theorem TurnSpace.read (hs : TurnSpace buf out rd size)
+    (h : Changes m M buf out.toNat (out.toNat + k)) {i : ℕ}
+    (hi : k ≤ i) (he : i + 32 ≤ size) :
+    M.load (rd + BitVec.ofNat 256 i) = m.load (rd + BitVec.ofNat 256 i) := by
+  obtain ⟨_, _, _, _⟩ := hs
+  have e : (rd + BitVec.ofNat 256 i).toNat = rd.toNat + i := toNat_addLit (by omega)
+  exact h.load (by unfold OutsideBuffer; omega) (by omega)
 
-/-- One tree's parent: two words to the buffer, the digest of the buffer to its place. -/
-theorem tree_step {M : Machine} {buf b1 b2 x1 x2 y1 y2 o : Word} (hB : buf.toNat + 65 ≤ 2 ^ 32)
-    (h12 : (b1 = buf + 1#256 ∧ b2 = buf + 33#256 ∧ y1 = x1 ∧ y2 = x2) ∨
-      (b1 = buf + 33#256 ∧ b2 = buf + 1#256 ∧ y1 = x2 ∧ y2 = x1))
-    (hbyte : M.byte buf.toNat = 1)
-    (hO : o.toNat + 32 ≤ buf.toNat ∨ buf.toNat + 65 ≤ o.toNat) :
-    ∃ M' : Machine, ((M.store b1 x1).store b2 x2).store o
-        (wordOfBytes (keccak256 (readBytes ((M.store b1 x1).store b2 x2).memory buf.toNat 65)) &&&
-          115792089237316195423570985008687907853269984665640564039457584007913129574400#256) = M' ∧
-      M'.load o = dmask (wordOfBytes (keccak256 (1 :: (bytesOfWord y1 ++ bytesOfWord y2)))) ∧
-      M'.byte buf.toNat = 1 ∧
-      ∀ i, (i < buf.toNat + 1 ∨ buf.toNat + 65 ≤ i) → (i < o.toNat ∨ o.toNat + 32 ≤ i) →
-        M'.byte i = M.byte i := by
-  have e1 : (buf + 1#256).toNat = buf.toNat + 1 := toNat_addLit (by omega)
-  have e33 : (buf + 33#256).toNat = buf.toNat + 33 := toNat_addLit (by omega)
-  have hb1 : b1.toNat = buf.toNat + 1 ∨ b1.toNat = buf.toNat + 33 := by
-    rcases h12 with ⟨h, -⟩ | ⟨h, -⟩ <;> rw [h] <;> omega
-  have hb2 : b2.toNat = buf.toNat + 1 ∨ b2.toNat = buf.toNat + 33 := by
-    rcases h12 with ⟨-, h, -⟩ | ⟨-, h, -⟩ <;> rw [h] <;> omega
-  have hr : readBytes ((M.store b1 x1).store b2 x2).memory buf.toNat 65 =
-      1 :: (bytesOfWord y1 ++ bytesOfWord y2) := by
-    refine buf65 hB ?_ ?_ ?_
-    · rw [Machine.byte_store_ne _ _ (by omega), Machine.byte_store_ne _ _ (by omega)]
-      exact hbyte
-    · rcases h12 with ⟨rfl, rfl, rfl, rfl⟩ | ⟨rfl, rfl, rfl, rfl⟩
-      · rw [Machine.load_store_ne _ _ (by omega), Machine.load_store]
-      · rw [Machine.load_store]
-    · rcases h12 with ⟨rfl, rfl, rfl, rfl⟩ | ⟨rfl, rfl, rfl, rfl⟩
-      · rw [Machine.load_store]
-      · rw [Machine.load_store_ne _ _ (by omega), Machine.load_store]
-  refine ⟨_, rfl, ?_, ?_, fun i h1 h2 => ?_⟩
-  · rw [Machine.load_store, hr]
-    rfl
-  · rw [Machine.byte_store_ne _ _ (by omega), Machine.byte_store_ne _ _ (by omega),
-      Machine.byte_store_ne _ _ (by omega)]
-    exact hbyte
-  · rw [Machine.byte_store_ne _ _ h2, Machine.byte_store_ne _ _ (by omega),
-      Machine.byte_store_ne _ _ (by omega)]
+private theorem TurnSpace.copyLeft (hs : TurnSpace buf out rd size) (hk : k + 32 ≤ size)
+    (hd : m.load (rd + BitVec.ofNat 256 k) = d) (ld : Low0 d) (cd : Array UInt8) (c : Word) :
+    WritesDigest m buf out k
+      (fun M => ZkEvm.copyLeft M buf (out + BitVec.ofNat 256 k) (rd + BitVec.ofNat 256 k) cd c)
+      (nodeW (sibAt cd c) d) :=
+  ⟨low0_dmask _, fun _ h => copyLeft_spec h.ready hs.scratch (hs.outside hk)
+    ((hs.read h (Nat.le_refl _) hk).trans hd) ld cd c⟩
 
-/-- A turn of the walk of three on the memory, by what the memory after it holds. -/
-theorem turn3_mem {m m2 M4 : Machine} {first dgs buf vn p0 p1 p2 : Word} {L : ℕ}
-    {frk out : List (Word × D3)} {j j' : ℕ}
-    (hF : first.toNat + 32 * L ≤ 2 ^ 32) (hD : dgs.toNat + 96 * L ≤ 2 ^ 32)
-    (hB : buf.toNat + 65 ≤ 2 ^ 32)
-    (hFD : first.toNat + 32 * L ≤ dgs.toNat ∨ dgs.toNat + 96 * L ≤ first.toNat)
-    (hBF : buf.toNat + 65 ≤ first.toNat ∨ first.toNat + 32 * L ≤ buf.toNat)
-    (hBD : buf.toNat + 65 ≤ dgs.toNat ∨ dgs.toNat + 96 * L ≤ buf.toNat)
-    (hlen : frk.length ≤ L) (hoj : out.length < j') (hjj : j ≤ j') (hjl : j' ≤ frk.length)
-    (hfo : Front3 m2 first dgs out)
-    (hrem : ∀ t, j ≤ t → t < frk.length → At3 m2 first dgs t (frk.getD t (0, 0, 0, 0)))
-    (hwf : WFrame3 m m2 first dgs buf L)
-    (hnew : At3 M4 first dgs out.length (vn, p0, p1, p2))
-    (fC : ∀ i, (i < buf.toNat + 1 ∨ buf.toNat + 65 ≤ i) →
-      (i < dgs.toNat + 96 * out.length ∨ dgs.toNat + 96 * out.length + 96 ≤ i) →
-      (i < first.toNat + 32 * out.length ∨ first.toNat + 32 * out.length + 32 ≤ i) →
-      M4.byte i = m2.byte i) :
-    Front3 M4 first dgs (out ++ [(vn, p0, p1, p2)]) ∧
-    (∀ t, j' ≤ t → t < frk.length → At3 M4 first dgs t (frk.getD t (0, 0, 0, 0))) ∧
-    WFrame3 m M4 first dgs buf L := by
-  refine ⟨fun k hk => ?_, fun t h1 h2 => ?_, fun i h1 h2 h3 => ?_⟩
-  · rw [List.length_append, List.length_singleton] at hk
-    by_cases hko : k < out.length
-    · rw [List.getD_append _ _ _ _ hko]
-      exact At3.frame hF hD (by omega) (hfo k hko) fun i hi =>
-        fC i (by omega) (by omega) (by omega)
-    · have hk' : k = out.length := by omega
-      rw [hk', List.getD_append_right _ _ _ _ (Nat.le_refl _), Nat.sub_self]
-      exact hnew
-  · exact At3.frame hF hD (by omega) (hrem t (by omega) h2) fun i hi =>
-      fC i (by omega) (by omega) (by omega)
-  · rw [fC i (by omega) (by omega) (by omega)]
-    exact hwf i h1 h2 h3
+private theorem TurnSpace.copyRight (hs : TurnSpace buf out rd size) (hk : k + 32 ≤ size)
+    (hd : m.load (rd + BitVec.ofNat 256 k) = d) (ld : Low0 d) (cd : Array UInt8) (c : Word) :
+    WritesDigest m buf out k
+      (fun M => ZkEvm.copyRight M buf (out + BitVec.ofNat 256 k) (rd + BitVec.ofNat 256 k) cd c)
+      (nodeW d (sibAt cd c)) :=
+  ⟨low0_dmask _, fun _ h => copyRight_spec h.ready hs.scratch (hs.outside hk)
+    ((hs.read h (Nat.le_refl _) hk).trans hd) ld cd c⟩
 
-variable {R : Array UInt8 → Prop} {env : Env} {m : Machine}
+private theorem TurnSpace.pair (hs : TurnSpace buf out rd size) (hk : 128 + k + 32 ≤ size)
+    (hd : m.load (rd + BitVec.ofNat 256 k) = d)
+    (he : m.load (rd + 128#256 + BitVec.ofNat 256 k) = s)
+    (ld : Low0 d) (ls : Low0 s) :
+    WritesDigest m buf out k
+      (fun M => pairDigest M buf (out + BitVec.ofNat 256 k) (rd + BitVec.ofNat 256 k)
+        (rd + BitVec.ofNat 256 (128 + k)))
+      (nodeW d s) := by
+  rw [BitVec.add_assoc, ← BitVec.ofNat_add] at he
+  have hread : OutsideBuffer buf (rd + BitVec.ofNat 256 (128 + k)) := by
+    obtain ⟨_, _, _, _⟩ := hs
+    unfold OutsideBuffer
+    rw [toNat_addLit (by omega)]
+    omega
+  refine ⟨low0_dmask _, fun _ h => pairDigest_spec h.ready hs.scratch
+    (hs.outside (by omega)) hread ?_ ?_ ld ls⟩
+  · exact (hs.read h (Nat.le_refl _) (by omega)).trans hd
+  · exact (hs.read h (by omega) hk).trans he
 
+private theorem advance3 {f g h : Machine → Machine} {n x y z : Word}
+    (hs : TurnSpace buf out rd size) (hk : 128 ≤ size) (hb : HashBuffer m buf)
+    (hn : n.toNat < 2 ^ 240)
+    (h1 : WritesDigest m buf out 32 f x) (h2 : WritesDigest m buf out 64 g y)
+    (h3 : WritesDigest m buf out 96 h z) :
+    Changes m (h (g (f (m.store out (n >>> 1))))) buf out.toNat (out.toNat + 128) ∧
+    At3 (h (g (f (m.store out (n >>> 1))))) out (n >>> 1, x, y, z) := by
+  have := hs.order
+  have := hs.endOfRead
+  have := hs.apart
+  have n32 : (out + 32#256).toNat = out.toNat + 32 := toNat_addLit (by omega)
+  have n64 : (out + 64#256).toNat = out.toNat + 64 := toNat_addLit (by omega)
+  have n96 : (out + 96#256).toNat = out.toNat + 96 := toNat_addLit (by omega)
+  have ho : OutsideBuffer buf out := by unfold OutsideBuffer; omega
+  have ho32 := hs.outside (k := 32) (by omega)
+  have ho64 := hs.outside (k := 64) (by omega)
+  have t0 := hb.store hs.scratch ho (n >>> 1)
+  obtain ⟨h32, d32⟩ := h1.2 _ t0
+  have t1 := t0.join h32 (by omega) (by omega)
+  rw [n32, Nat.add_assoc] at t1
+  obtain ⟨h64, d64⟩ := h2.2 _ t1
+  have t2 := t1.join h64 (by omega) (by omega)
+  rw [n64, Nat.add_assoc] at t2
+  obtain ⟨h96, d96⟩ := h3.2 _ t2
+  have t3 := t2.join h96 (by omega) (by omega)
+  rw [n96, Nat.add_assoc] at t3
+  refine ⟨t3, ?_, ?_, ?_, d96, shr_index hn, h1.1, h2.1, h3.1⟩
+  · rw [h96.load ho (by omega), h64.load ho (by omega), h32.load ho (by omega), Machine.load_store]
+  · rw [h96.load ho32 (by omega), h64.load ho32 (by omega), d32]
+  · rw [h96.load ho64 (by omega), d64]
+
+variable {R : Array UInt8 → Prop} {env : Env}
+
+set_option maxRecDepth 8192 in
 set_option maxHeartbeats 8000000 in
-/-- `walk3` climbs three trees together: after it the memory holds the frontier `levels3` gives,
-and the cursor stands where `levels3` leaves it. -/
-theorem usr_walk3_spec {first end_ dgs buf cur T lv : Word} {fr : List (Word × D3)} {Q}
-    (hend : end_ = first + BitVec.ofNat 256 (32 * fr.length))
-    (hF : first.toNat + 32 * fr.length ≤ 2 ^ 32) (hD : dgs.toNat + 96 * fr.length ≤ 2 ^ 32)
-    (hB : buf.toNat + 65 ≤ 2 ^ 32)
-    (hFD : first.toNat + 32 * fr.length ≤ dgs.toNat ∨ dgs.toNat + 96 * fr.length ≤ first.toNat)
-    (hBF : buf.toNat + 65 ≤ first.toNat ∨ first.toNat + 32 * fr.length ≤ buf.toNat)
-    (hBD : buf.toNat + 65 ≤ dgs.toNat ∨ dgs.toNat + 96 * fr.length ≤ buf.toNat)
-    (hfr : Front3 m first dgs fr)
-    (h : ∀ m', Front3 m' first dgs (levels3 (sib3At env.calldata T) lv.toNat (fr, cur)).1 →
-      WFrame3 m m' first dgs buf fr.length →
-      Q [first + BitVec.ofNat 256 (32 * (levels3 (sib3At env.calldata T) lv.toNat (fr, cur)).1.length),
+/-- `walk3` simultaneously compacts three trees and returns their common frontier end and the
+first tree's proof cursor. -/
+theorem usr_walk3_spec {first end_ buf cur T lv : Word} {fr : List (Word × D3)}
+    {Q : List Word → Machine → Prop}
+    (hend : end_ = slotAt first 128 fr.length)
+    (hs : WalkSpace first buf (128 * fr.length))
+    (hb : HashBuffer m buf) (hfr : Front3 m first fr)
+    (h : ∀ m', Front3 m' first (levels3 (sib3At env.calldata T) lv.toNat (fr, cur)).1 →
+      WFrame m m' first buf (128 * fr.length) →
+      Q [slotAt first 128 (levels3 (sib3At env.calldata T) lv.toNat (fr, cur)).1.length,
         (levels3 (sib3At env.calldata T) lv.toNat (fr, cur)).2] m') :
-    SCall R env usr_walk3 [first, end_, dgs, buf, cur, T, lv] m Q := by
-  subst hend
+    SCall R env usr_walk3 [first, end_, cur, T, lv, buf] m Q := by
+  subst end_
   refine SCall.intro ?_
   simp only [usr_walk3, Nat.reduceSub, List.reduceReplicate, List.cons_append, List.nil_append]
   yul_run
   · yul_vars
-    rename_i w7 w8 h7 h8 hz
-    subst w7 w8
+    rename_i v8 v9 v6 v7 _ _ _ _ hz
+    subst v8 v9 v6 v7
     rw [bool_ne_zero, decide_eq_true_iff] at hz
-    have e0 : lv.toNat = 0 := by rw [hz]; rfl
-    have h0 := h m
-    rw [e0] at h0
-    exact h0 hfr fun _ _ _ _ => rfl
+    subst lv
+    exact h m hfr ⟨hb, fun _ _ _ => rfl⟩
   yul_vars
-  rename_i w7 w8 h7 h8 hz tb
-  subst w7 w8
-  rw [bool_eq_zero, decide_eq_false_iff_not] at hz
-  have hm0 : (m.write buf.toNat [UInt8.ofNat (1#256 : Word).toNat]).byte buf.toNat = 1 := by
-    rw [Machine.byte_write, ite_eq_left (by simp)]
-    simp
-  have hf0 : WFrame3 m (m.write buf.toNat [UInt8.ofNat (1#256 : Word).toNat]) first dgs buf
-      fr.length := fun i _ _ hi => Machine.byte_write_ne _ _ (by simpa using by omega)
-  have hfr0 : Front3 (m.write buf.toNat [UInt8.ofNat (1#256 : Word).toNat]) first dgs fr :=
-    fun k hk => At3.frame hF hD hk (hfr k hk) fun i hi =>
-      Machine.byte_write_ne _ _ (by simpa using by omega)
-  generalize m.write buf.toNat [UInt8.ofNat (1#256 : Word).toNat] = m0 at hm0 hf0 hfr0 ⊢
+  rename_i v8 v9 v6 v7 v10 _ _ _ _ _ _
+  subst v8 v9 v6 v7 v10
   refine SExecs.loop ?_
   refine STurns.inv (fun l m1 => ∃ (k : ℕ) (r : Word) (frk : List (Word × D3))
-      (ck w9 w10 w11 w12 w13 w14 w15 w16 w17 w18 w19 w20 w21 w22 w23 : Word),
-      l = [first, first + BitVec.ofNat 256 (32 * fr.length), dgs, buf, cur, T, r, first + BitVec.ofNat 256 (32 * frk.length), ck, w9, w10, w11, w12,
-        w13, w14, w15, w16, w17, w18, w19, w20, w21, w22, w23] ∧ r.toNat + k = lv.toNat ∧
-      levels3 (sib3At env.calldata T) k (fr, cur) = (frk, ck) ∧ Front3 m1 first dgs frk ∧
-      WFrame3 m m1 first dgs buf fr.length ∧ m1.byte buf.toNat = 1)
-    ⟨0, lv, fr, cur, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, rfl, by omega, rfl, hfr0, hf0,
-      hm0⟩ ?_
-  rintro l m1 ⟨k, r, frk, ck, w9, w10, w11, w12, w13, w14, w15, w16, w17, w18, w19, w20, w21, w22,
-    w23, rfl, hrk, hlev, hfk, hwf, hb1⟩
+      (ck w11 w12 w13 w14 w15 : Word),
+      l = [first, slotAt first 128 fr.length, cur, T, r, buf, slotAt first 128 frk.length, ck,
+        buf + 1#256, buf + 33#256, T + T, w11, w12, w13, w14, w15] ∧ r.toNat + k = lv.toNat ∧
+      levels3 (sib3At env.calldata T) k (fr, cur) = (frk, ck) ∧ Front3 m1 first frk ∧
+      WFrame m m1 first buf (128 * fr.length))
+    ⟨0, lv, fr, cur, _, _, _, _, _, rfl, by omega, rfl, hfr, hb, fun _ _ _ => rfl⟩ ?_
+  rintro l m1 ⟨k, r, frk, ck, w11, w12, w13, w14, w15, rfl, hrk, hlev, hfk, hwf⟩
   have hlen : frk.length ≤ fr.length := by
     have := levels3_length (sib3At env.calldata T) fr cur k
     rwa [hlev] at this
@@ -299,227 +279,105 @@ theorem usr_walk3_spec {first end_ dgs buf cur T lv : Word} {fr : List (Word × 
     rw [← hk, hlev] at h0
     exact h0 hfk hwf
   yul_vars
-  rename_i v9 v10 v11 v12 hr0 h9 h10 h11 h12
-  subst v9 v10 v11 v12
+  rename_i v11 v12 hr _ _ _
+  subst v11 v12
   refine SExecs.loop ?_
-  refine STurns.inv (fun l m2 => ∃ (j : ℕ) (out : List (Word × D3))
-      (cc w13 w14 w15 w16 w17 w18 w19 w20 w21 w22 w23 : Word),
-      l = [first, first + BitVec.ofNat 256 (32 * fr.length), dgs, buf, cur, T, r, first + BitVec.ofNat 256 (32 * frk.length), cc,
-        first + BitVec.ofNat 256 (32 * out.length), dgs + BitVec.ofNat 256 (96 * j), dgs + BitVec.ofNat 256 (96 * out.length), first + BitVec.ofNat 256 (32 * j), w13, w14, w15, w16, w17, w18,
-        w19, w20, w21, w22, w23] ∧ out.length ≤ j ∧ j ≤ frk.length ∧
-      level3 (sib3At env.calldata T) frk ck = (out ++ (level3 (sib3At env.calldata T) (frk.drop j) cc).1,
-        (level3 (sib3At env.calldata T) (frk.drop j) cc).2) ∧
-      Front3 m2 first dgs out ∧
-      (∀ t, j ≤ t → t < frk.length → At3 m2 first dgs t (frk.getD t (0, 0, 0, 0))) ∧
-      WFrame3 m m2 first dgs buf fr.length ∧ m2.byte buf.toNat = 1)
-    ⟨0, [], ck, w13, w14, w15, w16, w17, w18, w19, w20, w21, w22, w23, by simp, Nat.le_refl _,
-      Nat.zero_le _, by simp, fun t ht => absurd ht (Nat.not_lt_zero _), fun t _ ht => hfk t ht,
-      hwf, hb1⟩ ?_
-  rintro l m2 ⟨j, out, cc, w13, w14, w15, w16, w17, w18, w19, w20, w21, w22, w23, rfl, hoj, hjl,
-    hlv, hfo, hrem, hwf2, hb2⟩
-  have nA : ∀ t, t ≤ fr.length → (first + BitVec.ofNat 256 (32 * t)).toNat = first.toNat + 32 * t :=
-    fun t ht => toNat_addLit (by omega)
-  have gA : ∀ t, t ≤ fr.length → (dgs + BitVec.ofNat 256 (96 * t)).toNat = dgs.toNat + 96 * t :=
-    fun t ht => toNat_addLit (by omega)
+  refine STurns.inv (fun l m2 => ∃ (j : ℕ) (acc : List (Word × D3)) (cc w13 w14 w15 : Word),
+      l = [first, slotAt first 128 fr.length, cur, T, r, buf, slotAt first 128 frk.length, cc,
+        buf + 1#256, buf + 33#256, T + T, slotAt first 128 acc.length, slotAt first 128 j,
+        w13, w14, w15] ∧
+      WalkPass At3 (level3 (sib3At env.calldata T)) 128 fr.length m m2 first buf frk acc j ck cc)
+    ⟨0, [], ck, w13, w14, w15, by simp [slotAt],
+      WalkPass.begin hs At3.locality hlen hfk hwf⟩ ?_
+  rintro l m2 ⟨j, acc, cc, w13, w14, w15, rfl, hp⟩
+  have ho := hp.compact
+  have hjl := hp.read
+  have nj := hs.slot (i := j) (by omega)
+  have nf := hs.slot hlen
   yul_run
   · yul_vars
-    rename_i hone _ _ _ _
-    exact absurd hone (by decide)
-  · -- the level is read: the next
-    yul_vars
-    rename_i hone v13 wr r' h13 hbk hwr hr'
-    subst v13 wr r'
-    rw [bool_ne_zero, decide_eq_true_iff, bool_eq_zero, decide_eq_false_iff_not, BitVec.lt_def,
-      nA j (by omega), nA frk.length hlen] at hbk
+    rename_i wr r' hdone ewr er'
+    subst wr r'
+    rw [bool_eq_zero, decide_eq_false_iff_not, BitVec.lt_def, nj, nf] at hdone
     have hj : j = frk.length := by omega
-    rw [hj, List.drop_length, level3] at hlv
-    refine fun _ => ⟨k + 1, r + ~~~0#256, out, cc, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, rfl,
-      ?_, ?_, hfo, hwf2, hb2⟩
-    · rw [pred_toNat hr0]
-      have : r.toNat ≠ 0 := fun e => hr0 (BitVec.eq_of_toNat_eq e)
+    have he := hp.result
+    rw [hj, List.drop_length, level3, List.append_nil] at he
+    refine fun _ => ⟨k + 1, r + ~~~0#256, acc, cc, _, _, _, _, _, rfl, ?_, ?_, hp.written, hp.frame⟩
+    · rw [pred_toNat hr]
+      have : r.toNat ≠ 0 := fun e => hr (BitVec.eq_of_toNat_eq e)
       omega
-    · rw [levels3, hlev, hlv, List.append_nil]
-  · -- siblings of the proof
+    · rw [levels3, hlev, he]
+  all_goals
     yul_vars
-    rename_i hone v13 n sd rd pf cs ss sb cc' inp wr outp h13 hnb t1 hn hsd hrd t2 hpf hc hcs hss t3 t4 t5 t6 t7 hsb t8 t9 t10 t11 t12 t13 t14 t15 t16 t17 hcc hinp t18 hwr houtp
-    subst v13 rd pf cs ss sb cc' inp wr outp
-    rw [bool_eq_zero, decide_eq_false_iff_not, bool_eq_zero, decide_eq_false_iff_not, not_not,
-      BitVec.lt_def, nA j (by omega), nA frk.length hlen] at hnb
+    with_reducible subst_vars
+    have hlt : Evm.bool (decide (slotAt first 128 j < slotAt first 128 frk.length)) ≠ 0 :=
+      by with_reducible assumption
+    rw [bool_ne_zero, decide_eq_true_iff, BitVec.lt_def, nj, nf] at hlt
     have hj : j < frk.length := by omega
-    obtain ⟨e0, e1, e2, e3⟩ := hrem j (Nat.le_refl _) hj
-    have hdrop : frk.drop j = (n, m2.load (dgs + BitVec.ofNat 256 (96 * j)), m2.load (dgs + BitVec.ofNat 256 (96 * j) + 32#256), m2.load (dgs + BitVec.ofNat 256 (96 * j) + 64#256)) :: frk.drop (j + 1) := by
-      rw [List.drop_eq_getElem_cons hj, hn, e0, e1, e2, e3, List.getD_eq_getElem _ _ hj]
-    have gj := gA j (by omega)
-    have gj1 : (dgs + BitVec.ofNat 256 (96 * j) + 32#256).toNat = dgs.toNat + 96 * j + 32 := by
-      rw [toNat_addLit (by omega), gj]
-    have gj2 : (dgs + BitVec.ofNat 256 (96 * j) + 64#256).toNat = dgs.toNat + 96 * j + 64 := by
-      rw [toNat_addLit (by omega), gj]
-    have go := gA out.length (by omega)
-    have go1 : (dgs + BitVec.ofNat 256 (96 * out.length) + 32#256).toNat = dgs.toNat + 96 * out.length + 32 := by
-      rw [toNat_addLit (by omega), go]
-    have go2 : (dgs + BitVec.ofNat 256 (96 * out.length) + 64#256).toNat = dgs.toNat + 96 * out.length + 64 := by
-      rw [toNat_addLit (by omega), go]
-    have no := nA out.length (by omega)
-    rw [show (65#256 : Word).toNat = 65 from rfl]
-    rw [bool_ne_zero, decide_eq_true_iff] at hc
-    have hnp : ∀ n' d' r', frk.drop (j + 1) = (n', d') :: r' →
-        ¬(n &&& 1#256 = 0#256 ∧ n' = n + 1#256) := by
-      rintro n' d' r' hd ⟨hev, hn'⟩
-      have hj1 : j + 1 < frk.length := by
-        by_contra hge
-        rw [List.drop_eq_nil_of_le (by omega)] at hd
-        exact absurd hd (List.cons_ne_nil _ _).symm
-      have hg : frk.getD (j + 1) (0, 0, 0, 0) = (n', d') := by
-        rw [List.getD_eq_getElem _ _ hj1]
-        have := List.drop_eq_getElem_cons hj1
-        rw [hd] at this
-        exact (List.cons.inj this).1.symm
-      refine absurd hc ?_
-      refine fun hz => absurd hz ?_
-      have a := nA (j + 1) (by omega)
-      have b := nA frk.length hlen
-      rw [ptr_succ, (hrem (j + 1) (by omega) hj1).1, hg, hsd, side_even hev]
-      exact and3_ne (decide_eq_true rfl) (decide_eq_true (by rw [BitVec.lt_def]; omega))
-        (decide_eq_true hn')
-    rw [show wordOfBytes (readBytes env.calldata (BitVec.toNat (cc)) 32) &&& 115792089237316195423570985008687907853269984665640564039457584007913129574400#256 = sibAt env.calldata cc from rfl,
-      show wordOfBytes (readBytes env.calldata (BitVec.toNat (cc + T)) 32) &&& 115792089237316195423570985008687907853269984665640564039457584007913129574400#256 = sibAt env.calldata (cc + T) from rfl,
-      show wordOfBytes (readBytes env.calldata (BitVec.toNat (cc + T + T)) 32) &&& 115792089237316195423570985008687907853269984665640564039457584007913129574400#256 = sibAt env.calldata (cc + T + T) from rfl]
-    obtain ⟨y1, y2, h12, hpar⟩ := side_buf n (m2.load (dgs + BitVec.ofNat 256 (96 * j))) (sibAt env.calldata cc) buf sd hsd
-    obtain ⟨M1, E1, l1, by1, f1⟩ := tree_step hB h12 hb2 (o := dgs + BitVec.ofNat 256 (96 * out.length)) (by omega)
-    rw [E1]
-    have v1 : M1.load (dgs + BitVec.ofNat 256 (96 * j) + 32#256) = m2.load (dgs + BitVec.ofNat 256 (96 * j) + 32#256) :=
-      load_kept fun i _ _ => f1 i (by omega) (by omega)
-    rw [v1]
-    obtain ⟨y1', y2', h12', hpar'⟩ := side_buf n (m2.load (dgs + BitVec.ofNat 256 (96 * j) + 32#256)) (sibAt env.calldata (cc + T)) buf sd hsd
-    obtain ⟨M2, E2, l2, by2, f2⟩ := tree_step hB h12' by1 (o := dgs + BitVec.ofNat 256 (96 * out.length) + 32#256) (by omega)
-    rw [E2]
-    have v2 : M2.load (dgs + BitVec.ofNat 256 (96 * j) + 64#256) = m2.load (dgs + BitVec.ofNat 256 (96 * j) + 64#256) := by
-      rw [load_kept fun i _ _ => f2 i (by omega) (by omega),
-        load_kept fun i _ _ => f1 i (by omega) (by omega)]
-    rw [v2]
-    obtain ⟨y1'', y2'', h12'', hpar''⟩ := side_buf n (m2.load (dgs + BitVec.ofNat 256 (96 * j) + 64#256)) (sibAt env.calldata (cc + T + T)) buf sd hsd
-    obtain ⟨M3, E3, l3, by3, f3⟩ := tree_step hB h12'' by2 (o := dgs + BitVec.ofNat 256 (96 * out.length) + 64#256) (by omega)
-    rw [E3]
-    obtain ⟨c1, c2, c3⟩ := turn3_mem (m := m) (M4 := M3.store (first + BitVec.ofNat 256 (32 * out.length)) (n >>> 1)) (j := j)
-      (j' := j + 1) (vn := n >>> 1) (p0 := parentW n (m2.load (dgs + BitVec.ofNat 256 (96 * j))) (sibAt env.calldata cc)) (p1 := parentW n (m2.load (dgs + BitVec.ofNat 256 (96 * j) + 32#256)) (sibAt env.calldata (cc + T))) (p2 := parentW n (m2.load (dgs + BitVec.ofNat 256 (96 * j) + 64#256)) (sibAt env.calldata (cc + T + T)))
-      hF hD hB hFD hBF hBD hlen (by omega) (by omega) (by omega) hfo hrem hwf2
-      ⟨Machine.load_store _ _ _,
-        by rw [Machine.load_store_ne _ _ (by omega),
-          load_kept fun i _ _ => f3 i (by omega) (by omega),
-          load_kept fun i _ _ => f2 i (by omega) (by omega), l1, ← hpar],
-        by rw [Machine.load_store_ne _ _ (by omega),
-          load_kept fun i _ _ => f3 i (by omega) (by omega), l2, ← hpar'],
-        by rw [Machine.load_store_ne _ _ (by omega), l3, ← hpar'']⟩
-      (fun i h1 h2 h3 => by
-        rw [Machine.byte_store_ne _ _ (by omega), f3 i h1 (by omega), f2 i h1 (by omega),
-          f1 i h1 (by omega)])
-    have by4 : (M3.store (first + BitVec.ofNat 256 (32 * out.length)) (n >>> 1)).byte buf.toNat = 1 := by
-      rw [Machine.byte_store_ne _ _ (by omega)]
-      exact by3
-    rw [ptr_succ, ptr_succ, g_succ, g_succ, show out.length + 1 = (out ++ [(n >>> 1,
-      parentW n (m2.load (dgs + BitVec.ofNat 256 (96 * j))) (sibAt env.calldata cc), parentW n (m2.load (dgs + BitVec.ofNat 256 (96 * j) + 32#256)) (sibAt env.calldata (cc + T)), parentW n (m2.load (dgs + BitVec.ofNat 256 (96 * j) + 64#256)) (sibAt env.calldata (cc + T + T)))]).length from by simp]
-    refine fun _ => ⟨j + 1, _, cc + 30#256, _, _, _, _, _, _, _, _, _, _, _, rfl, by simp; omega,
-      hj, ?_, c1, c2, c3, by4⟩
-    rw [hlv, hdrop, level3_lone _ _ hnp, List.append_assoc]
-    rfl
-  · -- the neighbours
-    yul_vars
-    rename_i hone v13 n sd rd pf v20 v21 v22 v23 rd2 inp wr outp h13 hnb t1 hn hsd hrd t2 hpf hc t3 h20 h21 t4 t5 h22 h23 u0 u1 u2 u3 u4 u5 u6 u7 u8 u9 u10 u11 u12 u13 u14 hrd2 hinp t6 hwr houtp
-    subst v13 rd pf v20 v21 v22 v23 rd2 inp wr outp
-    rw [bool_eq_zero, decide_eq_false_iff_not, bool_eq_zero, decide_eq_false_iff_not, not_not,
-      BitVec.lt_def, nA j (by omega), nA frk.length hlen] at hnb
-    have hj : j < frk.length := by omega
-    obtain ⟨e0, e1, e2, e3⟩ := hrem j (Nat.le_refl _) hj
-    have hdrop : frk.drop j = (n, m2.load (dgs + BitVec.ofNat 256 (96 * j)), m2.load (dgs + BitVec.ofNat 256 (96 * j) + 32#256), m2.load (dgs + BitVec.ofNat 256 (96 * j) + 64#256)) :: frk.drop (j + 1) := by
-      rw [List.drop_eq_getElem_cons hj, hn, e0, e1, e2, e3, List.getD_eq_getElem _ _ hj]
-    have gj := gA j (by omega)
-    have gj1 : (dgs + BitVec.ofNat 256 (96 * j) + 32#256).toNat = dgs.toNat + 96 * j + 32 := by
-      rw [toNat_addLit (by omega), gj]
-    have gj2 : (dgs + BitVec.ofNat 256 (96 * j) + 64#256).toNat = dgs.toNat + 96 * j + 64 := by
-      rw [toNat_addLit (by omega), gj]
-    have go := gA out.length (by omega)
-    have go1 : (dgs + BitVec.ofNat 256 (96 * out.length) + 32#256).toNat = dgs.toNat + 96 * out.length + 32 := by
-      rw [toNat_addLit (by omega), go]
-    have go2 : (dgs + BitVec.ofNat 256 (96 * out.length) + 64#256).toNat = dgs.toNat + 96 * out.length + 64 := by
-      rw [toNat_addLit (by omega), go]
-    have no := nA out.length (by omega)
-    rw [show (65#256 : Word).toNat = 65 from rfl]
-    rw [bool_eq_zero, decide_eq_false_iff_not] at hc
-    obtain ⟨c1, c2, c3⟩ := and3_true hc
-    rw [decide_eq_true_iff] at c1 c2 c3
-    have hev : n &&& 1#256 = 0#256 := by
-      by_contra hod
-      rw [hsd, side_odd hod] at c1
-      exact absurd c1 (by decide)
-    rw [ptr_succ, BitVec.lt_def, nA (j + 1) (by omega), nA frk.length hlen] at c2
-    have hj1 : j + 1 < frk.length := by omega
-    obtain ⟨q0, q1, q2, q3⟩ := hrem (j + 1) (by omega) hj1
-    rw [ptr_succ, q0] at c3
-    have hdrop1 : frk.drop (j + 1) = (n + 1#256, (frk.getD (j + 1) (0, 0, 0, 0)).2) :: frk.drop (j + 2) := by
-      rw [List.drop_eq_getElem_cons hj1, ← c3, List.getD_eq_getElem _ _ hj1]
-    have e1b : (buf + 1#256).toNat = buf.toNat + 1 := toNat_addLit (by omega)
-    have gk := gA (j + 1) (by omega)
-    have gk1 : (dgs + BitVec.ofNat 256 (96 * (j + 1)) + 32#256).toNat = dgs.toNat + 96 * (j + 1) + 32 := by
-      rw [toNat_addLit (by omega), gk]
-    have gk2 : (dgs + BitVec.ofNat 256 (96 * (j + 1)) + 64#256).toNat = dgs.toNat + 96 * (j + 1) + 64 := by
-      rw [toNat_addLit (by omega), gk]
-    rw [g_succ dgs j, g_succ32 dgs j, g_succ64 dgs j]
-    have r0 : (m2.store (buf + 1#256) (m2.load (dgs + BitVec.ofNat 256 (96 * j)))).load (dgs + BitVec.ofNat 256 (96 * (j + 1))) = (frk.getD (j + 1) (0, 0, 0, 0)).2.1 := by
-      rw [Machine.load_store_ne _ _ (by omega)]
-      exact q1
-    rw [r0]
-    obtain ⟨M1, E1, l1, by1, f1⟩ := tree_step (y1 := m2.load (dgs + BitVec.ofNat 256 (96 * j))) (y2 := (frk.getD (j + 1) (0, 0, 0, 0)).2.1) hB
-      (Or.inl ⟨rfl, rfl, rfl, rfl⟩) hb2 (o := dgs + BitVec.ofNat 256 (96 * out.length)) (by omega)
-    rw [E1]
-    have v1 : M1.load (dgs + BitVec.ofNat 256 (96 * j) + 32#256) = m2.load (dgs + BitVec.ofNat 256 (96 * j) + 32#256) :=
-      load_kept fun i _ _ => f1 i (by omega) (by omega)
-    rw [v1]
-    have r1 : (M1.store (buf + 1#256) (m2.load (dgs + BitVec.ofNat 256 (96 * j) + 32#256))).load (dgs + BitVec.ofNat 256 (96 * (j + 1)) + 32#256) = (frk.getD (j + 1) (0, 0, 0, 0)).2.2.1 := by
-      rw [Machine.load_store_ne _ _ (by omega),
-        load_kept fun i _ _ => f1 i (by omega) (by omega)]
-      exact q2
-    rw [r1]
-    obtain ⟨M2, E2, l2, by2, f2⟩ := tree_step (y1 := m2.load (dgs + BitVec.ofNat 256 (96 * j) + 32#256)) (y2 := (frk.getD (j + 1) (0, 0, 0, 0)).2.2.1) hB
-      (Or.inl ⟨rfl, rfl, rfl, rfl⟩) by1 (o := dgs + BitVec.ofNat 256 (96 * out.length) + 32#256) (by omega)
-    rw [E2]
-    have v2 : M2.load (dgs + BitVec.ofNat 256 (96 * j) + 64#256) = m2.load (dgs + BitVec.ofNat 256 (96 * j) + 64#256) := by
-      rw [load_kept fun i _ _ => f2 i (by omega) (by omega),
-        load_kept fun i _ _ => f1 i (by omega) (by omega)]
-    rw [v2]
-    have r2 : (M2.store (buf + 1#256) (m2.load (dgs + BitVec.ofNat 256 (96 * j) + 64#256))).load (dgs + BitVec.ofNat 256 (96 * (j + 1)) + 64#256) = (frk.getD (j + 1) (0, 0, 0, 0)).2.2.2 := by
-      rw [Machine.load_store_ne _ _ (by omega),
-        load_kept fun i _ _ => f2 i (by omega) (by omega),
-        load_kept fun i _ _ => f1 i (by omega) (by omega)]
-      exact q3
-    rw [r2]
-    obtain ⟨M3, E3, l3, by3, f3⟩ := tree_step (y1 := m2.load (dgs + BitVec.ofNat 256 (96 * j) + 64#256)) (y2 := (frk.getD (j + 1) (0, 0, 0, 0)).2.2.2) hB
-      (Or.inl ⟨rfl, rfl, rfl, rfl⟩) by2 (o := dgs + BitVec.ofNat 256 (96 * out.length) + 64#256) (by omega)
-    rw [E3]
-    have key : ∀ d e : Word,
-        dmask (wordOfBytes (keccak256 (1 :: (bytesOfWord d ++ bytesOfWord e)))) = parentW n d e :=
-      fun d e => by rw [parentW, ite_eq_left hev]; rfl
-    obtain ⟨d1, d2, d3⟩ := turn3_mem (m := m) (M4 := M3.store (first + BitVec.ofNat 256 (32 * out.length)) (n >>> 1)) (j := j)
-      (j' := j + 2) (vn := n >>> 1) (p0 := parentW n (m2.load (dgs + BitVec.ofNat 256 (96 * j))) (frk.getD (j + 1) (0, 0, 0, 0)).2.1) (p1 := parentW n (m2.load (dgs + BitVec.ofNat 256 (96 * j) + 32#256)) (frk.getD (j + 1) (0, 0, 0, 0)).2.2.1) (p2 := parentW n (m2.load (dgs + BitVec.ofNat 256 (96 * j) + 64#256)) (frk.getD (j + 1) (0, 0, 0, 0)).2.2.2)
-      hF hD hB hFD hBF hBD hlen (by omega) (by omega) (by omega) hfo hrem hwf2
-      ⟨Machine.load_store _ _ _,
-        by rw [Machine.load_store_ne _ _ (by omega),
-          load_kept fun i _ _ => f3 i (by omega) (by omega),
-          load_kept fun i _ _ => f2 i (by omega) (by omega), l1]; exact key _ _,
-        by rw [Machine.load_store_ne _ _ (by omega),
-          load_kept fun i _ _ => f3 i (by omega) (by omega), l2]; exact key _ _,
-        by rw [Machine.load_store_ne _ _ (by omega), l3]; exact key _ _⟩
-      (fun i h1 h2 h3 => by
-        rw [Machine.byte_store_ne _ _ (by omega), f3 i h1 (by omega), f2 i h1 (by omega),
-          f1 i h1 (by omega)])
-    have by4 : (M3.store (first + BitVec.ofNat 256 (32 * out.length)) (n >>> 1)).byte buf.toNat = 1 := by
-      rw [Machine.byte_store_ne _ _ (by omega)]
-      exact by3
-    rw [ptr_succ first out.length, ptr_succ2 first j, g_succ2 dgs j, g_succ dgs out.length,
-      show out.length + 1 = (out ++ [(n >>> 1,
-      parentW n (m2.load (dgs + BitVec.ofNat 256 (96 * j))) (frk.getD (j + 1) (0, 0, 0, 0)).2.1, parentW n (m2.load (dgs + BitVec.ofNat 256 (96 * j) + 32#256)) (frk.getD (j + 1) (0, 0, 0, 0)).2.2.1, parentW n (m2.load (dgs + BitVec.ofNat 256 (96 * j) + 64#256)) (frk.getD (j + 1) (0, 0, 0, 0)).2.2.2)]).length from by simp]
-    refine fun _ => ⟨j + 2, _, cc, _, _, _, _, _, _, _, _, _, _, _, rfl, by simp; omega,
-      hj1, ?_, d1, d2, d3, by4⟩
-    rw [hlv, hdrop, hdrop1, level3_pair _ _ _ ⟨hev, rfl⟩, List.append_assoc]
-    rfl
+    obtain ⟨n, d, hdrop, hnd⟩ := hp.current hj
+    have eN : m2.load (slotAt first 128 j) = n := hnd.index
+    simp only [eN] at *
+    have hF := hs.frontier
+    have hA := hs.apart
+    have no := hs.slot (i := acc.length) (by omega)
+    have peek := (hp.peek hs (by decide) hlen hj (n >>> 1)).1
+    have space (size : ℕ) (hsz : 128 * j + size ≤ 128 * frk.length) :
+        TurnSpace buf (slotAt first 128 acc.length) (slotAt first 128 j) size :=
+      ⟨hs.scratch, by omega, by omega, by omega⟩
+  · rename_i hodd
+    change n &&& 1#256 ≠ 0#256 at hodd
+    have ts := space 128 (by omega)
+    have hw0 := ts.copyLeft (k := 32) (by decide) hnd.d0 hnd.low0 env.calldata cc
+    have hw1 := ts.copyLeft (k := 64) (by decide) hnd.d1 hnd.low1 env.calldata (cc + T)
+    have hw2 := ts.copyLeft (k := 96) (by decide) hnd.d2 hnd.low2 env.calldata (cc + (T + T))
+    obtain ⟨hc, hx⟩ := advance3 (n := n) ts (by decide) hp.frame.ready hnd.range hw0 hw1 hw2
+    let p := par3 n d (sib3At env.calldata T cc)
+    have ep : p = (nodeW (sibAt env.calldata cc) d.1, nodeW (sibAt env.calldata (cc + T)) d.2.1,
+        nodeW (sibAt env.calldata (cc + (T + T))) d.2.2) := by
+      simp only [p, par3, sib3At, parentW, ite_eq_right hodd, BitVec.add_assoc]
+    rw [← ep] at hx
+    have next := hp.advance hs At3.locality hlen (Nat.lt_succ_self j) hj (next := cc + 30#256)
+      hc hx (by rw [hdrop, level3_lone _ _ (fun _ _ _ _ h => hodd h.1)])
+    rw [slotAt_append first 128 acc (n >>> 1, p), slotAt_succ]
+    exact fun _ => ⟨j + 1, _, _, _, _, _, rfl, next⟩
+  · rename_i heven hlone
+    change n &&& 1#256 = 0#256 at heven
+    rw [bool_ne_zero, decide_eq_true_iff, show (0#256 : Word) = 0 from rfl, bool_eq_zero,
+      decide_eq_false_iff_not, peek] at hlone
+    have ts := space 128 (by omega)
+    have hw0 := ts.copyRight (k := 32) (by decide) hnd.d0 hnd.low0 env.calldata cc
+    have hw1 := ts.copyRight (k := 64) (by decide) hnd.d1 hnd.low1 env.calldata (cc + T)
+    have hw2 := ts.copyRight (k := 96) (by decide) hnd.d2 hnd.low2 env.calldata (cc + (T + T))
+    obtain ⟨hc, hx⟩ := advance3 (n := n) ts (by decide) hp.frame.ready hnd.range hw0 hw1 hw2
+    let p := par3 n d (sib3At env.calldata T cc)
+    have ep : p = (nodeW d.1 (sibAt env.calldata cc), nodeW d.2.1 (sibAt env.calldata (cc + T)),
+        nodeW d.2.2 (sibAt env.calldata (cc + (T + T)))) := by
+      simp only [p, par3, sib3At, parentW, ite_eq_left heven, BitVec.add_assoc]
+    rw [← ep] at hx
+    have next := hp.advance hs At3.locality hlen (Nat.lt_succ_self j) hj (next := cc + 30#256)
+      hc hx (by rw [hdrop, level3_lone _ _ (hp.lone At3.index hlone)])
+    rw [slotAt_append first 128 acc (n >>> 1, p), slotAt_succ]
+    exact fun _ => ⟨j + 1, _, _, _, _, _, rfl, next⟩
+  · rename_i heven hpair
+    change n &&& 1#256 = 0#256 at heven
+    rw [show (0#256 : Word) = 0 from rfl, bool_bool_zero, decide_eq_true_iff, peek] at hpair
+    obtain ⟨d', hj', hdrop', hd'⟩ := hp.pair At3.index hj hnd.range hpair
+    have ts := space 256 (by omega)
+    have h0 := hd'.d0
+    have h1 := hd'.d1
+    have h2 := hd'.d2
+    rw [← slotAt_succ] at h0 h1 h2
+    have hw0 := ts.pair (k := 32) (by decide) hnd.d0 h0 hnd.low0 hd'.low0
+    have hw1 := ts.pair (k := 64) (by decide) hnd.d1 h1 hnd.low1 hd'.low1
+    have hw2 := ts.pair (k := 96) (by decide) hnd.d2 h2 hnd.low2 hd'.low2
+    obtain ⟨hc, hx⟩ := advance3 (n := n) ts (by decide) hp.frame.ready hnd.range hw0 hw1 hw2
+    have ep : par3 n d d' = (nodeW d.1 d'.1, nodeW d.2.1 d'.2.1, nodeW d.2.2 d'.2.2) := by
+      simp only [par3, parentW, ite_eq_left heven]
+    rw [← ep] at hx
+    have next := hp.advance hs At3.locality hlen (show j < j + 2 from by omega) hj' (next := cc)
+      hc hx (by rw [hdrop, hdrop', level3_pair _ _ _ ⟨heven, rfl⟩])
+    rw [slotAt_append first 128 acc (n >>> 1, par3 n d d'), show slotAt first 128 j + 256#256 =
+      slotAt first 128 (j + 2) from slotAt_two first 128 j]
+    exact fun _ => ⟨j + 2, _, _, _, _, _, rfl, next⟩
 
 end ZkEvm

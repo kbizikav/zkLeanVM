@@ -123,7 +123,7 @@ theorem replay_40 (hcfg : nodeTable profile.logInvRate 23 = some cfg)
   have hq : 2 ^ 40 < stateCount := by decide +kernel
   refine ⟨lt_of_le_of_lt (Protocol.pr_link game (finish profile A) programs hq hc
       (fun E o => Recursion.Linked D 23 E (input o)) (fun h => h.match_leaf)) ?_,
-    lt_of_lt_of_le (sub_lt_sub_left (D.error_40 hl hs (show 4 ≤ (16 : ℕ) by decide)) _)
+    lt_of_lt_of_le (sub_lt_sub_left (D.error_40 hl hs (show 6 ≤ Protocol.keyBudget by decide)) _)
       (recursion_bounds profile le_rfl hcfg hnv A lift step game hq hc).2⟩
   push_cast
   exact Protocol.leaf_match_40
@@ -159,7 +159,7 @@ theorem checked_replay_40 (game : Comp α) (hc : game.QueryCostAtMost permutatio
   have err : nodeError 23 17 8 (2 ^ 40) + D.logError (2 ^ 40) +
       ((2 ^ 40 : ℕ) : ℚ) * fsDelta InfoHash.matchError (2 ^ 40) < 5 / 2 ^ 61 := by
     rw [Protocol.logError, show D.lift.ε = 1 / 2 ^ 100 from rfl,
-      show D.step.ε = 1 / 2 ^ 100 from rfl, show D.keys.length = 4 from rfl,
+      show D.step.ε = 1 / 2 ^ 100 from rfl, show D.keys.length = 6 from rfl,
       Reduction.error, card_EF, InfoHash.matchError, show Fintype.card Rate = P ^ 8 from card_half]
     decide +kernel
   refine ⟨(replay_40 vectorProfile h.1 h.2 A Reader.liftLayer Reader.stepLayer

@@ -68,35 +68,35 @@ private theorem Block.then {n k : ℕ} {r s t : F}
 
 set_option maxRecDepth 12000 in
 set_option maxHeartbeats 2000000 in
-private theorem preamble (i : Fin 2) (a : Record) : Block i a 0 93 45821 := by
+private theorem preamble (i : Fin 2) (a : Record) : Block i a 0 93 45814 := by
   unfold Block
   refine append (n := 34) (k := 59) (s := ⟨34, 128⟩) (by fin_cases i <;> exact rfl) ?_
   refine append (n := 25) (k := 34) (s := ⟨59, 128⟩) (by fin_cases i <;> exact rfl) ?_
-  refine append (n := 13) (k := 21) (s := ⟨40857, 500⟩) (by fin_cases i <;> exact rfl) ?_
-  refine append (n := 2) (k := 19) (s := ⟨49003, 128⟩) (by fin_cases i <;> exact rfl) ?_
-  refine append (n := 7) (k := 12) (s := ⟨45809, 128⟩) (by fin_cases i <;> exact rfl) ?_
+  refine append (n := 13) (k := 21) (s := ⟨40850, 500⟩) (by fin_cases i <;> exact rfl) ?_
+  refine append (n := 2) (k := 19) (s := ⟨48996, 128⟩) (by fin_cases i <;> exact rfl) ?_
+  refine append (n := 7) (k := 12) (s := ⟨45802, 128⟩) (by fin_cases i <;> exact rfl) ?_
   fin_cases i <;> exact rfl
 
 set_option maxRecDepth 12000 in
 set_option maxHeartbeats 2000000 in
-private theorem loops (i : Fin 2) (a : Record) : Block i a 45824 92 45852 := by
+private theorem loops (i : Fin 2) (a : Record) : Block i a 45817 92 45845 := by
   unfold Block
   refine append (n := 10) (k := 82) (s := ⟨120, 510⟩) (by fin_cases i <;> exact rfl) ?_
-  refine append (n := 7) (k := 75) (s := ⟨49011, 128⟩) (by fin_cases i <;> exact rfl) ?_
+  refine append (n := 7) (k := 75) (s := ⟨49004, 128⟩) (by fin_cases i <;> exact rfl) ?_
   refine append (n := 6) (k := 69) (s := ⟨126, 530⟩) (by fin_cases i <;> exact rfl) ?_
-  refine append (n := 8) (k := 61) (s := ⟨42039, 530⟩) (by fin_cases i <;> exact rfl) ?_
-  refine append (n := 1) (k := 60) (s := ⟨42040, 530⟩) (by fin_cases i <;> rfl') ?_
-  refine append (n := 2) (k := 58) (s := ⟨42042, 530⟩) (by fin_cases i <;> exact rfl) ?_
-  refine append (n := 1) (k := 57) (s := ⟨42043, 530⟩) (by fin_cases i <;> rfl') ?_
+  refine append (n := 8) (k := 61) (s := ⟨42032, 530⟩) (by fin_cases i <;> exact rfl) ?_
+  refine append (n := 1) (k := 60) (s := ⟨42033, 530⟩) (by fin_cases i <;> rfl') ?_
+  refine append (n := 2) (k := 58) (s := ⟨42035, 530⟩) (by fin_cases i <;> exact rfl) ?_
+  refine append (n := 1) (k := 57) (s := ⟨42036, 530⟩) (by fin_cases i <;> rfl') ?_
   refine append (n := 7) (k := 50) (s := ⟨126, 550⟩) (by fin_cases i <;> exact rfl) ?_
-  refine append (n := 8) (k := 42) (s := ⟨42039, 550⟩) (by fin_cases i <;> exact rfl) ?_
-  refine append (n := 1) (k := 41) (s := ⟨42040, 550⟩) (by fin_cases i <;> rfl') ?_
-  refine append (n := 2) (k := 39) (s := ⟨42042, 550⟩) (by fin_cases i <;> exact rfl) ?_
-  refine append (n := 1) (k := 38) (s := ⟨42043, 550⟩) (by fin_cases i <;> rfl') ?_
+  refine append (n := 8) (k := 42) (s := ⟨42032, 550⟩) (by fin_cases i <;> exact rfl) ?_
+  refine append (n := 1) (k := 41) (s := ⟨42033, 550⟩) (by fin_cases i <;> rfl') ?_
+  refine append (n := 2) (k := 39) (s := ⟨42035, 550⟩) (by fin_cases i <;> exact rfl) ?_
+  refine append (n := 1) (k := 38) (s := ⟨42036, 550⟩) (by fin_cases i <;> rfl') ?_
   refine append (n := 7) (k := 31) (s := ⟨126, 570⟩) (by fin_cases i <;> exact rfl) ?_
-  refine append (n := 7) (k := 24) (s := ⟨49017, 128⟩) (by fin_cases i <;> exact rfl) ?_
-  refine append (n := 7) (k := 17) (s := ⟨40902, 590⟩) (by fin_cases i <;> exact rfl) ?_
-  refine append (n := 2) (k := 15) (s := ⟨49024, 128⟩) (by fin_cases i <;> exact rfl) ?_
+  refine append (n := 7) (k := 24) (s := ⟨49010, 128⟩) (by fin_cases i <;> exact rfl) ?_
+  refine append (n := 7) (k := 17) (s := ⟨40895, 590⟩) (by fin_cases i <;> exact rfl) ?_
+  refine append (n := 2) (k := 15) (s := ⟨49017, 128⟩) (by fin_cases i <;> exact rfl) ?_
   fin_cases i <;> exact rfl
 
 private theorem one {pc : F} (op : Instruction) (hop : look (code i) pc.val = some op)
@@ -109,15 +109,15 @@ private theorem one {pc : F} (op : Instruction) (hop : look (code i) pc.val = so
     ⟨_, (step_eq_some _ _ op).mpr ⟨holds, hn.symm⟩, rfl⟩⟩
 
 set_option maxRecDepth 5000 in
-private theorem pointers (i : Fin 2) (a : Record) : Block i a 45821 3 45824 := by
-  have h₁ : Block i a 45821 1 (45821 + 1) := by
+private theorem pointers (i : Fin 2) (a : Record) : Block i a 45814 3 45817 := by
+  have h₁ : Block i a 45814 1 (45814 + 1) := by
     apply one (.deref 155 0 (.memoryAfterFp 156)) (by fin_cases i <;> decide +kernel) _ rfl
     refine ⟨show 283 < 65536 by decide, show 0 < 65536 by decide, show 284 < 65536 by decide, ?_⟩
     change (memory (salt i) a).cell 0 = (memory (salt i) a).cell 284
     simp only [memory]
     split_ifs <;> first | omega | rfl
-  have h₂ : Block i a 45822 1 45823 := by unfold Block; fin_cases i <;> exact rfl
-  have h₃ : Block i a 45823 1 (45823 + 1) := by
+  have h₂ : Block i a 45815 1 45816 := by unfold Block; fin_cases i <;> exact rfl
+  have h₃ : Block i a 45816 1 (45816 + 1) := by
     apply one (.deref 157 0 (.memoryAfterFp 158)) (by fin_cases i <;> decide +kernel) _ rfl
     refine ⟨show 285 < 65536 by decide, show 2 < 65536 by decide, show 286 < 65536 by decide, ?_⟩
     change (memory (salt i) a).cell 2 = (memory (salt i) a).cell 286
@@ -130,17 +130,17 @@ private def spongeOp (j : ℕ) : Instruction :=
     (.fpRelative (natToF (189 + 8 * (j + 1)))) true none true
 
 private theorem spongeCode (i : Fin 2) :
-    ∀ j : Fin 16, look (code i) (45852 + j.val) = some (spongeOp j.val) := by
+    ∀ j : Fin 16, look (code i) (45845 + j.val) = some (spongeOp j.val) := by
   fin_cases i <;> decide +kernel
 
 private theorem hashes (i : Fin 2) (a : Record) (n : ℕ) (hn : n ≤ 16) :
-    Block i a 45852 n (natToF (45852 + n)) := by
+    Block i a 45845 n (natToF (45845 + n)) := by
   induction n with
   | zero => exact Eq.refl _
   | succ n ih =>
     rw [← Nat.add_assoc, ← natToF_succ]
     refine (ih (by omega)).then (one (spongeOp n) ?_ ?_ rfl)
-    · rw [show (natToF (45852 + n)).val = 45852 + n from
+    · rw [show (natToF (45845 + n)).val = 45845 + n from
         Nat.mod_eq_of_lt (by unfold P; omega)]
       exact spongeCode i ⟨n, hn⟩
     · rw [spongeOp, holds_poseidon]
@@ -150,8 +150,8 @@ private theorem hashes (i : Fin 2) (a : Record) (n : ℕ) (hn : n ≤ 16) :
       exact half_call _ a hn
 
 set_option maxRecDepth 5000 in
-private theorem lastHash (i : Fin 2) (a : Record) : Block i a 45868 2 45870 := by
-  have init : Block i a 45868 1 45869 := by unfold Block; fin_cases i <;> exact rfl
+private theorem lastHash (i : Fin 2) (a : Record) : Block i a 45861 2 45863 := by
+  have init : Block i a 45861 1 45862 := by unfold Block; fin_cases i <;> exact rfl
   refine init.then (one (.poseidon16 (.fpRelative 317 146) (.fpRelative 326) false none true)
     (by fin_cases i <;> decide +kernel) ?_ rfl)
   rw [holds_poseidon]
@@ -191,14 +191,14 @@ private theorem copy (s : F) (a : Record) {x y : F} {k : ℕ} (hk : k = 0 ∨ k 
   exact public_cell s a _ (by omega)
 
 set_option maxRecDepth 5000 in
-private theorem compareOutput (i : Fin 2) (a : Record) : Block i a 45870 6 45876 := by
-  have h₁ : Block i a 45870 2 45872 := by unfold Block; fin_cases i <;> exact rfl
-  have h₂ : Block i a 45872 1 (45872 + 1) := by
+private theorem compareOutput (i : Fin 2) (a : Record) : Block i a 45863 6 45869 := by
+  have h₁ : Block i a 45863 2 45865 := by unfold Block; fin_cases i <;> exact rfl
+  have h₂ : Block i a 45865 1 (45865 + 1) := by
     refine one (copyOp 342 343) (by fin_cases i <;> decide +kernel) ?_ rfl
     exact copy _ _ (k := 0) (.inl rfl) (show 470 < 65536 by decide)
       (show 471 < 65536 by decide) rfl rfl
-  have h₃ : Block i a 45873 2 45875 := by unfold Block; fin_cases i <;> exact rfl
-  have h₄ : Block i a 45875 1 (45875 + 1) := by
+  have h₃ : Block i a 45866 2 45868 := by unfold Block; fin_cases i <;> exact rfl
+  have h₄ : Block i a 45868 1 (45868 + 1) := by
     refine one (copyOp 344 345) (by fin_cases i <;> decide +kernel) ?_ rfl
     exact copy _ _ (k := 3) (.inr rfl) (show 472 < 65536 by decide)
       (show 473 < 65536 by decide) rfl rfl

@@ -197,24 +197,65 @@ private theorem input_length {n t : ℕ} (ht : 5 * (n + 1) + padding n = 8 * t)
       flatClaim_length (n := n) (by simp [claimAt, efs]), Nat.succ_mul k t, Nat.mul_add 8, ← ht]
     rfl
 
-def initial (a : F) : List F :=
-  (cells m a 8).modifyHead (· + 1)
+/-- The step uses the big-endian tag "PCR1". A lift reduces claims on
+the very same program, so the program's capacity alone cannot select it. -/
+def domain (masked : Bool) : F := if masked then 1346589233 else 1
 
-def countBlock (k : ℕ) : List F := natToF k :: List.replicate 7 0
+def ivFor (masked : Bool) (cap : List F) : List F :=
+  cap.modifyHead (· + domain masked)
 
-def Seed (fs : F) (iv : List F) (cs : List BClaim) : Prop :=
+theorem domains_ne {cap : List F} (len : cap.length = 8) : ivFor true cap ≠ ivFor false cap := by
+  cases cap with
+  | nil => contradiction
+  | cons x xs =>
+    intro h
+    exact (by decide : domain true ≠ domain false) (add_left_cancel (List.cons.inj h).1)
+
+structure Start where
+  iv : List F
+  nonce : Fin 7 → F
+
+/-- The private nonce is the seven hint cells immediately after the count.
+The public reductions constrain all seven cells to zero. -/
+def startAt (masked : Bool) (fp : F) (cap : List F) : Start :=
+  ⟨ivFor masked cap, if masked then fun i => cell m (fp + (360 + natToF i.val)) else fun _ => 0⟩
+
+def Start.block (s : Start) (k : ℕ) := natToF k :: List.ofFn s.nonce
+
+theorem Start.block_length (s : Start) (k : ℕ) : (s.block k).length = 8 := by
+  simp [Start.block]
+
+/-- Even an all-zero nonce cannot put a masked reduction in the public domain. -/
+theorem first_input_ne (m m' : Memory) (fp gp : F) (j k : ℕ) {cap : List F}
+    (hc : cap.length = 8) :
+    (startAt m true fp cap).iv ++ (startAt m true fp cap).block j ≠
+      (startAt m' false gp cap).iv ++ (startAt m' false gp cap).block k := by
+  intro he
+  exact domains_ne hc (List.append_inj' he (by rw [Start.block_length, Start.block_length])).1
+
+theorem public_block (m : Memory) (fp : F) (cap : List F) (n : ℕ) :
+    (startAt m false fp cap).block n = natToF n :: List.replicate 7 0 := rfl
+
+theorem step_block (m : Memory) (fp : F) (cap : List F) (n : ℕ) :
+    (startAt m true fp cap).block n =
+      natToF n :: List.ofFn (fun i : Fin 7 => cell m (fp + (360 + natToF i.val))) := rfl
+
+def initial (masked : Bool) (fp : F) : Start :=
+  startAt m masked fp (cells m (cell m (fp + 5)) 8)
+
+def Seed (fs : F) (s : Start) (cs : List BClaim) : Prop :=
   let bytes := cs.flatMap flatClaim
-  cells m fs 16 = absorb π (bytes.length / 8 + 1) iv (countBlock cs.length ++ bytes)
+  cells m fs 16 = absorb π (bytes.length / 8 + 1) s.iv (s.block cs.length ++ bytes)
 
-private theorem seed {n t k : ℕ} {ptrs buf fs a : F}
-    (ht : 5 * (n + 1) + padding n = 8 * (t + 1))
-    (start : cells m (cell m buf) 8 = (π (initial m a ++ countBlock (k + 1))).take 8)
+private theorem seed {n t k : ℕ} {ptrs buf fs : F} {s : Start}
+    (hiv : s.iv.length = 8) (ht : 5 * (n + 1) + padding n = 8 * (t + 1))
+    (start : cells m (cell m buf) 8 = (π (s.iv ++ s.block (k + 1))).take 8)
     (step : ∀ i < k, cells m (cell m (buf + natToF i + 1)) 8 =
       absorbHalf π (t + 1) (cells m (cell m (buf + natToF i)) 8)
         (flatClaim (claimAt m (cell m (ptrs + natToF i)) n)))
     (last : cells m fs 16 = absorb π (t + 1) (cells m (cell m (buf + natToF k)) 8)
       (flatClaim (claimAt m (cell m (ptrs + natToF k)) n))) :
-    Seed m π fs (initial m a) (inputs m n ptrs (k + 1)) := by
+    Seed m π fs s (inputs m n ptrs (k + 1)) := by
   have pre : ∀ j ≤ k, cells m (cell m (buf + natToF j)) 8 =
       absorbHalf π (j * (t + 1)) (cells m (cell m buf) 8) ((inputs m n ptrs j).flatMap flatClaim) := by
     intro j hj
@@ -226,46 +267,46 @@ private theorem seed {n t k : ℕ} {ptrs buf fs a : F}
         List.take_left' (input_length m ht _ _), List.drop_left' (input_length m ht _ _),
         ← ih (by omega)]
   have len : (inputs m n ptrs (k + 1)).length = k + 1 := by simp [inputs]
-  have hiv : (initial m a).length = 8 := by simp [initial, length_cells]
   unfold Seed
   dsimp only
   rw [len, input_length m ht, Nat.mul_div_cancel_left _ (by decide), absorb,
-    List.take_of_length_le hiv.le, List.take_left' (show (countBlock (k + 1)).length = 8 from rfl),
-    List.drop_left' (show (countBlock (k + 1)).length = 8 from rfl), inputs_succ,
+    List.take_of_length_le hiv.le, List.take_left' (s.block_length (k + 1)),
+    List.drop_left' (s.block_length (k + 1)), inputs_succ,
     List.flatMap_append, List.flatMap_singleton, Nat.succ_mul, split_absorb π _ _ (input_length m ht _ _),
     List.take_take, show min 8 16 = 8 from rfl, ← start, ← pre k le_rfl, last]
 
 /-- The state address is retained so a log can be checked against this
 particular call, including the transcript pointer stored just after it. -/
-def Computed (n : ℕ) (fs : F) (iv : List F) (cs : List BClaim) (out : BClaim) : Prop :=
-  n < P ∧ cs.length ≤ 4 ∧ (∀ c ∈ cs, c.1.length = n) ∧ Seed m π fs iv cs ∧
+def Computed (n : ℕ) (fs : F) (s : Start) (cs : List BClaim) (out : BClaim) : Prop :=
+  n < P ∧ cs.length ≤ 4 ∧ (∀ c ∈ cs, c.1.length = n) ∧ Seed m π fs s cs ∧
   ∃ target new final ch,
     Summed m (Round π m 2) (natToF n) fs target new final ch ∧
     ef m target = evalUnivariate (cs.map Prod.snd) (ef m (fs + 8)) ∧
     out.1 = efs m ch n ∧
     ef m final = out.2 * claimsWeight (ef m (fs + 8)) (cs.map Prod.fst) out.1
 
-def Spec (n : ℕ) (offset fp : F) : Prop :=
-  Computed m π n (fp + offset) (initial m (cell m (fp + 5)))
+def Spec (n : ℕ) (offset : F) (masked : Bool) (fp : F) : Prop :=
+  Computed m π n (fp + offset) (initial m masked fp)
     (inputs m n (cell m (fp + 2)) (cell m (fp + 3)).val) (claimAt m (cell m (fp + 4)) n)
 
-theorem Computed.checked {key : Reduction.Key} {E : Edges} {fs : F} {iv : List F}
+theorem Computed.checked {key : Reduction.Key} {E : Edges} {fs : F} {s : Start}
     {cs : List BClaim} {out : BClaim}
-    (h : Computed m π key.n fs iv cs out) (hi : iv = List.ofFn key.iv)
-    (start : Logged π E ((cs.flatMap flatClaim).length / 8 + 1) iv
-      (countBlock cs.length ++ cs.flatMap flatClaim))
+    (h : Computed m π key.n fs s cs out) (hi : s.iv = List.ofFn key.iv)
+    (start : Logged π E ((cs.flatMap flatClaim).length / 8 + 1) s.iv
+      (s.block cs.length ++ cs.flatMap flatClaim))
     (loop : Logged π E (2 * key.n) (cells m fs 16)
       (cells m (cell m (fs + 16)) (16 * key.n))) : key.Checked E cs out := by
-  subst iv
   obtain ⟨hn, hc, hw, hs, _, _, _, _, hround, ht, hp, hv⟩ := h
-  exact hround.checked ⟨cs, hc, hw⟩ (Nat.mod_eq_of_lt hn) start hs loop ht hp hv
+  unfold Seed at hs
+  rw [hi] at hs start
+  exact hround.checked ⟨cs, s.nonce, hc, hw⟩ (Nat.mod_eq_of_lt hn) start hs loop ht hp hv
 
-theorem of (n : ℕ) (offset : F) {fp : F} (_ : Ones m) (h32 : ef m 32 = 1)
+theorem of (n : ℕ) (offset : F) (masked : Bool) {fp : F} (_ : Ones m) (h32 : ef m 32 = 1)
     (K : ℕ) (hlo : 2 ≤ K) (hhi : K ≤ 4) (harg : cell m (fp + 3) = natToF K)
     (t : ℕ) (hn : 0 < n ∧ n < P) (ht : 5 * (n + 1) + padding n = 8 * (t + 1))
     {buf pred pow vs ws target new final ch weight : F}
     (start : cells m (cell m buf) 8 =
-      (π (initial m (cell m (fp + 5)) ++ countBlock K)).take 8)
+      (π ((initial m masked fp).iv ++ (initial m masked fp).block K)).take 8)
     (hp : cell m (fp + 3) = pred + 1)
     (step : ∀ i < pred.val, cells m (cell m (buf + natToF i + 1)) 8 =
       absorbHalf π (t + 1) (cells m (cell m (buf + natToF i)) 8)
@@ -282,7 +323,7 @@ theorem of (n : ℕ) (offset : F) {fp : F} (_ : Ones m) (h32 : ef m 32 = 1)
     (secondDot : ef m weight = dotSum m false ws pow K)
     (point : efs m (cell m (fp + 4)) n = efs m ch n)
     (result : ef m final = ef m weight * ef m (cell m (fp + 4) + natToF (5 * n))) :
-    Spec m π n offset fp := by
+    Spec m π n offset masked fp := by
   have len : (cell m (fp + 3)).val = K := by
     rw [harg]; exact Nat.mod_eq_of_lt (by unfold P; omega)
   unfold Spec
@@ -296,7 +337,8 @@ theorem of (n : ℕ) (offset : F) {fp : F} (_ : Ones m) (h32 : ef m 32 = 1)
       add_right_cancel (hp.symm.trans (harg.trans (natToF_succ k).symm))
     subst pred
     rw [show (natToF k).val = k from Nat.mod_eq_of_lt (by unfold P; omega)] at step
-    exact seed m π ht start step last
+    refine seed m π ?_ ht start step last
+    simp [initial, startAt, ivFor, length_cells]
   · rw [firstDot, inputs, List.map_map]
     apply weighted m _ _ powers
     intro i hi

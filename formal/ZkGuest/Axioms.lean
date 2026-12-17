@@ -155,6 +155,26 @@ info: 'ZkGuest.Summed.checked' depends on axioms: [propext, Classical.choice, Qu
 #guard_msgs in #print axioms ZkGuest.Summed.checked
 
 /--
+info: 'ZkGuest.ClaimReduction.domains_ne' depends on axioms: [propext, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.ClaimReduction.domains_ne
+
+/--
+info: 'ZkGuest.ClaimReduction.first_input_ne' depends on axioms: [propext, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.ClaimReduction.first_input_ne
+
+/--
+info: 'ZkGuest.ClaimReduction.public_block' does not depend on any axioms
+-/
+#guard_msgs in #print axioms ZkGuest.ClaimReduction.public_block
+
+/--
+info: 'ZkGuest.ClaimReduction.step_block' does not depend on any axioms
+-/
+#guard_msgs in #print axioms ZkGuest.ClaimReduction.step_block
+
+/--
 info: 'ZkGuest.ClaimReduction.Computed.checked' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs in #print axioms ZkGuest.ClaimReduction.Computed.checked

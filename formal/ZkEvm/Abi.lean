@@ -1,6 +1,6 @@
 module
 
-public import ZkEvm.Fractions
+public import ZkEvm.Alloc
 
 @[expose] public section
 
@@ -195,17 +195,17 @@ theorem abi_decode_t_array_t_uint256_spec (henv : env.self.funs = funs)
   yul_run using henv
   yul_vars
   subst_vars
-  refine finalize_allocation_spec fun ha1 ha2 => ?_
+
+  refine finalize_allocation_44534_spec fun ha1 ha2 => ?_
   have hfm : free m = (m.load 64#256).toNat := rfl
   have n64 : (64#256 : Word).toNat = 64 := rfl
-  rw [show ((2#256 : Word) <<< 5 + 31#256 &&& 115792089237316195423570985008687907853269984665640564039457584007913129639904#256) = 64#256 from by decide] at ha1 ha2 ⊢
   have hnf : (m.load 64#256 + 64#256).toNat = free m + 64 := toNat_addLit (by omega)
   generalize hnfe : m.load 64#256 + 64#256 = nf at *
   have t7 : (off + 64#256).toNat = off.toNat + 64 := toNat_addLit (by omega)
   yul_run using henv
   yul_vars
-  rename_i w3 w6 w7 w8 h3 h6 h7 hchk h8
-  subst w3 w6 w7 w8
+  rename_i w6 w7 w8 h6 h7 hchk h8
+  subst w6 w7 w8
   rw [bool_eq_zero, decide_eq_false_iff_not, BitVec.lt_def, t7] at hchk
   have h0free : (m.store 64#256 nf).load 64#256 = nf := Machine.load_store _ _ _
   have h0kept : ∀ b, b < free m → ¬(64 ≤ b ∧ b < 96) →
@@ -214,7 +214,7 @@ theorem abi_decode_t_array_t_uint256_spec (henv : env.self.funs = funs)
   generalize m.store 64#256 nf = m0 at *
   refine SExecs.loop ?_
   refine STurns.inv (fun l m' => ∃ (k : ℕ) (d s : Word),
-    l = [off, e, 0, m.load 64#256, (2#256 : Word) <<< 5, m.load 64#256, d, off + 64#256, s] ∧
+    l = [off, e, 0, m.load 64#256, d, off + 64#256, s] ∧
     d = m.load 64#256 + BitVec.ofNat 256 (32 * k) ∧ s = off + BitVec.ofNat 256 (32 * k) ∧
     k ≤ 2 ∧
     (∀ b, ¬(free m ≤ b ∧ b < free m + 64) → m'.byte b = m0.byte b) ∧
@@ -274,17 +274,17 @@ theorem abi_decode_array_uint256_spec (henv : env.self.funs = funs)
   yul_run using henv
   yul_vars
   subst_vars
-  refine finalize_allocation_spec fun ha1 ha2 => ?_
+
+  refine finalize_allocation_44538_spec fun ha1 ha2 => ?_
   have hfm : free m = (m.load 64#256).toNat := rfl
   have n64 : (64#256 : Word).toNat = 64 := rfl
-  rw [show ((8#256 : Word) <<< 5 + 31#256 &&& 115792089237316195423570985008687907853269984665640564039457584007913129639904#256) = 256#256 from by decide] at ha1 ha2 ⊢
   have hnf : (m.load 64#256 + 256#256).toNat = free m + 256 := toNat_addLit (by omega)
   generalize hnfe : m.load 64#256 + 256#256 = nf at *
   have t7 : (off + 256#256).toNat = off.toNat + 256 := toNat_addLit (by omega)
   yul_run using henv
   yul_vars
-  rename_i w3 w6 w7 w8 h3 h6 h7 hchk h8
-  subst w3 w6 w7 w8
+  rename_i w6 w7 w8 h6 h7 hchk h8
+  subst w6 w7 w8
   rw [bool_eq_zero, decide_eq_false_iff_not, BitVec.lt_def, t7] at hchk
   have h0free : (m.store 64#256 nf).load 64#256 = nf := Machine.load_store _ _ _
   have h0kept : ∀ b, b < free m → ¬(64 ≤ b ∧ b < 96) →
@@ -293,7 +293,7 @@ theorem abi_decode_array_uint256_spec (henv : env.self.funs = funs)
   generalize m.store 64#256 nf = m0 at *
   refine SExecs.loop ?_
   refine STurns.inv (fun l m' => ∃ (k : ℕ) (d s : Word),
-    l = [off, e, 0, m.load 64#256, (8#256 : Word) <<< 5, m.load 64#256, d, off + 256#256, s] ∧
+    l = [off, e, 0, m.load 64#256, d, off + 256#256, s] ∧
     d = m.load 64#256 + BitVec.ofNat 256 (32 * k) ∧ s = off + BitVec.ofNat 256 (32 * k) ∧
     k ≤ 8 ∧
     (∀ b, ¬(free m ≤ b ∧ b < free m + 256) → m'.byte b = m0.byte b) ∧
@@ -337,29 +337,26 @@ theorem abi_decode_array_uint256_spec (henv : env.self.funs = funs)
       exact hel j (by omega)
 
 set_option maxHeartbeats 2000000 in
-/-- 5 words of the calldata from `off`, as a new `uint256[5]`. -/
+/-- Eight calldata words copied into a fresh fixed-size array. -/
 theorem abi_decode_available_length_array_uint256_spec (henv : env.self.funs = funs)
     {off e : Word} {Q : List Word → Machine → Prop} (hf : 128 ≤ free m)
     (ho : off.toNat < 2 ^ 128)
-    (h : ∀ m', off.toNat + 160 ≤ e.toNat →
-      (∀ j, j < 5 → m'.load (m.load 64#256 + BitVec.ofNat 256 (32 * j)) =
+    (h : ∀ m', off.toNat + 256 ≤ e.toNat →
+      (∀ j, j < 8 → m'.load (m.load 64#256 + BitVec.ofNat 256 (32 * j)) =
         cdw env (off.toNat + 32 * j)) →
-      free m' = free m + 160 → free m' < 2 ^ 64 →
+      free m' = free m + 256 → free m' < 2 ^ 64 →
       (∀ i, i < free m → ¬(64 ≤ i ∧ i < 96) → m'.byte i = m.byte i) → Q [m.load 64#256] m') :
     SCall R env abi_decode_available_length_array_uint256 [off, e] m Q := by
   refine SCall.intro ?_
   simp only [abi_decode_available_length_array_uint256, Nat.reduceSub, List.reduceReplicate,
     List.cons_append, List.nil_append]
   yul_run using henv
-  yul_vars
-  subst_vars
-  refine allocate_memory_spec fun ha1 ha2 => ?_
+  refine allocate_memory_37067_spec fun ha2 => ?_
   have hfm : free m = (m.load 64#256).toNat := rfl
   have n64 : (64#256 : Word).toNat = 64 := rfl
-  rw [show ((5#256 : Word) <<< 5 + 31#256 &&& 115792089237316195423570985008687907853269984665640564039457584007913129639904#256) = 160#256 from by decide] at ha1 ha2 ⊢
-  have hnf : (m.load 64#256 + 160#256).toNat = free m + 160 := toNat_addLit (by omega)
-  generalize hnfe : m.load 64#256 + 160#256 = nf at *
-  have t7 : (off + 160#256).toNat = off.toNat + 160 := toNat_addLit (by omega)
+  have hnf : (m.load 64#256 + 256#256).toNat = free m + 256 := toNat_addLit (by omega)
+  generalize hnfe : m.load 64#256 + 256#256 = nf at *
+  have t7 : (off + 256#256).toNat = off.toNat + 256 := toNat_addLit (by omega)
   rw [one_one]
   intro w2 hw2
   subst hw2
@@ -375,10 +372,10 @@ theorem abi_decode_available_length_array_uint256_spec (henv : env.self.funs = f
   generalize m.store 64#256 nf = m0 at *
   refine SExecs.loop ?_
   refine STurns.inv (fun l m' => ∃ (k : ℕ) (d s : Word),
-    l = [off, e, m.load 64#256, (5#256 : Word) <<< 5, d, off + 160#256, s] ∧
+    l = [off, e, m.load 64#256, d, off + 256#256, s] ∧
     d = m.load 64#256 + BitVec.ofNat 256 (32 * k) ∧ s = off + BitVec.ofNat 256 (32 * k) ∧
-    k ≤ 5 ∧
-    (∀ b, ¬(free m ≤ b ∧ b < free m + 160) → m'.byte b = m0.byte b) ∧
+    k ≤ 8 ∧
+    (∀ b, ¬(free m ≤ b ∧ b < free m + 256) → m'.byte b = m0.byte b) ∧
     ∀ j, j < k → m'.load (m.load 64#256 + BitVec.ofNat 256 (32 * j)) =
       cdw env (off.toNat + 32 * j)) ?_ ?_
   · exact ⟨0, _, _, rfl, (BitVec.add_zero _).symm, (BitVec.add_zero off).symm, Nat.zero_le _,
@@ -393,7 +390,7 @@ theorem abi_decode_available_length_array_uint256_spec (henv : env.self.funs = f
   all_goals yul_vars
   · rename_i hex
     rw [bool_eq_zero, decide_eq_false_iff_not, BitVec.lt_def, ts, t7] at hex
-    have hkn : k = 5 := by omega
+    have hkn : k = 8 := by omega
     subst hkn
     have hfree1 : free m1 = nf.toNat :=
       congrArg BitVec.toNat ((load_kept fun b b1 b2 => hfr b (by omega)).trans h0free)
@@ -545,125 +542,6 @@ theorem abi_decode_array_uint256_dyn_b_spec (henv : env.self.funs = funs)
   yul_vars
   exact h m' h1 h2 h3 h4 h5
 
-set_option maxHeartbeats 4000000 in
-/-- Five `uint256[]` of the calldata, their places listed at `off`, as new arrays. -/
-theorem abi_decode_array_array_uint256_dyn_spec (henv : env.self.funs = funs)
-    {off e : Word} {Q : List Word → Machine → Prop} (hf : 128 ≤ free m)
-    (ho : off.toNat < 2 ^ 126)
-    (h : ∀ m' (ps : List Word), ps.length = 5 →
-      (∀ j, j < 5 → m'.load (m.load 64#256 + BitVec.ofNat 256 (32 * j)) = ps.getD j 0 ∧
-        Arr m' (ps.getD j 0) (cdArr env (off.toNat + (cdw env (off.toNat + 32 * j)).toNat)) ∧
-        free m + 160 ≤ (ps.getD j 0).toNat ∧
-        (ps.getD j 0).toNat + 32 +
-          32 * (cdArr env (off.toNat + (cdw env (off.toNat + 32 * j)).toNat)).length ≤ free m') →
-      free m + 160 ≤ free m' → free m' < 2 ^ 64 →
-      (∀ i, i < free m → ¬(64 ≤ i ∧ i < 96) → m'.byte i = m.byte i) → Q [m.load 64#256] m') :
-    SCall R env abi_decode_array_array_uint256_dyn [off, e] m Q := by
-  refine SCall.intro ?_
-  simp only [abi_decode_array_array_uint256_dyn, Nat.reduceSub, List.reduceReplicate,
-    List.cons_append, List.nil_append]
-  yul_run using henv
-  yul_vars
-  subst_vars
-  refine allocate_memory_spec fun ha1 ha2 => ?_
-  have hfm : free m = (m.load 64#256).toNat := rfl
-  have n64 : (64#256 : Word).toNat = 64 := rfl
-  rw [show ((160#256 : Word) + 31#256 &&& 115792089237316195423570985008687907853269984665640564039457584007913129639904#256) = 160#256 from by decide] at ha1 ha2 ⊢
-  have hnf : (m.load 64#256 + 160#256).toNat = free m + 160 := toNat_addLit (by omega)
-  generalize hnfe : m.load 64#256 + 160#256 = nf at *
-  have t7 : (off + 160#256).toNat = off.toNat + 160 := toNat_addLit (by omega)
-  rw [one_one]
-  intro w5 hw5
-  subst hw5
-  yul_run using henv
-  yul_vars
-  rename_i w6 w7 w8 h6 h7 hchk h8
-  subst w6 w7 w8
-  rw [bool_eq_zero, decide_eq_false_iff_not, BitVec.lt_def, t7] at hchk
-  have h0free : free (m.store 64#256 nf) = nf.toNat :=
-    congrArg BitVec.toNat (Machine.load_store _ _ _)
-  have h0kept : ∀ b, b < free m → ¬(64 ≤ b ∧ b < 96) →
-      (m.store 64#256 nf).byte b = m.byte b := fun b b1 b2 => by
-    rw [Machine.byte_store_ne _ _ (by omega)]
-  generalize m.store 64#256 nf = m0 at *
-  refine SExecs.loop ?_
-  refine STurns.inv (fun l m' => ∃ (k : ℕ) (ps : List Word) (v9 : Word),
-    l = [off, e, 0, 160#256, 0#256, m.load 64#256 + BitVec.ofNat 256 (32 * k), m.load 64#256,
-      off + 160#256, off + BitVec.ofNat 256 (32 * k), v9] ∧
-    ps.length = k ∧ k ≤ 5 ∧ free m + 160 ≤ free m' ∧ free m' < 2 ^ 64 ∧
-    (∀ j, j < k → m'.load (m.load 64#256 + BitVec.ofNat 256 (32 * j)) = ps.getD j 0 ∧
-      Arr m' (ps.getD j 0) (cdArr env (off.toNat + (cdw env (off.toNat + 32 * j)).toNat)) ∧
-      free m + 160 ≤ (ps.getD j 0).toNat ∧
-      (ps.getD j 0).toNat + 32 +
-        32 * (cdArr env (off.toNat + (cdw env (off.toNat + 32 * j)).toNat)).length ≤ free m') ∧
-    ∀ b, b < free m → ¬(64 ≤ b ∧ b < 96) → m'.byte b = m.byte b) ?_ ?_
-  · refine ⟨0, [], 0, ?_, rfl, by omega, by omega, by omega, fun j hj => absurd hj (by omega),
-      h0kept⟩
-    rw [show BitVec.ofNat 256 (32 * 0) = 0#256 from rfl, BitVec.add_zero, BitVec.add_zero]
-  rintro l m1 ⟨k, ps, v9, rfl, hpl, hk, hfl, hfu, hel, hkept⟩
-  have ts : (off + BitVec.ofNat 256 (32 * k)).toNat = off.toNat + 32 * k :=
-    toNat_addLit (by omega)
-  have td : (m.load 64#256 + BitVec.ofNat 256 (32 * k)).toNat = free m + 32 * k :=
-    toNat_addLit (by omega)
-  yul_run using henv
-  all_goals yul_vars
-  · rename_i w hex hw
-    subst hw
-    rw [bool_eq_zero, decide_eq_false_iff_not, BitVec.lt_def, ts, t7] at hex
-    have hkn : k = 5 := by omega
-    subst hkn
-    exact h m1 ps hpl hel hfl hfu hkept
-  rename_i w9 hlt h9 hgt
-  rw [ts] at h9
-  rw [bool_ne_zero, decide_eq_true_iff, BitVec.lt_def, ts, t7] at hlt
-  rw [bool_eq_zero, decide_eq_false_iff_not, BitVec.lt_def,
-    show (18446744073709551615#256 : Word).toNat = 18446744073709551615 from rfl] at hgt
-  have hw9 : w9 = cdw env (off.toNat + 32 * k) := h9
-  have tow : (off + w9).toNat = off.toNat + w9.toNat := by
-    rw [BitVec.toNat_add]
-    omega
-  clear h9
-  have hfm1 : free m1 = (m1.load 64#256).toNat := rfl
-  refine abi_decode_array_uint256_dyn_b_spec henv (by omega) (by omega) ?_
-  intro m2 hb2 hA hfree2 hlt2 hkept2
-  clear hb2
-  rw [tow, hw9] at hA hfree2
-  rw [one_one]
-  yul_run using henv
-  yul_vars
-  rename_i w5 w8 _ h5 h8
-  subst h5 h8
-  refine fun _ => ⟨k + 1, ps ++ [m1.load 64#256], w9, ?_, by rw [List.length_append, hpl]; rfl,
-    by omega, ?_, ?_, fun j hj => ?_, fun b b1 b2 => ?_⟩
-  · rw [BitVec.add_assoc, ← BitVec.ofNat_add, BitVec.add_assoc, ← BitVec.ofNat_add,
-      show 32 * k + 32 = 32 * (k + 1) by omega]
-  · rw [show free (m2.store (m.load 64#256 + BitVec.ofNat 256 (32 * k)) (m1.load 64#256)) = free m2
-      from congrArg BitVec.toNat (Machine.load_store_ne _ _ (by omega))]
-    omega
-  · rw [show free (m2.store (m.load 64#256 + BitVec.ofNat 256 (32 * k)) (m1.load 64#256)) = free m2
-      from congrArg BitVec.toNat (Machine.load_store_ne _ _ (by omega))]
-    exact hlt2
-  · rw [show free (m2.store (m.load 64#256 + BitVec.ofNat 256 (32 * k)) (m1.load 64#256)) = free m2
-      from congrArg BitVec.toNat (Machine.load_store_ne _ _ (by omega))]
-    by_cases hjk : j = k
-    · subst hjk
-      rw [List.getD_append_right _ _ _ _ (by omega), hpl, Nat.sub_self, List.getD_cons_zero,
-        Machine.load_store]
-      refine ⟨rfl, hA.same fun b b1 b2 => Machine.byte_store_ne _ _ (by omega), by omega, ?_⟩
-      rw [cdArr_length]
-      omega
-    · have hj' : j < k := by omega
-      obtain ⟨e1, e2, e3, e4⟩ := hel j hj'
-      have tj : (m.load 64#256 + BitVec.ofNat 256 (32 * j)).toNat = free m + 32 * j :=
-        toNat_addLit (by omega)
-      rw [List.getD_append _ _ _ _ (by omega), Machine.load_store_ne _ _ (by omega),
-        load_kept fun b b1 b2 => hkept2 b (by omega) (by omega)]
-      refine ⟨e1, e2.same fun b b1 b2 => ?_, e3, by omega⟩
-      rw [Machine.byte_store_ne _ _ (by omega)]
-      exact hkept2 b (by omega) (by omega)
-  · rw [Machine.byte_store_ne _ _ (by omega), hkept2 b (by omega) b2]
-    exact hkept b b1 b2
-
 set_option maxHeartbeats 2000000 in
 /-- A `Round` of the calldata (eight words) as a new struct. -/
 theorem abi_decode_struct_Round_spec (henv : env.self.funs = funs)
@@ -688,7 +566,7 @@ theorem abi_decode_struct_Round_spec (henv : env.self.funs = funs)
   yul_run using henv
   yul_vars
   subst_vars
-  refine finalize_allocation_47819_spec fun ha1 ha2 => ?_
+  refine finalize_allocation_44538_spec fun ha1 ha2 => ?_
   yul_run using henv
   yul_vars
   subst_vars
