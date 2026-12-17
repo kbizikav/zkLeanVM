@@ -52,6 +52,10 @@ fn a_step_reads_masked_proofs_of_its_own_program() {
             // whoever does not compile the program reads its bytecode: the one written
             let written = postcard::to_allocvec(&program.bytecode).unwrap();
             assert_eq!(postcard::from_bytes::<Bytecode>(&written).unwrap(), program.bytecode);
+            // and whoever holds its hash beside it reads the same bytecode, with nothing hashed
+            let mut read = postcard::Deserializer::from_bytes(&written);
+            let hashed = Bytecode::deserialize_hashed(&mut read, *program.bytecode.hash());
+            assert_eq!(hashed.unwrap(), program.bytecode);
             // pcd_hash.py: the hash of the number of children, their statements and 8 local values
             let step = |children: &[StepProof], seed: usize| {
                 let local: [F; 8] = std::array::from_fn(|i| F::from_usize(seed + i));

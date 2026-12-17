@@ -24,7 +24,8 @@ pub struct BytecodeDebugInfo {
     pub pc_to_location: Vec<SourceLocation>,
 }
 
-/// `instructions_multilinear`, `hash`, and `ending_pc` must be checked at initialization to match `code`.
+/// `instructions_multilinear`, `hash`, and `ending_pc` must be checked at initialization to match `code`: only
+/// `deserialize_hashed` takes a hash as given.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Bytecode {
     unpadded_size: usize,
@@ -54,27 +55,12 @@ impl serde::Serialize for Bytecode {
 
 impl<'de> serde::Deserialize<'de> for Bytecode {
     fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let (code, unpadded_size, starting_frame_memory, hint_name_to_index, debug_info): (
-            Vec<CodeEntry>,
-            usize,
-            usize,
-            BTreeMap<String, usize>,
-            BytecodeDebugInfo,
-        ) = serde::Deserialize::deserialize(deserializer)?;
-        // what `new` asserts
-        if !code.len().is_power_of_two() || unpadded_size > code.len() || debug_info.pc_to_location.len() != code.len()
-        {
-            return Err(serde::de::Error::custom("not a bytecode"));
-        }
-        Ok(Self::new(
-            code,
-            unpadded_size,
-            starting_frame_memory,
-            hint_name_to_index,
-            debug_info,
-        ))
+        Ok(Self::of(Self::parts(deserializer)?, None))
     }
 }
+
+/// What a bytecode is built from, in the order it is written.
+type Parts = (Vec<CodeEntry>, usize, usize, BTreeMap<String, usize>, BytecodeDebugInfo);
 
 impl Bytecode {
     pub fn new(
@@ -90,7 +76,43 @@ impl Bytecode {
         );
         assert!(unpadded_size <= code.len());
         assert_eq!(debug_info.pc_to_location.len(), code.len());
+        let parts = (
+            code,
+            unpadded_size,
+            starting_frame_memory,
+            hint_name_to_index,
+            debug_info,
+        );
+        Self::of(parts, None)
+    }
 
+    /// A bytecode read as `Deserialize` reads one, with `hash` taken for the hash of its code
+    /// and not computed: hashing is nearly all of the time that reading a bytecode takes. For
+    /// whoever holds the hash from where it holds the bytecode, and trusts the two alike: the
+    /// hash is what binds a proof to its program, so one that is not the code's has this
+    /// bytecode prove and check for another program than its code.
+    pub fn deserialize_hashed<'de, D: serde::Deserializer<'de>>(
+        deserializer: D,
+        hash: [F; DIGEST_ELEMS],
+    ) -> Result<Self, D::Error> {
+        Ok(Self::of(Self::parts(deserializer)?, Some(hash)))
+    }
+
+    /// The parts that a bytecode was written as, if they are a bytecode's: what `new` asserts.
+    fn parts<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Parts, D::Error> {
+        let parts: Parts = serde::Deserialize::deserialize(deserializer)?;
+        let (code, unpadded_size, _, _, debug_info) = &parts;
+        if !code.len().is_power_of_two() || *unpadded_size > code.len() || debug_info.pc_to_location.len() != code.len()
+        {
+            return Err(serde::de::Error::custom("not a bytecode"));
+        }
+        Ok(parts)
+    }
+
+    /// The bytecode of `parts`, which are a bytecode's, with what follows from its code: the
+    /// hash is `hash`, or computed where none is given.
+    fn of(parts: Parts, hash: Option<[F; DIGEST_ELEMS]>) -> Self {
+        let (code, unpadded_size, starting_frame_memory, hint_name_to_index, debug_info) = parts;
         let encoded: Vec<[F; N_INSTRUCTION_COLUMNS]> =
             parallel::par_map_collect(code.len(), |i| field_representation(&code[i].instruction));
         let row_width = N_INSTRUCTION_COLUMNS.next_power_of_two();
@@ -98,7 +120,7 @@ impl Bytecode {
         for (row, fields) in instructions_multilinear.chunks_exact_mut(row_width).zip(&encoded) {
             row[..N_INSTRUCTION_COLUMNS].copy_from_slice(fields);
         }
-        let hash = poseidon_hash_slice(&instructions_multilinear);
+        let hash = hash.unwrap_or_else(|| poseidon_hash_slice(&instructions_multilinear));
         let ending_pc = code.len() - 1;
 
         Self {
