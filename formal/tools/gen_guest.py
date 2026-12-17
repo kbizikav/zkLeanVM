@@ -3318,7 +3318,7 @@ def terms_of(labels):
         terms[f"powers_const_n={k}"] = lambda c, k=k: (f"Powers.powers_{k} permute m h32", True)
     for k, pc in members(labels, "@function_fs_receive_chunks_n_chunks="):
         terms[f"fs_receive_chunks_n_chunks={k}"] = lambda c, k=k: (
-            f"Receive.receive_{k} permute m", False)
+            f"Receive.receipt_{k} permute m", False)
     for k, pc in members(labels, "@function_fs_sample_chunks_n_chunks="):
         terms[f"fs_sample_chunks_n_chunks={k}"] = lambda c, k=k: (
             f"Sample.sample_{k} permute m h32", False)
@@ -3363,10 +3363,6 @@ def recursion(code, labels, namespace):
                               if kind == "fact" and f["op"] == "deref" and f["s0"] == call["frame"]
                               and "c" in f["res"]}
                     callees.setdefault(call["to"], []).append(terms[names[call["to"]]](consts))
-            if part == 1:
-                # The header and the first bus read bound the entire quotient transcript.
-                reads = callees[at["@function_fs_receive_chunks_n_chunks=1"]]
-                reads[0] = reads[1] = ("Receive.receipt_1 permute m", False)
             # (what the opening leaves is by its parameters, which are the program's)
             on = " permute m" + (f" {opened}" if at["@function_whir_open"] in callees else "")
             text += seg(code, start, c["ret"], f"part{part}", f"Rec{part}", callees, hyps, on,
@@ -3476,9 +3472,6 @@ def zk(code: list[dict], labels: list[list], namespace: str) -> str:
     names = {pc: n[len("@function_"):] for n, pc in labels if n.startswith("@function_")}
     given = lambda k: f"(by rw [⟪{k}⟫]; rfl)"
     terms = terms_of(labels)
-    for chunks in (1, 20, 40):
-        terms[f"fs_receive_chunks_n_chunks={chunks}"] = (
-            lambda _, chunks=chunks: (f"Receive.receipt_{chunks} permute m", False))
     quotient = at["@function_zk_gkr_quotient_n_vars=24"]
     terms.update({
         "fs_grinding": lambda c: (

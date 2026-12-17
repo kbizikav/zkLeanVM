@@ -127,6 +127,22 @@ def throughLine (k : LineTail) (w : WhirCommitment) : Rest := fun pad gamma beta
 
 abbrev BusTail := WhirCommitment → EF → List EF → (EF × List EF × EF × EF) → VerifierM Id Unit
 
+abbrev ColumnData := LogupClaims EF × EF × EF
+
+abbrev AirTail := WhirCommitment → EF → List EF → LogupClaims EF → VerifierM Id Unit
+
+def liftTables : List (Table × ℕ) := tables.zip [18, 17, 14]
+
+def afterColumns (k : AirTail) (w : WhirCommitment) (gamma : EF) (beta : List EF)
+    (r : EF × List EF × EF × EF) (values : ColumnData) : VerifierM Id Unit := do
+  require (values.2.1 == r.2.2.1 && values.2.2 == r.2.2.2)
+  let claims ← pure values.1
+  k w gamma beta claims
+
+def throughColumns (code : List F) (k : AirTail) : BusTail := fun w gamma beta r =>
+  logupClaims (nextEFs Poseidon.permute) gamma beta (evalEq beta) 19 code liftTables r.2.1 >>=
+    fun values => afterColumns k w gamma beta r values
+
 /-- In the unmasked profile the fraction sum must vanish before the bus claims are read. -/
 def throughQuotient (k : BusTail) (w : WhirCommitment) : Rest := fun _ gamma beta => do
   let r ← verifyGkrQuotient Poseidon.permute 23
@@ -134,13 +150,13 @@ def throughQuotient (k : BusTail) (w : WhirCommitment) : Rest := fun _ gamma bet
   k w gamma beta r
 
 set_option maxRecDepth 4000 in
-set_option maxHeartbeats 2000000 in
+set_option maxHeartbeats 400000 in
 theorem continuation_staged (masked : Bool) {code x : List F}
     (hc : code.length = 2 ^ 21) (hx : x.length = 8) :
     if masked then ∃ k : LineTail, Continuation true code x
       (fun w => beforeLogUp true (throughLine k w))
-    else ∃ k : BusTail, Continuation false code x
-      (fun w => beforeLogUp false (throughQuotient k w)) := by
+    else ∃ k : AirTail, Continuation false code x
+      (fun w => beforeLogUp false (throughQuotient (throughColumns code k) w)) := by
   have size : (code.length == 2 ^ Nat.log2 code.length && 4 ≤ Nat.log2 code.length) = true := by
     rw [hc]
     rfl
@@ -167,7 +183,7 @@ theorem continuation_staged (masked : Bool) {code x : List F}
       repeat refine pass rfl ?_
       simp only [beforeLogUp, Bool.false_eq_true, ↓reduceIte]
       first
-      | simp only [throughQuotient, verifyLogup, hc, bind_assoc]
+      | simp only [throughQuotient, throughColumns, afterColumns, verifyLogup, hc, bind_assoc]
         rfl
       | simp only [throughLine, verifyLogupZk, verifyGkrQuotientZk, Verifier.line, alloc, hc,
           StateT.run_bind, StateT.run_modifyGet, StateT.run_monadLift, StateT.run_pure,
@@ -179,8 +195,8 @@ theorem continuation_draws (masked : Bool) {code x : List F}
     ∃ rest : WhirCommitment → Rest,
       Continuation masked code x (fun w => beforeLogUp masked (rest w)) := by
   cases masked
-  · obtain ⟨k, hk⟩ := (show ∃ k : BusTail, Continuation false code x
-      (fun w => beforeLogUp false (throughQuotient k w)) from continuation_staged false hc hx)
+  · obtain ⟨k, hk⟩ := (show ∃ k : AirTail, Continuation false code x
+      (fun w => beforeLogUp false (throughQuotient (throughColumns code k) w)) from continuation_staged false hc hx)
     exact ⟨_, hk⟩
   · obtain ⟨k, hk⟩ := (show ∃ k : LineTail, Continuation true code x
       (fun w => beforeLogUp true (throughLine k w)) from continuation_staged true hc hx)

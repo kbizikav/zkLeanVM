@@ -3,7 +3,7 @@ module
 public import ZkGuest.BaseRun
 public import ZkGuest.Calls
 public import ZkGuest.ProgramDraws
-public import ZkGuest.ReaderBuses
+public import ZkGuest.ReaderCheck
 public import ZkLeanVM.Chain.Simulate
 
 @[expose] public section
@@ -85,8 +85,7 @@ def MissingLift (e : Execution) : Prop :=
     ¬ ∃ proof, verifier (m := Id) Poseidon.permute (Reader.row Reader.liftConfig)
       (some Reader.liftProfile) programs.lift (liftInput e j) proof = true
 
-/-- Neither the bounds-checked header nor its extension through the
-fraction sum admits a completion at this true call. -/
+/-- Every completion fails even at the actual LogUp column boundary. -/
 def SuffixGap (e : Execution) : Prop :=
   ∃ j, programs.TrueOf programs.lift (Node.claims e j) ∧
     let fp := Node.reader e j
@@ -94,7 +93,7 @@ def SuffixGap (e : Execution) : Prop :=
       (liftInput e j) (Node.claims e j) ∧
     ∃ front, e.memory.readSlice (cell e.memory (fp + 6)) 24 = some front ∧
     Reader.Stalled e.memory false fp programs.lift (liftInput e j) Node.liftCap front ∧
-    Reader.BusGap e.memory fp programs.lift (liftInput e j) Node.liftCap
+    Reader.ColumnGap e.memory fp programs.lift (liftInput e j) Node.liftCap
 
 /-- A missing lift implies failure of every suffix at the actual
 node frame. Only the unmasked initial capacity is used here. -/
@@ -117,7 +116,7 @@ theorem MissingLift.suffix (cap : Reader.capacityFor Reader.liftProfile Lift.pro
   obtain ⟨_, -, -, post⟩ := Node.Recursion.recursion Poseidon.permute root.memory
     size ones h32 h8 call
   obtain ⟨_, buses⟩ := started.buses size lift_width cap site.zeros h8 h32 post.1 post.2.1 truth
-  exact buses.gap missing
+  exact (buses.columns post lift_width).gap missing
 
 private theorem masked_valid {caller pc fp cap} (i : Fin 2)
     (site : ProofSite e caller pc true fp cap x c) :

@@ -105,7 +105,7 @@ def Post (permute : List F → List F) (m : Memory) (fp : F) : Prop :=
     ∧ cell m (cell m (fp + 81) + 6) = 0
     ∧ cell m (cell m (fp + 81) + 7) = 0
     ∧ cell m (cell m (fp + 82) + 2) = cell m (fp + 80)
-    ∧ Received permute m 1 (cell m (cell m (fp + 82) + 2)) (cell m (cell m (fp + 82) + 3)) (cell m (cell m (fp + 82) + 4))
+    ∧ Receipt permute m 1 (cell m (cell m (fp + 82) + 2)) (cell m (cell m (fp + 82) + 3)) (cell m (cell m (fp + 82) + 4))
     ∧ cell m (cell m (fp + 82) + 3) = cell m (fp + 83)
     ∧ cell m (cell m (fp + 82) + 4) = cell m (fp + 84)
     ∧ cell m (cell m (fp + 84) + 5) = 0
@@ -189,7 +189,7 @@ def Post (permute : List F → List F) (m : Memory) (fp : F) : Prop :=
     ∧ 0 = cell m (fp + 235)
     ∧ 0 = cell m (fp + 236)
     ∧ cell m (cell m (fp + 256) + 2) = cell m (fp + 83)
-    ∧ Received permute m 1 (cell m (cell m (fp + 256) + 2)) (cell m (cell m (fp + 256) + 3)) (cell m (cell m (fp + 256) + 4))
+    ∧ Receipt permute m 1 (cell m (cell m (fp + 256) + 2)) (cell m (cell m (fp + 256) + 3)) (cell m (cell m (fp + 256) + 4))
 
 
 /-- The count of answers out of the domain at the commitment is one: the list's first. -/
@@ -245,7 +245,7 @@ def Post (permute : List F → List F) (m : Memory) (fp : F) : Prop :=
     ∧ Prefix.Spec m (cell m (fp + 1348))
     ∧ cell m (cell m (fp + 1348) + 5) = cell m (fp + 1349)
     ∧ cell m (cell m (fp + 1350) + 2) = cell m (fp + 257)
-    ∧ Received permute m 1 (cell m (cell m (fp + 1350) + 2)) (cell m (cell m (fp + 1350) + 3)) (cell m (cell m (fp + 1350) + 4))
+    ∧ Receipt permute m 1 (cell m (cell m (fp + 1350) + 2)) (cell m (cell m (fp + 1350) + 3)) (cell m (cell m (fp + 1350) + 4))
     ∧ cell m (cell m (fp + 1350) + 3) = cell m (fp + 1351)
     ∧ cell m (cell m (fp + 1350) + 4) = cell m (fp + 1352)
     ∧ cell m (cell m (fp + 1352) + 5) = 0
@@ -255,7 +255,7 @@ def Post (permute : List F → List F) (m : Memory) (fp : F) : Prop :=
     ∧ cell m (fp + 1358) = fp + 1359
     ∧ ef m (fp + 1359) = ef m (fp + 264) + ef m (fp + 1353)
     ∧ cell m (cell m (fp + 1364) + 2) = cell m (fp + 1351)
-    ∧ Received permute m 1 (cell m (cell m (fp + 1364) + 2)) (cell m (cell m (fp + 1364) + 3)) (cell m (cell m (fp + 1364) + 4))
+    ∧ Receipt permute m 1 (cell m (cell m (fp + 1364) + 2)) (cell m (cell m (fp + 1364) + 3)) (cell m (cell m (fp + 1364) + 4))
     ∧ cell m (cell m (fp + 1364) + 3) = cell m (fp + 1365)
     ∧ cell m (cell m (fp + 1364) + 4) = cell m (fp + 1366)
     ∧ cell m (cell m (fp + 1366) + 5) = 0
@@ -266,7 +266,7 @@ def Post (permute : List F → List F) (m : Memory) (fp : F) : Prop :=
     ∧ ef m (fp + 325) = ef m (cell m (fp + 1352)) * ef m 32
     ∧ ef m (fp + 340) = ef m (cell m (fp + 1366)) * ef m 32
     ∧ cell m (cell m (fp + 1377) + 2) = cell m (fp + 1365)
-    ∧ Received permute m 9 (cell m (cell m (fp + 1377) + 2)) (cell m (cell m (fp + 1377) + 3)) (cell m (cell m (fp + 1377) + 4))
+    ∧ Receipt permute m 9 (cell m (cell m (fp + 1377) + 2)) (cell m (cell m (fp + 1377) + 3)) (cell m (cell m (fp + 1377) + 4))
     ∧ cell m (cell m (fp + 1377) + 3) = cell m (fp + 1378)
     ∧ cell m (cell m (fp + 1377) + 4) = cell m (fp + 1379)
     ∧ cell m (cell m (fp + 1379) + 65) = 0
@@ -320,7 +320,7 @@ def Post (permute : List F → List F) (m : Memory) (fp : F) : Prop :=
     ∧ ef m (fp + 1477) = ef m (cell m (fp + 1447)) * ef m (cell m (fp + 1471))
     ∧ ef m (fp + 1482) = ef m (fp + 1372) + ef m (fp + 1477)
     ∧ cell m (cell m (fp + 1487) + 2) = cell m (fp + 1378)
-    ∧ Received permute m 2 (cell m (cell m (fp + 1487) + 2)) (cell m (cell m (fp + 1487) + 3)) (cell m (cell m (fp + 1487) + 4))
+    ∧ Receipt permute m 2 (cell m (cell m (fp + 1487) + 2)) (cell m (cell m (fp + 1487) + 3)) (cell m (cell m (fp + 1487) + 4))
     ∧ cell m (cell m (fp + 1487) + 3) = cell m (fp + 1488)
     ∧ cell m (cell m (fp + 1487) + 4) = cell m (fp + 1489)
     ∧ cell m (cell m (fp + 1489) + 10) = 0
@@ -351,7 +351,7 @@ def Post (permute : List F → List F) (m : Memory) (fp : F) : Prop :=
     ∧ ef m (fp + 1532) = ef m (cell m (fp + 1502)) * ef m (cell m (fp + 1526))
     ∧ ef m (fp + 1537) = ef m (fp + 1482) + ef m (fp + 1532)
     ∧ cell m (cell m (fp + 1542) + 2) = cell m (fp + 1488)
-    ∧ Received permute m 2 (cell m (cell m (fp + 1542) + 2)) (cell m (cell m (fp + 1542) + 3)) (cell m (cell m (fp + 1542) + 4))
+    ∧ Receipt permute m 2 (cell m (cell m (fp + 1542) + 2)) (cell m (cell m (fp + 1542) + 3)) (cell m (cell m (fp + 1542) + 4))
 
 end Rec2
 
@@ -389,7 +389,7 @@ def Post (permute : List F → List F) (m : Memory) (fp : F) : Prop :=
     ∧ ef m (fp + 1587) = ef m (cell m (fp + 1557)) * ef m (cell m (fp + 1581))
     ∧ ef m (fp + 1592) = ef m (fp + 1537) + ef m (fp + 1587)
     ∧ cell m (cell m (fp + 1597) + 2) = cell m (fp + 1543)
-    ∧ Received permute m 2 (cell m (cell m (fp + 1597) + 2)) (cell m (cell m (fp + 1597) + 3)) (cell m (cell m (fp + 1597) + 4))
+    ∧ Receipt permute m 2 (cell m (cell m (fp + 1597) + 2)) (cell m (cell m (fp + 1597) + 3)) (cell m (cell m (fp + 1597) + 4))
     ∧ cell m (cell m (fp + 1597) + 3) = cell m (fp + 1598)
     ∧ cell m (cell m (fp + 1597) + 4) = cell m (fp + 1599)
     ∧ cell m (cell m (fp + 1599) + 10) = 0
@@ -425,7 +425,7 @@ def Post (permute : List F → List F) (m : Memory) (fp : F) : Prop :=
     ∧ Prefix.Spec m (cell m (fp + 1651))
     ∧ cell m (cell m (fp + 1651) + 5) = cell m (fp + 1652)
     ∧ cell m (cell m (fp + 1653) + 2) = cell m (fp + 1598)
-    ∧ Received permute m 1 (cell m (cell m (fp + 1653) + 2)) (cell m (cell m (fp + 1653) + 3)) (cell m (cell m (fp + 1653) + 4))
+    ∧ Receipt permute m 1 (cell m (cell m (fp + 1653) + 2)) (cell m (cell m (fp + 1653) + 3)) (cell m (cell m (fp + 1653) + 4))
     ∧ cell m (cell m (fp + 1653) + 3) = cell m (fp + 1654)
     ∧ cell m (cell m (fp + 1653) + 4) = cell m (fp + 1655)
     ∧ cell m (cell m (fp + 1655) + 5) = 0
@@ -435,7 +435,7 @@ def Post (permute : List F → List F) (m : Memory) (fp : F) : Prop :=
     ∧ cell m (fp + 1661) = fp + 1662
     ∧ ef m (fp + 1662) = ef m (fp + 1613) + ef m (fp + 1656)
     ∧ cell m (cell m (fp + 1667) + 2) = cell m (fp + 1654)
-    ∧ Received permute m 1 (cell m (cell m (fp + 1667) + 2)) (cell m (cell m (fp + 1667) + 3)) (cell m (cell m (fp + 1667) + 4))
+    ∧ Receipt permute m 1 (cell m (cell m (fp + 1667) + 2)) (cell m (cell m (fp + 1667) + 3)) (cell m (cell m (fp + 1667) + 4))
     ∧ cell m (cell m (fp + 1667) + 3) = cell m (fp + 1668)
     ∧ cell m (cell m (fp + 1667) + 4) = cell m (fp + 1669)
     ∧ cell m (cell m (fp + 1669) + 5) = 0
@@ -446,7 +446,7 @@ def Post (permute : List F → List F) (m : Memory) (fp : F) : Prop :=
     ∧ ef m (fp + 330) = ef m (cell m (fp + 1655)) * ef m 32
     ∧ ef m (fp + 345) = ef m (cell m (fp + 1669)) * ef m 32
     ∧ cell m (cell m (fp + 1680) + 2) = cell m (fp + 1668)
-    ∧ Received permute m 2 (cell m (cell m (fp + 1680) + 2)) (cell m (cell m (fp + 1680) + 3)) (cell m (cell m (fp + 1680) + 4))
+    ∧ Receipt permute m 2 (cell m (cell m (fp + 1680) + 2)) (cell m (cell m (fp + 1680) + 3)) (cell m (cell m (fp + 1680) + 4))
     ∧ cell m (cell m (fp + 1680) + 3) = cell m (fp + 1681)
     ∧ cell m (cell m (fp + 1680) + 4) = cell m (fp + 1682)
     ∧ cell m (cell m (fp + 1682) + 10) = 0
@@ -477,7 +477,7 @@ def Post (permute : List F → List F) (m : Memory) (fp : F) : Prop :=
     ∧ ef m (fp + 1725) = ef m (cell m (fp + 1695)) * ef m (cell m (fp + 1719))
     ∧ ef m (fp + 1730) = ef m (fp + 1675) + ef m (fp + 1725)
     ∧ cell m (cell m (fp + 1735) + 2) = cell m (fp + 1681)
-    ∧ Received permute m 1 (cell m (cell m (fp + 1735) + 2)) (cell m (cell m (fp + 1735) + 3)) (cell m (cell m (fp + 1735) + 4))
+    ∧ Receipt permute m 1 (cell m (cell m (fp + 1735) + 2)) (cell m (cell m (fp + 1735) + 3)) (cell m (cell m (fp + 1735) + 4))
     ∧ cell m (cell m (fp + 1735) + 3) = cell m (fp + 1736)
     ∧ cell m (cell m (fp + 1735) + 4) = cell m (fp + 1737)
     ∧ cell m (cell m (fp + 1737) + 5) = 0
@@ -515,7 +515,7 @@ def Post (permute : List F → List F) (m : Memory) (fp : F) : Prop :=
     ∧ ef m (fp + 1788) = ef m (cell m (fp + 1758)) * ef m (cell m (fp + 1782))
     ∧ ef m (fp + 1793) = ef m (fp + 1730) + ef m (fp + 1788)
     ∧ cell m (cell m (fp + 1798) + 2) = cell m (fp + 1736)
-    ∧ Received permute m 1 (cell m (cell m (fp + 1798) + 2)) (cell m (cell m (fp + 1798) + 3)) (cell m (cell m (fp + 1798) + 4))
+    ∧ Receipt permute m 1 (cell m (cell m (fp + 1798) + 2)) (cell m (cell m (fp + 1798) + 3)) (cell m (cell m (fp + 1798) + 4))
     ∧ cell m (cell m (fp + 1798) + 3) = cell m (fp + 1799)
     ∧ cell m (cell m (fp + 1798) + 4) = cell m (fp + 1800)
     ∧ cell m (cell m (fp + 1800) + 5) = 0
@@ -546,7 +546,7 @@ def Post (permute : List F → List F) (m : Memory) (fp : F) : Prop :=
     ∧ ef m (fp + 1851) = ef m (cell m (fp + 1821)) * ef m (cell m (fp + 1845))
     ∧ ef m (fp + 1856) = ef m (fp + 1793) + ef m (fp + 1851)
     ∧ cell m (cell m (fp + 1861) + 2) = cell m (fp + 1799)
-    ∧ Received permute m 1 (cell m (cell m (fp + 1861) + 2)) (cell m (cell m (fp + 1861) + 3)) (cell m (cell m (fp + 1861) + 4))
+    ∧ Receipt permute m 1 (cell m (cell m (fp + 1861) + 2)) (cell m (cell m (fp + 1861) + 3)) (cell m (cell m (fp + 1861) + 4))
     ∧ cell m (cell m (fp + 1861) + 3) = cell m (fp + 1862)
     ∧ cell m (cell m (fp + 1861) + 4) = cell m (fp + 1863)
     ∧ cell m (cell m (fp + 1863) + 5) = 0
@@ -577,7 +577,7 @@ def Post (permute : List F → List F) (m : Memory) (fp : F) : Prop :=
     ∧ ef m (fp + 1914) = ef m (cell m (fp + 1884)) * ef m (cell m (fp + 1908))
     ∧ ef m (fp + 1919) = ef m (fp + 1856) + ef m (fp + 1914)
     ∧ cell m (cell m (fp + 1924) + 2) = cell m (fp + 1862)
-    ∧ Received permute m 1 (cell m (cell m (fp + 1924) + 2)) (cell m (cell m (fp + 1924) + 3)) (cell m (cell m (fp + 1924) + 4))
+    ∧ Receipt permute m 1 (cell m (cell m (fp + 1924) + 2)) (cell m (cell m (fp + 1924) + 3)) (cell m (cell m (fp + 1924) + 4))
     ∧ cell m (cell m (fp + 1924) + 3) = cell m (fp + 1925)
     ∧ cell m (cell m (fp + 1924) + 4) = cell m (fp + 1926)
     ∧ cell m (cell m (fp + 1926) + 5) = 0
@@ -608,7 +608,7 @@ def Post (permute : List F → List F) (m : Memory) (fp : F) : Prop :=
     ∧ ef m (fp + 1977) = ef m (cell m (fp + 1947)) * ef m (cell m (fp + 1971))
     ∧ ef m (fp + 1982) = ef m (fp + 1919) + ef m (fp + 1977)
     ∧ cell m (cell m (fp + 1987) + 2) = cell m (fp + 1925)
-    ∧ Received permute m 2 (cell m (cell m (fp + 1987) + 2)) (cell m (cell m (fp + 1987) + 3)) (cell m (cell m (fp + 1987) + 4))
+    ∧ Receipt permute m 2 (cell m (cell m (fp + 1987) + 2)) (cell m (cell m (fp + 1987) + 3)) (cell m (cell m (fp + 1987) + 4))
     ∧ cell m (cell m (fp + 1987) + 3) = cell m (fp + 1988)
     ∧ cell m (cell m (fp + 1987) + 4) = cell m (fp + 1989)
     ∧ cell m (cell m (fp + 1989) + 10) = 0
@@ -639,7 +639,7 @@ def Post (permute : List F → List F) (m : Memory) (fp : F) : Prop :=
     ∧ ef m (fp + 2032) = ef m (cell m (fp + 2002)) * ef m (cell m (fp + 2026))
     ∧ ef m (fp + 2037) = ef m (fp + 1982) + ef m (fp + 2032)
     ∧ cell m (cell m (fp + 2042) + 2) = cell m (fp + 1988)
-    ∧ Received permute m 1 (cell m (cell m (fp + 2042) + 2)) (cell m (cell m (fp + 2042) + 3)) (cell m (cell m (fp + 2042) + 4))
+    ∧ Receipt permute m 1 (cell m (cell m (fp + 2042) + 2)) (cell m (cell m (fp + 2042) + 3)) (cell m (cell m (fp + 2042) + 4))
 
 end Rec4
 
@@ -677,7 +677,7 @@ def Post (permute : List F → List F) (m : Memory) (fp : F) : Prop :=
     ∧ ef m (fp + 2095) = ef m (cell m (fp + 2065)) * ef m (cell m (fp + 2089))
     ∧ ef m (fp + 2100) = ef m (fp + 2037) + ef m (fp + 2095)
     ∧ cell m (cell m (fp + 2105) + 2) = cell m (fp + 2043)
-    ∧ Received permute m 1 (cell m (cell m (fp + 2105) + 2)) (cell m (cell m (fp + 2105) + 3)) (cell m (cell m (fp + 2105) + 4))
+    ∧ Receipt permute m 1 (cell m (cell m (fp + 2105) + 2)) (cell m (cell m (fp + 2105) + 3)) (cell m (cell m (fp + 2105) + 4))
     ∧ cell m (cell m (fp + 2105) + 3) = cell m (fp + 2106)
     ∧ cell m (cell m (fp + 2105) + 4) = cell m (fp + 2107)
     ∧ cell m (cell m (fp + 2107) + 5) = 0
@@ -708,7 +708,7 @@ def Post (permute : List F → List F) (m : Memory) (fp : F) : Prop :=
     ∧ ef m (fp + 2158) = ef m (cell m (fp + 2128)) * ef m (cell m (fp + 2152))
     ∧ ef m (fp + 2163) = ef m (fp + 2100) + ef m (fp + 2158)
     ∧ cell m (cell m (fp + 2168) + 2) = cell m (fp + 2106)
-    ∧ Received permute m 1 (cell m (cell m (fp + 2168) + 2)) (cell m (cell m (fp + 2168) + 3)) (cell m (cell m (fp + 2168) + 4))
+    ∧ Receipt permute m 1 (cell m (cell m (fp + 2168) + 2)) (cell m (cell m (fp + 2168) + 3)) (cell m (cell m (fp + 2168) + 4))
     ∧ cell m (cell m (fp + 2168) + 3) = cell m (fp + 2169)
     ∧ cell m (cell m (fp + 2168) + 4) = cell m (fp + 2170)
     ∧ cell m (cell m (fp + 2170) + 5) = 0
@@ -739,7 +739,7 @@ def Post (permute : List F → List F) (m : Memory) (fp : F) : Prop :=
     ∧ ef m (fp + 2221) = ef m (cell m (fp + 2191)) * ef m (cell m (fp + 2215))
     ∧ ef m (fp + 2226) = ef m (fp + 2163) + ef m (fp + 2221)
     ∧ cell m (cell m (fp + 2231) + 2) = cell m (fp + 2169)
-    ∧ Received permute m 1 (cell m (cell m (fp + 2231) + 2)) (cell m (cell m (fp + 2231) + 3)) (cell m (cell m (fp + 2231) + 4))
+    ∧ Receipt permute m 1 (cell m (cell m (fp + 2231) + 2)) (cell m (cell m (fp + 2231) + 3)) (cell m (cell m (fp + 2231) + 4))
     ∧ cell m (cell m (fp + 2231) + 3) = cell m (fp + 2232)
     ∧ cell m (cell m (fp + 2231) + 4) = cell m (fp + 2233)
     ∧ cell m (cell m (fp + 2233) + 5) = 0
@@ -770,7 +770,7 @@ def Post (permute : List F → List F) (m : Memory) (fp : F) : Prop :=
     ∧ ef m (fp + 2284) = ef m (cell m (fp + 2254)) * ef m (cell m (fp + 2278))
     ∧ ef m (fp + 2289) = ef m (fp + 2226) + ef m (fp + 2284)
     ∧ cell m (cell m (fp + 2294) + 2) = cell m (fp + 2232)
-    ∧ Received permute m 2 (cell m (cell m (fp + 2294) + 2)) (cell m (cell m (fp + 2294) + 3)) (cell m (cell m (fp + 2294) + 4))
+    ∧ Receipt permute m 2 (cell m (cell m (fp + 2294) + 2)) (cell m (cell m (fp + 2294) + 3)) (cell m (cell m (fp + 2294) + 4))
     ∧ cell m (cell m (fp + 2294) + 3) = cell m (fp + 2295)
     ∧ cell m (cell m (fp + 2294) + 4) = cell m (fp + 2296)
     ∧ cell m (cell m (fp + 2296) + 10) = 0
@@ -808,7 +808,7 @@ def Post (permute : List F → List F) (m : Memory) (fp : F) : Prop :=
     ∧ ef m (fp + 2339) = ef m (cell m (fp + 2309)) * ef m (cell m (fp + 2333))
     ∧ ef m (fp + 2344) = ef m (fp + 2289) + ef m (fp + 2339)
     ∧ cell m (cell m (fp + 2349) + 2) = cell m (fp + 2295)
-    ∧ Received permute m 1 (cell m (cell m (fp + 2349) + 2)) (cell m (cell m (fp + 2349) + 3)) (cell m (cell m (fp + 2349) + 4))
+    ∧ Receipt permute m 1 (cell m (cell m (fp + 2349) + 2)) (cell m (cell m (fp + 2349) + 3)) (cell m (cell m (fp + 2349) + 4))
     ∧ cell m (cell m (fp + 2349) + 3) = cell m (fp + 2350)
     ∧ cell m (cell m (fp + 2349) + 4) = cell m (fp + 2351)
     ∧ cell m (cell m (fp + 2351) + 5) = 0
@@ -839,7 +839,7 @@ def Post (permute : List F → List F) (m : Memory) (fp : F) : Prop :=
     ∧ ef m (fp + 2402) = ef m (cell m (fp + 2372)) * ef m (cell m (fp + 2396))
     ∧ ef m (fp + 2407) = ef m (fp + 2344) + ef m (fp + 2402)
     ∧ cell m (cell m (fp + 2412) + 2) = cell m (fp + 2350)
-    ∧ Received permute m 1 (cell m (cell m (fp + 2412) + 2)) (cell m (cell m (fp + 2412) + 3)) (cell m (cell m (fp + 2412) + 4))
+    ∧ Receipt permute m 1 (cell m (cell m (fp + 2412) + 2)) (cell m (cell m (fp + 2412) + 3)) (cell m (cell m (fp + 2412) + 4))
     ∧ cell m (cell m (fp + 2412) + 3) = cell m (fp + 2413)
     ∧ cell m (cell m (fp + 2412) + 4) = cell m (fp + 2414)
     ∧ cell m (cell m (fp + 2414) + 5) = 0
@@ -870,7 +870,7 @@ def Post (permute : List F → List F) (m : Memory) (fp : F) : Prop :=
     ∧ ef m (fp + 2465) = ef m (cell m (fp + 2435)) * ef m (cell m (fp + 2459))
     ∧ ef m (fp + 2470) = ef m (fp + 2407) + ef m (fp + 2465)
     ∧ cell m (cell m (fp + 2475) + 2) = cell m (fp + 2413)
-    ∧ Received permute m 1 (cell m (cell m (fp + 2475) + 2)) (cell m (cell m (fp + 2475) + 3)) (cell m (cell m (fp + 2475) + 4))
+    ∧ Receipt permute m 1 (cell m (cell m (fp + 2475) + 2)) (cell m (cell m (fp + 2475) + 3)) (cell m (cell m (fp + 2475) + 4))
     ∧ cell m (cell m (fp + 2475) + 3) = cell m (fp + 2476)
     ∧ cell m (cell m (fp + 2475) + 4) = cell m (fp + 2477)
     ∧ cell m (cell m (fp + 2477) + 5) = 0
@@ -901,7 +901,7 @@ def Post (permute : List F → List F) (m : Memory) (fp : F) : Prop :=
     ∧ ef m (fp + 2528) = ef m (cell m (fp + 2498)) * ef m (cell m (fp + 2522))
     ∧ ef m (fp + 2533) = ef m (fp + 2470) + ef m (fp + 2528)
     ∧ cell m (cell m (fp + 2538) + 2) = cell m (fp + 2476)
-    ∧ Received permute m 1 (cell m (cell m (fp + 2538) + 2)) (cell m (cell m (fp + 2538) + 3)) (cell m (cell m (fp + 2538) + 4))
+    ∧ Receipt permute m 1 (cell m (cell m (fp + 2538) + 2)) (cell m (cell m (fp + 2538) + 3)) (cell m (cell m (fp + 2538) + 4))
     ∧ cell m (cell m (fp + 2538) + 3) = cell m (fp + 2539)
     ∧ cell m (cell m (fp + 2538) + 4) = cell m (fp + 2540)
     ∧ cell m (cell m (fp + 2540) + 5) = 0
@@ -945,7 +945,7 @@ namespace Rec7
 def Post (permute : List F → List F) (m : Memory) (fp : F) : Prop :=
     cell m (cell m (fp + 2601) + 5) = cell m (fp + 2602)
     ∧ cell m (cell m (fp + 2603) + 2) = cell m (fp + 2539)
-    ∧ Received permute m 1 (cell m (cell m (fp + 2603) + 2)) (cell m (cell m (fp + 2603) + 3)) (cell m (cell m (fp + 2603) + 4))
+    ∧ Receipt permute m 1 (cell m (cell m (fp + 2603) + 2)) (cell m (cell m (fp + 2603) + 3)) (cell m (cell m (fp + 2603) + 4))
     ∧ cell m (cell m (fp + 2603) + 3) = cell m (fp + 2604)
     ∧ cell m (cell m (fp + 2603) + 4) = cell m (fp + 2605)
     ∧ cell m (cell m (fp + 2605) + 5) = 0
@@ -955,7 +955,7 @@ def Post (permute : List F → List F) (m : Memory) (fp : F) : Prop :=
     ∧ cell m (fp + 2611) = fp + 2612
     ∧ ef m (fp + 2612) = ef m (fp + 2562) + ef m (fp + 2606)
     ∧ cell m (cell m (fp + 2617) + 2) = cell m (fp + 2604)
-    ∧ Received permute m 1 (cell m (cell m (fp + 2617) + 2)) (cell m (cell m (fp + 2617) + 3)) (cell m (cell m (fp + 2617) + 4))
+    ∧ Receipt permute m 1 (cell m (cell m (fp + 2617) + 2)) (cell m (cell m (fp + 2617) + 3)) (cell m (cell m (fp + 2617) + 4))
     ∧ cell m (cell m (fp + 2617) + 3) = cell m (fp + 2618)
     ∧ cell m (cell m (fp + 2617) + 4) = cell m (fp + 2619)
     ∧ cell m (cell m (fp + 2619) + 5) = 0
@@ -966,7 +966,7 @@ def Post (permute : List F → List F) (m : Memory) (fp : F) : Prop :=
     ∧ ef m (fp + 335) = ef m (cell m (fp + 2605)) * ef m 32
     ∧ ef m (fp + 350) = ef m (cell m (fp + 2619)) * ef m 32
     ∧ cell m (cell m (fp + 2630) + 2) = cell m (fp + 2618)
-    ∧ Received permute m 2 (cell m (cell m (fp + 2630) + 2)) (cell m (cell m (fp + 2630) + 3)) (cell m (cell m (fp + 2630) + 4))
+    ∧ Receipt permute m 2 (cell m (cell m (fp + 2630) + 2)) (cell m (cell m (fp + 2630) + 3)) (cell m (cell m (fp + 2630) + 4))
     ∧ cell m (cell m (fp + 2630) + 3) = cell m (fp + 2631)
     ∧ cell m (cell m (fp + 2630) + 4) = cell m (fp + 2632)
     ∧ cell m (cell m (fp + 2632) + 10) = 0
@@ -997,7 +997,7 @@ def Post (permute : List F → List F) (m : Memory) (fp : F) : Prop :=
     ∧ ef m (fp + 2675) = ef m (cell m (fp + 2645)) * ef m (cell m (fp + 2669))
     ∧ ef m (fp + 2680) = ef m (fp + 2625) + ef m (fp + 2675)
     ∧ cell m (cell m (fp + 2685) + 2) = cell m (fp + 2631)
-    ∧ Received permute m 1 (cell m (cell m (fp + 2685) + 2)) (cell m (cell m (fp + 2685) + 3)) (cell m (cell m (fp + 2685) + 4))
+    ∧ Receipt permute m 1 (cell m (cell m (fp + 2685) + 2)) (cell m (cell m (fp + 2685) + 3)) (cell m (cell m (fp + 2685) + 4))
     ∧ cell m (cell m (fp + 2685) + 3) = cell m (fp + 2686)
     ∧ cell m (cell m (fp + 2685) + 4) = cell m (fp + 2687)
     ∧ cell m (cell m (fp + 2687) + 5) = 0
@@ -1028,7 +1028,7 @@ def Post (permute : List F → List F) (m : Memory) (fp : F) : Prop :=
     ∧ ef m (fp + 2738) = ef m (cell m (fp + 2708)) * ef m (cell m (fp + 2732))
     ∧ ef m (fp + 2743) = ef m (fp + 2680) + ef m (fp + 2738)
     ∧ cell m (cell m (fp + 2748) + 2) = cell m (fp + 2686)
-    ∧ Received permute m 1 (cell m (cell m (fp + 2748) + 2)) (cell m (cell m (fp + 2748) + 3)) (cell m (cell m (fp + 2748) + 4))
+    ∧ Receipt permute m 1 (cell m (cell m (fp + 2748) + 2)) (cell m (cell m (fp + 2748) + 3)) (cell m (cell m (fp + 2748) + 4))
     ∧ cell m (cell m (fp + 2748) + 3) = cell m (fp + 2749)
     ∧ cell m (cell m (fp + 2748) + 4) = cell m (fp + 2750)
     ∧ cell m (cell m (fp + 2750) + 5) = 0
@@ -1059,7 +1059,7 @@ def Post (permute : List F → List F) (m : Memory) (fp : F) : Prop :=
     ∧ ef m (fp + 2801) = ef m (cell m (fp + 2771)) * ef m (cell m (fp + 2795))
     ∧ ef m (fp + 2806) = ef m (fp + 2743) + ef m (fp + 2801)
     ∧ cell m (cell m (fp + 2811) + 2) = cell m (fp + 2749)
-    ∧ Received permute m 1 (cell m (cell m (fp + 2811) + 2)) (cell m (cell m (fp + 2811) + 3)) (cell m (cell m (fp + 2811) + 4))
+    ∧ Receipt permute m 1 (cell m (cell m (fp + 2811) + 2)) (cell m (cell m (fp + 2811) + 3)) (cell m (cell m (fp + 2811) + 4))
     ∧ cell m (cell m (fp + 2811) + 3) = cell m (fp + 2812)
     ∧ cell m (cell m (fp + 2811) + 4) = cell m (fp + 2813)
     ∧ cell m (cell m (fp + 2813) + 5) = 0
@@ -1097,7 +1097,7 @@ def Post (permute : List F → List F) (m : Memory) (fp : F) : Prop :=
     ∧ ef m (fp + 2864) = ef m (cell m (fp + 2834)) * ef m (cell m (fp + 2858))
     ∧ ef m (fp + 2869) = ef m (fp + 2806) + ef m (fp + 2864)
     ∧ cell m (cell m (fp + 2874) + 2) = cell m (fp + 2812)
-    ∧ Received permute m 2 (cell m (cell m (fp + 2874) + 2)) (cell m (cell m (fp + 2874) + 3)) (cell m (cell m (fp + 2874) + 4))
+    ∧ Receipt permute m 2 (cell m (cell m (fp + 2874) + 2)) (cell m (cell m (fp + 2874) + 3)) (cell m (cell m (fp + 2874) + 4))
     ∧ cell m (cell m (fp + 2874) + 3) = cell m (fp + 2875)
     ∧ cell m (cell m (fp + 2874) + 4) = cell m (fp + 2876)
     ∧ cell m (cell m (fp + 2876) + 10) = 0
@@ -1128,7 +1128,7 @@ def Post (permute : List F → List F) (m : Memory) (fp : F) : Prop :=
     ∧ ef m (fp + 2919) = ef m (cell m (fp + 2889)) * ef m (cell m (fp + 2913))
     ∧ ef m (fp + 2924) = ef m (fp + 2869) + ef m (fp + 2919)
     ∧ cell m (cell m (fp + 2929) + 2) = cell m (fp + 2875)
-    ∧ Received permute m 1 (cell m (cell m (fp + 2929) + 2)) (cell m (cell m (fp + 2929) + 3)) (cell m (cell m (fp + 2929) + 4))
+    ∧ Receipt permute m 1 (cell m (cell m (fp + 2929) + 2)) (cell m (cell m (fp + 2929) + 3)) (cell m (cell m (fp + 2929) + 4))
     ∧ cell m (cell m (fp + 2929) + 3) = cell m (fp + 2930)
     ∧ cell m (cell m (fp + 2929) + 4) = cell m (fp + 2931)
     ∧ cell m (cell m (fp + 2931) + 5) = 0
@@ -1159,7 +1159,7 @@ def Post (permute : List F → List F) (m : Memory) (fp : F) : Prop :=
     ∧ ef m (fp + 2982) = ef m (cell m (fp + 2952)) * ef m (cell m (fp + 2976))
     ∧ ef m (fp + 2987) = ef m (fp + 2924) + ef m (fp + 2982)
     ∧ cell m (cell m (fp + 2992) + 2) = cell m (fp + 2930)
-    ∧ Received permute m 1 (cell m (cell m (fp + 2992) + 2)) (cell m (cell m (fp + 2992) + 3)) (cell m (cell m (fp + 2992) + 4))
+    ∧ Receipt permute m 1 (cell m (cell m (fp + 2992) + 2)) (cell m (cell m (fp + 2992) + 3)) (cell m (cell m (fp + 2992) + 4))
     ∧ cell m (cell m (fp + 2992) + 3) = cell m (fp + 2993)
     ∧ cell m (cell m (fp + 2992) + 4) = cell m (fp + 2994)
     ∧ cell m (cell m (fp + 2994) + 5) = 0
@@ -1190,7 +1190,7 @@ def Post (permute : List F → List F) (m : Memory) (fp : F) : Prop :=
     ∧ ef m (fp + 3045) = ef m (cell m (fp + 3015)) * ef m (cell m (fp + 3039))
     ∧ ef m (fp + 3050) = ef m (fp + 2987) + ef m (fp + 3045)
     ∧ cell m (cell m (fp + 3055) + 2) = cell m (fp + 2993)
-    ∧ Received permute m 1 (cell m (cell m (fp + 3055) + 2)) (cell m (cell m (fp + 3055) + 3)) (cell m (cell m (fp + 3055) + 4))
+    ∧ Receipt permute m 1 (cell m (cell m (fp + 3055) + 2)) (cell m (cell m (fp + 3055) + 3)) (cell m (cell m (fp + 3055) + 4))
     ∧ cell m (cell m (fp + 3055) + 3) = cell m (fp + 3056)
     ∧ cell m (cell m (fp + 3055) + 4) = cell m (fp + 3057)
     ∧ cell m (cell m (fp + 3057) + 5) = 0
@@ -1221,7 +1221,7 @@ def Post (permute : List F → List F) (m : Memory) (fp : F) : Prop :=
     ∧ ef m (fp + 3108) = ef m (cell m (fp + 3078)) * ef m (cell m (fp + 3102))
     ∧ ef m (fp + 3113) = ef m (fp + 3050) + ef m (fp + 3108)
     ∧ cell m (cell m (fp + 3118) + 2) = cell m (fp + 3056)
-    ∧ Received permute m 2 (cell m (cell m (fp + 3118) + 2)) (cell m (cell m (fp + 3118) + 3)) (cell m (cell m (fp + 3118) + 4))
+    ∧ Receipt permute m 2 (cell m (cell m (fp + 3118) + 2)) (cell m (cell m (fp + 3118) + 3)) (cell m (cell m (fp + 3118) + 4))
 
 end Rec8
 
@@ -1259,7 +1259,7 @@ def Post (permute : List F → List F) (m : Memory) (fp : F) : Prop :=
     ∧ ef m (fp + 3163) = ef m (cell m (fp + 3133)) * ef m (cell m (fp + 3157))
     ∧ ef m (fp + 3168) = ef m (fp + 3113) + ef m (fp + 3163)
     ∧ cell m (cell m (fp + 3173) + 2) = cell m (fp + 3119)
-    ∧ Received permute m 1 (cell m (cell m (fp + 3173) + 2)) (cell m (cell m (fp + 3173) + 3)) (cell m (cell m (fp + 3173) + 4))
+    ∧ Receipt permute m 1 (cell m (cell m (fp + 3173) + 2)) (cell m (cell m (fp + 3173) + 3)) (cell m (cell m (fp + 3173) + 4))
     ∧ cell m (cell m (fp + 3173) + 3) = cell m (fp + 3174)
     ∧ cell m (cell m (fp + 3173) + 4) = cell m (fp + 3175)
     ∧ cell m (cell m (fp + 3175) + 5) = 0
@@ -1290,7 +1290,7 @@ def Post (permute : List F → List F) (m : Memory) (fp : F) : Prop :=
     ∧ ef m (fp + 3226) = ef m (cell m (fp + 3196)) * ef m (cell m (fp + 3220))
     ∧ ef m (fp + 3231) = ef m (fp + 3168) + ef m (fp + 3226)
     ∧ cell m (cell m (fp + 3236) + 2) = cell m (fp + 3174)
-    ∧ Received permute m 1 (cell m (cell m (fp + 3236) + 2)) (cell m (cell m (fp + 3236) + 3)) (cell m (cell m (fp + 3236) + 4))
+    ∧ Receipt permute m 1 (cell m (cell m (fp + 3236) + 2)) (cell m (cell m (fp + 3236) + 3)) (cell m (cell m (fp + 3236) + 4))
     ∧ cell m (cell m (fp + 3236) + 3) = cell m (fp + 3237)
     ∧ cell m (cell m (fp + 3236) + 4) = cell m (fp + 3238)
     ∧ cell m (cell m (fp + 3238) + 5) = 0
@@ -1321,7 +1321,7 @@ def Post (permute : List F → List F) (m : Memory) (fp : F) : Prop :=
     ∧ ef m (fp + 3289) = ef m (cell m (fp + 3259)) * ef m (cell m (fp + 3283))
     ∧ ef m (fp + 3294) = ef m (fp + 3231) + ef m (fp + 3289)
     ∧ cell m (cell m (fp + 3299) + 2) = cell m (fp + 3237)
-    ∧ Received permute m 1 (cell m (cell m (fp + 3299) + 2)) (cell m (cell m (fp + 3299) + 3)) (cell m (cell m (fp + 3299) + 4))
+    ∧ Receipt permute m 1 (cell m (cell m (fp + 3299) + 2)) (cell m (cell m (fp + 3299) + 3)) (cell m (cell m (fp + 3299) + 4))
     ∧ cell m (cell m (fp + 3299) + 3) = cell m (fp + 3300)
     ∧ cell m (cell m (fp + 3299) + 4) = cell m (fp + 3301)
     ∧ cell m (cell m (fp + 3301) + 5) = 0
@@ -1352,7 +1352,7 @@ def Post (permute : List F → List F) (m : Memory) (fp : F) : Prop :=
     ∧ ef m (fp + 3352) = ef m (cell m (fp + 3322)) * ef m (cell m (fp + 3346))
     ∧ ef m (fp + 3357) = ef m (fp + 3294) + ef m (fp + 3352)
     ∧ cell m (cell m (fp + 3362) + 2) = cell m (fp + 3300)
-    ∧ Received permute m 1 (cell m (cell m (fp + 3362) + 2)) (cell m (cell m (fp + 3362) + 3)) (cell m (cell m (fp + 3362) + 4))
+    ∧ Receipt permute m 1 (cell m (cell m (fp + 3362) + 2)) (cell m (cell m (fp + 3362) + 3)) (cell m (cell m (fp + 3362) + 4))
     ∧ cell m (cell m (fp + 3362) + 3) = cell m (fp + 3363)
     ∧ cell m (cell m (fp + 3362) + 4) = cell m (fp + 3364)
     ∧ cell m (cell m (fp + 3364) + 5) = 0
@@ -1390,7 +1390,7 @@ def Post (permute : List F → List F) (m : Memory) (fp : F) : Prop :=
     ∧ ef m (fp + 3415) = ef m (cell m (fp + 3385)) * ef m (cell m (fp + 3409))
     ∧ ef m (fp + 3420) = ef m (fp + 3357) + ef m (fp + 3415)
     ∧ cell m (cell m (fp + 3425) + 2) = cell m (fp + 3363)
-    ∧ Received permute m 1 (cell m (cell m (fp + 3425) + 2)) (cell m (cell m (fp + 3425) + 3)) (cell m (cell m (fp + 3425) + 4))
+    ∧ Receipt permute m 1 (cell m (cell m (fp + 3425) + 2)) (cell m (cell m (fp + 3425) + 3)) (cell m (cell m (fp + 3425) + 4))
     ∧ cell m (cell m (fp + 3425) + 3) = cell m (fp + 3426)
     ∧ cell m (cell m (fp + 3425) + 4) = cell m (fp + 3427)
     ∧ cell m (cell m (fp + 3427) + 5) = 0
@@ -1421,7 +1421,7 @@ def Post (permute : List F → List F) (m : Memory) (fp : F) : Prop :=
     ∧ ef m (fp + 3478) = ef m (cell m (fp + 3448)) * ef m (cell m (fp + 3472))
     ∧ ef m (fp + 3483) = ef m (fp + 3420) + ef m (fp + 3478)
     ∧ cell m (cell m (fp + 3488) + 2) = cell m (fp + 3426)
-    ∧ Received permute m 1 (cell m (cell m (fp + 3488) + 2)) (cell m (cell m (fp + 3488) + 3)) (cell m (cell m (fp + 3488) + 4))
+    ∧ Receipt permute m 1 (cell m (cell m (fp + 3488) + 2)) (cell m (cell m (fp + 3488) + 3)) (cell m (cell m (fp + 3488) + 4))
     ∧ cell m (cell m (fp + 3488) + 3) = cell m (fp + 3489)
     ∧ cell m (cell m (fp + 3488) + 4) = cell m (fp + 3490)
     ∧ cell m (cell m (fp + 3490) + 5) = 0
@@ -1452,7 +1452,7 @@ def Post (permute : List F → List F) (m : Memory) (fp : F) : Prop :=
     ∧ ef m (fp + 3541) = ef m (cell m (fp + 3511)) * ef m (cell m (fp + 3535))
     ∧ ef m (fp + 3546) = ef m (fp + 3483) + ef m (fp + 3541)
     ∧ cell m (cell m (fp + 3551) + 2) = cell m (fp + 3489)
-    ∧ Received permute m 1 (cell m (cell m (fp + 3551) + 2)) (cell m (cell m (fp + 3551) + 3)) (cell m (cell m (fp + 3551) + 4))
+    ∧ Receipt permute m 1 (cell m (cell m (fp + 3551) + 2)) (cell m (cell m (fp + 3551) + 3)) (cell m (cell m (fp + 3551) + 4))
     ∧ cell m (cell m (fp + 3551) + 3) = cell m (fp + 3552)
     ∧ cell m (cell m (fp + 3551) + 4) = cell m (fp + 3553)
     ∧ cell m (cell m (fp + 3553) + 5) = 0
@@ -1483,7 +1483,7 @@ def Post (permute : List F → List F) (m : Memory) (fp : F) : Prop :=
     ∧ ef m (fp + 3604) = ef m (cell m (fp + 3574)) * ef m (cell m (fp + 3598))
     ∧ ef m (fp + 3609) = ef m (fp + 3546) + ef m (fp + 3604)
     ∧ cell m (cell m (fp + 3614) + 2) = cell m (fp + 3552)
-    ∧ Received permute m 2 (cell m (cell m (fp + 3614) + 2)) (cell m (cell m (fp + 3614) + 3)) (cell m (cell m (fp + 3614) + 4))
+    ∧ Receipt permute m 2 (cell m (cell m (fp + 3614) + 2)) (cell m (cell m (fp + 3614) + 3)) (cell m (cell m (fp + 3614) + 4))
     ∧ cell m (cell m (fp + 3614) + 3) = cell m (fp + 3615)
     ∧ cell m (cell m (fp + 3614) + 4) = cell m (fp + 3616)
     ∧ cell m (cell m (fp + 3616) + 10) = 0
@@ -1514,7 +1514,7 @@ def Post (permute : List F → List F) (m : Memory) (fp : F) : Prop :=
     ∧ ef m (fp + 3659) = ef m (cell m (fp + 3629)) * ef m (cell m (fp + 3653))
     ∧ ef m (fp + 3664) = ef m (fp + 3609) + ef m (fp + 3659)
     ∧ cell m (cell m (fp + 3669) + 2) = cell m (fp + 3615)
-    ∧ Received permute m 1 (cell m (cell m (fp + 3669) + 2)) (cell m (cell m (fp + 3669) + 3)) (cell m (cell m (fp + 3669) + 4))
+    ∧ Receipt permute m 1 (cell m (cell m (fp + 3669) + 2)) (cell m (cell m (fp + 3669) + 3)) (cell m (cell m (fp + 3669) + 4))
 
 end Rec10
 
@@ -1552,7 +1552,7 @@ def Post (permute : List F → List F) (m : Memory) (fp : F) : Prop :=
     ∧ ef m (fp + 3722) = ef m (cell m (fp + 3692)) * ef m (cell m (fp + 3716))
     ∧ ef m (fp + 3727) = ef m (fp + 3664) + ef m (fp + 3722)
     ∧ cell m (cell m (fp + 3732) + 2) = cell m (fp + 3670)
-    ∧ Received permute m 1 (cell m (cell m (fp + 3732) + 2)) (cell m (cell m (fp + 3732) + 3)) (cell m (cell m (fp + 3732) + 4))
+    ∧ Receipt permute m 1 (cell m (cell m (fp + 3732) + 2)) (cell m (cell m (fp + 3732) + 3)) (cell m (cell m (fp + 3732) + 4))
     ∧ cell m (cell m (fp + 3732) + 3) = cell m (fp + 3733)
     ∧ cell m (cell m (fp + 3732) + 4) = cell m (fp + 3734)
     ∧ cell m (cell m (fp + 3734) + 5) = 0
@@ -1583,7 +1583,7 @@ def Post (permute : List F → List F) (m : Memory) (fp : F) : Prop :=
     ∧ ef m (fp + 3785) = ef m (cell m (fp + 3755)) * ef m (cell m (fp + 3779))
     ∧ ef m (fp + 3790) = ef m (fp + 3727) + ef m (fp + 3785)
     ∧ cell m (cell m (fp + 3795) + 2) = cell m (fp + 3733)
-    ∧ Received permute m 1 (cell m (cell m (fp + 3795) + 2)) (cell m (cell m (fp + 3795) + 3)) (cell m (cell m (fp + 3795) + 4))
+    ∧ Receipt permute m 1 (cell m (cell m (fp + 3795) + 2)) (cell m (cell m (fp + 3795) + 3)) (cell m (cell m (fp + 3795) + 4))
     ∧ cell m (cell m (fp + 3795) + 3) = cell m (fp + 3796)
     ∧ cell m (cell m (fp + 3795) + 4) = cell m (fp + 3797)
     ∧ cell m (cell m (fp + 3797) + 5) = 0
@@ -1614,7 +1614,7 @@ def Post (permute : List F → List F) (m : Memory) (fp : F) : Prop :=
     ∧ ef m (fp + 3848) = ef m (cell m (fp + 3818)) * ef m (cell m (fp + 3842))
     ∧ ef m (fp + 3853) = ef m (fp + 3790) + ef m (fp + 3848)
     ∧ cell m (cell m (fp + 3858) + 2) = cell m (fp + 3796)
-    ∧ Received permute m 1 (cell m (cell m (fp + 3858) + 2)) (cell m (cell m (fp + 3858) + 3)) (cell m (cell m (fp + 3858) + 4))
+    ∧ Receipt permute m 1 (cell m (cell m (fp + 3858) + 2)) (cell m (cell m (fp + 3858) + 3)) (cell m (cell m (fp + 3858) + 4))
     ∧ cell m (cell m (fp + 3858) + 3) = cell m (fp + 3859)
     ∧ cell m (cell m (fp + 3858) + 4) = cell m (fp + 3860)
     ∧ cell m (cell m (fp + 3860) + 5) = 0
@@ -1645,7 +1645,7 @@ def Post (permute : List F → List F) (m : Memory) (fp : F) : Prop :=
     ∧ ef m (fp + 3911) = ef m (cell m (fp + 3881)) * ef m (cell m (fp + 3905))
     ∧ ef m (fp + 3916) = ef m (fp + 3853) + ef m (fp + 3911)
     ∧ cell m (cell m (fp + 3921) + 2) = cell m (fp + 3859)
-    ∧ Received permute m 1 (cell m (cell m (fp + 3921) + 2)) (cell m (cell m (fp + 3921) + 3)) (cell m (cell m (fp + 3921) + 4))
+    ∧ Receipt permute m 1 (cell m (cell m (fp + 3921) + 2)) (cell m (cell m (fp + 3921) + 3)) (cell m (cell m (fp + 3921) + 4))
     ∧ cell m (cell m (fp + 3921) + 3) = cell m (fp + 3922)
     ∧ cell m (cell m (fp + 3921) + 4) = cell m (fp + 3923)
     ∧ cell m (cell m (fp + 3923) + 5) = 0
@@ -1683,7 +1683,7 @@ def Post (permute : List F → List F) (m : Memory) (fp : F) : Prop :=
     ∧ ef m (fp + 3974) = ef m (cell m (fp + 3944)) * ef m (cell m (fp + 3968))
     ∧ ef m (fp + 3979) = ef m (fp + 3916) + ef m (fp + 3974)
     ∧ cell m (cell m (fp + 3984) + 2) = cell m (fp + 3922)
-    ∧ Received permute m 1 (cell m (cell m (fp + 3984) + 2)) (cell m (cell m (fp + 3984) + 3)) (cell m (cell m (fp + 3984) + 4))
+    ∧ Receipt permute m 1 (cell m (cell m (fp + 3984) + 2)) (cell m (cell m (fp + 3984) + 3)) (cell m (cell m (fp + 3984) + 4))
     ∧ cell m (cell m (fp + 3984) + 3) = cell m (fp + 3985)
     ∧ cell m (cell m (fp + 3984) + 4) = cell m (fp + 3986)
     ∧ cell m (cell m (fp + 3986) + 5) = 0
@@ -1714,7 +1714,7 @@ def Post (permute : List F → List F) (m : Memory) (fp : F) : Prop :=
     ∧ ef m (fp + 4037) = ef m (cell m (fp + 4007)) * ef m (cell m (fp + 4031))
     ∧ ef m (fp + 4042) = ef m (fp + 3979) + ef m (fp + 4037)
     ∧ cell m (cell m (fp + 4047) + 2) = cell m (fp + 3985)
-    ∧ Received permute m 1 (cell m (cell m (fp + 4047) + 2)) (cell m (cell m (fp + 4047) + 3)) (cell m (cell m (fp + 4047) + 4))
+    ∧ Receipt permute m 1 (cell m (cell m (fp + 4047) + 2)) (cell m (cell m (fp + 4047) + 3)) (cell m (cell m (fp + 4047) + 4))
     ∧ cell m (cell m (fp + 4047) + 3) = cell m (fp + 4048)
     ∧ cell m (cell m (fp + 4047) + 4) = cell m (fp + 4049)
     ∧ cell m (cell m (fp + 4049) + 5) = 0
@@ -1745,7 +1745,7 @@ def Post (permute : List F → List F) (m : Memory) (fp : F) : Prop :=
     ∧ ef m (fp + 4100) = ef m (cell m (fp + 4070)) * ef m (cell m (fp + 4094))
     ∧ ef m (fp + 4105) = ef m (fp + 4042) + ef m (fp + 4100)
     ∧ cell m (cell m (fp + 4110) + 2) = cell m (fp + 4048)
-    ∧ Received permute m 1 (cell m (cell m (fp + 4110) + 2)) (cell m (cell m (fp + 4110) + 3)) (cell m (cell m (fp + 4110) + 4))
+    ∧ Receipt permute m 1 (cell m (cell m (fp + 4110) + 2)) (cell m (cell m (fp + 4110) + 3)) (cell m (cell m (fp + 4110) + 4))
     ∧ cell m (cell m (fp + 4110) + 3) = cell m (fp + 4111)
     ∧ cell m (cell m (fp + 4110) + 4) = cell m (fp + 4112)
     ∧ cell m (cell m (fp + 4112) + 5) = 0
@@ -1776,7 +1776,7 @@ def Post (permute : List F → List F) (m : Memory) (fp : F) : Prop :=
     ∧ ef m (fp + 4163) = ef m (cell m (fp + 4133)) * ef m (cell m (fp + 4157))
     ∧ ef m (fp + 4168) = ef m (fp + 4105) + ef m (fp + 4163)
     ∧ cell m (cell m (fp + 4173) + 2) = cell m (fp + 4111)
-    ∧ Received permute m 1 (cell m (cell m (fp + 4173) + 2)) (cell m (cell m (fp + 4173) + 3)) (cell m (cell m (fp + 4173) + 4))
+    ∧ Receipt permute m 1 (cell m (cell m (fp + 4173) + 2)) (cell m (cell m (fp + 4173) + 3)) (cell m (cell m (fp + 4173) + 4))
     ∧ cell m (cell m (fp + 4173) + 3) = cell m (fp + 4174)
     ∧ cell m (cell m (fp + 4173) + 4) = cell m (fp + 4175)
     ∧ cell m (cell m (fp + 4175) + 5) = 0
@@ -1807,7 +1807,7 @@ def Post (permute : List F → List F) (m : Memory) (fp : F) : Prop :=
     ∧ ef m (fp + 4226) = ef m (cell m (fp + 4196)) * ef m (cell m (fp + 4220))
     ∧ ef m (fp + 4231) = ef m (fp + 4168) + ef m (fp + 4226)
     ∧ cell m (cell m (fp + 4236) + 2) = cell m (fp + 4174)
-    ∧ Received permute m 1 (cell m (cell m (fp + 4236) + 2)) (cell m (cell m (fp + 4236) + 3)) (cell m (cell m (fp + 4236) + 4))
+    ∧ Receipt permute m 1 (cell m (cell m (fp + 4236) + 2)) (cell m (cell m (fp + 4236) + 3)) (cell m (cell m (fp + 4236) + 4))
 
 end Rec12
 
@@ -1845,7 +1845,7 @@ def Post (permute : List F → List F) (m : Memory) (fp : F) : Prop :=
     ∧ ef m (fp + 4289) = ef m (cell m (fp + 4259)) * ef m (cell m (fp + 4283))
     ∧ ef m (fp + 4294) = ef m (fp + 4231) + ef m (fp + 4289)
     ∧ cell m (cell m (fp + 4299) + 2) = cell m (fp + 4237)
-    ∧ Received permute m 1 (cell m (cell m (fp + 4299) + 2)) (cell m (cell m (fp + 4299) + 3)) (cell m (cell m (fp + 4299) + 4))
+    ∧ Receipt permute m 1 (cell m (cell m (fp + 4299) + 2)) (cell m (cell m (fp + 4299) + 3)) (cell m (cell m (fp + 4299) + 4))
     ∧ cell m (cell m (fp + 4299) + 3) = cell m (fp + 4300)
     ∧ cell m (cell m (fp + 4299) + 4) = cell m (fp + 4301)
     ∧ cell m (cell m (fp + 4301) + 5) = 0
@@ -1876,7 +1876,7 @@ def Post (permute : List F → List F) (m : Memory) (fp : F) : Prop :=
     ∧ ef m (fp + 4352) = ef m (cell m (fp + 4322)) * ef m (cell m (fp + 4346))
     ∧ ef m (fp + 4357) = ef m (fp + 4294) + ef m (fp + 4352)
     ∧ cell m (cell m (fp + 4362) + 2) = cell m (fp + 4300)
-    ∧ Received permute m 1 (cell m (cell m (fp + 4362) + 2)) (cell m (cell m (fp + 4362) + 3)) (cell m (cell m (fp + 4362) + 4))
+    ∧ Receipt permute m 1 (cell m (cell m (fp + 4362) + 2)) (cell m (cell m (fp + 4362) + 3)) (cell m (cell m (fp + 4362) + 4))
     ∧ cell m (cell m (fp + 4362) + 3) = cell m (fp + 4363)
     ∧ cell m (cell m (fp + 4362) + 4) = cell m (fp + 4364)
     ∧ cell m (cell m (fp + 4364) + 5) = 0
@@ -1907,7 +1907,7 @@ def Post (permute : List F → List F) (m : Memory) (fp : F) : Prop :=
     ∧ ef m (fp + 4415) = ef m (cell m (fp + 4385)) * ef m (cell m (fp + 4409))
     ∧ ef m (fp + 4420) = ef m (fp + 4357) + ef m (fp + 4415)
     ∧ cell m (cell m (fp + 4425) + 2) = cell m (fp + 4363)
-    ∧ Received permute m 1 (cell m (cell m (fp + 4425) + 2)) (cell m (cell m (fp + 4425) + 3)) (cell m (cell m (fp + 4425) + 4))
+    ∧ Receipt permute m 1 (cell m (cell m (fp + 4425) + 2)) (cell m (cell m (fp + 4425) + 3)) (cell m (cell m (fp + 4425) + 4))
     ∧ cell m (cell m (fp + 4425) + 3) = cell m (fp + 4426)
     ∧ cell m (cell m (fp + 4425) + 4) = cell m (fp + 4427)
     ∧ cell m (cell m (fp + 4427) + 5) = 0
@@ -1938,7 +1938,7 @@ def Post (permute : List F → List F) (m : Memory) (fp : F) : Prop :=
     ∧ ef m (fp + 4478) = ef m (cell m (fp + 4448)) * ef m (cell m (fp + 4472))
     ∧ ef m (fp + 4483) = ef m (fp + 4420) + ef m (fp + 4478)
     ∧ cell m (cell m (fp + 4488) + 2) = cell m (fp + 4426)
-    ∧ Received permute m 1 (cell m (cell m (fp + 4488) + 2)) (cell m (cell m (fp + 4488) + 3)) (cell m (cell m (fp + 4488) + 4))
+    ∧ Receipt permute m 1 (cell m (cell m (fp + 4488) + 2)) (cell m (cell m (fp + 4488) + 3)) (cell m (cell m (fp + 4488) + 4))
     ∧ cell m (cell m (fp + 4488) + 3) = cell m (fp + 4489)
     ∧ cell m (cell m (fp + 4488) + 4) = cell m (fp + 4490)
     ∧ cell m (cell m (fp + 4490) + 5) = 0
@@ -1976,7 +1976,7 @@ def Post (permute : List F → List F) (m : Memory) (fp : F) : Prop :=
     ∧ ef m (fp + 4541) = ef m (cell m (fp + 4511)) * ef m (cell m (fp + 4535))
     ∧ ef m (fp + 4546) = ef m (fp + 4483) + ef m (fp + 4541)
     ∧ cell m (cell m (fp + 4551) + 2) = cell m (fp + 4489)
-    ∧ Received permute m 1 (cell m (cell m (fp + 4551) + 2)) (cell m (cell m (fp + 4551) + 3)) (cell m (cell m (fp + 4551) + 4))
+    ∧ Receipt permute m 1 (cell m (cell m (fp + 4551) + 2)) (cell m (cell m (fp + 4551) + 3)) (cell m (cell m (fp + 4551) + 4))
     ∧ cell m (cell m (fp + 4551) + 3) = cell m (fp + 4552)
     ∧ cell m (cell m (fp + 4551) + 4) = cell m (fp + 4553)
     ∧ cell m (cell m (fp + 4553) + 5) = 0
@@ -2059,7 +2059,7 @@ def Post (permute : List F → List F) (m : Memory) (fp : F) : Prop :=
     ∧ cell m (cell m (fp + 4726) + 6) = cell m (fp + 4727)
     ∧ cell m (cell m (fp + 4726) + 7) = cell m (fp + 4728)
     ∧ cell m (cell m (fp + 4729) + 2) = cell m (fp + 4725)
-    ∧ Received permute m 14 (cell m (cell m (fp + 4729) + 2)) (cell m (cell m (fp + 4729) + 3)) (cell m (cell m (fp + 4729) + 4))
+    ∧ Receipt permute m 14 (cell m (cell m (fp + 4729) + 2)) (cell m (cell m (fp + 4729) + 3)) (cell m (cell m (fp + 4729) + 4))
     ∧ cell m (cell m (fp + 4729) + 3) = cell m (fp + 4730)
     ∧ cell m (cell m (fp + 4729) + 4) = cell m (fp + 4731)
     ∧ cell m (cell m (fp + 4731) + 110) = 0
@@ -2109,7 +2109,7 @@ def Post (permute : List F → List F) (m : Memory) (fp : F) : Prop :=
     ∧ cell m (fp + 1018) = cell m (fp + 4756)
     ∧ cell m (fp + 1019) = cell m (fp + 4756) + 5
     ∧ cell m (cell m (fp + 4757) + 2) = cell m (fp + 4730)
-    ∧ Received permute m 27 (cell m (cell m (fp + 4757) + 2)) (cell m (cell m (fp + 4757) + 3)) (cell m (cell m (fp + 4757) + 4))
+    ∧ Receipt permute m 27 (cell m (cell m (fp + 4757) + 2)) (cell m (cell m (fp + 4757) + 3)) (cell m (cell m (fp + 4757) + 4))
 
 end Rec14
 
@@ -2189,7 +2189,7 @@ def Post (permute : List F → List F) (m : Memory) (fp : F) : Prop :=
     ∧ cell m (fp + 1139) = cell m (fp + 4783) + 55
     ∧ cell m (fp + 1140) = cell m (fp + 4783) + 60
     ∧ cell m (cell m (fp + 4784) + 2) = cell m (fp + 4758)
-    ∧ Received permute m 69 (cell m (cell m (fp + 4784) + 2)) (cell m (cell m (fp + 4784) + 3)) (cell m (cell m (fp + 4784) + 4))
+    ∧ Receipt permute m 69 (cell m (cell m (fp + 4784) + 2)) (cell m (cell m (fp + 4784) + 3)) (cell m (cell m (fp + 4784) + 4))
     ∧ cell m (cell m (fp + 4784) + 3) = cell m (fp + 4785)
     ∧ cell m (cell m (fp + 4784) + 4) = cell m (fp + 4786)
     ∧ cell m (cell m (fp + 4786) + 550) = 0

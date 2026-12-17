@@ -60,9 +60,10 @@ theorem Header.buses (h : Header Poseidon.permute m false fp) (size : m.size ≤
     (zero : cells m 8 8 = List.replicate 8 0) (h8 : ef m 8 = 0) (h32 : ef m 32 = 1)
     (post : Rec1.Post Poseidon.permute m fp) (second : Rec2.Post Poseidon.permute m fp)
     (truth : Chain.trueOf program (readerClaim m fp)) :
-    ∃ k, Buses m fp program (cells m (cell m (fp + 2)) 8) (cells m (cell m (fp + 3)) 8) k := by
-  have cont : ∃ k : BusTail, Continuation false program.bytecode (cells m (cell m (fp + 2)) 8)
-      (fun w => beforeLogUp false (throughQuotient k w)) :=
+    ∃ k, Buses m fp program (cells m (cell m (fp + 2)) 8)
+      (cells m (cell m (fp + 3)) 8) (throughColumns program.bytecode k) := by
+  have cont : ∃ k : AirTail, Continuation false program.bytecode (cells m (cell m (fp + 2)) 8)
+      (fun w => beforeLogUp false (throughQuotient (throughColumns program.bytecode k) w)) :=
     continuation_staged false width (length_cells _ _ _)
   obtain ⟨k, hk⟩ := cont
   have align := h.align width eq zero (plain_draws post) hk
@@ -102,7 +103,7 @@ theorem Started.buses {p : Program} {pc : F} {e : Execution} {c : Chain.BClaim}
     (zero : cells e.memory 8 8 = List.replicate 8 0) (h8 : ef e.memory 8 = 0)
     (h32 : ef e.memory 32 = 1) (post : Rec1.Post Poseidon.permute e.memory fp)
     (second : Rec2.Post Poseidon.permute e.memory fp) (truth : Chain.trueOf program c) :
-    ∃ k, Buses e.memory fp program x cap k := by
+    ∃ k, Buses e.memory fp program x cap (throughColumns program.bytecode k) := by
   obtain ⟨⟨_, _, hx, hc, claim⟩, header⟩ := h
   rw [← claim] at truth
   have aligned := header.buses size width (eq.trans (congrArg some hc.symm)) zero h8 h32 post second truth

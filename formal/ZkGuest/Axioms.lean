@@ -475,6 +475,41 @@ info: 'ZkGuest.Reader.Started.buses' depends on axioms: [propext, Classical.choi
 #guard_msgs in #print axioms ZkGuest.Reader.Started.buses
 
 /--
+info: 'ZkGuest.Reader.consume_claims' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Reader.consume_claims
+
+/--
+info: 'ZkGuest.Reader.column_feed' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Reader.column_feed
+
+/--
+info: 'ZkGuest.Reader.expected_values' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Reader.expected_values
+
+/--
+info: 'ZkGuest.Reader.ClaimValues.unique' depends on axioms: [propext]
+-/
+#guard_msgs in #print axioms ZkGuest.Reader.ClaimValues.unique
+
+/--
+info: 'ZkGuest.Reader.column_span' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Reader.column_span
+
+/--
+info: 'ZkGuest.Reader.Buses.columns' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Reader.Buses.columns
+
+/--
+info: 'ZkGuest.Reader.Columns.gap' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Reader.Columns.gap
+
+/--
 info: 'ZkGuest.Recursion.proof_evidence' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs in #print axioms ZkGuest.Recursion.proof_evidence

@@ -384,8 +384,15 @@ of auxiliary openings.
 `Reader.returned` identifies the 21 coordinates of the claim in the
 caller with the last 17 coordinates of the GKR point followed by the
 four beta coordinates. Given the truth of that claim, `Reader.code_binding`
-recovers the bytecode fingerprint in `logupClaims` at that point. The
-remaining bus checks, AIR and opening have yet to be matched to the VM.
+recovers the bytecode fingerprint in `logupClaims` at that point.
+
+`Reader.Buses.columns` follows 60 more receipts over 624 cells. For each
+of the three tables it tracks which columns have already been read.
+`Reader.column_span` identifies the returned memory and bytecode values,
+precompile claims, column values and both reconstructed sums. At offset
+7,232 the verifier must compare the sums to the GKR claims. Proving both
+comparisons from the guest arithmetic and following the AIR checks and
+opening remain open.
 
 For a masked proof, `ProofSite.at_line` matches the first line opening
 through offset 496. Starting at 16, both readers absorb 32 extension
@@ -488,9 +495,9 @@ statement with no lower bound on its probability.
 bounded fault or a true lift request with neither a valid execution nor
 an accepting verifier proof. With the one unmasked capacity equality,
 `Node.unresolved_suffix` ties this last case to the actual frame. Every
-completion fails both at the 24-cell cut after the draws and at the
-6,608-cell cut before the bus checks. The other two capacity equalities
-remain explicit in `verified_resume`.
+completion fails at the 24-cell cut after the draws, at offset 6,608
+before the bus reads and at 7,232 before the GKR comparisons. The other
+two capacity equalities remain explicit in `verified_resume`.
 
 `Node.delta_le` and `Fixture.extraction_le` give bounds of the form
 
