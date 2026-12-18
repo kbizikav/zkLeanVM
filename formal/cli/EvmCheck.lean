@@ -1,6 +1,6 @@
 module
 
-public import ZkEvm.Code
+public import ZkEvm.Example
 
 @[expose] public section
 
@@ -17,39 +17,16 @@ and reverts with a bit of the call changed, at each of twelve places.
 
 open ZkLeanVM.Evm
 
-def claimsAt : Word := 0x1001
-def roundsAt : Word := 0x1002
-def constraintsAt : Word := 0x1003
-
-/-- The four contracts, each deployed with the addresses of the ones it calls. -/
-def world (a : Word) : Option Contract :=
-  if a = claimsAt then some (ZkEvm.Claims.contract fun _ => constraintsAt)
-  else if a = roundsAt then some (ZkEvm.Rounds.contract fun _ => 0)
-  else if a = constraintsAt then some (ZkEvm.Constraints.contract fun _ => 0)
-  else none
-
-def verifier : Contract := ZkEvm.Verifier.contract fun k => if k = 0 then claimsAt else roundsAt
-
-def hex (bytes : Array UInt8) : String :=
-  String.join (bytes.toList.map fun b =>
-    String.ofList [Nat.digitChar (b.toNat / 16), Nat.digitChar (b.toNat % 16)])
-
-def shown : Halt → String
-  | .returned data => s!"returned {hex data}"
-  | .reverted data => s!"reverted {hex data}"
-  | .fuel => "out of fuel"
-  | .bad => "code not well formed"
+open ZkEvm.Example
 
 def main (args : List String) : IO UInt32 := do
   let [path] := args | do
     IO.eprintln "usage: evm-check CALLDATA"
     return 2
-  if ZkEvm.Verifier.immutables != ["EXECUTION_CLAIMS", "WHIR_ROUNDS"]
-      || ZkEvm.Claims.immutables != ["CONSTRAINTS"] then
+  if !wired then
     IO.eprintln "the contracts' immutables are not the ones expected"
     return 1
   let data := (← IO.FS.readBinFile path).data
-  let fuel := 100000000
   let accepted := run fuel world verifier data
   IO.println s!"the proof: {shown accepted}"
   let places := (List.range 12).map fun k => 4 + k * (data.size - 5) / 11

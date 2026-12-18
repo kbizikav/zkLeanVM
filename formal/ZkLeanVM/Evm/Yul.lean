@@ -16,9 +16,13 @@ The part of Yul and of the EVM the contracts use, and no more: words of 256 bits
 bytes, the call's data, static calls of contracts whose code is known, and Keccak-256. A
 variable is a number, its place among its function's (the generator gives every declaration
 its own, so a block's scope is not modelled); a function's arguments are evaluated from the
-last to the first. Gas is not modelled: an execution that the model ends may run out of gas on
-a chain, and not the other way; memory past `2^32` bytes fails as running out of gas does.
-The run takes fuel, which bounds its depth and its loops' turns.
+last to the first. Fuel bounds the depth and the number of loop iterations. Memory past
+`2^32` bytes fails. Gas consumption is outside the model.
+
+`runTransaction` also records storage accesses, logs and calls. A successful transaction
+exports this journal in reverse order. A revert exports only its data. The caller supplies
+the initial state, a fixed value for GAS and the outcomes of non-static calls. This is a
+single account's execution, with no callbacks into it. Static calls still run the known code.
 -/
 
 namespace ZkLeanVM.Evm
@@ -36,6 +40,8 @@ inductive Op where
   | calldataload | calldatasize | calldatacopy
   | returndatasize | returndatacopy
   | callvalue | gas | staticcall | pop | ret | revert
+  | caller | address | chainid | timestamp | extcodesize | sload | sstore | call
+  | log0 | log1 | log2 | log3 | log4
 
 inductive Expr where
   | lit (n : Nat)
@@ -70,16 +76,54 @@ structure Contract where
   funs : Nat → Option Fun
   imm : Nat → Word
 
+structure Request where
+  target : Word
+  value : Word
+  data : Array UInt8
+  deriving DecidableEq
+
+structure Response where
+  success : Bool
+  data : Array UInt8
+  deriving DecidableEq
+
+inductive Effect where
+  | read (key value : Word)
+  | store (key value : Word)
+  | emit (topics : List Word) (data : Array UInt8)
+  | invoke (isStatic : Bool) (request : Request) (response : Response)
+  deriving DecidableEq
+
+/-- Calls to other accounts give only a status and return data here.
+Reentrant changes to this account require an explicit nested execution. -/
+structure Context where
+  account : Word
+  sender : Word
+  chainId : Word
+  time : Word
+  gas : Word
+  codeSize : Word → Option Word
+  storage : Word → Option Word
+  invoke : List Effect → Request → Option Response
+
+/-- Newest first. An earlier write overrides the initial storage even when it clears the slot. -/
+def load (initial : Word → Option Word) (key : Word) : List Effect → Option Word
+  | [] => initial key
+  | .store slot v :: rest => if slot = key then some v else load initial key rest
+  | _ :: rest => load initial key rest
+
 structure Machine where
   memory : Array UInt8
   returndata : Array UInt8
+  journal : List Effect := []
 
 /-- How a call ends, when it does not go on. -/
 inductive Halt where
   | returned (data : Array UInt8)
+  | committed (data : Array UInt8) (journal : List Effect)
   | reverted (data : Array UInt8)
   | fuel
-  /-- Code that is not well formed: a function that is not there, a count of values. -/
+  /-- Ill-formed code, an unknown storage slot or an unavailable external response. -/
   | bad
 
 inductive Flow where
@@ -135,8 +179,65 @@ structure Env where
   callvalue : Word
   self : Contract
   world : Word → Option Contract
+  context : Option Context := none
+
+def Env.gas (env : Env) : Word := (env.context.map Context.gas).getD 0
 
 def tooFar (p n : Word) : Bool := maxMemory < p.toNat + n.toNat
+
+/-- The machine after a call of another contract: what it returned, and as much of it as was
+asked for in the memory. -/
+def called (m : Machine) (outAt outSize : Word) (out : Array UInt8) : Machine :=
+  { m with memory := writeBytes m.memory outAt.toNat (out.toList.take outSize.toNat), returndata := out }
+
+def finish (env : Env) (m : Machine) (out : Array UInt8) : Halt :=
+  match env.context with
+  | none => .returned out
+  | some _ => .committed out m.journal
+
+def staticResult (env : Env) (m : Machine) (target inAt inSize outAt outSize : Word)
+    (ok : Bool) (out : Array UInt8) : Machine :=
+  let next := called m outAt outSize out
+  match env.context with
+  | none => next
+  | some _ =>
+    let req := Request.mk target 0 (readBytes m.memory inAt.toNat inSize.toNat).toArray
+    { next with journal := .invoke true req ⟨ok, out⟩ :: m.journal }
+
+def logTopics : Op → Option Nat
+  | .log0 => some 0
+  | .log1 => some 1
+  | .log2 => some 2
+  | .log3 => some 3
+  | .log4 => some 4
+  | _ => none
+
+/-- An unsupported call has no simulated result, so it cannot pass as a regular revert. -/
+def contextual (ctx : Context) (m : Machine) : Op → List Word → Except Halt (List Word × Machine)
+  | .caller, [] => .ok ([ctx.sender], m)
+  | .address, [] => .ok ([ctx.account], m)
+  | .chainid, [] => .ok ([ctx.chainId], m)
+  | .timestamp, [] => .ok ([ctx.time], m)
+  | .extcodesize, [a] => do
+    let some n := ctx.codeSize a | throw .bad
+    return ([n], m)
+  | .sload, [k] => do
+    let some v := load ctx.storage k m.journal | throw .bad
+    return ([v], { m with journal := .read k v :: m.journal })
+  | .sstore, [k, v] => .ok ([], { m with journal := .store k v :: m.journal })
+  | .call, [_, target, value, p, n, dest, size] => do
+    if tooFar p n || tooFar dest size then throw (.reverted #[])
+    let req := Request.mk target value (readBytes m.memory p.toNat n.toNat).toArray
+    let some reply := ctx.invoke m.journal req | throw .bad
+    let next := called m dest size reply.data
+    return ([bool reply.success], { next with journal := .invoke false req reply :: m.journal })
+  | op, p :: n :: topics =>
+    if logTopics op != some topics.length then .error .bad
+    else if tooFar p n then .error (.reverted #[])
+    else
+      let event := Effect.emit topics (readBytes m.memory p.toNat n.toNat).toArray
+      .ok ([], { m with journal := event :: m.journal })
+  | _, _ => .error .bad
 
 /-- An instruction on the memory or the call's data. `none`: it is not one of these. -/
 def memOp (env : Env) (m : Machine) : Op → List Word → Option (Except Halt (List Word × Machine))
@@ -165,20 +266,16 @@ def memOp (env : Env) (m : Machine) : Op → List Word → Option (Except Halt (
     if tooFar d n || m.returndata.size < s.toNat + n.toNat then .error (.reverted #[])
     else .ok ([], { m with memory := writeBytes m.memory d.toNat (readBytes m.returndata s.toNat n.toNat) })
   | .callvalue, [] => some (.ok ([env.callvalue], m))
-  | .gas, [] => some (.ok ([0], m))
+  | .gas, [] => some (.ok ([env.gas], m))
   | .pop, [_] => some (.ok ([], m))
   | .ret, [p, n] => some <|
     if tooFar p n then .error (.reverted #[])
-    else .error (.returned (readBytes m.memory p.toNat n.toNat).toArray)
+    else .error (finish env m (readBytes m.memory p.toNat n.toNat).toArray)
   | .revert, [p, n] => some <|
     if tooFar p n then .error (.reverted #[])
     else .error (.reverted (readBytes m.memory p.toNat n.toNat).toArray)
-  | _, _ => none
-
-/-- The machine after a call of another contract: what it returned, and as much of it as was
-asked for in the memory. -/
-def called (m : Machine) (outAt outSize : Word) (out : Array UInt8) : Machine :=
-  { memory := writeBytes m.memory outAt.toNat (out.toList.take outSize.toNat), returndata := out }
+  | .staticcall, _ => none
+  | op, args => env.context.map fun ctx => contextual ctx m op args
 
 def setVars (vars : Array Word) : List Nat → List Word → Option (Array Word)
   | [], [] => some vars
@@ -207,11 +304,12 @@ def eval : Nat → Env → Expr → Array Word → Machine → Except Halt (List
           if tooFar inAt inSize || tooFar outAt outSize then .error (.reverted #[]) else
           -- (an address with no code: the call succeeds and returns nothing)
           match env.world address with
-          | none => .ok ([1], called m outAt outSize #[])
+          | none => .ok ([1], staticResult env m address inAt inSize outAt outSize true #[])
           | some callee =>
             match run fuel env.world callee (readBytes m.memory inAt.toNat inSize.toNat).toArray with
-            | .returned out => .ok ([1], called m outAt outSize out)
-            | .reverted out => .ok ([0], called m outAt outSize out)
+            | .returned out => .ok ([1], staticResult env m address inAt inSize outAt outSize true out)
+            | .reverted out => .ok ([0], staticResult env m address inAt inSize outAt outSize false out)
+            | .committed .. => .error .bad
             | h => .error h
         | _, _ => .error .bad
   | fuel + 1, env, .call f args, vars, m => do
@@ -293,5 +391,13 @@ def run : Nat → (Word → Option Contract) → Contract → Array UInt8 → Ha
     | .error h => h
 
 end
+
+/-- Only a successful top-level return exports writes, logs and calls. -/
+def runTransaction (fuel : Nat) (world : Word → Option Contract) (c : Contract)
+    (data : Array UInt8) (value : Word) (ctx : Context) : Halt :=
+  let env := Env.mk data value c world (some ctx)
+  match execs fuel env c.main (Array.replicate c.vars 0) { memory := #[], returndata := #[] } with
+  | .ok (_, _, m) => .committed #[] m.journal
+  | .error h => h
 
 end ZkLeanVM.Evm

@@ -213,4 +213,64 @@ theorem Machine.load_write_ne (m : Machine) {p : Nat} {q : Word} (bs : List UInt
   rw [ite_eq_right (by omega)] at e
   exact e
 
+namespace ByteCodec
+
+/-- Bytes folded to a number: below the bytes' range, and each byte a digit of it. -/
+theorem fold_digits (bs : List UInt8) :
+    bs.foldl (fun acc b => 256 * acc + b.toNat) 0 < 256 ^ bs.length ∧
+      ∀ i (h : i < bs.length),
+        bs.foldl (fun acc b => 256 * acc + b.toNat) 0 / 256 ^ (bs.length - 1 - i) % 256 =
+          bs[i].toNat := by
+  rw [← List.reverse_reverse bs]
+  generalize bs.reverse = rev
+  induction rev with
+  | nil => exact ⟨by decide, fun i h => absurd h (Nat.not_lt_zero i)⟩
+  | cons b rev ih =>
+    rw [List.reverse_cons]
+    generalize rev.reverse = bs at ih ⊢
+    obtain ⟨h1, h2⟩ := ih
+    have hb := b.toNat_lt
+    have hl : (bs ++ [b]).length = bs.length + 1 := by
+      rw [List.length_append]; rfl
+    rw [List.foldl_append]
+    simp only [List.foldl_cons, List.foldl_nil]
+    refine ⟨?_, fun i hi => ?_⟩
+    · rw [hl, Nat.pow_succ]; omega
+    · rw [hl]
+      by_cases hlast : i = bs.length
+      · subst hlast
+        rw [List.getElem_append_right (Nat.le_refl _)]
+        simp only [Nat.sub_self, List.getElem_cons_zero, Nat.add_sub_cancel, Nat.pow_zero,
+          Nat.div_one]
+        omega
+      · have hi' : i < bs.length := by omega
+        rw [List.getElem_append_left hi', ← h2 i hi',
+          show bs.length + 1 - 1 - i = (bs.length - 1 - i) + 1 by omega, Nat.pow_succ,
+          Nat.mul_comm (256 ^ _) 256, ← Nat.div_div_eq_div_mul]
+        congr 2
+        omega
+
+/-- A word of 32 bytes has those bytes. -/
+theorem bytesOfWord_wordOfBytes {bs : List UInt8} (h : bs.length = 32) :
+    bytesOfWord (wordOfBytes bs) = bs := by
+  obtain ⟨h1, h2⟩ := fold_digits bs
+  rw [h] at h1
+  apply List.ext_getElem
+  · rw [bytesOfWord_length, h]
+  · intro i hi hi'
+    have e := getD_bytesOfWord (wordOfBytes bs) i (by rwa [bytesOfWord_length] at hi)
+    rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hi, Option.getD_some] at e
+    rw [e]
+    apply UInt8.toNat_inj.mp
+    have h3 := h2 i hi'
+    rw [h] at h3
+    have hW : (wordOfBytes bs).toNat = bs.foldl (fun acc b => 256 * acc + b.toNat) 0 := by
+      rw [wordOfBytes, BitVec.toNat_ofNat]
+      exact Nat.mod_eq_of_lt (Nat.lt_of_lt_of_eq h1 (by decide))
+    rw [UInt8.toNat_ofNat', hW, Nat.shiftRight_eq_div_pow, ← h3,
+      show (256 : Nat) ^ (32 - 1 - i) = 2 ^ (8 * (31 - i)) by
+        rw [show 32 - 1 - i = 31 - i by omega, show (256 : Nat) = 2 ^ 8 by decide, ← Nat.pow_mul]]
+
+end ByteCodec
+
 end ZkLeanVM.Evm

@@ -285,6 +285,24 @@ compiling the same Solidity with another profile must check its own artifacts.
   the row checks, layout and prepared weights. `LeafLoop.lean` covers the
   extension-row fallback loop as well as the two specialized widths.
 
+### Stateful callers
+
+`Evm.runTransaction` runs one account. A commit returns storage reads and
+writes, logs and calls in reverse chronological order. A revert discards
+the journal. Missing reads, code sizes or external replies can stop the run
+with `.bad`. The environment supplies the initial state, a fixed gas word
+and replies to ordinary calls. There is no simulated balance transfer, gas
+metering or reentry into this account.
+
+`Recorded.transaction` proves consistency of each entry with its preceding
+effects. For known code, `Recorded.checked` recovers an execution of a
+successful static call on the recorded bytes. `ReadOnly.checked` certifies
+a read-only prefix with an optional designated local. Its scan depth limits
+the syntax inspected and the calls unfolded. Loops have independent fuel.
+`Checkpoint.transaction` transfers such a prefix property to a committed
+journal even if a later statement returns early. `ZkEvm/Stateful.lean`
+checks these results, including the behavior of missing inputs and reverts.
+
 ## From the terminal node to two execution trees
 
 `NodeEvidence C e st` says that the same execution is valid, both its table claims

@@ -27,32 +27,38 @@ variable {α β : Type} {R : Array UInt8 → Prop}
 /-- A run that has a result has one of which `P` holds, and one that returns data returns data
 of which `R` holds. -/
 def Spec (R : Array UInt8 → Prop) (x : Except Halt α) (P : α → Prop) : Prop :=
-  (∀ a, x = .ok a → P a) ∧ ∀ d, x = .error (.returned d) → R d
+  (∀ a, x = .ok a → P a) ∧ (∀ d, x = .error (.returned d) → R d) ∧
+    ∀ d j, x = .error (.committed d j) → R d
 
 theorem Spec.ok {a : α} {P : α → Prop} (h : P a) : Spec R (.ok a) P :=
-  ⟨fun _ e => (by cases e; exact h), nofun⟩
+  ⟨fun _ e => (by cases e; exact h), nofun, nofun⟩
 
 theorem Spec.returned {d : Array UInt8} {P : α → Prop} (h : R d) :
     Spec R (.error (.returned d)) P :=
-  ⟨nofun, fun _ e => (by cases e; exact h)⟩
+  ⟨nofun, (fun _ e => by cases e; exact h), nofun⟩
+
+theorem Spec.finish {d : Array UInt8} {P : α → Prop} {env : Env} {m : Machine} (h : R d) :
+    Spec R (.error (Evm.finish env m d)) P := by
+  unfold Evm.finish
+  split
+  · exact Spec.returned h
+  · exact ⟨nofun, nofun, fun _ _ e => by cases e; exact h⟩
 
 theorem Spec.reverted {d : Array UInt8} {P : α → Prop} : Spec R (.error (.reverted d)) P :=
-  ⟨nofun, nofun⟩
+  ⟨nofun, nofun, nofun⟩
 
 theorem Spec.fuel {P : α → Prop} : Spec R (.error .fuel) P :=
-  ⟨nofun, nofun⟩
+  ⟨nofun, nofun, nofun⟩
 
 theorem Spec.bad {P : α → Prop} : Spec R (.error .bad) P :=
-  ⟨nofun, nofun⟩
+  ⟨nofun, nofun, nofun⟩
 
 theorem Spec.bind {x : Except Halt α} {f : α → Except Halt β} {P : β → Prop}
     (h : Spec R x fun a => Spec R (f a) P) : Spec R (x >>= f) P := by
   cases x with
   | error e =>
-    refine ⟨nofun, fun d hd => h.2 d ?_⟩
-    have he : (Except.error e : Except Halt β) = .error (.returned d) := hd
-    cases he
-    rfl
+    change Spec R (.error e) P
+    simpa [Spec] using h
   | ok a => exact h.1 a rfl
 
 theorem Spec.mono {x : Except Halt α} {P Q : α → Prop} (h : Spec R x P) (hpq : ∀ a, P a → Q a) :
@@ -142,12 +148,12 @@ def staticSpec (env : Env) (m : Machine) (Q : List Word → Machine → Prop)
     (address inAt inSize outAt outSize : Word) : Prop :=
   tooFar inAt inSize = false → tooFar outAt outSize = false →
   match env.world address with
-  | none => Q [1] (called m outAt outSize #[])
+  | none => Q [1] (staticResult env m address inAt inSize outAt outSize true #[])
   | some callee => ∀ n out,
     (run n env.world callee (readBytes m.memory inAt.toNat inSize.toNat).toArray = .returned out →
-      Q [1] (called m outAt outSize out)) ∧
+      Q [1] (staticResult env m address inAt inSize outAt outSize true out)) ∧
     (run n env.world callee (readBytes m.memory inAt.toNat inSize.toNat).toArray = .reverted out →
-      Q [0] (called m outAt outSize out))
+      Q [0] (staticResult env m address inAt inSize outAt outSize false out))
 
 /-- What an instruction gives on its arguments. -/
 def OpSpec (R : Array UInt8 → Prop) (env : Env) (o : Op) (vs : List Word) (m : Machine)
@@ -259,7 +265,7 @@ theorem spec_op {o : Op} {args : List Expr} {Q : List Word → Machine → Prop}
               | returned out => exact Spec.ok ((hop n out).1 hr)
               | reverted out => exact Spec.ok ((hop n out).2 hr)
               | fuel => exact Spec.fuel
-              | bad => exact Spec.bad
+              | committed | bad => exact Spec.bad
         · exact Spec.bad
 
 /-- A call of a function, by what holds of the function on its arguments' values. -/
@@ -344,6 +350,24 @@ theorem SEval1.mload {e : Expr} {Q : Word → Machine → Prop}
   spec_op (SArgs.cons (SArgs.nil (h.mono fun p m' hq => by
     simp only [OpSpec, pureOp, memOp]; exact Spec.far hq)))
 
+theorem SEval1.caller {ctx : Context} {Q : Word → Machine → Prop}
+    (hc : env.context = some ctx) (h : Q ctx.sender m) :
+    SEval1 R env (.op .caller []) l m Q :=
+  spec_op (SArgs.nil (by
+    simp only [OpSpec, pureOp, memOp, hc, Option.map_some, contextual]
+    exact Spec.ok h))
+
+theorem SEval1.sload {e : Expr} {ctx : Context} {Q : Word → Machine → Prop}
+    (hc : env.context = some ctx)
+    (h : SEval1 R env e l m fun k t => ∀ v, load ctx.storage k t.journal = some v →
+      Q v { t with journal := .read k v :: t.journal }) :
+    SEval1 R env (.op .sload [e]) l m Q :=
+  spec_op (SArgs.cons (SArgs.nil (h.mono fun k t hq => by
+    simp only [OpSpec, pureOp, memOp, hc, Option.map_some, contextual]
+    split
+    · exact Spec.ok (hq _ ‹_›)
+    · exact Spec.bad)))
+
 theorem SEval1.keccak256 {e1 e2 : Expr} {Q : Word → Machine → Prop}
     (h : SEval1 R env e2 l m fun n m' => SEval1 R env e1 l m' fun p m'' => tooFar p n = false →
       Q (wordOfBytes (Terminal.keccak256 (readBytes m''.memory p.toNat n.toNat))) m'') :
@@ -371,7 +395,7 @@ theorem SEval1.callvalue {Q : Word → Machine → Prop} (h : Q env.callvalue m)
     SEval1 R env (.op .callvalue []) l m Q :=
   spec_op (SArgs.nil (by simp only [OpSpec, pureOp, memOp]; exact Spec.ok h))
 
-theorem SEval1.gas {Q : Word → Machine → Prop} (h : Q 0 m) :
+theorem SEval1.gas {Q : Word → Machine → Prop} (h : Q env.gas m) :
     SEval1 R env (.op .gas []) l m Q :=
   spec_op (SArgs.nil (by simp only [OpSpec, pureOp, memOp]; exact Spec.ok h))
 
@@ -411,6 +435,48 @@ theorem SCall.mono {g : Fun} {vs : List Word} {Q Q' : List Word → Machine → 
   fun n => (h n).mono fun r => hq r.1 r.2
 
 /-! ## Statements -/
+
+theorem execs_append (n : Nat) (env : Env) (a b : List Stmt) (l : Array Word) (m : Machine) :
+    execs n env (a ++ b) l m =
+      (do match ← execs n env a l m with
+          | (.next, l', m') => execs (n - a.length) env b l' m'
+          | r => pure r) := by
+  induction n generalizing a l m with
+  | zero => simp only [execs]; rfl
+  | succ n ih =>
+    cases a with
+    | nil => simp only [List.nil_append, List.length_nil, Nat.sub_zero, execs]; rfl
+    | cons x xs =>
+      simp only [List.cons_append, List.length_cons, Nat.succ_sub_succ_eq_sub, execs]
+      cases exec n env x l m with
+      | error _ => rfl
+      | ok r =>
+        rcases r with ⟨fl, l', m'⟩
+        cases fl with
+        | next => exact ih xs l' m'
+        | _ => rfl
+
+/-- Sequence two verified blocks. Non-local control flow skips the second block. -/
+theorem SExecs.sequence {xs ys : List Stmt} {P Q : Flow → List Word → Machine → Prop}
+    (h : SExecs R env xs l m P)
+    (next : ∀ fl l' t, P fl l' t → andThen R env ys Q fl l' t) :
+    SExecs R env (xs ++ ys) l m Q := by
+  intro n
+  rw [execs_append]
+  refine Spec.bind ((h n).mono ?_)
+  rintro ⟨fl, vars, t⟩ hp
+  have ht := next fl vars.toList t hp
+  cases fl with
+  | next => exact ht (n - xs.length)
+  | _ => exact Spec.ok ht
+
+/-- In an inlined block the suffix has the fuel left by the prefix. Only a normal
+fall-through runs that suffix. -/
+theorem SExecs.append {R : Array UInt8 → Prop} {env : Env} {a b : List Stmt}
+    {l : List Word} {m : Machine} {Q : Flow → List Word → Machine → Prop}
+    (h : SExecs R env a l m (andThen R env b Q)) :
+    SExecs R env (a ++ b) l m Q :=
+  h.sequence fun _ _ _ hp => hp
 
 theorem SExecs.nil {Q : Flow → List Word → Machine → Prop} (h : Q .next l m) :
     SExecs R env [] l m Q := by
@@ -574,7 +640,7 @@ theorem SExecs.ret {e1 e2 : Expr} {ss : List Stmt} {Q : Flow → List Word → M
       split
       · exact Spec.reverted
       · rename_i hc
-        exact Spec.returned (hq (by simpa using hc)))))))
+        exact Spec.finish (hq (by simpa using hc)))))))
 
 theorem SExecs.ite {c : Expr} {yes no ss : List Stmt} {Q : Flow → List Word → Machine → Prop}
     (h : SEval1 R env c l m fun v m' =>
@@ -686,7 +752,24 @@ theorem run_returned {world : Word → Option Contract} {c : Contract} {data : A
       exact (h n).1 r hok
     · rename_i e herr
       subst hr
-      exact (h n).2 out herr
+      exact (h n).2.1 out herr
+
+/-- The same return-data postcondition applies to the stateful entry point.
+The journal is checked separately. -/
+theorem runTransaction_committed {world : Word → Option Contract} {c : Contract}
+    {data : Array UInt8} {value : Word} {ctx : Context} {P : Array UInt8 → Prop}
+    (h : SExecs P ⟨data, value, c, world, some ctx⟩ c.main
+      (List.replicate c.vars 0) { memory := #[], returndata := #[] } fun _ _ _ => P #[])
+    {n : Nat} {out : Array UInt8} {j : List Effect}
+    (hr : runTransaction n world c data value ctx = .committed out j) : P out := by
+  simp only [runTransaction] at hr
+  split at hr
+  · rename_i hok
+    cases hr
+    exact (h n).1 _ hok
+  · rename_i herr
+    subst hr
+    exact (h n).2.2 out j herr
 
 /-! ## Reading code -/
 
