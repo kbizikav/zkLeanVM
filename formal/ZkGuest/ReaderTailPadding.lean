@@ -59,26 +59,38 @@ theorem layout_bits {g : F} (spec : Bits.Spec m g) (count : cell m (g + 2) = 473
   obtain ⟨v, dec, _, value, _⟩ := split_bits low (by decide)
   exact ⟨v, dec, by omega⟩
 
+theorem zeros_at {frame : F} (dim count : ℕ) (pos : 0 < dim) (hi : dim ≤ 30)
+    (bounded : count < 2 ^ dim)
+    (point : cell m (frame + 2) = p) (num : cell m (frame + 3) = natToF count)
+    (width : cell m (frame + 4) = natToF dim) (spec : Zeros.Spec m frame)
+    (decode : ∀ {g}, Bits.Spec m g → cell m (g + 2) = natToF count →
+      ∃ v, Dec (cells m (g + 5 + (31 - natToF dim)) dim) v ∧ v.val = count) :
+    ef m (cell m (frame + 5)) = mleOfZerosThenOnes count (efs m p dim) := by
+  obtain ⟨k, hk, nv, cases⟩ := spec
+  have vars : k = dim := natToF_inj (by unfold P; omega) (by unfold P; omega) (nv.symm.trans width)
+  subst k
+  rcases cases with ⟨h, _⟩ | ⟨_, h, _⟩ |
+    ⟨_, _, g, gl, scratch, bits, eq, start, ⟨k, len, body⟩, zero, atBits, size, fromPt, buf, out⟩
+  · omega
+  · have h2 : 2 ^ dim < P := lt_of_le_of_lt (Nat.pow_le_pow_right (by decide) hi) (by decide)
+    exact absurd (natToF_inj (bounded.trans h2) h2 (num.symm.trans h)) bounded.ne
+  obtain ⟨v, dec, hv⟩ := decode bits (eq.trans num)
+  rw [size, zero, zero_add] at len
+  have steps := le_of_natToF (by unfold P; omega) len.symm
+  have turns (i : ℕ) (h : i < dim) :
+      ZerosLoop.Turn m (g + 5) (natToF dim) p scratch (natToF i) := by
+    have t := body i (by omega)
+    rwa [atBits, size, fromPt, point, buf, zero, zero_add] at t
+  rw [out, ← hv]
+  exact zeros_eval start dec hi rfl turns
+
 theorem layout_value {frame : F}
     (point : cell m (frame + 2) = cell m (fp + 73)) (count : cell m (frame + 3) = 4734976)
     (dim : cell m (frame + 4) = 23) (spec : Zeros.Spec m frame) :
     ef m (cell m (frame + 5)) = mleOfZerosThenOnes 4734976 (busClaims m fp).2.1 := by
-  obtain ⟨n, hn, nv, cases⟩ := spec
-  have vars : n = 23 := natToF_inj (by unfold P; omega) (by decide) (nv.symm.trans dim)
-  subst n
-  rcases cases with ⟨h, _⟩ | ⟨_, h, _⟩ |
-    ⟨_, _, g, gl, scratch, bits, eq, start, ⟨k, len, body⟩, zero, atBits, width, fromPt, buf, out⟩
-  · contradiction
-  · rw [count] at h
-    exact absurd h (by decide)
-  obtain ⟨v, dec, hv⟩ := layout_bits bits (eq.trans count)
-  rw [width, zero, zero_add] at len
-  have steps := le_of_natToF (by decide) len.symm
-  have turns (i : ℕ) (hi : i < 23) :
-      ZerosLoop.Turn m (g + 5) (natToF 23) (cell m (fp + 73)) scratch (natToF i) := by
-    have t := body i (by omega)
-    rwa [atBits, width, fromPt, point, buf, zero, zero_add] at t
-  rw [out, ← hv]
-  exact zeros_eval start dec (by decide) (by rw [add_assoc, add_assoc]; rfl) turns
+  refine zeros_at 23 4734976 (by decide) (by decide) (by decide) point count dim spec ?_
+  intro g bits len
+  rw [show g + 5 + (31 - natToF 23) = g + 12 + 1 by rw [add_assoc, add_assoc]; rfl]
+  exact layout_bits bits len
 
 end ZkGuest.Reader

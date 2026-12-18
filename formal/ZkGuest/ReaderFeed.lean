@@ -49,34 +49,29 @@ theorem Feed.append (h : Feed m ks fs mid b c n vs) (t : Feed m js mid new c d r
     rw [List.cons_append, Nat.add_assoc, List.append_assoc]
     exact .cons read size bound (ih t)
 
-/-- The postcondition relates the unpadded values to the result of the verifier call. -/
-structure Consumes (ks : List ℕ) (p : VerifierM Id α) (post : List EF → α → Prop) : Prop where
-  run : ∀ {m fs new b d n vs}, Feed m ks fs new b d n vs →
-    ∃ x, Span m fs new b d n p x ∧ post vs x
+/-- The table logic chooses the next lengths from the columns already seen.
+The same schedule works for blocks of field elements and individually sealed values. -/
+inductive Consumes {V : Type} {M : Type → Type} [Monad M] (readN : ℕ → M (List V)) :
+    {α : Type} → List ℕ → M α → (List V → α → Prop) → Prop where
+  | done {α : Type} {x : α} {post : List V → α → Prop} (ok : post [] x) :
+      Consumes readN [] (pure x) post
+  | read (k : ℕ) :
+      Consumes readN [k] (readN k) (fun vs xs => xs.length = k ∧ vs = xs)
+  | bind {α β : Type} {ks js : List ℕ} {p : M α} {f : α → M β}
+      {post : List V → α → Prop} {out : List V → β → Prop}
+      (h : Consumes readN ks p post)
+      (g : ∀ xs x, post xs x → Consumes readN js (f x) (fun ys => out (xs ++ ys))) :
+      Consumes readN (ks ++ js) (p >>= f) out
+  | mono {α : Type} {ns : List ℕ} {p : M α} {post out : List V → α → Prop}
+      (h : Consumes readN ns p post) (sub : ∀ vs x, post vs x → out vs x) :
+      Consumes readN ns p out
 
-theorem Consumes.done {x : α} {post : List EF → α → Prop} (ok : post [] x) :
-    Consumes [] (pure x) post := by
-  constructor
-  intro m fs new b d n vs h
-  cases h
-  exact ⟨x, Span.result _, ok⟩
+variable {V : Type} {M : Type → Type} [Monad M] {readN : ℕ → M (List V)}
 
-theorem Consumes.bind {p : VerifierM Id α} {f : α → VerifierM Id β}
-    {post : List EF → α → Prop} {out : List EF → β → Prop}
-    (h : Consumes ks p post)
-    (g : ∀ xs x, post xs x → Consumes js (f x) (fun ys => out (xs ++ ys))) :
-    Consumes (ks ++ js) (p >>= f) out := by
-  constructor
-  intro m fs new b d n vs input
-  obtain ⟨u, v, a, fresh, first, last, rfl, rfl, left, right⟩ := input.split
-  obtain ⟨x, read, valid⟩ := h.run left
-  obtain ⟨y, tail, ok⟩ := (g first x valid).run right
-  exact ⟨y, read.bind tail, ok⟩
-
-theorem Consumes.finish {p : VerifierM Id α} {f : α → VerifierM Id β}
-    {post : List EF → α → Prop} {out : List EF → β → Prop}
-    (h : Consumes ks p post) (g : ∀ xs x, post xs x → ∃ y, f x = pure y ∧ out xs y) :
-    Consumes ks (p >>= f) out := by
+theorem Consumes.finish {p : M α} {f : α → M β}
+    {post : List V → α → Prop} {out : List V → β → Prop}
+    (h : Consumes readN ks p post) (g : ∀ xs x, post xs x → ∃ y, f x = pure y ∧ out xs y) :
+    Consumes readN ks (p >>= f) out := by
   rw [← List.append_nil ks]
   refine h.bind ?_
   intro xs x ok
@@ -84,21 +79,33 @@ theorem Consumes.finish {p : VerifierM Id α} {f : α → VerifierM Id β}
   rw [e]
   exact .done (by rwa [List.append_nil])
 
-theorem Consumes.read (k : ℕ) :
-    Consumes [k] (nextEFs Poseidon.permute k) (fun vs xs => xs.length = k ∧ vs = xs) := by
-  constructor
-  intro m fs new b d n vs input
-  cases input with
-  | cons read size _ rest =>
-    cases rest
-    exact ⟨_, read, size, List.append_nil _⟩
-
-theorem Consumes.one {ret : List EF → VerifierM Id EF} (ok : ∀ x, ret [x] = pure x) :
-    Consumes [1] (nextEFs Poseidon.permute 1 >>= ret) (fun vs x => vs = [x]) := by
+theorem Consumes.one {ret : List V → M V} (ok : ∀ x, ret [x] = pure x) :
+    Consumes readN [1] (readN 1 >>= ret) (fun vs x => vs = [x]) := by
   refine (Consumes.read 1).finish ?_
   rintro _ (_ | ⟨x, _ | ⟨y, xs⟩⟩) ⟨hx, rfl⟩
   · simp at hx
   · exact ⟨x, ok x, rfl⟩
   · simp at hx
+
+theorem Consumes.run {p : VerifierM Id α} {post : List EF → α → Prop}
+    (h : Consumes (nextEFs Poseidon.permute) ks p post)
+    (input : Feed m ks fs new b d n vs) : ∃ x, Span m fs new b d n p x ∧ post vs x := by
+  induction h generalizing fs new b d n vs with
+  | done ok =>
+    cases input
+    exact ⟨_, Span.result _, ok⟩
+  | read k =>
+    cases input with
+    | cons read size _ rest =>
+      cases rest
+      exact ⟨_, read, size, List.append_nil _⟩
+  | bind _ _ ih tail =>
+    obtain ⟨u, v, a, fresh, first, last, rfl, rfl, left, right⟩ := input.split
+    obtain ⟨x, read, valid⟩ := ih left
+    obtain ⟨y, rest, ok⟩ := tail first x valid right
+    exact ⟨y, read.bind rest, ok⟩
+  | mono _ sub ih =>
+    obtain ⟨x, read, ok⟩ := ih input
+    exact ⟨x, read, sub _ _ ok⟩
 
 end ZkGuest.Reader

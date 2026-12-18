@@ -53,7 +53,8 @@ theorem column_span {opened : F → Prop} (post : Rec.Spec Poseidon.permute m op
     Span m (cell m (fp + 70)) (cell m (fp + 4552)) false true columnCells
       (columnRead m fp program) (reported m fp program) := by
   have supply := column_feed post
-  obtain ⟨⟨c, num, den⟩, read, fields⟩ := (consume_claims (gammaAt m false fp)
+  obtain ⟨⟨c, num, den⟩, read, fields⟩ := (consume_claims (nextEFs (m := Id) Poseidon.permute)
+    (gammaAt m false fp)
     (betaAt m false fp) (evalEq (betaAt m false fp)) 19 program.bytecode liftTables
     (busClaims m fp).2.1 lift_shape).run supply
   obtain ⟨s, t, hret⟩ := read.ret

@@ -52,7 +52,7 @@ theorem buses (h : Header Poseidon.permute m true fp) (width : program.bytecode.
       (fun w => beforeLogUp true (throughGkr program.bytecode (cells m (cell m (fp + 2)) 8) w)) :=
     continuation_staged true width (length_cells _ _ _)
   have align := h.align width eq zeros start.1 hk
-  have link : Link Poseidon.permute m fp := start.2
+  have link := start.link.1
   obtain ⟨zero, one, src, pads, rc, rw', post, fs, pt, nc, nw, dc, dw, size, beyond⟩ := link
   obtain ⟨out, l, valid, run⟩ := quotient_span zeros zero one post
   rw [src, fs] at run

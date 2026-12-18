@@ -3465,7 +3465,7 @@ def masked_turn(degree: int, kind: str, known: InstructionFacts, way: str) -> tu
 def masked_header(kind: str, known: InstructionFacts, way: str) -> tuple[str, InstructionFacts]:
     """Bind the header, duplexes and the full masked quotient to their caller's frame."""
     facts, x = zip(*known)
-    assert kind == "call" and not way and len(facts) >= 105
+    assert kind == "fact" and not way and len(facts) >= 105
     assert [i for i, c in enumerate(facts[:97]) if c is None] == [46, 49, 61, 65, 80, 84, 90]
     assert [i for i, c in enumerate(facts[:83]) if c and c["op"] == "poseidon"] == [35, 42, 69, 76]
     assert facts[104] is None
@@ -3499,12 +3499,355 @@ def masked_header(kind: str, known: InstructionFacts, way: str) -> tuple[str, In
       exact {x[71]}.trans {x[70]}.symm
     · simp only [guest_code]
       exact {x[78]}.trans {x[77]}.symm
-  rw [{x[103]}] at {x[104]}
   have beyond := {x[104]}.2
-  rw [{x[104]}.1.1] at beyond
+  rw [{x[104]}.1.1, {x[103]}] at beyond
 """
     return script, [(None, "header"), (None, "draws"), (None, "H.2.2.2"), (None, "H.2.2.1"),
                     *known[86:97], (None, "H.1"), (None, "beyond")]
+
+
+def masked_memory(x: tuple[str, ...]) -> str:
+    """The first two seals are the multiplicity and the data in the memory fraction."""
+    assert len(x) == 149
+    return f"""  rw [{x[83]}, {x[85]}] at {x[84]}
+  have sel := Reader.Masked.location_at 0 20 (by decide) (by decide)
+    {x[97]} {x[98]} {x[99]} {x[100]} {x[101]}
+  have idx := Reader.Masked.index_at 20 (by decide) {x[129]} {x[130]} {x[131]} {x[132]} {x[133]}
+  have count : cell m (fp + 9561) = 1276 := by rw [{x[122]}, {x[112]}, ← {x[102]}]; rfl
+  have globals : Reader.Masked.MemoryBlock m fp := by
+    refine ⟨?_, {x[84]}.trans (Reader.eqTable_eval _), count, ?_⟩
+    · simp only [Reader.gammaAt, Reader.gammaState, ↓reduceIte, {x[68]}, guest_code]
+    intro w
+    have hash := Reader.Masked.memory_eval w idx {x[134]} {x[135]} {x[136]} {x[137]} {x[138]} {x[139]}
+    rw [← {x[124]}, H.2.2.2, {x[123]}] at {x[125]}
+    rw [← {x[127]}, H.2.2.2, {x[126]}, {x[111]}, {x[110]}, ← {x[102]}] at {x[128]}
+    rw [{x[140]}] at {x[141]}
+    rw [{x[140]}, ← sub_eq_of_eq_add' {x[141]}] at {x[142]}
+    rw [← {x[147]}, H.2.2.2, {x[146]}, {x[144]}, {x[145]}, {x[143]}, {x[121]}, {x[120]},
+      {x[112]}, ← {x[102]}] at {x[148]}
+    exact Reader.Masked.memory_block w sel hash {x[125]} {x[128]} {x[142]} {x[148]}
+"""
+
+
+def masked_code(x: tuple[str, ...]) -> str:
+    """Seventeen GKR and four beta coordinates feed the returned bytecode claim."""
+    assert len(x) == 97
+    x = ("",) * 149 + x
+    coords = lines([*x[167:200], "H.2.2.1", "mul_one"], 8)
+    beta = lines([*x[200:207], "H.2.2.1", "mul_one"], 8)
+    return f"""  have codeIdx : cell m (fp + 9622) = 8 := by
+    apply mul_left_cancel₀ (show (131072 : F) ≠ 0 by decide)
+    exact {x[152]}.symm.trans {x[150]}.symm
+  have padIdx : cell m (fp + 9628) = 2 := by
+    apply mul_right_cancel₀ (show (524288 : F) ≠ 0 by decide)
+    rw [← {x[159]}] at {x[160]}
+    exact {x[160]}.symm.trans {x[150]}.symm
+  have sel := Reader.Masked.location_at (2 ^ 20) 17 (by decide) (by decide)
+    (by rw [{x[153]}, codeIdx]; rfl) {x[154]} {x[155]} {x[156]} {x[157]}
+  have fill := Reader.Masked.location_at (2 ^ 20) 19 (by decide) (by decide)
+    (by rw [{x[161]}, padIdx]; rfl) {x[162]} {x[163]} {x[164]} {x[165]}
+  have claim := Reader.Masked.returned {x[151]} {x[166]}
+    (by simp only [efs_cons, guest_code, {coords}]; rfl)
+    (by simp only [efs_cons, guest_code, {beta}]; rfl)
+  have idx := Reader.Masked.index_at 17 (by decide) {x[151]} {x[223]} {x[224]} {x[225]} {x[226]}
+  have fillVal := Reader.Masked.code_padding {x[239]} {x[240]} {x[241]} {x[242]} {x[243]}
+  have globals : Reader.Masked.CodeBlock m fp := by
+    refine ⟨{x[229]}, {x[239]}, fun h => ?_, ?_⟩
+    · rw [{x[218]}, h]; rfl
+    intro w p truth h
+    rw [{x[219]}] at {x[220]}
+    rw [{x[221]}, {x[217]}, {x[216]}, h] at {x[222]}
+    rw [{x[234]}, {x[233]}, {x[228]}, {x[232]}, {x[227]}, {x[230]}, ← {x[231]}, idx] at {x[236]}
+    rw [{x[238]}, {x[237]}, {x[235]}, ← sub_eq_of_eq_add' {x[236]}, {x[244]}, fillVal] at {x[245]}
+    exact Reader.Masked.code_block w p truth claim sel fill {x[220]} {x[222]} {x[245]}
+"""
+
+
+LookupFacts = tuple[dict | None, ...]
+LookupHead = tuple[str, int, int, int]
+LAST_SEALED_SLOT = 15524
+
+
+def lookup_cuts(whole: list[tuple[str, dict]]) -> set[int]:
+    """Finish each block between lookup updates, keeping each pair of dot products intact."""
+    def end(loc: dict[str, int]) -> int:
+        i, = [i for i, (kind, c) in enumerate(whole) if kind == "fact" and c["res"] == loc]
+        return i
+
+    dots = [i for i, (kind, c) in enumerate(whole) if kind == "fact" and
+            c.get("kind") == "dot" and c["size"] > 1 and c["b"] == m_(9539)]
+    assert len(dots) == 2 * (4 + 15 + 32)
+    # Header, bytecode, and the two precompile reads at the start of each table.
+    cuts = {end(m_(9617)), end({"fp": 9838}), *(end(m_(i)) for i in (9852, 9853, 9854))}
+    # Keep the final lookup with the writes which consume its totals.
+    for n in [1, 4, *range(7, 20, 3), *range(23, 51, 4)]:
+        cuts.add(dots[2 * n - 1] + 2)
+    cuts.add(end(m_(15624)) + 1)
+    return cuts
+
+
+def lookup_row(facts: LookupFacts, x: tuple[str, ...], start: int, div: int, dot: int,
+               last: int, h: int, k: int) -> tuple[str, str, str, str, str]:
+    """One lookup has two dot products over the same columns, with an optional address bias."""
+    size = facts[dot]["size"]
+    indexed = facts[div - 2 * size - 1]["op"] == "ext"
+    copies = div - 2 * size
+    shift = facts[copies - 2]["res"]["c"] if indexed else 0
+    keys = [facts[i]["a"]["m"] for i in range(copies, div, 2)]
+    if indexed:
+        keys[0] = facts[copies - 1]["b"]["m"]
+    desc = f"({facts[dot + 2]['res']['c']}, {shift}, {keys})"
+    before = (f"Reader.Masked.partialAt m fp {facts[start]['c']['m']}"
+              f" (Reader.fieldAt m fp {facts[dot - 1]['a']['m']})"
+              f" {facts[last - 4]['a']['fp']} {facts[last]['res']['fp']}")
+    ptr = facts[dot - 2]["res"]["m"] if facts[dot - 2]["op"] == "add" else None
+    if ptr:
+        num = f"(Reader.fieldAt m fp {ptr})"
+        nc = f"((congrArg (ef m) {x[dot-2]}).trans {x[dot-1]})"
+    else:
+        num = f"(ef m (fp + {facts[dot-1]['res']['fp']}))"
+        nc = x[dot - 1]
+    after = (f"Reader.Masked.partialAt m fp {facts[start]['res']['m']} {num}"
+             f" {facts[last-4]['res']['fp']} {facts[last]['b']['fp']}")
+    row = f"row{k}"
+    buf = copies - (6 if indexed else 2)
+    const = list(x[copies:div:2])
+    if indexed:
+        const += [x[copies-4], x[copies-3], "← " + x[copies-2], x[copies-1], "Reader.Masked.indexed"]
+    else:
+        const.append("Reader.Masked.Rows.direct")
+    masks = lines([*x[copies+1:div:2], "Reader.Masked.masks"], 10)
+    c, w = [facts[b]["a"]["c"] for b in (buf, buf + 1)]
+    script = f"""  rw [{x[dot+4]}, dotSum_of m (by decide) {x[dot]}, {x[buf]}, {x[dot+3]},
+    {x[dot+1]}, ← {x[dot+2]}] at {x[dot+6]}
+  rw [{x[dot+7]}, {x[dot+5]}, ← sub_eq_of_eq_add' {x[dot+6]}] at {x[last-4]}
+  rw [{x[last-1]}, {x[last-3]}, dotSum_of m (by decide) {x[last-2]}, {x[buf+1]}] at {x[last]}
+  have {row} := Reader.Masked.Rows.one m fp {h} {k}
+    ({before})
+    ({after})
+    {desc} (u := fp + {c}) (z := fp + {w}) (frame := cell m (fp + {facts[div+1]['s0']}))
+    (by decide) (by decide) (by decide) {x[start]}
+    (by rw [{x[div+1]}]; exact {x[div]}) {x[div+2]} {x[div+3]} {x[div+4]} {x[div+5]}
+    {nc} {x[last-4]} {x[last]}
+    (by intro one; change efs m _ {size} = _; simp only [efs_cons, guest_code, one, mul_one, {lines(const, 10)}]; rfl)
+    (by intro one; change efs m _ {size} = _; simp only [efs_cons, guest_code, one, mul_one, {masks}]; rfl)
+"""
+    return script, row, before, after, desc
+
+
+def lookup_batch(indices: list[int], facts: LookupFacts, x: tuple[str, ...], calls: list[int],
+                 block: tuple[int, int], params: list[tuple[str, int]]) -> tuple[str, InstructionFacts]:
+    """Construct the directory and accumulator proofs from the instructions in a straight-line block."""
+    keys = [facts[i+6]["res"]["m"] for i in calls]
+    start = facts[calls[0]+7]["c"]["m"]
+    final = calls[-1]
+    if indices[-1] == LAST_SEALED_SLOT:  # No increment after the last use.
+        stop = f"cell m (fp + {facts[final+7]['c']['m']}) + 1"
+    else:
+        stop = f"cell m (fp + {facts[final+9]['res']['m']})"
+    script = f"""  have assigned : Reader.Masked.Assigned m fp (cell m (fp + {start})) ({stop})
+      {indices} {keys} := by
+"""
+    for i, slot, key in zip(calls, indices, keys):
+        script += (f"    refine Reader.Masked.Assigned.cons (key := {key}) (slot := {slot})"
+                   f" {x[i+6]} ({x[i+8]}.trans (congrArg (cell m (fp + 123) + ·) {x[i+7]})) ?_\n")
+        if slot != LAST_SEALED_SLOT:
+            script += f"    rw [← {x[i+9]}]\n"
+    script += "    exact .nil\n"
+    dots = [i for i, f in enumerate(facts) if f and f.get("kind") == "dot" and
+            f["size"] > 1 and f["b"] == m_(9539)]
+    h, k = block
+    rows, specs, first = [], [], 0
+    for a, b in zip(dots[::2], dots[1::2]):
+        div, = [i for i in range(first, a) if facts[i] and facts[i]["op"] == "mul"
+                and facts[i]["a"] == {"c": 2**h}]
+        more, row, before, after, desc = lookup_row(facts, x, first, div, a, b+2, h, k+len(rows))
+        if not rows:
+            initial = before
+        script += more
+        rows.append(row)
+        specs.append(desc)
+        first = b + 3
+    assert rows and first + (14 if indices[-1] == LAST_SEALED_SLOT else 0) == len(x)
+    params.append((f""" {keys}
+        (fun fp => cell m (fp + {start})) (fun fp => {stop}) {h} {k}
+        (fun fp => {initial})
+        (fun fp => {after})
+        [{', '.join(specs)}]""", len(rows)))
+    proof = rows[0]
+    for row in rows[1:]:
+        script += f"  have accu{row} := Reader.Masked.Rows.append {proof} {row}\n"
+        proof = f"accu{row}"
+    return script, [(None, "assigned"), (None, proof)]
+
+
+# Segment number mapped to table, height, first block and first pad.
+HEADERS: dict[int, LookupHead] = {
+    3: ("execution", 19, 3, 1277),
+    6: ("extension", 18, 16, 1298),
+    12: ("permutation", 15, 256, 1318),
+}
+
+
+def lookup_head(header: LookupHead, facts: LookupFacts,
+                names: tuple[str, ...]) -> tuple[str, InstructionFacts]:
+    """The selector, both padded values, and the four directory entries of a precompile."""
+    table, h, k, count = header
+    assert len(facts) == (41 if table == "execution" else 42)
+    f, x = facts[-39:], names[-39:]
+    sec = f"Reader.Masked.{table} m fp"
+    pos, arg = f[0]["res"]["m"], f[1]["s0"]
+    first, last = f[13]["c"]["m"], f[30]["res"]["m"]
+    prev = " ".join(f"(ef m (fp + {f[j]['a']['fp']}))" for j in (18, 20, 32, 34))
+    ptr = f"{names[1]}.trans fromCode" if table == "execution" else f"{names[2]}.trans {names[1]}"
+    script = f"""  have sel := Reader.Masked.block_index (fp := fp) (m := m) {h} {k}
+    (frame := cell m (fp + {arg})) (u := cell m (fp + {pos})) (by decide) (by decide)
+    (by rw [← {names[0]}]; rfl) (by rw [{x[1]}]; exact {x[0]}) {x[2]} {x[3]} {x[4]} {x[5]}
+  have headSpec : Reader.Masked.Head m fp ({sec}) := by
+    refine ⟨?_, fun fromCode beginAt => ?_⟩
+    · change cell m (fp + {pos}) = natToF ({k} * 2 ^ {h})
+      rw [← {names[0]}]; rfl
+    change cell m (fp + {first}) = {count} at beginAt
+    have count := {x[30]}
+    rw [{x[15]}, beginAt] at count
+    have nw := {x[36]}
+    have dw := {x[38]}
+    rw [{x[14]}, {x[13]}, beginAt] at nw
+    rw [{x[29]}, {x[28]}, {x[15]}, beginAt] at dw
+    refine ⟨count, ⟨{x[35]}, nw, {x[37]}, dw, {ptr}⟩, ?_⟩
+    have nc := (congrArg (ef m) {x[17]}).trans {x[18]}
+    rw [{x[16]}] at nc
+    rw [{x[19]}, {x[14]}, {x[13]}, beginAt] at {x[20]}
+    rw [{x[31]}] at {x[32]}
+    rw [{x[33]}, {x[29]}, {x[28]}, {x[15]}, beginAt] at {x[34]}
+    exact Reader.Masked.accumulate ({sec})
+      {prev}
+      _ (fun _ => rfl) sel nc {x[20]} {x[32]} {x[34]}
+"""
+    return script, [(None, "headSpec")]
+
+
+def last_comparisons(x: tuple[str, ...], before: LookupFacts) -> str:
+    """Close the row total and derive both comparisons from their actual four writes."""
+    a = x[-14:]
+    pointer, = [i for i, f in enumerate(before) if f and f["res"] == m_(15592)]
+    return f"""  have fill := Reader.Masked.layout_value {a[0]} {a[1]} {a[2]} {a[3]}
+  rw [{a[4]}] at fill
+  rw [{x[pointer]}, fill] at {a[5]}
+  rw [{a[6]}] at {a[7]}
+  rw [{a[8]}] at {a[9]}
+  rw [{a[10]}] at {a[11]}
+  rw [{a[12]}] at {a[13]}
+  have writes : Reader.Masked.Writes m fp := ⟨{a[5]}, {a[7]}, {a[9]}, {a[11]}, {a[13]}⟩
+"""
+
+
+def join_batches() -> str:
+    """Form exactly the three host tables. The type fixes the keys using the host read schedule."""
+    code = ""
+    for start, stop, label in [(3, 6, "Exec"), (6, 12, "Ext"), (12, 21, "Perm")]:
+        a, b = f"a{start+1}", f"b{start+1}"
+        for i in range(start+2, stop):
+            code += (f"  have assigned{i} := Reader.Masked.Assigned.append {a} a{i}\n"
+                     f"  have got{i} := Reader.Masked.Rows.append {b} b{i}\n")
+            a, b = f"assigned{i}", f"got{i}"
+        key = {"Exec": "execution", "Ext": "extension", "Perm": "poseidon"}[label]
+        code += f"""  have {label.lower()}Data : Reader.Masked.{label}Data m fp := by
+    unfold Reader.Masked.{label}Data Reader.Masked.TableData
+    rw [Reader.{key}_keys]
+    exact ⟨p{start}, {a}, {b}⟩
+"""
+    return code
+
+
+def sealed_part(indices: list[int], initial: bool, header_at: LookupHead | None,
+                block: tuple[int, int] | None, params: list[tuple[str, int]], kind: str,
+                known: InstructionFacts, way: str) -> tuple[str, InstructionFacts]:
+    """Trace each sealed extension field read and the zero padding required by the reader."""
+    facts, x = zip(*known)
+    script, result = "", []
+    if initial:
+        script, header = masked_header(kind, known, way)
+        link = "⟨" + ", ".join(n for _, n in header[2:]) + "⟩"
+        result = header[:2] + [(None, link)]
+    calls = [i for i in range(104 if initial else 1, len(facts) - 5)
+             if facts[i] is None and facts[i + 3] and facts[i + 3].get("s1") == 5]
+    assert indices == [facts[i + 2]["res"]["m"] for i in calls]
+    for i in calls:
+        script += f"  rw [{x[i-1]}, {x[i+1]}, {x[i+2]}] at {x[i]}\n"
+    tail = "MaskedInput.Reads.nil"
+    for i in reversed(calls):
+        tail = f"(MaskedInput.Reads.cons {x[i]} {x[i+3]} {x[i+4]} {x[i+5]}\n      {tail})"
+    result.append((None, tail))
+    if initial or indices == [9764]:
+        script += masked_memory(x) if initial else masked_code(x)
+        result.append((None, "globals"))
+    elif header_at:
+        more, fields = lookup_head(header_at, facts, x)
+        script += more
+        result.extend(fields)
+    elif block:
+        more, fields = lookup_batch(indices, facts, x, calls, block, params)
+        script += more
+        result.extend(fields)
+        if indices[-1] == LAST_SEALED_SLOT:
+            script += last_comparisons(x, facts)
+            packed = "⟨" + ", ".join(n for _, n in result) + "⟩"
+            result = [(None, packed), (None, "writes")]
+    return script, result
+
+
+def sealed_parts(code: list[dict], pc: int, lean: str, whole: list[tuple[str, dict]],
+                 parts: list[tuple[int, int, list[int]]], callees: dict,
+                 held: list[tuple[str, str]]) -> str:
+    """Concatenate the blocks up to the last sealed lookup. The instantiation fixes all 82 slots."""
+    out, steps, chunks = "", "", []
+    assert len(parts) == 20
+    for j, (start, stop, reads) in enumerate(parts, 1):
+        assert reads
+        src = whole[reads[0] - 1][1]["res"]["m"]
+        dst = whole[reads[-1] + 1][1]["res"]["m"]
+        indices = [whole[i + 2][1]["res"]["m"] for i in reads]
+        spec = {1: "Reader.Masked.StartMemory", 2: "Reader.Masked.StartCode"}.get(j, "MaskedInput")
+        on = f" permute m {src} {dst} {indices}"
+        header_at = HEADERS.get(j)
+        if header_at:
+            table, height, index, _ = header_at
+            spec, on = "Reader.Masked.Precompile", on + f" Reader.Masked.{table}"
+        block = (height, index) if j > 3 and not header_at else None
+        used, params = [], []
+        if block:
+            spec = "Reader.Masked.LastBatch" if indices[-1] == LAST_SEALED_SLOT else "Reader.Masked.Batch"
+            on += "DETAILS"
+        text = seg(code, start, stop, f"{lean}_read_{j}", spec, callees, held, on, used=used,
+                   bundle=lambda *args: sealed_part(indices, j == 1, header_at, block, params, *args))
+        if block:
+            (arguments, count), = params
+            index += count
+            text = text.replace("DETAILS", arguments)
+        out += text
+        chunk = f"r{j}"
+        chunks.append(chunk)
+        pattern = {1: f"header, draws, link, {chunk}, mem", 2: f"{chunk}, code"}.get(j, chunk)
+        if header_at:
+            pattern = f"{chunk}, p{j}"
+        if block:
+            pattern = f"{chunk}, a{j}, b{j}"
+            if indices[-1] == LAST_SEALED_SLOT:
+                pattern = f"⟨{pattern}⟩, writes"
+        steps += (f"  obtain ⟨_, l{j}, s, {pattern}⟩ := {lean}_read_{j} permute m"
+                  f"{' H' if used[0] else ''} s\n")
+    proof = chunks.pop()
+    for chunk in reversed(chunks):
+        proof = f"(MaskedInput.Reads.append {chunk}\n      {proof})"
+    return out + f"""theorem {lean}_1 {{n d : ℕ}} {{fp : F}} (H : {held[0][1]})
+    (s : After permute program m n d ⟨{pc}, fp⟩) :
+    ∃ d', d ≤ d' ∧ After permute program m n d' ⟨{parts[-1][1]}, fp⟩ ∧
+      Reader.Masked.Checked permute m fp := by
+{steps}{join_batches()}  exact ⟨_, by omega, s, ⟨header, draws, link,
+    {proof}⟩, ⟨mem, code, execData, extData, permData⟩, writes⟩
+
+"""
 
 
 def masked_top(kind: str, known: InstructionFacts, way: str) -> tuple[str, InstructionFacts]:
@@ -3661,7 +4004,7 @@ def zk(code: list[dict], labels: list[list], namespace: str) -> str:
     out = header(namespace, "Zk", "`zk_recursion`: the reader of a masked proof returns",
                  ["Piop", "Receive", "Sample", "EqMle", "Powers", "Eq", "Air", "NextMle", "Grinding",
                   "Decompose", "Merkle", "Sumloop", "Expand", "Final", "ReceiveEf"],
-                 ["ZkGuest.Stir", "ZkGuest.Challenges", "ZkGuest.MaskedTop"])
+                 ["ZkGuest.Stir", "ZkGuest.ReaderMaskedWrites"])
     at = dict(map(tuple, labels))
     top = [pc for n, pc in labels if n.startswith("@function_zk_recursion_n_pads=")]
     if not top:  # (the node reads proofs that are not masked)
@@ -3794,9 +4137,21 @@ def zk(code: list[dict], labels: list[list], namespace: str) -> str:
                     first[t] = min(c["add"], c["idx"])
             if tables:
                 first[len(whole)] = first[dec]
+            seals, blocks = [], []
+            if pc in top:
+                gkr, = [t for t, c in calls if c["to"] == quotient]
+                seals = [t for t, c in calls if t > gkr and names[c["to"]] == "fs_receive_chunks_n_chunks=1"]
+                assert len(seals) == 82, len(seals)
+                # The postcondition of a receive also needs both returned pointers and all three zeroes.
+                for t in seals:
+                    first[t + 5] = first[t]
+            sealed_ends = lookup_cuts(whole) if seals else set()
             cuts, last, start = [], 0, pc
             for t in range(len(whole) - 1):
-                if sum(kind == "fact" for kind, _ in whole[last:t + 1]) < 150 or any(
+                if seals and last < seals[-1]:
+                    if t not in sealed_ends:
+                        continue
+                elif sum(kind == "fact" for kind, _ in whole[last:t + 1]) < 150 or any(
                         u <= t < v for v, u in first.items()):
                     continue
                 if whole[t][0] == "call":
@@ -3805,19 +4160,21 @@ def zk(code: list[dict], labels: list[list], namespace: str) -> str:
                     stop = where[id(whole[t + 1][1])]
                 else:
                     continue
-                cuts.append((start, stop))
+                if seals and last < seals[-1]:
+                    blocks.append((start, stop, [i for i in seals if last <= i <= t]))
+                else:
+                    cuts.append((start, stop))
                 start, last = stop, t + 1
             text, used = "", []
-            for i, (a, b) in enumerate(cuts + [(start, None)], 1):
-                if a in top:
-                    text += seg(code, a, b, f"{lean}_{i}", "Reader.Masked.Initial", callees, held,
-                                used=used, bundle=masked_header)
-                else:
-                    text += seg(code, a, b, f"{lean}_{i}", None, callees, held,
-                                tables=tabled(held) if b is None else (), used=used, plain=True)
+            if blocks:
+                text = sealed_parts(code, pc, lean, whole, blocks, callees, held)
+                used.append(["H"])
+            for i, (a, b) in enumerate(cuts + [(start, None)], len(used) + 1):
+                text += seg(code, a, b, f"{lean}_{i}", None, callees, held,
+                            tables=tabled(held) if b is None else (), used=used, plain=True)
             h = " H" if any(used) else ""
             if pc in top:
-                post, result = "Reader.Header permute m true fp", "front.1"
+                post, result = "Reader.Header permute m true fp", "front.1.1"
             else:
                 post, result = "True", "trivial"
             first_result = "front" if pc in top else "-"

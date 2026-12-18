@@ -415,8 +415,17 @@ identifies the remaining computation for every completion of this prefix.
 It matches 1,274 pad allocations and all 39 relation slots, including
 the top numerator after the layer equations. The guest stores the
 constant and the negated linear contribution at its supplied weights.
-The remaining checks start with the sealed LogUp reads. The AIR, binding
-those weights to the pad claim and the masked WHIR opening remain open.
+
+Under the same initial capacity equality and a true bytecode claim,
+`ProofSite.masked_air` reaches the AIR at offset 8,448. Each of the 82
+sealed values occupies five cells and has three checked zero cells.
+`Reader.Masked.compared` matches the memory, bytecode and all three
+table sums. The proof traces the pad assigned on the first use of
+each column, all 51 lookup tuples and the denominator padding after
+9,469,952 positions. It checks both writes against the caller's
+constant and mask arrays. The next pad is 1,356 and all 41 relations
+are accounted for. The AIR, binding those weights to the pad claim
+and the masked WHIR opening remain open.
 
 `ExecutionTree N b` requires a single terminal witness for that input
 and table size, two matching lift executions, and finite trees of valid step

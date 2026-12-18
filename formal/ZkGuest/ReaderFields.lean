@@ -74,7 +74,7 @@ theorem expected_values : ClaimValues liftTables (columnValues m fp) (columnsAt 
   · rw [extValues, gathered_size]; decide +kernel
   · rw [permValues, List.length_append, gathered_size, gathered_size]; decide +kernel
 
-theorem ClaimValues.unique {v w : LogupClaims EF} {ts : List (Table × ℕ)} {vs : List EF}
+theorem ClaimValues.unique {V : Type} {v w : LogupClaims V} {ts : List (Table × ℕ)} {vs : List V}
     (a : ClaimValues ts vs v) (b : ClaimValues ts vs w) (point : v.gkrPoint = w.gkrPoint) : v = w := by
   obtain ⟨_, rfl, left⟩ := a
   obtain ⟨_, eq, right⟩ := b

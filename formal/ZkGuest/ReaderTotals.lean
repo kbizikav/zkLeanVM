@@ -16,13 +16,8 @@ variable {m : Memory} {fp : F} {h off n d : ℕ} {a b c : EF × EF}
 
 theorem subtotal_append (xs ys : List Item) (start : ℕ) :
     subtotal m fp h start (xs ++ ys) = subtotal m fp h start xs +
-      subtotal m fp h (start + xs.length * 2 ^ h) ys := by
-  induction xs generalizing start with
-  | nil => simp [subtotal]
-  | cons x xs ih =>
-    rw [List.cons_append, subtotal, subtotal, ih, List.length_cons, Nat.succ_mul,
-      ← add_assoc, show start + 2 ^ h + xs.length * 2 ^ h =
-        start + (xs.length * 2 ^ h + 2 ^ h) by omega]
+      subtotal m fp h (start + xs.length * 2 ^ h) ys :=
+  (liftBuses m fp).subtotal_append h xs ys start
 
 theorem append_tally {xs ys : List Item} {i j : ℕ}
     (first : b = a + subtotal m fp h (i * 2 ^ h) xs)

@@ -19,20 +19,27 @@ abbrev Item := ℕ × List EF
 def entries (val : ℕ → EF) (terms : List (Bus × ℕ)) : List Item :=
   terms.map fun (bus, i) => (bus.domainSep, lookupTuple bus i val)
 
-def single (m : Memory) (fp : F) (h off : ℕ) (x : Item) : EF × EF :=
-  let wt := prefAt (busClaims m fp).2.1 23 off h
-  (wt, wt * (gammaAt m false fp -
-    fingerPrint (EF.ofBase (natToF x.1)) x.2 (evalEq (betaAt m false fp))))
+structure BusPoint where
+  gamma : EF
+  weights : List EF
+  point : List EF
+  n : ℕ
 
-def subtotal (m : Memory) (fp : F) (h : ℕ) : ℕ → List Item → EF × EF
+namespace BusPoint
+
+variable (b : BusPoint)
+
+def single (h off : ℕ) (x : Item) : EF × EF :=
+  let wt := prefAt b.point b.n off h
+  (wt, wt * (b.gamma - fingerPrint (EF.ofBase (natToF x.1)) x.2 b.weights))
+
+def subtotal (h : ℕ) : ℕ → List Item → EF × EF
   | _, [] => 0
-  | off, x :: xs => single m fp h off x + subtotal m fp h (off + 2 ^ h) xs
+  | off, x :: xs => b.single h off x + subtotal h (off + 2 ^ h) xs
 
 theorem subtotal_eq (h : ℕ) (val : ℕ → EF) (terms : List (Bus × ℕ)) (off : ℕ) :
-    subtotal m fp h off (entries val terms) =
-      (termsNum (busClaims m fp).2.1 23 h terms off,
-       termsDen (gammaAt m false fp) (evalEq (betaAt m false fp))
-         (busClaims m fp).2.1 23 h val terms off) := by
+    b.subtotal h off (entries val terms) =
+      (termsNum b.point b.n h terms off, termsDen b.gamma b.weights b.point b.n h val terms off) := by
   induction terms generalizing off with
   | nil => rfl
   | cons x xs ih =>
@@ -41,11 +48,37 @@ theorem subtotal_eq (h : ℕ) (val : ℕ → EF) (terms : List (Bus × ℕ)) (of
     rw [List.map_cons, subtotal, ih]
     rfl
 
+theorem subtotal_append (h : ℕ) (xs ys : List Item) (start : ℕ) :
+    b.subtotal h start (xs ++ ys) = b.subtotal h start xs +
+      b.subtotal h (start + xs.length * 2 ^ h) ys := by
+  induction xs generalizing start with
+  | nil => simp [subtotal]
+  | cons x xs ih =>
+    rw [List.cons_append, subtotal, subtotal, ih, List.length_cons, Nat.succ_mul,
+      ← add_assoc, show start + 2 ^ h + xs.length * 2 ^ h =
+        start + (xs.length * 2 ^ h + 2 ^ h) by omega]
+
+end BusPoint
+
+def liftBuses (m : Memory) (fp : F) : BusPoint :=
+  ⟨gammaAt m false fp, evalEq (betaAt m false fp), (busClaims m fp).2.1, 23⟩
+
+abbrev single (m : Memory) (fp : F) := (liftBuses m fp).single
+
+abbrev subtotal (m : Memory) (fp : F) := (liftBuses m fp).subtotal
+
+theorem subtotal_eq (h : ℕ) (val : ℕ → EF) (terms : List (Bus × ℕ)) (off : ℕ) :
+    subtotal m fp h off (entries val terms) =
+      (termsNum (busClaims m fp).2.1 23 h terms off,
+       termsDen (gammaAt m false fp) (evalEq (betaAt m false fp))
+         (busClaims m fp).2.1 23 h val terms off) :=
+  (liftBuses m fp).subtotal_eq h val terms off
+
 theorem accum_cons {a b c : EF × EF} {x : Item} {xs : List Item} {off h : ℕ}
     (step : b = a + single m fp h off x)
     (rest : c = b + subtotal m fp h (off + 2 ^ h) xs) :
     c = a + subtotal m fp h off (x :: xs) := by
-  rw [rest, step, add_assoc, subtotal]
+  rw [rest, step, add_assoc]; rfl
 
 theorem add_lookup {h off n : ℕ} {row : List EF}
     {sel pn prevN prevD num den buf prod tag t scale code delta diff weighted : F}

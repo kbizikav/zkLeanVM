@@ -2,6 +2,7 @@ module
 
 public import ZkGuest.Reader
 public import ZkGuest.MaskedTop
+public import ZkGuest.MaskedInput
 
 @[expose] public section
 
@@ -50,11 +51,14 @@ def Masked.Link (π : List F → List F) (m : Memory) (fp : F) : Prop :=
     m.size ≤ 2 ^ 26 ∧ InN m (cell m (cell m (fp + 9540) + 16)) 8
 
 def LogUpStart (π : List F → List F) (m : Memory) (masked : Bool) (fp : F) : Prop :=
-  Draws π m masked fp ∧ if masked then Masked.Link π m fp else True
+  Draws π m masked fp ∧ if masked then Masked.Link π m fp ∧ MaskedInput.All π m fp else True
+
+theorem LogUpStart.link {π : List F → List F} {m : Memory} {fp : F} (h : LogUpStart π m true fp) :
+    Masked.Link π m fp ∧ MaskedInput.All π m fp := h.2
 
 theorem LogUpStart.top_line {π : List F → List F} {m : Memory} {fp : F} (h : LogUpStart π m true fp) :
     Masked.LineAt π m (betaState m true fp) (lineFrame m fp) := by
-  have link : Masked.Link π m fp := h.2
+  have link := h.link.1
   obtain ⟨_, _, src, _, _, _, ⟨_, ⟨line, _⟩, _⟩, _⟩ := link
   rw [← src]
   exact line

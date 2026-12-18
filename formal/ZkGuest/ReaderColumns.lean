@@ -13,20 +13,22 @@ open ZkStatement ZkStatement.Verifier ZkLeanVM ZkLeanVM.Guest
 def claimReads (ts : List (Table × ℕ)) : List ℕ :=
   1 :: 1 :: 1 :: ts.flatMap (fun t => tableReads t.1)
 
-def ClaimValues (ts : List (Table × ℕ)) (vs : List EF) (c : LogupClaims EF) :=
+def ClaimValues {V : Type} (ts : List (Table × ℕ)) (vs : List V) (c : LogupClaims V) :=
   ∃ tail, vs = c.memoryAccEval :: c.memoryEval :: c.bytecodeAccEval :: tail ∧
     TableValues ts tail c.precompileNums c.precompileDens c.columnEvals
 
 set_option maxRecDepth 6000 in
 set_option maxHeartbeats 1200000 in
-theorem consume_claims (gamma : EF) (beta weights : List EF) (mem : ℕ)
+set_option linter.overlappingInstances false in
+theorem consume_claims {V : Type} [LinearValue V] {M : Type → Type} [Monad M] [LawfulMonad M]
+    [Alternative M] {σ : Type} [RetMonad M σ] (readN : ℕ → M (List V)) (gamma : EF) (beta weights : List EF) (mem : ℕ)
     (code : List F) (ts : List (Table × ℕ)) (point : List EF)
     (shape : ∀ t ∈ ts, Logup.TableShape t.1) :
-    Consumes (claimReads ts)
-      (logupClaims (nextEFs Poseidon.permute) gamma beta weights mem code ts point)
+    Consumes readN (claimReads ts)
+      (logupClaims readN gamma beta weights mem code ts point)
       (fun vs v => ClaimValues ts vs v.1) := by
   unfold logupClaims claimReads
-  dsimp only
+  simp only [RetMonad.pure_eq]
   iterate 3
     refine Consumes.bind (ks := [1]) (post := fun vs x => vs = [x]) ?_ ?_
     · exact Consumes.one (fun _ => rfl)
@@ -39,7 +41,7 @@ theorem consume_claims (gamma : EF) (beta weights : List EF) (mem : ℕ)
     dsimp only at hp ⊢
     have first : busStep pb [] = ([1, 1], []) := by simp [busStep, hc]
     rw [tableReads, hp, schedule, first, List.forIn_cons, bind_assoc]
-    refine Consumes.bind (ks := [1, 1]) (post := fun vs step => ∃ n d, ∃ z : BusState,
+    refine Consumes.bind (ks := [1, 1]) (post := fun vs step => ∃ n d, ∃ z : BusState V,
       vs = [n, d] ∧ step = .yield z ∧ z.2.2.2.2.2 = [] ∧
       precompiles z = (state.2.2.2.1 ++ [n], state.2.2.2.2.1 ++ [d])) ?_ ?_
     · simp only [hc, List.isEmpty_nil, ↓reduceIte]

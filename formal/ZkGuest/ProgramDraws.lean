@@ -1,7 +1,7 @@
 module
 
 public import ZkGuest.Programs
-public import ZkGuest.ReaderMaskedBuses
+public import ZkGuest.ReaderMaskedColumns
 
 @[expose] public section
 
@@ -35,12 +35,12 @@ theorem zero_chunk (v : RunsProgram e p)
     rw [cells_eight, e2, e3, e4, e5, e6, e7, e8, e9]
     rfl
 
-theorem lift_draws (v : e.Valid Poseidon.permute Lift.program x)
+theorem lift_checked (v : e.Valid Poseidon.permute Lift.program x)
     (s : After Poseidon.permute Lift.program e.memory e.steps d ⟨41421, fp⟩) :
-    Reader.LogUpStart Poseidon.permute e.memory true fp := by
+    Reader.Masked.Checked Poseidon.permute e.memory fp := by
   obtain ⟨-, h8, h32, ones⟩ := Lift.start Poseidon.permute v
   obtain ⟨⟨_, eq, -, le⟩, -⟩ := v
-  obtain ⟨_, -, -, _, h⟩ := Lift.Zk.zk_recursion_n_pads_1768_1 Poseidon.permute e.memory
+  obtain ⟨_, -, -, h⟩ := Lift.Zk.zk_recursion_n_pads_1768_1 Poseidon.permute e.memory
     ⟨by rw [eq]; exact Nat.pow_le_pow_right (by decide) le, ones, h32, h8⟩ s
   exact h
 
@@ -51,18 +51,11 @@ theorem ProofSite.zeros (h : ProofSite e p pc masked fp cap x c) :
   | lift v => exact zero_chunk v (.inr (.inl rfl))
   | step v hp _ => exact zero_chunk v (.inr (.inr hp))
 
-theorem ProofSite.draws (h : ProofSite e p pc masked fp cap x c)
+theorem ProofSite.checked (h : ProofSite e p pc true fp cap x c)
     (s : After Poseidon.permute p e.memory e.steps d ⟨pc, fp⟩) :
-    Reader.LogUpStart Poseidon.permute e.memory masked fp := by
+    Reader.Masked.Checked Poseidon.permute e.memory fp := by
   cases h with
-  | lift v => exact lift_draws v.choose_spec s
-  | node v _ =>
-    obtain ⟨_, v⟩ := v
-    obtain ⟨-, -, h8, h32, ones⟩ := Node.start Poseidon.permute v
-    obtain ⟨⟨_, eq, -, le⟩, -⟩ := v
-    obtain ⟨_, -, -, post⟩ := Node.Recursion.recursion Poseidon.permute e.memory
-      (by rw [eq]; exact Nat.pow_le_pow_right (by decide) le) ones h32 h8 s
-    exact ⟨Reader.plain_draws post.1, trivial⟩
+  | lift v => exact lift_checked v.choose_spec s
   | step v hp _ =>
     obtain ⟨_, v⟩ := v
     have bound : e.memory.size ≤ 2 ^ 26 := by
@@ -71,13 +64,27 @@ theorem ProofSite.draws (h : ProofSite e p pc masked fp cap x c)
       exact Nat.pow_le_pow_right (by decide) le
     rcases hp with rfl | rfl
     · obtain ⟨-, h8, h32, ones⟩ := Step0.start Poseidon.permute v
-      obtain ⟨_, -, -, _, h⟩ := Step0.Zk.zk_recursion_n_pads_1768_1 Poseidon.permute e.memory
+      obtain ⟨_, -, -, h⟩ := Step0.Zk.zk_recursion_n_pads_1768_1 Poseidon.permute e.memory
         ⟨bound, ones, h32, h8⟩ s
       exact h
     · obtain ⟨-, h8, h32, ones⟩ := Step1.start Poseidon.permute v
-      obtain ⟨_, -, -, _, h⟩ := Step1.Zk.zk_recursion_n_pads_1768_1 Poseidon.permute e.memory
+      obtain ⟨_, -, -, h⟩ := Step1.Zk.zk_recursion_n_pads_1768_1 Poseidon.permute e.memory
         ⟨bound, ones, h32, h8⟩ s
       exact h
+
+theorem ProofSite.draws (h : ProofSite e p pc masked fp cap x c)
+    (s : After Poseidon.permute p e.memory e.steps d ⟨pc, fp⟩) :
+    Reader.LogUpStart Poseidon.permute e.memory masked fp := by
+  cases masked
+  · cases h with
+    | node v _ =>
+      obtain ⟨_, v⟩ := v
+      obtain ⟨-, -, h8, h32, ones⟩ := Node.start Poseidon.permute v
+      obtain ⟨⟨_, eq, -, le⟩, -⟩ := v
+      obtain ⟨_, -, -, post⟩ := Node.Recursion.recursion Poseidon.permute e.memory
+        (by rw [eq]; exact Nat.pow_le_pow_right (by decide) le) ones h32 h8 s
+      exact ⟨Reader.plain_draws post.1, trivial⟩
+  · exact (h.checked s).1.2
 
 theorem ProofSite.at_logup (h : ProofSite e p pc masked fp cap x c)
     (start : Reader.Started Poseidon.permute p pc masked e fp cap x c)
@@ -110,6 +117,16 @@ theorem ProofSite.masked_buses (h : ProofSite e p pc true fp cap x c)
   have run := Reader.Masked.buses header len (eq.trans (congrArg some hc.symm)) h.zeros (h.draws call)
   rw [hx, hc] at run
   exact run
+
+theorem ProofSite.masked_air (h : ProofSite e p pc true fp cap x c)
+    (start : Reader.Started Poseidon.permute p pc true e fp cap x c)
+    {target : Program} (len : target.bytecode.length = 2 ^ 21)
+    (eq : Reader.capacityFor Reader.stepProfile target = some cap) (truth : trueOf target c) :
+    ∃ g n d, Reader.Masked.AtAir e.memory fp target x cap g n d := by
+  obtain ⟨g, buses⟩ := h.masked_buses start len eq
+  obtain ⟨_, call, _, _, claim⟩ := start.1
+  rw [← claim] at truth
+  exact ⟨g, buses.columns (h.checked call) len truth⟩
 
 /-- For every completion of the actual prefix, the verifier is now
 at LogUp with the frame's challenges and its unread proof data. -/

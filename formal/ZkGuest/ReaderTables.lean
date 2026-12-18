@@ -11,36 +11,38 @@ namespace ZkGuest.Reader
 
 open ZkStatement ZkStatement.Verifier ZkLeanVM ZkLeanVM.Guest
 
-abbrev Cols := List (ℕ × EF)
-abbrev TableState := EF × EF × ℕ × List EF × List EF × List Cols
-abbrev BusState := EF × EF × ℕ × List EF × List EF × Cols
-abbrev LookupState := EF × EF × ℕ × Cols
+variable {V : Type} {M : Type → Type} [Monad M] {readN : ℕ → M (List V)}
+
+abbrev Cols (V : Type) := List (ℕ × V)
+abbrev TableState (V : Type) := V × V × ℕ × List V × List V × List (Cols V)
+abbrev BusState (V : Type) := V × V × ℕ × List V × List V × Cols V
+abbrev LookupState (V : Type) := V × V × ℕ × Cols V
 
 def tableKeys (t : Table) := (schedule busStep t.buses []).2
 
-def AddedTable (t : Table) (x : TableState) (vs : List EF) (y : TableState) :=
-  ∃ n d row, (row : Cols).map Prod.fst = tableKeys t ∧ vs = n :: d :: row.map Prod.snd ∧
+def AddedTable (t : Table) (x : TableState V) (vs : List V) (y : TableState V) :=
+  ∃ n d row, (row : Cols V).map Prod.fst = tableKeys t ∧ vs = n :: d :: row.map Prod.snd ∧
     y.2.2.2.1 = x.2.2.2.1 ++ [n] ∧ y.2.2.2.2.1 = x.2.2.2.2.1 ++ [d] ∧
     y.2.2.2.2.2 = x.2.2.2.2.2 ++ [row]
 
-inductive TableValues :
-    List (Table × ℕ) → List EF → List EF → List EF → List Cols → Prop where
+inductive TableValues {V : Type} :
+    List (Table × ℕ) → List V → List V → List V → List (Cols V) → Prop where
   | nil : TableValues [] [] [] [] []
-  | cons {t : Table × ℕ} {ts ns ds n d vs rows} {row : Cols}
+  | cons {t : Table × ℕ} {ts ns ds n d vs rows} {row : Cols V}
       (keys : row.map Prod.fst = tableKeys t.1)
       (tail : TableValues ts vs ns ds rows) :
       TableValues (t :: ts) ((n :: d :: row.map Prod.snd) ++ vs) (n :: ns) (d :: ds) (row :: rows)
 
-def AddedTables (ts : List (Table × ℕ)) (x : TableState) (vs : List EF) (y : TableState) :=
+def AddedTables (ts : List (Table × ℕ)) (x : TableState V) (vs : List V) (y : TableState V) :=
   ∃ ns ds rows, TableValues ts vs ns ds rows ∧ y.2.2.2.1 = x.2.2.2.1 ++ ns ∧
     y.2.2.2.2.1 = x.2.2.2.2.1 ++ ds ∧ y.2.2.2.2.2 = x.2.2.2.2.2 ++ rows
 
 theorem Consumes.tables
-    {body : Table × ℕ → TableState → VerifierM Id (ForInStep TableState)}
-    {ts : List (Table × ℕ)} {x : TableState} (shape : ∀ t ∈ ts, Logup.TableShape t.1)
-    (h : ∀ t : Table × ℕ, Logup.TableShape t.1 → ∀ y, Consumes (tableReads t.1) (body t y)
+    {body : Table × ℕ → TableState V → M (ForInStep (TableState V))}
+    {ts : List (Table × ℕ)} {x : TableState V} (shape : ∀ t ∈ ts, Logup.TableShape t.1)
+    (h : ∀ t : Table × ℕ, Logup.TableShape t.1 → ∀ y, Consumes readN (tableReads t.1) (body t y)
       (yielded (AddedTable t.1 y))) :
-    Consumes (ts.flatMap fun t => tableReads t.1) (forIn ts x body) (AddedTables ts x) := by
+    Consumes readN (ts.flatMap fun t => tableReads t.1) (forIn ts x body) (AddedTables ts x) := by
   induction ts generalizing x with
   | nil =>
     rw [List.forIn_nil, List.flatMap_nil]
@@ -55,23 +57,23 @@ theorem Consumes.tables
     exact ⟨_, _, _, .cons keys ok, by rw [a', a, List.append_assoc]; rfl,
       by rw [b', b, List.append_assoc]; rfl, by rw [c', c, List.append_assoc]; rfl⟩
 
-def busKeys (s : BusState) := s.2.2.2.2.2.map Prod.fst
+def busKeys (s : BusState V) := s.2.2.2.2.2.map Prod.fst
 
-def busValues (s : BusState) := s.2.2.2.2.2.map Prod.snd
+def busValues (s : BusState V) := s.2.2.2.2.2.map Prod.snd
 
-def precompiles (s : BusState) := (s.2.2.2.1, s.2.2.2.2.1)
+def precompiles (s : BusState V) := (s.2.2.2.1, s.2.2.2.2.1)
 
-def lookupKeys (s : LookupState) := s.2.2.2.map Prod.fst
+def lookupKeys (s : LookupState V) := s.2.2.2.map Prod.fst
 
-def lookupValues (s : LookupState) := s.2.2.2.map Prod.snd
+def lookupValues (s : LookupState V) := s.2.2.2.map Prod.snd
 
-theorem updated_values (known : Cols) (cols : List ℕ) (vs : List EF)
+theorem updated_values (known : Cols V) (cols : List ℕ) (vs : List V)
     (hv : vs.length = cols.length) :
     (known ++ cols.zip vs).map Prod.snd = known.map Prod.snd ++ vs := by
   rw [List.map_append, List.map_snd_zip hv.le]
 
-theorem TableValues.unique {ts : List (Table × ℕ)} {v w ns ds ns' ds' : List EF}
-    {rows rows' : List Cols} (a : TableValues ts v ns ds rows) (b : TableValues ts w ns' ds' rows')
+theorem TableValues.unique {ts : List (Table × ℕ)} {v w ns ds ns' ds' : List V}
+    {rows rows' : List (Cols V)} (a : TableValues ts v ns ds rows) (b : TableValues ts w ns' ds' rows')
     (eq : v = w) : ns = ns' ∧ ds = ds' ∧ rows = rows' := by
   induction a generalizing w ns' ds' rows' with
   | nil => cases b; exact ⟨rfl, rfl, rfl⟩
@@ -88,8 +90,8 @@ theorem TableValues.unique {ts : List (Table × ℕ)} {v w ns ds ns' ds' : List 
       rw [head.1, head.2.1, same, l, r, both]
       exact ⟨rfl, rfl, rfl⟩
 
-theorem TableValues.prepend {t : Table × ℕ} {ts : List (Table × ℕ)} {v ns ds : List EF}
-    {rows : List Cols} (n d : EF) (row : List EF) (h : row.length = (tableKeys t.1).length)
+theorem TableValues.prepend {t : Table × ℕ} {ts : List (Table × ℕ)} {v ns ds : List V}
+    {rows : List (Cols V)} (n d : V) (row : List V) (h : row.length = (tableKeys t.1).length)
     (tail : TableValues ts v ns ds rows) :
     TableValues (t :: ts) ((n :: d :: row) ++ v) (n :: ns) (d :: ds)
       (((tableKeys t.1).zip row) :: rows) := by

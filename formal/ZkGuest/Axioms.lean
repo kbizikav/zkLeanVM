@@ -796,6 +796,41 @@ info: 'ZkGuest.Reader.Masked.AtBuses.gap' depends on axioms: [propext, Classical
 #guard_msgs in #print axioms ZkGuest.Reader.Masked.AtBuses.gap
 
 /--
+info: 'ZkGuest.Reader.Masked.computed' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Reader.Masked.computed
+
+/--
+info: 'ZkGuest.Reader.Masked.sealed_span' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Reader.Masked.sealed_span
+
+/--
+info: 'ZkGuest.Reader.Masked.Blocks.sums' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Reader.Masked.Blocks.sums
+
+/--
+info: 'ZkGuest.Reader.Masked.compared' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Reader.Masked.compared
+
+/--
+info: 'ZkGuest.Reader.Masked.AtBuses.columns' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Reader.Masked.AtBuses.columns
+
+/--
+info: 'ZkGuest.Reader.Masked.AtAir.gap' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Reader.Masked.AtAir.gap
+
+/--
+info: 'ZkGuest.ProofSite.masked_air' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.ProofSite.masked_air
+
+/--
 info: 'ZkGuest.Recursion.proof_evidence' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs in #print axioms ZkGuest.Recursion.proof_evidence

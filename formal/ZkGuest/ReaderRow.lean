@@ -45,7 +45,7 @@ def memoryRows (m : Memory) (fp : F) (first : ℕ) (slots : List ℕ) : List Ite
   (1, rowCells m fp first 2) :: following m fp first 1 slots
 
 theorem accum_nil (a : EF × EF) (off h : ℕ) : a = a + subtotal m fp h off [] := by
-  rw [subtotal, add_zero]
+  exact (add_zero a).symm
 
 set_option maxRecDepth 4000 in
 theorem code_values (w : Weights m fp) (p2 : Rec2.Post Poseidon.permute m fp) :

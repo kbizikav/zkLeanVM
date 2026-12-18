@@ -44,14 +44,22 @@ theorem poseidon_keys : tableKeys poseidonTable =
     [7, 10, 11, 12, 13, 8, 14, 15, 16, 17, 1, 18, 19, 20, 21, 22, 23, 24, 25, 2,
       94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109] := by decide +kernel
 
-theorem execution_entries :
-    entries (byColumn executionTable (execValues m fp)) (busTerms executionTable.buses.tail) =
-      executionRows m fp := by
-  have shape : busTerms executionTable.buses.tail =
+def busPairs (a b n : ℕ) : List (Bus × ℕ) :=
+  (List.range' 0 n).map fun i => ({ domainSep := 1, cols := [a, b], nTerms := n }, i)
+
+theorem execution_terms : busTerms executionTable.buses.tail =
       [({ domainSep := 2, cols := [8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 0] }, 0),
         ({ domainSep := 1, cols := [2, 5] }, 0), ({ domainSep := 1, cols := [3, 6] }, 0),
         ({ domainSep := 1, cols := [4, 7] }, 0)] := rfl
-  rw [shape, byColumn, execution_keys]
+
+theorem extension_terms : busTerms extensionTable.buses.tail = busPairs 6 14 5 ++ busPairs 7 19 5 ++ busPairs 13 24 5 := rfl
+
+theorem poseidon_terms : busTerms poseidonTable.buses.tail = busPairs 7 10 4 ++ busPairs 8 14 4 ++ busPairs 1 18 8 ++ busPairs 2 94 16 := rfl
+
+theorem execution_entries :
+    entries (byColumn executionTable (execValues m fp)) (busTerms executionTable.buses.tail) =
+      executionRows m fp := by
+  rw [execution_terms, byColumn, execution_keys]
   simp only [entries, List.map_cons, List.map_nil, lookup_zero]
   rfl
 
@@ -65,18 +73,14 @@ private theorem gathered_nil : gathered m fp [] = [] := rfl
 
 private theorem of_zero : EF.ofBase (natToF 0) = (0 : EF) := rfl
 
-private def pairs (a b n : ℕ) : List (Bus × ℕ) :=
-  (List.range' 0 n).map fun i => ({ domainSep := 1, cols := [a, b], nTerms := n }, i)
-
 set_option maxRecDepth 4500 in
 set_option maxHeartbeats 1500000 in
 theorem extension_entries :
     entries (byColumn extensionTable (extValues m fp)) (busTerms extensionTable.buses.tail) =
       leftRows m fp ++ rightRows m fp ++ resultRows m fp := by
   rw [byColumn, extension_keys]
-  have loops : busTerms extensionTable.buses.tail = pairs 6 14 5 ++ pairs 7 19 5 ++ pairs 13 24 5 := rfl
-  rw [loops]
-  simp only [entries, pairs, List.range'_succ, List.range'_zero, List.map_cons, List.map_nil,
+  rw [extension_terms]
+  simp only [entries, busPairs, List.range'_succ, List.range'_zero, List.map_cons, List.map_nil,
     List.cons_append, List.nil_append, Nat.reduceAdd, lookup_two, of_zero, zero_add]
   simp only [extValues, extensionSites, List.drop_succ_cons, List.drop_zero,
     gathered_one, gathered_pair, gathered_nil]
@@ -91,9 +95,8 @@ theorem poseidon_entries :
       firstInputRows m fp ++ secondInputRows m fp ++ capacityRows m fp ++
       outFirstRows m fp ++ outLastRows m fp := by
   rw [byColumn, poseidon_keys]
-  have loops : busTerms poseidonTable.buses.tail = pairs 7 10 4 ++ pairs 8 14 4 ++ pairs 1 18 8 ++ pairs 2 94 16 := rfl
-  rw [loops]
-  simp only [entries, pairs, List.range'_succ, List.range'_zero, List.map_cons, List.map_nil,
+  rw [poseidon_terms]
+  simp only [entries, busPairs, List.range'_succ, List.range'_zero, List.map_cons, List.map_nil,
     List.cons_append, List.nil_append, Nat.reduceAdd, lookup_two, of_zero, zero_add]
   simp only [permValues, inputSites, outputSites, List.drop_succ_cons, List.drop_zero,
     gathered_one, gathered_pair, gathered_nil]

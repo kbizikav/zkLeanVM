@@ -20,31 +20,26 @@ def schedule (step : α → σ → List ℕ × σ) : List α → σ → List ℕ
     let rest := schedule step l head.2
     (head.1 ++ rest.1, rest.2)
 
-def yielded (p : List EF → β → Prop) (vs : List EF) (r : ForInStep β) :=
-  ∃ y, r = .yield y ∧ p vs y
+variable {V : Type} {M : Type → Type} [Monad M] {readN : ℕ → M (List V)}
 
-theorem Consumes.mono {ns : List ℕ} {p : VerifierM Id α} {post out : List EF → α → Prop}
-    (h : Consumes ns p post) (sub : ∀ vs x, post vs x → out vs x) : Consumes ns p out := by
-  constructor
-  intro m fs new b d n vs input
-  obtain ⟨x, run, ok⟩ := h.run input
-  exact ⟨x, run, sub vs x ok⟩
+def yielded (p : List V → β → Prop) (vs : List V) (r : ForInStep β) :=
+  ∃ y, r = .yield y ∧ p vs y
 
 variable {τ : Type}
 
 /-- The prefix of values already stored in the table stays fixed, as does
 the pair of precompile arrays when the body is a lookup. -/
-def Added (key : β → σ) (data : β → List EF) (keep : β → τ) (x : β) (last : σ)
-    (vs : List EF) (z : β) : Prop :=
+def Added (key : β → σ) (data : β → List V) (keep : β → τ) (x : β) (last : σ)
+    (vs : List V) (z : β) : Prop :=
   key z = last ∧ data z = data x ++ vs ∧ keep z = keep x
 
-theorem Consumes.each (next : α → σ → List ℕ × σ) (key : β → σ) (data : β → List EF)
+theorem Consumes.each (next : α → σ → List ℕ × σ) (key : β → σ) (data : β → List V)
     (keep : β → τ)
-    {body : α → β → VerifierM Id (ForInStep β)} {l : List α} {x : β} {start : σ}
+    {body : α → β → M (ForInStep β)} {l : List α} {x : β} {start : σ}
     (init : key x = start)
-    (h : ∀ a ∈ l, ∀ y, Consumes (next a (key y)).1 (body a y)
+    (h : ∀ a ∈ l, ∀ y, Consumes readN (next a (key y)).1 (body a y)
       (yielded (Added key data keep y (next a (key y)).2))) :
-    Consumes (schedule next l start).1 (forIn l x body)
+    Consumes readN (schedule next l start).1 (forIn l x body)
       (Added key data keep x (schedule next l start).2) := by
   subst start
   induction l generalizing x with
@@ -60,9 +55,9 @@ theorem Consumes.each (next : α → σ → List ℕ × σ) (key : β → σ) (d
     rintro ws z ⟨keys, more, stays⟩
     exact ⟨keys, by rw [more, vals, List.append_assoc], stays.trans same⟩
 
-theorem Consumes.silent {body : α → β → VerifierM Id (ForInStep β)} {l : List α} {x : β}
+theorem Consumes.silent [LawfulMonad M] {body : α → β → M (ForInStep β)} {l : List α} {x : β}
     (h : ∀ a y, ∃ z, body a y = pure (.yield z)) :
-    Consumes [] (forIn l x body) (fun vs _ => vs = []) := by
+    Consumes readN [] (forIn l x body) (fun vs _ => vs = []) := by
   induction l generalizing x with
   | nil => rw [List.forIn_nil]; exact .done rfl
   | cons a l ih =>
@@ -82,7 +77,7 @@ def busStep (bus : Bus) (known : List ℕ) : List ℕ × List ℕ :=
 
 def tableReads (t : Table) : List ℕ := (schedule busStep t.buses []).1
 
-theorem missing_keys (cols : List ℕ) (known : List (ℕ × EF)) :
+theorem missing_keys (cols : List ℕ) (known : List (ℕ × V)) :
     (cols.filter fun c => !(known.any (·.1 == c))) = unseen cols (known.map Prod.fst) := by
   unfold unseen
   congr 1
@@ -91,7 +86,7 @@ theorem missing_keys (cols : List ℕ) (known : List (ℕ × EF)) :
   apply Bool.eq_iff_iff.mpr
   simp only [List.any_eq_true, beq_iff_eq, List.contains_iff_mem, List.mem_map]
 
-theorem updated_keys (known : List (ℕ × EF)) (cols : List ℕ) (vs : List EF)
+theorem updated_keys (known : List (ℕ × V)) (cols : List ℕ) (vs : List V)
     (hv : vs.length = cols.length) :
     (known ++ cols.zip vs).map Prod.fst = known.map Prod.fst ++ cols := by
   rw [List.map_append, List.map_fst_zip hv.ge]
