@@ -25,11 +25,14 @@ def codePart (m : Memory) (fp : F) (p : Program) (t : EF) : EF × EF :=
    (w * (gammaAt m true fp - bytecodeFp (evalEq beta) r beta p.bytecode 17)
       + prefAt r 24 (2 ^ 20) 19 * mleOfZerosThenOnes (2 ^ 17) (lastN r 19)) * 1)
 
-def MemoryBlock (m : Memory) (fp : F) :=
-  ef m (fp + 113) = gammaAt m true fp ∧
-  efs m (cell m (fp + 9539)) 16 = evalEq (betaAt m true fp) ∧
-  cell m (fp + 9561) = 1276 ∧
-  ∀ (_ : Weights m fp) (t : EF), tally m fp t 9567 9578 9595 9612 = memoryPart m fp t
+structure MemoryBlock (m : Memory) (fp : F) : Prop where
+  gamma : ef m (fp + 113) = gammaAt m true fp
+  beta : efs m (cell m (fp + 9539)) 16 = evalEq (betaAt m true fp)
+  zero : ef m (cell m (fp + 28)) = 0
+  constants : cell m (fp + 9084) = fp + 9085
+  masks : cell m (fp + 9300) = fp + 9301
+  count : cell m (fp + 9561) = 1276
+  total : ∀ (_ : Weights m fp) (t : EF), tally m fp t 9567 9578 9595 9612 = memoryPart m fp t
 
 def CodeBlock (m : Memory) (fp : F) :=
   cell m (fp + 9796) = cell m (fp + 9539) + 75 ∧

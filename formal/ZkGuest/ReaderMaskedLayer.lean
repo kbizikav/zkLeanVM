@@ -5,7 +5,7 @@ public import ZkGuest.ReaderMaskedResume
 
 @[expose] public section
 
-/-! A layer consumes one masked sumcheck and a line of efs_four values. Its two equations occupy consecutive slots in both relation arrays. -/
+/-! A layer consumes one masked sumcheck and a line of four values. Its two equations occupy consecutive slots in both relation arrays. -/
 
 namespace ZkGuest.Reader.Masked
 
@@ -148,9 +148,28 @@ theorem read_inner {fs st dst : F}
   refine squeeze.start ((receive (n := 4) (k := 2) rfl two.1 right).bind (k := 0) ?_)
   exact Span.result _
 
+def Bounded (N : ℕ) (rs : List Affine) : Prop := ∀ r ∈ rs, Local N r
+
+theorem Bounded.mono {N N' : ℕ} (h : Bounded N rs) (le : N ≤ N') : Bounded N' rs :=
+  fun r hr => (h r hr).mono le
+
+theorem Bounded.push {N : ℕ} (h : Bounded N rs) (next : Local N r) : Bounded N (rs ++ [r]) := by
+  intro a ha
+  rcases List.mem_append.mp ha with ha | ha
+  · exact h a ha
+  · exact (List.mem_singleton.mp ha).symm ▸ next
+
+def Within (N : ℕ) (q : Claims) (rs : List Affine) :=
+  Local N q.2.1 ∧ Local N q.2.2 ∧ Bounded N rs
+
+theorem local_atBeta {N : ℕ} {forms : List Affine} (h : Bounded N forms) (beta : EF) (i : ℕ) :
+    Local N (atBeta beta forms i) :=
+  local_pair _ _ (local_getD h _) (local_getD h _)
+
 def RowAt (m : Memory) (fp : F) (k : ℕ) (x : Row) (q : Claims) (l : Ledger) : Prop :=
   MatchRow m (cell m (fp + 3)) k x q ∧ l.next = first k ∧
-    recorded m (cell m (fp + 3)) (cell m (fp + 4)) (cell m (fp + 5)) (2 * (k - 5)) l.relations
+    recorded m (cell m (fp + 3)) (cell m (fp + 4)) (cell m (fp + 5)) (2 * (k - 5)) l.relations ∧
+    Within l.next q l.relations
 
 def cost (k : ℕ) := sumCells 3 k + 40
 

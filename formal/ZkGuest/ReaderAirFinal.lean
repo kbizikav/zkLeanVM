@@ -29,9 +29,10 @@ theorem coefficients (p1 : Rec1.Post Poseidon.permute m fp)
   rw [ep, eptr, eloc] at eprod
   rw [xp, xptr, xloc] at xprod
   rw [pp, pptr, ploc] at pprod
-  exact ⟨(coefficient_eq 18 (by decide)).trans (congrArg₂ (· * ·) eprod.symm ex.symm),
-    (coefficient_eq 17 (by decide)).trans (congrArg₂ (· * ·) xprod.symm ext.symm),
-    (coefficient_eq 14 (by decide)).trans (congrArg₂ (· * ·) pprod.symm perm.symm)⟩
+  have coeff := fun h => coefficient_eq (m := m) (cell m (fp + 73)) (cell m (fp + 4727)) 23 18 h
+  exact ⟨(coeff 18 (by decide) (by decide)).trans (congrArg₂ (· * ·) eprod.symm ex.symm),
+    (coeff 17 (by decide) (by decide)).trans (congrArg₂ (· * ·) xprod.symm ext.symm),
+    (coeff 14 (by decide) (by decide)).trans (congrArg₂ (· * ·) pprod.symm perm.symm)⟩
 
 set_option maxRecDepth 4500 in
 theorem air_final (w : Weights m fp) (zero : ef m 8 = 0) (p1 : Rec1.Post Poseidon.permute m fp)
@@ -50,7 +51,7 @@ theorem air_final (w : Weights m fp) (zero : ef m 8 = 0) (p1 : Rec1.Post Poseido
   rw [w.one, mul_one, out, accZ, accY, accX, ← (afterFacts p1 6).1, zero,
     bx, weightedX, ax, termX, weightedY, ay, termY, weightedZ, az, termZ] at final
   have point : (columnsAt m fp).gkrPoint = (busClaims m fp).2.1 := rfl
-  rw [final_unroll, point, tx, ty, tz, cx, cy, cz, mul_assoc, mul_assoc, mul_assoc]
+  rw [liftTables, final_unroll, point, tx, ty, tz, cx, cy, cz, mul_assoc, mul_assoc, mul_assoc]
   exact final.symm
 
 end ZkGuest.Reader

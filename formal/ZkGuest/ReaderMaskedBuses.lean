@@ -24,7 +24,7 @@ def rowAt (m : Memory) (fp : F) : MaskedLayer.Row :=
 def Ready (m : Memory) (fp : F) (g : Fraction × Ledger) : Prop :=
   MatchRow m (cell m (fp + 123)) 24 (rowAt m fp) g.1.2 ∧ g.2.next = 1274 ∧
     recorded m (cell m (fp + 123)) (cell m (fp + 9084)) (cell m (fp + 9300)) 39
-      (g.2.relations ++ [g.1.1])
+      (g.2.relations ++ [g.1.1]) ∧ Within g.2.next g.1.2 (g.2.relations ++ [g.1.1])
 
 def resume (m : Memory) (fp : F) (program : Program) (x cap : List F) (g : Fraction × Ledger)
     (proof : Proof) :=

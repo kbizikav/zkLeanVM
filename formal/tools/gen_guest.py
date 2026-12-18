@@ -3515,7 +3515,8 @@ def masked_memory(x: tuple[str, ...]) -> str:
   have idx := Reader.Masked.index_at 20 (by decide) {x[129]} {x[130]} {x[131]} {x[132]} {x[133]}
   have count : cell m (fp + 9561) = 1276 := by rw [{x[122]}, {x[112]}, ← {x[102]}]; rfl
   have globals : Reader.Masked.MemoryBlock m fp := by
-    refine ⟨?_, {x[84]}.trans (Reader.eqTable_eval _), count, ?_⟩
+    refine ⟨?_, {x[84]}.trans (Reader.eqTable_eval _),
+      by rw [← {x[6]}, H.2.2.2], {x[73]}, {x[74]}, count, ?_⟩
     · simp only [Reader.gammaAt, Reader.gammaState, ↓reduceIte, {x[68]}, guest_code]
     intro w
     have hash := Reader.Masked.memory_eval w idx {x[134]} {x[135]} {x[136]} {x[137]} {x[138]} {x[139]}
@@ -4004,7 +4005,7 @@ def zk(code: list[dict], labels: list[list], namespace: str) -> str:
     out = header(namespace, "Zk", "`zk_recursion`: the reader of a masked proof returns",
                  ["Piop", "Receive", "Sample", "EqMle", "Powers", "Eq", "Air", "NextMle", "Grinding",
                   "Decompose", "Merkle", "Sumloop", "Expand", "Final", "ReceiveEf"],
-                 ["ZkGuest.Stir", "ZkGuest.ReaderMaskedWrites"])
+                 ["ZkGuest.Stir", "ZkGuest.MaskedAir"])
     at = dict(map(tuple, labels))
     top = [pc for n, pc in labels if n.startswith("@function_zk_recursion_n_pads=")]
     if not top:  # (the node reads proofs that are not masked)
@@ -4146,9 +4147,14 @@ def zk(code: list[dict], labels: list[list], namespace: str) -> str:
                 for t in seals:
                     first[t + 5] = first[t]
             sealed_ends = lookup_cuts(whole) if seals else set()
+            air_ends = {t for t, (kind, f) in enumerate(whole) if seals and kind == "fact"
+                        and f.get("res") in [m_(15905), {"fp": 9511}, {"fp": 16045}]}
             cuts, last, start = [], 0, pc
             for t in range(len(whole) - 1):
-                if seals and last < seals[-1]:
+                if air_ends and last > seals[-1] and last <= max(air_ends):
+                    if t not in air_ends:
+                        continue
+                elif seals and last < seals[-1]:
                     if t not in sealed_ends:
                         continue
                 elif sum(kind == "fact" for kind, _ in whole[last:t + 1]) < 150 or any(
@@ -4169,22 +4175,32 @@ def zk(code: list[dict], labels: list[list], namespace: str) -> str:
             if blocks:
                 text = sealed_parts(code, pc, lean, whole, blocks, callees, held)
                 used.append(["H"])
+            specs = {2: "MaskedAir.Initial", 3: "MaskedAir.Line", 4: "MaskedAir.Batch"} if blocks else {}
             for i, (a, b) in enumerate(cuts + [(start, None)], len(used) + 1):
-                text += seg(code, a, b, f"{lean}_{i}", None, callees, held,
-                            tables=tabled(held) if b is None else (), used=used, plain=True)
+                text += seg(code, a, b, f"{lean}_{i}", specs.get(i), callees, held,
+                            tables=tabled(held) if b is None else (), used=used, plain=i not in specs)
             h = " H" if any(used) else ""
-            if pc in top:
-                post, result = "Reader.Header permute m true fp", "front.1.1"
-            else:
-                post, result = "True", "trivial"
-            first_result = "front" if pc in top else "-"
-            steps = "".join(f"  obtain ⟨_, l{i}, s, {first_result if i == 1 else '-'}⟩ := "
+            name, post, result, facts = lean, "True", "trivial", {}
+            if blocks:
+                name, post = f"{lean}_trace", "MaskedAir.Checked permute m fp"
+                facts = {1: "front", 2: "initial", 3: "line", 4: "batch"}
+                result = "⟨front, initial, line, batch⟩"
+            steps = "".join(f"  obtain ⟨_, l{i}, s, {facts.get(i, '-')}⟩ := "
                             f"{lean}_{i} permute m{' H' if u else ''} s\n"
                             for i, u in enumerate(used, 1))
-            text += f"""theorem {lean} {{n d : ℕ}} {{fp : F}} {f"({held[0][0]} : {held[0][1]})" if h else ""}
+            text += f"""theorem {name} {{n d : ℕ}} {{fp : F}} {f"({held[0][0]} : {held[0][1]})" if h else ""}
     (s : After permute program m n d ⟨{pc}, fp⟩) :
     ∃ d', d ≤ d' ∧ After permute program m n d' ⟨cell m fp, cell m (fp + 1)⟩ ∧ {post} := by
 {steps}  exact ⟨_, by omega, s, {result}⟩
+
+"""
+            if blocks:
+                text += f"""theorem {lean} {{n d : ℕ}} {{fp : F}} (H : {held[0][1]})
+    (s : After permute program m n d ⟨{pc}, fp⟩) :
+    ∃ d', d ≤ d' ∧ After permute program m n d' ⟨cell m fp, cell m (fp + 1)⟩ ∧
+      Reader.Header permute m true fp := by
+  obtain ⟨_, le, rest, data⟩ := {name} permute m H s
+  exact ⟨_, le, rest, data.columns.1.1⟩
 
 """
         out += text

@@ -55,7 +55,7 @@ theorem start (zero : cells m 8 8 = List.replicate 8 0)
     Span m (cell m (fp + 17)) x.fs true false 0 (sampleEFs Poseidon.permute 5)
       (efs m x.point 5) := by
   obtain ⟨line, pow, table, hp, con, lin, sample, eq, nc, dc, nw, dw⟩ := h
-  refine ⟨?_, ⟨?_, rfl, recorded.empty _ _ _ _⟩, line.run.1, squeezeMany zero rfl sample⟩
+  refine ⟨?_, ⟨?_, rfl, recorded.empty _ _ _ _, ?_⟩, line.run.1, squeezeMany zero rfl sample⟩
   · have h := image (d := 32) hp (cell m (fp + 14)) (cell m (fp + 3))
       (cell m (fp + 18)) 0 64 64 topNumerator
     rw [con, add_sub_cancel_left, show atPad (cell m (fp + 3)) 64 = cell m (fp + 3) + 320
@@ -72,6 +72,11 @@ theorem start (zero : cells m 8 8 = List.replicate 8 0)
     have num := at_point p v 0 r eq
     rw [atPad, Nat.mul_zero, natToF_zero, add_zero] at num
     exact ⟨rfl, num, at_point p (v + 160) 32 r eq⟩
+  · let z := lineData m fp
+    have inv := zkGkrInv_start {} z.1 z.2.1
+      (show z.2.2.length = 64 by simp [z, lineData, efs])
+      (show (efs m x.point 5).length = 5 by simp [efs])
+    exact ⟨inv.num, inv.den, fun _ hr => absurd hr List.not_mem_nil⟩
 
 def readCost := lineCells + layerCost 5 19
 
@@ -104,7 +109,8 @@ theorem quotient_run :
 def Accepted (m : Memory) (fp : F) (out : Fraction) (l : Ledger) : Prop :=
   MatchRow m (cell m (fp + 3)) 24 (MaskedTop.result m fp) out.2 ∧
     l.next = 1274 ∧
-    recorded m (cell m (fp + 3)) (cell m (fp + 4)) (cell m (fp + 5)) 39 (l.relations ++ [out.1])
+    recorded m (cell m (fp + 3)) (cell m (fp + 4)) (cell m (fp + 5)) 39 (l.relations ++ [out.1]) ∧
+    Within l.next out.2 (l.relations ++ [out.1])
 
 theorem quotient_span (zeros : cells m 8 8 = List.replicate 8 0)
     (zero : ef m 8 = 0) (one : ef m 32 = 1) (h : MaskedTop.Quotient Poseidon.permute m fp) :
@@ -112,9 +118,11 @@ theorem quotient_span (zeros : cells m 8 8 = List.replicate 8 0)
       false false readCost ((verifyGkrQuotientZk Poseidon.permute 24).run {}) (out, l) := by
   obtain ⟨x, top, posts⟩ := h
   obtain ⟨r, row, line, draw⟩ := start zeros top
-  obtain ⟨y, l, ⟨valid, count, slots⟩, span⟩ := layers_span zeros zero one
+  obtain ⟨y, l, ⟨valid, count, slots, ln, ld, kept⟩, span⟩ := layers_span zeros zero one
     (by decide) (by decide) posts row
-  refine ⟨(numerator m fp, y), l, ⟨valid, count, slots.push r⟩, ?_⟩
+  have small : Local l.next (numerator m fp) :=
+    local_lineImage 0 64 32 _ _ _ _ (by rw [count]; decide)
+  refine ⟨(numerator m fp, y), l, ⟨valid, count, slots.push r, ln, ld, kept.push small⟩, ?_⟩
   rw [quotient_run]
   refine line.bind (draw.start ?_)
   exact span.bind (k := 0) (Span.result _)

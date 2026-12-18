@@ -1,6 +1,7 @@
 module
 
 public import ZkGuest.ReaderMaskedPads
+public import ZkLeanVM.Local
 
 @[expose] public section
 
@@ -70,19 +71,34 @@ theorem sum_run (d n : ℕ) (claim : Affine) (l : Ledger) :
 def Stored (m : Memory) (a c w : F) (f : Affine) : Prop :=
   Form (pad m a) f (ef m c) (ef m w)
 
+theorem local_pair {N : ℕ} {f g : Affine} (r s : EF) (x : Local N f) (y : Local N g) :
+    Local N (Affine.combine [(r, f), (s, g)]) := by
+  apply local_combine
+  simpa only [List.forall_mem_cons, List.not_mem_nil, false_implies, implies_true, and_true]
+    using And.intro x y
+
+theorem local_sum {N : ℕ} (eps v : EF) (small : Local N claim)
+    (le : first + n * (d + 1) ≤ N) : Local N (sumRelation first n d claim eps v) := by
+  apply local_combine
+  simpa only [List.forall_mem_cons, List.not_mem_nil, false_implies, implies_true, and_true]
+    using And.intro small (And.intro (local_maskSum first n d le) (local_const N 1))
+
 theorem sumcheck {fp : F} {l : Ledger}
     (data : SumData m fp d n) (pos : 0 < n)
     (input : Stored m a (cell m (fp + 4)) (cell m (fp + 5)) claim)
     (half : cell m (fp + 6) = natToF (2 ^ (n - 1)))
-    (entry : cell m (fp + 7) = atPad a l.next) :
-    ∃ rel last, Stored m a (cell m (fp + 9)) (cell m (fp + 10)) rel ∧
+    (entry : cell m (fp + 7) = atPad a l.next) (small : Local l.next claim) :
+    ∃ rel last, Local (l.next + n * (d + 1)) rel ∧ Local (l.next + n * (d + 1)) last ∧
+      Stored m a (cell m (fp + 9)) (cell m (fp + 10)) rel ∧
       Stored m a (cell m (fp + 12)) (cell m (fp + 13)) last ∧
       Span m (cell m (fp + 2)) (cell m (fp + 11)) false false (sumCells d n)
         ((zkSumcheck Poseidon.permute n d claim).run l)
         (((efs m (cell m (fp + 8)) n).reverse, last), checkedLedger l (n * (d + 1)) rel) := by
   obtain ⟨eps, v, y, span, cr, wr, cl, wl⟩ := data
   refine ⟨sumRelation l.next n d claim eps v,
-    unmask l.next d eps (efs m (cell m (fp + 8)) n).reverse y, ?_, ?_, ?_⟩
+    unmask l.next d eps (efs m (cell m (fp + 8)) n).reverse y, ?_, ?_, ?_, ?_, ?_⟩
+  · exact local_sum eps v (small.mono (Nat.le_add_right _ _)) le_rfl
+  · exact local_unmask _ _ _ _ _ (by simp [efs])
   · rw [Stored, cr, wr, half, half_cube, entry]
     exact sum_relation pos input eps v
   · rw [Stored, cl, wl, entry]

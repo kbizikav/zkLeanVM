@@ -22,14 +22,14 @@ theorem layer_span (lo : 5 ≤ k) (hi : k < 24)
       Span m x.fs y.fs false false (cost k) ((layer k q).run l) (.yield q', l') := by
   obtain ⟨s, f, st, c, v, p, u, cc, pos, dst, sum, src, count, claim, wt, half, ptr, point,
     addrC, addrW, left, lp, right, rp, hp, check, con, lin, tab, nc, dc, nw, dw, lastBit⟩ := post
-  obtain ⟨⟨pt, num, den⟩, entry, slots⟩ := row
+  obtain ⟨⟨pt, num, den⟩, entry, slots, locN, locD, kept⟩ := row
   have input : Stored m (cell m (fp + 3)) (cell m (f + 4)) (cell m (f + 5))
       (combined q (ef m (s + 8))) := by
     rw [Stored, claim, wt]
     simpa only [combined, one_mul] using num.pair den 1 (ef m (s + 8))
   have data := sum_data zeros zero one count (by omega) (by unfold P; omega) sum
-  obtain ⟨r, last, rel, val, run⟩ := sumcheck (l := l) data (by omega) input half (ptr.trans
-    (congrArg (atPad _) entry.symm))
+  obtain ⟨r, last, lr, ll, rel, val, run⟩ := sumcheck (l := l) data (by omega) input half (ptr.trans
+    (congrArg (atPad _) entry.symm)) (local_pair _ _ locN locD)
   rw [addrC, addrW] at rel
   rw [src, point] at run
   rw [eq_prod, ← pt] at con lin
@@ -42,7 +42,7 @@ theorem layer_span (lo : 5 ≤ k) (hi : k < 24)
   let out : Ledger := ⟨first (k + 1), (l.relations ++ [r]) ++ [eq]⟩
   have step : (checkedLedger l (k * (3 + 1)) r).next = j := by
     rw [checkedLedger, entry, Nat.mul_comm k]
-  refine ⟨next, out, ⟨?_, rfl, ?_⟩, ?_⟩
+  refine ⟨next, out, ⟨?_, rfl, ?_, ?_⟩, ?_⟩
   · obtain ⟨num', den'⟩ := line_values (alpha := ef m (s + 8)) v (st + 8) c j tab (cell m (fp + 3))
     refine ⟨by rw [efs_succ, lastBit], ?_, ?_⟩
     · rw [nc, nw]
@@ -51,6 +51,16 @@ theorem layer_span (lo : 5 ≤ k) (hi : k < 24)
       exact den'
   · rw [show 2 * (k + 1 - 5) = 2 * (k - 5) + 1 + 1 by omega]
     exact (slots.push rel).push (line_relation (i := j) (q := q) (pt := sc) val hp check con lin)
+  · have bound : out.next = j + 4 + 2 := by
+      change first (k + 1) = _
+      rw [first_succ lo, Nat.mul_comm k]
+    have enough : l.next + k * (3 + 1) ≤ out.next := by rw [bound, ← step]; exact Nat.le_add_right _ 6
+    have inner : Bounded out.next h.1 :=
+      local_lineValues j (j + 4) 2 _ _ _ (efs m v 4) (by simp [efs, bound])
+    have value : Local out.next h.2 := local_lineImage j (j + 4) 2 _ _ _ _ (by rw [bound])
+    have prior := (kept.mono ((Nat.le_add_right _ _).trans enough)).push (lr.mono enough)
+    exact ⟨local_atBeta inner beta 0, local_atBeta inner beta 2,
+      prior.push (local_pair _ _ (ll.mono enough) value)⟩
   · rw [layer_run]
     refine (advanceSpan zeros (pos_duplex _ _ pos) dst).start (squeeze.start ?_)
     refine run.bind ((read_inner left lp right rp).bind (k := 0) ?_)

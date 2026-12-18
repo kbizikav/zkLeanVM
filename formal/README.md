@@ -423,9 +423,17 @@ sealed values occupies five cells and has three checked zero cells.
 table sums. The proof traces the pad assigned on the first use of
 each column, all 51 lookup tuples and the denominator padding after
 9,469,952 positions. It checks both writes against the caller's
-constant and mask arrays. The next pad is 1,356 and all 41 relations
-are accounted for. The AIR, binding those weights to the pad claim
-and the masked WHIR opening remain open.
+constant and mask arrays. The next pad is 1,356 and the ledger then
+has 41 relations.
+
+`ProofSite.masked_opening` reaches offset 10,600 for every suffix. The
+19 AIR rounds consume 1,224 cells, and the line through the 174 column
+evaluations consumes 928. The guest and the verifier use the same
+three table heights (19, 18, 15), 43 relations and 1,768 pads.
+`Reader.Masked.LedgerAt.finish` matches the two dot products to the
+opening target and covector. Each relation depends only on allocated
+pads. This permits truncation without assuming zero for unused memory.
+The remaining reader obligation starts at the masked WHIR opening.
 
 `ExecutionTree N b` requires a single terminal witness for that input
 and table size, two matching lift executions, and finite trees of valid step

@@ -53,7 +53,7 @@ theorem compared {n d : Affine} (b : Blocks m fp) (writes : Writes m fp)
     (fun t => congrArg Prod.snd (ok t))
   have first := compare num ready.1.2.1 writes.num writes.numMask
   have second := compare den ready.1.2.2 writes.den writes.denMask
-  exact ⟨ptr, (ready.2.2.push first).push second⟩
+  exact ⟨ptr, (ready.2.2.1.push first).push second⟩
 
 theorem sealed_span (h : MaskedInput.All Poseidon.permute m fp) (ready : Ready m fp g)
     (width : code.length = 2 ^ 21) :
