@@ -1,7 +1,7 @@
 module
 
 public import ZkGuest.Programs
-public import ZkGuest.ReaderMaskedBaseStart
+public import ZkGuest.ReaderMaskedComplete
 
 @[expose] public section
 
@@ -147,6 +147,18 @@ theorem ProofSite.masked_base (h : ProofSite e p pc true fp cap x c)
   obtain ⟨l, rounds⟩ := h.masked_rounds start len eq truth
   obtain ⟨_, call, _⟩ := start.1
   exact ⟨l, rounds.base (h.checked call).1.call h.zeros⟩
+
+theorem ProofSite.step_proof {target : Program}
+    (site : ProofSite e p pc true fp cap x c)
+    (h : Reader.Started Poseidon.permute p pc true e fp cap x c)
+    (width : target.bytecode.length = 2 ^ 21)
+    (eq : Reader.capacityFor Reader.stepProfile target = some cap) (truth : trueOf target c) :
+    ∃ proof : Proof, proof.transcript.size = 17888 ∧
+      verifier (m := Id) Poseidon.permute (Reader.row Reader.stepConfig)
+        (some Reader.stepProfile) target x proof = true := by
+  obtain ⟨_, call, _⟩ := h.1
+  obtain ⟨checked, ones⟩ := site.checked call
+  exact Reader.Masked.complete h width eq truth site.zeros checked ones
 
 theorem ProofSite.masked_opening (h : ProofSite e p pc true fp cap x c)
     (start : Reader.Started Poseidon.permute p pc true e fp cap x c)

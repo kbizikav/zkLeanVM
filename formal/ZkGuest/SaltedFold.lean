@@ -26,6 +26,8 @@ theorem step {out table leaves i a b d v : F} (ptr : a = leaves + i) (read : cel
 
 variable (n : ℕ)
 
+def turn (a : Fin 3 → F) := row m base k (a 0) (a 1) (a 2)
+
 def Folded (m : Memory) (base : Bool) (k n : ℕ) (leaves point result : F) :=
   ∃ tab, EqTable m k point tab ∧ ∀ i < n, row m base k result tab leaves (natToF i)
 
@@ -41,10 +43,12 @@ theorem of {fp s eqFrame tab loopFrame : F} (_ : m.size ≤ 2 ^ 26 ∧ Ones m �
     (out : cell m (loopFrame + 3) = cell m (fp + 4))
     (table : cell m (loopFrame + 4) = tab)
     (data : cell m (loopFrame + 5) = cell m (fp + 2))
-    (run : FixedLoop.Spec m n 15 (row m base k) loopFrame) (small : n < P) :
+    (run : FixedLoop.Spec m n 15 3 (turn m base k) loopFrame) (small : n < P) :
     Spec m base k n fp := by
   rw [arg, ret] at eq
   have rows := run small start
+  change ∀ i < n, row m base k (cell m (loopFrame + 3)) (cell m (loopFrame + 4))
+    (cell m (loopFrame + 5)) (natToF i) at rows
   rw [out, table, data] at rows
   exact ⟨tab, eq, rows⟩
 

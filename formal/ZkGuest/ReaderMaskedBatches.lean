@@ -57,7 +57,7 @@ theorem batch_read {b : Bool} (zeros : cells m 8 8 = List.replicate 8 0)
 
 theorem batch_copy (h : SaltedBatches.Batch Poseidon.permute m fp i) :
     gammas m fp i = efs m (fp + 10 + natToF (5 * before i)) (width i) := by
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, copied⟩ := h
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, copied⟩ := h
   refine List.map_congr_left fun j hj => ?_
   have eq := copied j (List.mem_range.mp hj)
   rw [Nat.mul_add, natToF_add, natToF_add, ← add_assoc, ← add_assoc] at eq

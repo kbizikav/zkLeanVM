@@ -1,7 +1,7 @@
 module
 
 public import ZkGuest.PadRows
-public import ZkGuest.SaltedBatches
+public import ZkGuest.RevealFresh
 
 @[expose] public section
 
@@ -36,7 +36,7 @@ def Call.Post (π : List F → List F) (m : Memory) (fp : F) : Prop :=
     cell m (cell m (fp + 17877) + 2) = cell m (fp + 16050)
   ∧ cell m (cell m (fp + 17877) + 3) = cell m (fp + 100)
   ∧ cell m (cell m (fp + 17877) + 4) = cell m (fp + 17856)
-  ∧ SaltedBatches.Post π m (cell m (fp + 17877))
+  ∧ RevealFresh.Checked π m (cell m (fp + 17877))
   ∧ cell m (cell m (fp + 17877) + 5) = cell m (fp + 17878)
   ∧ cell m (cell m (fp + 17877) + 6) = cell m (fp + 17873)
   ∧ cell m (cell m (fp + 17877) + 7) = cell m (fp + 17874)

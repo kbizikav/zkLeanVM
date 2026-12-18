@@ -443,8 +443,22 @@ against the final claim. `ProofSite.masked_base` replays five batches and
 four code switches through offset 11,176. Authentication includes the
 salt, while folding uses just the message coordinates. All 22 folding
 challenges, the inherited terms and masks and the contributions of
-the four switches are fixed. The base case still has to check the final
-message, mask reveals, authenticated rows and last three coordinates.
+the four switches are fixed.
+
+`ProofSite.step_proof` constructs an accepting standalone masked proof
+from the reader call, a true bytecode claim, a matching initial capacity
+and a bytecode of length `2^21`. The base case reads 6,712 more elements.
+The 22 quadratic masks and four switch masks use their actual lengths
+and individual padding checks. Each of the 13 fresh rows shares its
+sampled position with the corresponding folded row. The mask spot
+checks authenticate five trees and one blind tree at 38 positions.
+The last three rounds extend the same point to 25 coordinates. The
+return equation uses multiplication throughout, including when a
+challenge is zero. `Reader.Masked.AtBase.accepts` proves full consumption
+of the 17,888 transcript elements and the concatenated Merkle openings.
+This is an implication from a checked call to verifier acceptance.
+Extracting a valid execution from that acceptance still requires
+the soundness argument for the proof system.
 
 `ExecutionTree N b` requires a single terminal witness for that input
 and table size, two matching lift executions, and finite trees of valid step

@@ -43,21 +43,21 @@ def switchStep (cfg : WhirConfig) (round : ℕ) (s : ZSt) : VerifierM Id (ForInS
       (cfg.rounds.getD (round + 1) default).foldingPowBits
     pure (ForInStep.yield (s.1 ++ [(maskRoot, 1 + (cfg.oracle (round + 1)).fold)], rel, newRoot))
 
-/-- The base case, after its reveals. -/
-def baseChecks (cfg : WhirConfig) (s : ZSt) (freshRoot blindRoot : List F) (blindClaim gamma : EF)
+def finalCheck (cfg : WhirConfig) (s : ZSt) (blindClaim gamma : EF)
     (finalMessage : List EF) (reveals : List (List EF)) : VerifierM Id (List EF) := do
-  checkPowGrinding Poseidon.permute (cfg.rounds.getD cfg.nRounds default).queryPowBits
-  require (decide ((cfg.oracle cfg.nRounds).logHeight ≤ 24))
-  let positions ← sampleInRange Poseidon.permute (cfg.oracle cfg.nRounds).logHeight
-    (cfg.oracle cfg.nRounds).randomness
-  let rowValues ← readFoldedRows Poseidon.permute cfg s.2.2 cfg.nRounds positions
-    (lastN s.2.1.challenges (cfg.oracle cfg.nRounds).fold)
-  let fresh ← readOpenings Poseidon.permute freshRoot positions (cfg.oracle cfg.nRounds).logHeight 1 false
-  forIn (List.zip positions (List.zip rowValues fresh)) PUnit.unit fun x _ => (do
-    require (evalUnivariate finalMessage
-        (EF.ofBase ((twoAdicGenerator (cfg.oracle cfg.nRounds).logHeight).pow x.1))
-      == x.2.2.headD 0 + gamma * x.2.1)
-    pure (ForInStep.yield PUnit.unit) : VerifierM Id (ForInStep PUnit))
+  let x ← verifySumcheck Poseidon.permute
+    ((List.zip reveals s.2.1.masks).foldl
+      (fun claim (x : List EF × List EF) => claim - dotProduct x.1 x.2)
+      (blindClaim + gamma * s.2.1.target))
+    ((cfg.oracle cfg.nRounds).vars - (cfg.oracle cfg.nRounds).fold) 2 0
+  require (x.2 == evalMultilinearByCoeffs
+      (finalMessage.take (2 ^ ((cfg.oracle cfg.nRounds).vars - (cfg.oracle cfg.nRounds).fold)))
+      x.1.reverse
+    * sum (s.2.1.terms.map fun t => t.evaluate ((s.2.1.challenges ++ x.1).drop t.skip)))
+  pure (s.2.1.challenges ++ x.1)
+
+def maskChecks (cfg : WhirConfig) (s : ZSt) (blindRoot : List F) (blindClaim gamma : EF)
+    (finalMessage : List EF) (reveals : List (List EF)) : VerifierM Id (List EF) := do
   Verifier.duplex Poseidon.permute
   let combination ← sampleEF Poseidon.permute
   Verifier.duplex Poseidon.permute
@@ -76,16 +76,24 @@ def baseChecks (cfg : WhirConfig) (s : ZSt) (freshRoot blindRoot : List F) (blin
       == dotProduct (powers combination reveals.length)
         (List.zipWith (fun blind mask => blind + gamma * mask) x.2.2 x.2.1))
     pure (ForInStep.yield PUnit.unit) : VerifierM Id (ForInStep PUnit))
-  let x ← verifySumcheck Poseidon.permute
-    ((List.zip reveals s.2.1.masks).foldl
-      (fun claim (x : List EF × List EF) => claim - dotProduct x.1 x.2)
-      (blindClaim + gamma * s.2.1.target))
-    ((cfg.oracle cfg.nRounds).vars - (cfg.oracle cfg.nRounds).fold) 2 0
-  require (x.2 == evalMultilinearByCoeffs
-      (finalMessage.take (2 ^ ((cfg.oracle cfg.nRounds).vars - (cfg.oracle cfg.nRounds).fold)))
-      x.1.reverse
-    * sum (s.2.1.terms.map fun t => t.evaluate ((s.2.1.challenges ++ x.1).drop t.skip)))
-  pure (s.2.1.challenges ++ x.1)
+  finalCheck cfg s blindClaim gamma finalMessage reveals
+
+/-- The base case, after its reveals. -/
+def baseChecks (cfg : WhirConfig) (s : ZSt) (freshRoot blindRoot : List F) (blindClaim gamma : EF)
+    (finalMessage : List EF) (reveals : List (List EF)) : VerifierM Id (List EF) := do
+  checkPowGrinding Poseidon.permute (cfg.rounds.getD cfg.nRounds default).queryPowBits
+  require (decide ((cfg.oracle cfg.nRounds).logHeight ≤ 24))
+  let positions ← sampleInRange Poseidon.permute (cfg.oracle cfg.nRounds).logHeight
+    (cfg.oracle cfg.nRounds).randomness
+  let rowValues ← readFoldedRows Poseidon.permute cfg s.2.2 cfg.nRounds positions
+    (lastN s.2.1.challenges (cfg.oracle cfg.nRounds).fold)
+  let fresh ← readOpenings Poseidon.permute freshRoot positions (cfg.oracle cfg.nRounds).logHeight 1 false
+  forIn (List.zip positions (List.zip rowValues fresh)) PUnit.unit fun x _ => (do
+    require (evalUnivariate finalMessage
+        (EF.ofBase ((twoAdicGenerator (cfg.oracle cfg.nRounds).logHeight).pow x.1))
+      == x.2.2.headD 0 + gamma * x.2.1)
+    pure (ForInStep.yield PUnit.unit) : VerifierM Id (ForInStep PUnit))
+  maskChecks cfg s blindRoot blindClaim gamma finalMessage reveals
 
 /-- The base case. -/
 def baseCase (cfg : WhirConfig) (s : ZSt) : VerifierM Id (List EF) := do

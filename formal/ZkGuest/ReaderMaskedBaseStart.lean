@@ -51,7 +51,8 @@ theorem AtRounds.base (h : AtRounds m fp program x cap l)
     (call : PadWeights.Call.Post Poseidon.permute m fp)
     (zeros : cells m 8 8 = List.replicate 8 0) :
     ∃ p, AtBase m fp program x cap l p := by
-  obtain ⟨fs, root, arg, batches, _, point, _⟩ := call
+  obtain ⟨fs, root, arg, verified, _, point, _⟩ := call
+  have batches := verified.batches
   let r := entry m fp l
   have claim : r.target = ef m (slot m (whirFrame m fp) 4) := by
     change r.target = ef m (cell m (cell m (fp + 17877) + 4))

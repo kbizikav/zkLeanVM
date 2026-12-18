@@ -45,6 +45,7 @@ def Batch (fp : F) (i : ℕ) : Prop :=
     ef m start = ef m (a (146 + i)) * ef m (claimAt m fp i) + ef m v ∧
     Summed m (GRound π m 2 (grind i)) (natToF (width i)) mid start
       (afterState m fp i) (afterClaim m fp i) (a (151 + i)) ∧
+    (i ≠ 0 → a (192 + 32 * i) = a 6 + natToF (5 * before i)) ∧
     ∀ j < width i, ef m (fp + natToF (10 + 5 * (before i + j))) =
       ef m (a (151 + i) + natToF (5 * j))
 

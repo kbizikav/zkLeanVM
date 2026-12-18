@@ -876,6 +876,11 @@ info: 'ZkGuest.ProofSite.masked_base' depends on axioms: [propext, Classical.cho
 #guard_msgs in #print axioms ZkGuest.ProofSite.masked_base
 
 /--
+info: 'ZkGuest.ProofSite.step_proof' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.ProofSite.step_proof
+
+/--
 info: 'ZkGuest.ProofSite.masked_air' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs in #print axioms ZkGuest.ProofSite.masked_air
