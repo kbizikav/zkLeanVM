@@ -38,18 +38,24 @@ theorem sorted_keys {ks sorted : List ℕ} (perm : ks.Perm sorted)
   exact  List.Perm.eq_of_pairwise (fun _ _ _ _ => Nat.le_antisymm) ordered asc
     ((List.mergeSort_perm ks le).trans perm)
 
-theorem sorted_values {ks sorted : List ℕ} (base start : ℕ) (perm : ks.Perm sorted)
+theorem sorted_map {ks sorted : List ℕ} (eval : ℕ → EF) (start : ℕ) (perm : ks.Perm sorted)
     (asc : sorted.Pairwise (· ≤ ·)) :
-    values (valuesAt (keyed m fp base ks) start) =
-      sorted.map (fun i => fieldAt m fp (base + i)) := by
-  let f (i : ℕ) := (i, fieldAt m fp (base + i))
+    values (valuesAt (ks.map (fun i => (i, eval i))) start) =
+      sorted.map (fun i => eval i) := by
+  let f (i : ℕ) := (i, eval i)
   let le := fun a b : ℕ => decide (a ≤ b)
   have mapped := List.map_mergeSort (r := le) (s := fun a b : ℕ × EF => decide (a.1 ≤ b.1))
     (f := f) (l := ks) (fun _ _ _ _ => rfl)
   have eq := sorted_keys perm asc
-  unfold values valuesAt keyed
+  unfold values valuesAt
   rw [← mapped, eq, List.map_map, List.map_map]
   rfl
+
+theorem sorted_values {ks sorted : List ℕ} (base start : ℕ) (perm : ks.Perm sorted)
+    (asc : sorted.Pairwise (· ≤ ·)) :
+    values (valuesAt (keyed m fp base ks) start) =
+      sorted.map (fun i => fieldAt m fp (base + i)) :=
+  sorted_map (fun i => fieldAt m fp (base + i)) start perm asc
 
 def logupSlots (t : Table) (vs : List EF) (off : ℕ) :=
   values (valuesAt ((tableKeys t).zip vs) off)

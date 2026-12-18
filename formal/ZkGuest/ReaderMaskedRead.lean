@@ -24,10 +24,10 @@ def sumCells (d n : ℕ) := 8 + n * roundCells d
 
 variable {m : Memory} {fs new mid ch r a v : F} {d n : ℕ}
 
-theorem single (rd : Receipt Poseidon.permute m 1 fs new a)
+theorem single {b : Bool} (rd : Receipt Poseidon.permute m 1 fs new a)
     (x : cell m (a + 5) = 0) (y : cell m (a + 6) = 0) (z : cell m (a + 7) = 0) :
-    Span m fs new false true 8 (nextEF Poseidon.permute) (ef m a) := by
-  have vals := receive (n := 1) (k := 0) (b := false) rfl rd.1
+    Span m fs new b true 8 (nextEF Poseidon.permute) (ef m a) := by
+  have vals := receive (n := 1) (k := 0) (b := b) rfl rd.1
     (by intro i lo hi; interval_cases i; exacts [x, y, z])
   rw [nextEF]
   refine vals.bind (k := 0) ?_

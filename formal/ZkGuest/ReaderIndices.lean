@@ -40,13 +40,13 @@ def prefixWeights (q : List EF) (base width : ℕ) (ks : List ℕ) :=
 def weighted (q : List EF) (base width : ℕ) (ks : List ℕ) (x : EF) :=
   (prefixWeights q base width ks).map (· * x)
 
-theorem column_terms (q point : List EF) (known : List (ℕ × EF)) (off : ℕ) (shift : Bool) :
-    terms q [{totalNumVariables := 24, point, values := valuesAt known off, isNext := shift}] =
-      weighted q off (24 - point.length) (columnIndices known)
+theorem column_terms (dim : ℕ) (q point : List EF) (known : List (ℕ × EF)) (off : ℕ) (shift : Bool) :
+    terms q [{totalNumVariables := dim, point, values := valuesAt known off, isNext := shift}] =
+      weighted q off (dim - point.length) (columnIndices known)
         (if shift then nextMle point (lastN q point.length)
           else eqPoly point (lastN q point.length)) := by
   rw [terms, List.flatMap_cons, List.flatMap_nil, List.append_nil]
-  let w (i : ℕ) := eqAtIndex q i (24 - point.length) *
+  let w (i : ℕ) := eqAtIndex q i (dim - point.length) *
     if shift then nextMle point (lastN q point.length) else eqPoly point (lastN q point.length)
   change (valuesAt known off).map (w ∘ Prod.fst) = _
   rw [← List.map_map, shifted_indices, weighted, prefixWeights, List.map_map, List.map_map]

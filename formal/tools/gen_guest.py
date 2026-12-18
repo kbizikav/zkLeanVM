@@ -3516,8 +3516,12 @@ def masked_memory(x: tuple[str, ...]) -> str:
   have count : cell m (fp + 9561) = 1276 := by rw [{x[122]}, {x[112]}, ← {x[102]}]; rfl
   have globals : Reader.Masked.MemoryBlock m fp := by
     refine ⟨?_, {x[84]}.trans (Reader.eqTable_eval _),
-      by rw [← {x[6]}, H.2.2.2], {x[73]}, {x[74]}, count, ?_⟩
+      by rw [← {x[6]}, H.2.2.2], {x[73]}, {x[74]}, {x[129]}, ?_, ?_, count, ?_⟩
     · simp only [Reader.gammaAt, Reader.gammaState, ↓reduceIte, {x[68]}, guest_code]
+    · change ef m (cell m (fp + 9554)) = _
+      rw [{x[111]}, {x[110]}, ← {x[102]}]; rfl
+    · change ef m (cell m (fp + 9560)) = _
+      rw [{x[121]}, {x[120]}, {x[112]}, ← {x[102]}]; rfl
     intro w
     have hash := Reader.Masked.memory_eval w idx {x[134]} {x[135]} {x[136]} {x[137]} {x[138]} {x[139]}
     rw [← {x[124]}, H.2.2.2, {x[123]}] at {x[125]}
@@ -3553,7 +3557,9 @@ def masked_code(x: tuple[str, ...]) -> str:
   have idx := Reader.Masked.index_at 17 (by decide) {x[151]} {x[223]} {x[224]} {x[225]} {x[226]}
   have fillVal := Reader.Masked.code_padding {x[239]} {x[240]} {x[241]} {x[242]} {x[243]}
   have globals : Reader.Masked.CodeBlock m fp := by
-    refine ⟨{x[229]}, {x[239]}, fun h => ?_, ?_⟩
+    refine ⟨{x[229]}, {x[239]}, {x[151]}, fun h => ?_, fun h => ?_, ?_⟩
+    · change ef m (cell m (fp + 9766)) = _
+      rw [{x[217]}, {x[216]}, h]; rfl
     · rw [{x[218]}, h]; rfl
     intro w p truth h
     rw [{x[219]}] at {x[220]}
@@ -4000,12 +4006,123 @@ def masked_quotient(code, pc, lean, where, whole, callees, held):
 """
 
 
+def masked_products(kind: str, known: InstructionFacts, way: str) -> tuple[str, InstructionFacts]:
+    """Each sparse column writes both sums and advances one power. The first execution
+    column also advances past the final program counter."""
+    assert kind == "fact" and not way
+    shift = 1 if len(known) == 95 else 0
+    assert len(known) in (95, 89, 179)
+    names = [x for _, x in known[shift:]] + ["rfl"]
+    rest = ".nil"
+    for i in reversed(range(0, len(names), 5)):
+        rest = f"(.step {' '.join(names[i:i + 5])}\n      {rest})"
+    return "", known[:shift] + [(None, rest)]
+
+
+def masked_selectors(kind: str, known: InstructionFacts, way: str) -> tuple[str, InstructionFacts]:
+    """A sparse selector uses the initial power cursor again. Only the first execution
+    selector uses the base pointer itself instead of a computed offset."""
+    assert not way
+    count, stop = {89: (19, 69), 87: (18, 67), 136: (36, 121)}[len(known)]
+    block = [x for _, x in known[11:stop]]
+    if count == 19:
+        block.insert(0, "(by rw [Nat.mul_zero, natToF_zero, add_zero])")
+    ptr = block.pop(1)
+    block[2] = f"(by rw [{ptr}] at {block[2]}; exact {block[2]})"
+    block.pop(-2)
+    assert len(block) == 3 * count
+    rest = ".nil"
+    for i in reversed(range(0, len(block), 3)):
+        rest = f"(.step {' '.join(block[i:i + 3])}\n      {rest})"
+    return "", known[:11] + [(None, rest), known[stop - 2]] + known[stop:]
+
+
+def pad_columns(kind: str, known: InstructionFacts, way: str) -> tuple[str, InstructionFacts]:
+    """Read the unrolled 32 columns of each row. The first has no column offset."""
+    if kind == "ret":
+        return "", known
+    assert kind == "tail" and len(known) == 176
+    rest = "PadRows.Columns.last"
+    for i in reversed(range(13, 168, 5)):
+        step = " ".join(x for _, x in known[i:i + 5])
+        rest = f"(PadRows.Columns.step {step}\n      {rest})"
+    args = " ".join(x for _, x in known[10:13])
+    cols = f"(PadRows.Columns.first {args}\n      {rest})"
+    return "", known[5:10] + [(None, cols)] + known[168:]
+
+
+def fixed_turn(term: str, kind: str, known: InstructionFacts, way: str) -> tuple[str, InstructionFacts]:
+    """The counter test occupies the first five facts. The final seven carry the new
+    value across the tail call and preserve the three array arguments."""
+    if kind == "ret":
+        return "", known
+    assert kind == "tail" and way == "o"
+    body = lines([x for _, x in known[5:-7]], 8, sep="")
+    return "", [(None, f"({term}\n        {body})")] + known[-7:]
+
+
+def salted_switch(kind: str, known: InstructionFacts, way: str) -> tuple[str, InstructionFacts]:
+    """Resolve the singleton sampling table and keep the same leaf array at the two calls."""
+    assert kind == "ret" and not way and len(known) == 83
+    facts, x = zip(*known)
+    n = facts[56]["res"]["c"]
+    assert facts[77]["size"] == n
+    script = f"""  rw [{x[0]}, {x[2]}, {x[3]}] at {x[1]}
+  rw [{x[4]}, {x[6]}, {x[7]}] at {x[5]}
+  rw [{x[8]}, {x[10]}, {x[11]}] at {x[9]}
+  rw [{x[15]}, {x[18]}] at {x[17]}
+  rw [show {x[49]} = {(n + 7) // 8} by omega] at {x[53]}
+  rw [MerkleBatch.Spec, {", ".join(x[56:61])}] at {x[61]}
+  rw [SaltedFold.Spec, {x[62]}, {x[63]}, {x[65]}] at {x[64]}
+  rw [← {x[66]}] at {x[67]}
+  rw [{x[71]}, {x[70]}, {x[73]}] at {x[72]}
+"""
+    fields = [x[j] for j in (1, 5, 9, 12, 13, 14, 17, 53, 67)]
+    fields += [f"SaltedSwitch.cursor m {x[66]} {x[68]} {x[69]}", x[82], "_", "_", "_",
+               "by decide +kernel", x[61], x[64], x[72], x[74],
+               f"SaltedSwitch.target m (n := {n}) (by decide) " + " ".join(x[75:82])]
+    return script, [(None, field) for field in fields]
+
+
+def salted_batch(part: int, kind: str, known: InstructionFacts, way: str) -> tuple[str, InstructionFacts]:
+    """Associate the sampled epsilon and the whole copied folding point with their sumcheck."""
+    assert not way and 1 <= part <= 6
+    facts, x = zip(*known)
+    if part == 1:
+        assert len(x) == 8
+        return f"  rw [{x[3]}, {x[5]}, {x[6]}, ← {x[7]}] at {x[4]}\n", known[:3] + [known[4]]
+    width = facts[14]["res"]["c"]
+    first = 22 if part == 2 else 23
+    stop = first + 2 * width - 1
+    assert len(x) == stop + (0 if part == 6 else 17)
+    script = f"""  rw [{x[0]}, {x[2]}, {x[3]}] at {x[1]}
+  rw [{x[9]}, {x[10]}, ← {x[8]}] at {x[12]}
+  rw [← {x[11]}] at {x[12]}
+  rw [GroundSumcheck.Spec, {x[13]}, {x[14]}, {x[15]}, {x[18]}, {x[19]}, {x[20]}, ← {x[21]}] at {x[17]}
+  rw [← {x[21]}] at {x[first]} {" ".join(x[first + 1:stop:2])}
+"""
+    # The first copy uses its source without a pointer addition.
+    copies = [f"SaltedBatches.firstCopy m H.2.2.1 {x[first]}"]
+    for j in range(first + 1, stop, 2):
+        copies.append(f"SaltedBatches.copy m H.2.2.1 {x[j]} {x[j + 1]}")
+    copied = (f"by\n      intro j hj\n      change j < {width} at hj\n      interval_cases j\n" +
+              "\n".join(f"      · exact {p}" for p in copies))
+    batch = ["_", "_", "_", x[1], x[4], x[5], x[6], f"({x[8]}.trans {x[7]})", x[12], x[17], copied]
+    if part < 6:
+        tail = x[stop:]
+        script += f"  rw [← {x[21]}] at {tail[3]}\n"
+        for dest, src in zip(tail[7:12], tail[12:]):
+            script += f"  rw [← {src}] at {dest}\n"
+        batch = ["_", "⟨" + ", ".join(batch) + "⟩", tail[4], *tail[:4], *tail[5:12]]
+    return script, [(None, x) for x in batch]
+
+
 def zk(code: list[dict], labels: list[list], namespace: str) -> str:
     """The masked reader binds the header, draws and quotient before returning."""
     out = header(namespace, "Zk", "`zk_recursion`: the reader of a masked proof returns",
                  ["Piop", "Receive", "Sample", "EqMle", "Powers", "Eq", "Air", "NextMle", "Grinding",
                   "Decompose", "Merkle", "Sumloop", "Expand", "Final", "ReceiveEf"],
-                 ["ZkGuest.Stir", "ZkGuest.MaskedAir"])
+                 ["ZkGuest.Stir", "ZkGuest.MaskedEnd", "ZkGuest.SaltedBatches"])
     at = dict(map(tuple, labels))
     top = [pc for n, pc in labels if n.startswith("@function_zk_recursion_n_pads=")]
     if not top:  # (the node reads proofs that are not masked)
@@ -4014,6 +4131,19 @@ def zk(code: list[dict], labels: list[list], namespace: str) -> str:
     given = lambda k: f"(by rw [⟪{k}⟫]; rfl)"
     terms = terms_of(labels)
     quotient = at["@function_zk_gkr_quotient_n_vars=24"]
+    pad_check = at["@function_zk_check_pad_weights_n_pads=1768"]
+    pad_loop, = [pc for pc in calls(run(code, pad_check)) if names[pc].startswith("@loop_")]
+    folds: dict[int, str] = {}
+    fold_loops: dict[int, tuple[int, str]] = {}
+    for frame, name in names.items():
+        if not name.startswith("zk_fold_rows_r="):
+            continue
+        eq, turn = calls(run(code, frame))
+        width = int(names[eq].removeprefix("compute_eq_mle_extension_n="))
+        base = str(name.endswith("=0")).lower()
+        count = code[turn]["a"]["c"]
+        folds[frame] = f" m {base} {width} {count}"
+        fold_loops[turn] = (count, f" m {base} {width}")
     mask_loops: dict[int, int] = {}
     for degree in (3, 11):
         start = at[f"@function_zk_sumcheck_degree={degree}"]
@@ -4093,8 +4223,9 @@ def zk(code: list[dict], labels: list[list], namespace: str) -> str:
                         f"cell m (fp + {t['arg']}) = natToF k)")
             sample = entry(at[f"@function_fs_sample_chunks_n_chunks={chunks}"], {})[0]
             tables = [lambda *a, hyps=held: dict(
-                name=f"{lean}_chunks", spec=lambda k, c: "True", hyps=lambda k: hyps, index=index,
-                callees={chunks: (f"(fun s => ({sample} s).imp_right fun _ => trivial)", False)})]
+                name=f"{lean}_chunks", hyps=lambda k: hyps, index=index,
+                spec=lambda k, c: f"Sampled permute m {k} ({c[2]}) ({c[3]}) ({c[4]})",
+                callees={chunks: (sample, False)})]
             whole = list(flat(run(code, pc, tables=tables)))
         calls = [(t, c) for t, (kind, c) in enumerate(whole) if kind == "call"]
         for _, c in calls:
@@ -4105,6 +4236,26 @@ def zk(code: list[dict], labels: list[list], namespace: str) -> str:
         facts = sum(kind == "fact" for kind, _ in whole)
         if pc == quotient:
             text = masked_quotient(code, pc, lean, where, whole, callees, held)
+            h = " H"
+        elif name.startswith("zk_code_switch_r="):
+            round_id = int(name.split("=")[1])
+            text = seg(code, pc, None, lean, "SaltedSwitch", callees, held, f" permute m {round_id}",
+                       tables=tabled(held), bundle=salted_switch)
+            h = " H"
+        elif pc in fold_loops:
+            count, args = fold_loops[pc]
+            text = loop(code, pc, lean, "FixedLoop", callees, on=f" m {count} FRAME (SaltedFold.row{args})",
+                        bundle=lambda *a: fixed_turn(f"SaltedFold.step{args}", *a))
+            h = ""
+        elif pc in folds:
+            text = fn(code, pc, lean, "SaltedFold", callees, held, folds[pc],
+                      bundle=lambda k, xs, w: ("", xs + [(None, "(by decide)")]))
+            h = " H"
+        elif pc == pad_loop:
+            text = loop(code, pc, lean, "PadRows", callees, on=" m FRAME", bundle=pad_columns)
+            h = ""
+        elif pc == pad_check:
+            text = seg(code, pc, None, lean, "PadWeights", callees, held)
             h = " H"
         elif pc in mask_loops:
             degree = mask_loops[pc]
@@ -4148,10 +4299,24 @@ def zk(code: list[dict], labels: list[list], namespace: str) -> str:
                     first[t + 5] = first[t]
             sealed_ends = lookup_cuts(whole) if seals else set()
             air_ends = {t for t, (kind, f) in enumerate(whole) if seals and kind == "fact"
-                        and f.get("res") in [m_(15905), {"fp": 9511}, {"fp": 16045}]}
+                        and (f.get("res") == m_(15905) or
+                             f.get("res", {}).get("fp") in [9511, 16045, 16176, 16575, 16627,
+                                                            17004, 17056, 17811, 17880, 18005,
+                                                            18266, 18517] or
+                             f.get("b") == {"fp": 17868})}
+            batches = set()
+            if name.startswith("zk_whir_open_n_rounds="):
+                # After the first mask root, then after each group of saved roots and weights.
+                batches = {t for t, (kind, c) in enumerate(whole) if kind == "fact" and
+                           ((c["op"] == "add" and c["res"].get("m") in (141, 164, 165, 166, 167))
+                            or c.get("res") == {"fp": 115})}
+                assert len(batches) == 6
             cuts, last, start = [], 0, pc
             for t in range(len(whole) - 1):
-                if air_ends and last > seals[-1] and last <= max(air_ends):
+                if batches and last <= max(batches):
+                    if t not in batches:
+                        continue
+                elif air_ends and last > seals[-1] and last <= max(air_ends):
                     if t not in air_ends:
                         continue
                 elif seals and last < seals[-1]:
@@ -4175,16 +4340,39 @@ def zk(code: list[dict], labels: list[list], namespace: str) -> str:
             if blocks:
                 text = sealed_parts(code, pc, lean, whole, blocks, callees, held)
                 used.append(["H"])
-            specs = {2: "MaskedAir.Initial", 3: "MaskedAir.Line", 4: "MaskedAir.Batch"} if blocks else {}
+            specs = {
+                2: "MaskedAir.Initial", 3: "MaskedAir.Line", 4: "MaskedAir.Batch",
+                5: "MaskedStart.Start", 6: "MaskedStart.Exec", 7: "MaskedStart.ExecAir",
+                8: "MaskedStart.Ext", 9: "MaskedStart.ExtAir", 10: "MaskedStart.Perm",
+                11: "MaskedStart.PermAir", 12: "PadWeights.Call",
+                13: "MaskedEnd.Global", 14: "MaskedEnd.Exec",
+                15: "MaskedEnd.Ext", 16: "MaskedEnd.Perm",
+            } if blocks else {}
+            if batches:
+                specs = {1: "SaltedBatches.Start", 6: "SaltedBatches.Last",
+                         **{j: "SaltedBatches.Turn" for j in range(2, 6)}}
             for i, (a, b) in enumerate(cuts + [(start, None)], len(used) + 1):
                 text += seg(code, a, b, f"{lean}_{i}", specs.get(i), callees, held,
-                            tables=tabled(held) if b is None else (), used=used, plain=i not in specs)
+                            tables=tabled(held) if b is None else (), used=used, plain=i not in specs,
+                            **({"bundle": partial(salted_batch, i),
+                                "on": f" permute m {i - 2}" if 2 <= i <= 5 else " permute m"}
+                               if batches and i <= 6 else
+                               {"bundle": masked_products} if blocks and i in (6, 8, 10) else
+                               {"bundle": masked_selectors} if blocks and i in (14, 15, 16) else {}))
             h = " H" if any(used) else ""
             name, post, result, facts = lean, "True", "trivial", {}
+            if batches:
+                post = "SaltedBatches.Post permute m fp"
+                facts = {j: f"p{j}" for j in range(1, 7)}
+                result = "⟨" + ", ".join(facts.values()) + "⟩"
             if blocks:
-                name, post = f"{lean}_trace", "MaskedAir.Checked permute m fp"
+                name, post = f"{lean}_trace", "MaskedEnd.Checked permute m fp"
                 facts = {1: "front", 2: "initial", 3: "line", 4: "batch"}
-                result = "⟨front, initial, line, batch⟩"
+                facts.update({5: "start", 6: "ex", 7: "execAir", 8: "ext", 9: "extAir",
+                              10: "perm", 11: "permAir", 12: "opening", 13: "globals",
+                              14: "execSum", 15: "extSum", 16: "permSum"})
+                result = ("⟨⟨⟨front, initial, line, batch⟩, start, ex, execAir, ext, extAir, perm, permAir⟩, "
+                          "opening, globals, execSum, extSum, permSum⟩")
             steps = "".join(f"  obtain ⟨_, l{i}, s, {facts.get(i, '-')}⟩ := "
                             f"{lean}_{i} permute m{' H' if u else ''} s\n"
                             for i, u in enumerate(used, 1))
@@ -4200,7 +4388,7 @@ def zk(code: list[dict], labels: list[list], namespace: str) -> str:
     ∃ d', d ≤ d' ∧ After permute program m n d' ⟨cell m fp, cell m (fp + 1)⟩ ∧
       Reader.Header permute m true fp := by
   obtain ⟨_, le, rest, data⟩ := {name} permute m H s
-  exact ⟨_, le, rest, data.columns.1.1⟩
+  exact ⟨_, le, rest, data.inputs.air.columns.1.1⟩
 
 """
         out += text

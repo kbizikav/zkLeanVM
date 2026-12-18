@@ -433,7 +433,18 @@ three table heights (19, 18, 15), 43 relations and 1,768 pads.
 `Reader.Masked.LedgerAt.finish` matches the two dot products to the
 opening target and covector. Each relation depends only on allocated
 pads. This permits truncation without assuming zero for unused memory.
-The remaining reader obligation starts at the masked WHIR opening.
+`ProofSite.masked_rounds` fixes the opening challenge and its target.
+The caller reuses the power addresses for the 253 terms. The 1,768
+pad weights use the final block of the table, with eleven leading
+ones, a six-bit row and a five-bit column. Only these allocated pads
+enter the sum. The initial relation's weight plus the later rounds'
+contribution is multiplied by the returned message value and checked
+against the final claim. `ProofSite.masked_base` replays five batches and
+four code switches through offset 11,176. Authentication includes the
+salt, while folding uses just the message coordinates. All 22 folding
+challenges, the inherited terms and masks and the contributions of
+the four switches are fixed. The base case still has to check the final
+message, mask reveals, authenticated rows and last three coordinates.
 
 `ExecutionTree N b` requires a single terminal witness for that input
 and table size, two matching lift executions, and finite trees of valid step

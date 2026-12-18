@@ -25,12 +25,12 @@ private theorem upper_block {d i : ℕ} (hi : i ≤ cols) (hc : cols < d)
   rw [eq, Nat.mul_comm, Nat.mul_add_div (by omega),
     Nat.div_eq_of_lt (show off % d + cols - d < d by omega), Nat.add_zero]
 
-theorem column_range (off n k cols : ℕ) (small : off + cols < P) (narrow : cols < 2 ^ k)
-    (width : n + k ≤ 24) (index : cell m (frame + 2) = natToF off)
+theorem column_range (dim off n k cols : ℕ) (small : off + cols < P) (narrow : cols < 2 ^ k)
+    (width : n + k ≤ dim ∧ dim ≤ 30) (index : cell m (frame + 2) = natToF off)
     (size : cell m (frame + 3) = natToF (n + k))
     (point : cell m (frame + 4) = p) (post : Columns.Spec m k (natToF cols) frame)
     (output : cell m (frame + 5) = out) :
-    Selectors m out (efs m p 24) off (n + k) cols := by
+    Selectors m out (efs m p dim) off (n + k) cols := by
   obtain ⟨nv, low, first, last, lo, high, base, _, hn, count, tab, dec, top, l, u, vals, addr⟩ := post
   have e := natToF_inj (a := nv) (b := n + k) (by unfold P; omega) (by unfold P; omega)
     (count.symm.trans size)
@@ -43,8 +43,8 @@ theorem column_range (off n k cols : ℕ) (small : off + cols < P) (narrow : col
   rw [val_natToF small] at lastVal
   rw [output, size, bits] at addr
   rw [point, Nat.add_sub_cancel] at tab l u
-  let r := 24 - (n + k)
-  have full : n + k + r = 24 := Nat.add_sub_of_le width
+  let r := dim - (n + k)
+  have full : n + k + r = dim := Nat.add_sub_of_le width.1
   rw [prefix_eval firstDec (by omega) (k + r), firstVal, ← Nat.add_assoc] at l
   rw [prefix_eval lastDec (by omega) (k + r), lastVal, ← Nat.add_assoc] at u
   intro i hi

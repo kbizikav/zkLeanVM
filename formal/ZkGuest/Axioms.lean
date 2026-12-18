@@ -866,6 +866,16 @@ info: 'ZkGuest.ProofSite.masked_opening' depends on axioms: [propext, Classical.
 #guard_msgs in #print axioms ZkGuest.ProofSite.masked_opening
 
 /--
+info: 'ZkGuest.ProofSite.masked_rounds' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.ProofSite.masked_rounds
+
+/--
+info: 'ZkGuest.ProofSite.masked_base' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.ProofSite.masked_base
+
+/--
 info: 'ZkGuest.ProofSite.masked_air' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs in #print axioms ZkGuest.ProofSite.masked_air

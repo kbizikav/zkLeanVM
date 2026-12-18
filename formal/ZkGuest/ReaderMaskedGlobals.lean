@@ -31,14 +31,19 @@ structure MemoryBlock (m : Memory) (fp : F) : Prop where
   zero : ef m (cell m (fp + 28)) = 0
   constants : cell m (fp + 9084) = fp + 9085
   masks : cell m (fp + 9300) = fp + 9301
+  memoryPoint : cell m (fp + 9584) = cell m (fp + 9542) + 20
+  accMask : fieldAt m fp 9554 = pad m (cell m (fp + 123)) 1274
+  evalMask : fieldAt m fp 9560 = pad m (cell m (fp + 123)) 1275
   count : cell m (fp + 9561) = 1276
   total : ∀ (_ : Weights m fp) (t : EF), tally m fp t 9567 9578 9595 9612 = memoryPart m fp t
 
-def CodeBlock (m : Memory) (fp : F) :=
-  cell m (fp + 9796) = cell m (fp + 9539) + 75 ∧
-  cell m (fp + 9831) = cell m (fp + 9542) + 25 ∧
-  (cell m (fp + 9561) = 1276 → cell m (fp + 9767) = 1277) ∧
-  ∀ (_ : Weights m fp) (p : Program), trueOf p (readerClaim m fp) →
+structure CodeBlock (m : Memory) (fp : F) : Prop where
+  betaEnd : cell m (fp + 9796) = cell m (fp + 9539) + 75
+  prefixPoint : cell m (fp + 9831) = cell m (fp + 9542) + 25
+  codePoint : cell m (fp + 9621) = cell m (fp + 9542) + 35
+  mask : cell m (fp + 9561) = 1276 → fieldAt m fp 9766 = pad m (cell m (fp + 123)) 1276
+  step : cell m (fp + 9561) = 1276 → cell m (fp + 9767) = 1277
+  total : ∀ (_ : Weights m fp) (p : Program), trueOf p (readerClaim m fp) →
     cell m (fp + 9561) = 1276 → ∀ t,
     tally m fp t 9773 9783 9838 9612 = tally m fp t 9567 9578 9595 9612 + codePart m fp p t
 

@@ -19,26 +19,23 @@ theorem tail_point (p : F) (n h : ℕ) (le : h ≤ n) {q : F}
   rw [Nat.sub_add_cancel le, ← addr] at eq
   exact eq
 
-theorem table_rows (h : ℕ) (le : h ≤ 18) :
-    (lastN (airPoint m fp) h).reverse = efs m (cell m (fp + 4727)) h := by
-  rw [lastN, airPoint, rowCells, List.length_reverse, length_efs]
-  change ((efs m (cell m (fp + 4727)) 18).reverse.drop _).reverse = _
-  rw [split_row _ h le, List.reverse_append, List.drop_left' (by simp [length_efs]),
-    List.reverse_reverse]
+theorem table_rows (p : F) (d h : ℕ) (le : h ≤ d) :
+    (lastN (efs m p d).reverse h).reverse = efs m p h := by
+  rw [lastN, List.length_reverse, length_efs, split_row _ h le,
+    List.reverse_append, List.drop_left' (by simp [length_efs]), List.reverse_reverse]
 
-theorem table_memory (base h shift cols : ℕ) (ks : List ℕ) (le : h ≤ 18)
+theorem table_memory (d : ℕ) (z r : F) (base h shift cols : ℕ) (ks : List ℕ) (le : h ≤ d)
     (bound : ∀ i ∈ ks, i ≤ cols - 1) (sh : shift ≤ cols)
-    (sel : Selectors m v (efs m p 24) base (24 - h) (cols - 1))
-    (gkr : g = cell m (fp + 73) + natToF (5 * (23 - h)))
-    (endPoint : y = p + natToF (5 * (24 - h))) :
-    tableWeights (efs m p 24) (busClaims m fp).2.1 (airPoint m fp) base h ks shift cols =
+    (sel : Selectors m v (efs m p (d + 6)) base (d + 6 - h) (cols - 1))
+    (gkr : g = z + natToF (5 * (d + 5 - h)))
+    (endPoint : y = p + natToF (5 * (d + 6 - h))) :
+    tableWeights (d + 6) (efs m p (d + 6)) (efs m z (d + 5)) (efs m r d).reverse base h ks shift cols =
       (samples m v ks).map (· * eqProd m false g y h) ++
-      (efs m v shift).map (· * nextMle (efs m (cell m (fp + 4727)) h) (efs m y h)) ++
-      (efs m v cols).map (· * eqProd m false (cell m (fp + 4727)) y h) := by
-  have z : lastN (busClaims m fp).2.1 h = efs m g h :=
-    tail_point _ 23 h (by omega) gkr
+      (efs m v shift).map (· * nextMle (efs m r h) (efs m y h)) ++
+      (efs m v cols).map (· * eqProd m false r y h) := by
   dsimp only [tableWeights, weighted]
-  rw [table_rows h le, z, tail_point _ 24 h (by omega) endPoint, eq_extension, eq_extension,
+  rw [table_rows r d h le, tail_point z (d + 5) h (by omega) gkr,
+    tail_point _ (d + 6) h (by omega) endPoint, eq_extension, eq_extension,
     sel.sparse ks bound, sel.dense shift (by omega), sel.dense cols (by omega)]
 
 theorem zero_register (p1 : Rec1.Post Poseidon.permute m fp) (zero : ef m 8 = 0) :

@@ -26,14 +26,14 @@ theorem flatten_append (l r : List SparseStatement) :
 
 def counters : List EF := [EF.ofBase (natToF 0), EF.ofBase (natToF (2 ^ 17 - 1))]
 
-theorem table_values (z sc : List EF) (base : ℕ) (t : Table) (h : ℕ)
+theorem table_values (n : ℕ) (z sc : List EF) (base : ℕ) (t : Table) (h : ℕ)
     (known : List (ℕ × EF)) (vs : List EF) :
-    flatten (tableStatements 24 17 z sc base (t, h) known vs) =
+    flatten (tableStatements n 17 z sc base (t, h) known vs) =
       (if t.name == "execution" then counters else []) ++
         values (valuesAt known (base >>> h)) ++ airOrder t vs := by
   have shift (p : List EF) :
       flatten (if (indexed p).isEmpty then [] else
-        [{ totalNumVariables := 24, point := (lastN sc h).reverse,
+        [{ totalNumVariables := n, point := (lastN sc h).reverse,
            values := valuesAt (indexed p) (base >>> h), isNext := true }]) = p := by
     split
     · next hy =>

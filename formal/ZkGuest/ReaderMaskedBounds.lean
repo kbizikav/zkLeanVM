@@ -13,27 +13,36 @@ open ZkStatement ZkStatement.Verifier ZkLeanVM ZkLeanVM.Guest
 
 variable {m : Memory} {fp : F} {g : Fraction × Ledger} {n d : Affine}
 
-theorem local_value {i N : ℕ} (r v : EF) (h : i < N) : Local N (value i r v) := by
-  apply local_of_below
+def Single (N : ℕ) (a : Affine) :=
+  a.pads.length ≤ 1 ∧ ∀ p ∈ a.pads, p.1 < N
+
+theorem Single.mono {N M : ℕ} {a : Affine} (h : Single N a) (le : N ≤ M) : Single M a :=
+  ⟨h.1, fun p hp => lt_of_lt_of_le (h.2 p hp) le⟩
+
+theorem single_value {i N : ℕ} (r v : EF) (h : i < N) : Single N (value i r v) := by
+  refine ⟨le_rfl, ?_⟩
   intro p hp
   rw [List.mem_singleton.mp hp]
   exact h
 
-theorem local_table (keys : List ℕ) (i : ℕ) (slots : List ℕ) (h : i + (slots.length - 2) ≤ 1356) :
-    ∀ p ∈ keys.zip (tableValues m fp i slots), Local 1356 p.2 := by
+theorem single_table (keys : List ℕ) (i : ℕ) (slots : List ℕ) (h : i + (slots.length - 2) ≤ 1356) :
+    ∀ p ∈ keys.zip (tableValues m fp i slots), Single 1356 p.2 := by
   intro p hp
   obtain ⟨w, hw, eq⟩ := List.mem_map.mp (List.of_mem_zip hp).2
   rw [← eq]
-  apply local_value
+  apply single_value
   have next := List.snd_lt_of_mem_zipIdx hw
   simp only [MaskedInput.values, List.length_map, List.length_drop] at next
   omega
 
-theorem local_columns : AllClaims (Local 1356) (columnsAt m fp) := by
+theorem single_columns : AllClaims (Single 1356) (columnsAt m fp) := by
   simp only [AllClaims, columnsAt, List.forall_mem_cons, List.not_mem_nil,
     false_implies, implies_true, and_true]
   refine ⟨?_, ?_, ?_, ⟨?_, ?_, ?_⟩, ⟨?_, ?_, ?_⟩, ?_, ?_, ?_⟩
-  all_goals first | exact local_value _ _ (by decide) | exact local_table _ _ _ (by decide)
+  all_goals first | exact single_value _ _ (by decide) | exact single_table _ _ _ (by decide)
+
+theorem local_columns : AllClaims (Local 1356) (columnsAt m fp) :=
+  AllClaims.imp (Q := Single 1356) (fun _ h => local_of_below h.2) single_columns
 
 theorem local_target : Local 1356 (target m fp) :=
   Fs.local_airInitialSum local_columns _ _
