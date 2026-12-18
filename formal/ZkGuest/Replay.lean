@@ -154,17 +154,17 @@ private theorem efs_cons (m : Memory) (ch : F) (k : ℕ) :
 
 /-- The field count might have wrapped. Its canonical representative is
 a prefix of the witnessed rounds and indexes the very same final cells. -/
-private theorem Summed.fold {n fs target new target' ch : F}
-    (run : Summed m (Round π m 2) n fs target new target' ch)
-    (C : ℕ → F → F → List EF → F → Prop) (done : ∀ f v, C 0 f v [] v)
-    (more : ∀ {k f v g w r ys u}, Round π m 2 f v g w r →
-      C k g w ys u → C (k + 1) f v (ef m r :: ys) u) :
-    C n.val fs target (efs m ch n.val) target' := by
+theorem Summed.fold {R : F → F → F → F → F → Prop} {n fs target new target' ch : F}
+    (run : Summed m R n fs target new target' ch)
+    (C : ℕ → F → F → List EF → F → F → Prop) (done : ∀ f v, C 0 f v [] f v)
+    (more : ∀ {k f v g w r ys last u}, R f v g w r →
+      C k g w ys last u → C (k + 1) f v (ef m r :: ys) last u) :
+    C n.val fs target (efs m ch n.val) new target' := by
   suffices walk : ∀ (k : ℕ) (carry ch : F),
-      (∀ j < k, RoundAt m (Round π m 2) carry ch (natToF j)) →
+      (∀ j < k, RoundAt m R carry ch (natToF j)) →
       C k (cell m carry) (cell m (carry + 1)) (efs m ch k)
-        (cell m (carry + 2 * natToF k + 1)) by
-    obtain ⟨carry, count, hn, rfl, rfl, _, rfl, hr⟩ := run
+        (cell m (carry + 2 * natToF k)) (cell m (carry + 2 * natToF k + 1)) by
+    obtain ⟨carry, count, hn, rfl, rfl, rfl, rfl, hr⟩ := run
     have hle : n.val ≤ count := by rw [hn]; exact Nat.mod_le _ _
     have hr' := walk n.val carry ch fun j hj => hr j (lt_of_lt_of_le hj hle)
     rwa [natToF_val_self] at hr'
@@ -193,7 +193,7 @@ theorem Summed.replay {n fs target new target' ch : F}
     (hs : e.2.toList = cells m fs 16)
     (hl : Logged π E (2 * n.val) e.2.toList (cells m (cell m (fs + 16)) (16 * n.val))) :
     Reduction.Rounds E e (ef m target) (efs m ch n.val) (ef m target') := by
-  refine h.fold (fun k f v ys u => ∀ a : Edge, a.2.toList = cells m f 16 →
+  refine h.fold (fun k f v ys _ u => ∀ a : Edge, a.2.toList = cells m f 16 →
     Logged π E (2 * k) a.2.toList (cells m (cell m (f + 16)) (16 * k)) →
     Reduction.Rounds E a (ef m v) ys (ef m u)) ?_ ?_ e hs hl
   · exact fun _ _ _ _ _ => .done
@@ -215,10 +215,10 @@ theorem Summed.claim {n fs target new target' ch : F}
     (h : Summed m (Round π m 2) n fs target new target' ch) :
     sumcheckClaim (ef m target) (roundPairs m (cell m (fs + 16)) (efs m ch n.val)) =
       some (ef m target') := by
-  refine h.fold (fun _ f v ys u =>
+  refine h.fold (fun _ f v ys _ u =>
     sumcheckClaim (ef m v) (roundPairs m (cell m (f + 16)) ys) = some (ef m u)) ?_ ?_
   · exact fun _ _ => rfl
-  · rintro _ f v g w r ys u ⟨_, ⟨rfl, _, hnext⟩, _, hsum, heval, hcopy⟩ tail
+  · rintro _ f v g w r ys _ u ⟨_, ⟨rfl, _, hnext⟩, _, hsum, heval, hcopy⟩ tail
     rw [roundPairs, sumcheckClaim, ite_eq_left hsum, hcopy, ← heval]
     rw [hnext] at tail
     exact tail

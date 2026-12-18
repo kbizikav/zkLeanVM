@@ -13,16 +13,16 @@ open ZkStatement ZkStatement.Verifier ZkLeanVM ZkLeanVM.Guest
 
 def roundCells (d : ℕ) := 8 * ((5 * (d + 1) + 7) / 8)
 
-private def scRound (d : ℕ) (s : EF × List EF) : VerifierM Id (ForInStep (EF × List EF)) := do
+def scRound (d bits : ℕ) (s : EF × List EF) : VerifierM Id (ForInStep (EF × List EF)) := do
   let coeffs ← nextEFs Poseidon.permute (d + 1)
   require (coeffs.headD 0 + sum coeffs == s.1)
-  checkPowGrinding Poseidon.permute 0
+  checkPowGrinding Poseidon.permute bits
   let r ← sampleEF Poseidon.permute
   pure (.yield (evalUnivariate coeffs r, s.2 ++ [r]))
 
-private theorem unroll (target : EF) (n d : ℕ) :
-    verifySumcheck (m := Id) Poseidon.permute target n d 0 =
-      (forIn (List.range' 0 n) (target, ([] : List EF)) fun _ s => scRound d s) >>=
+theorem sumcheck_eq (target : EF) (n d bits : ℕ) :
+    verifySumcheck (m := Id) Poseidon.permute target n d bits =
+      (forIn (List.range' 0 n) (target, ([] : List EF)) fun _ s => scRound d bits s) >>=
         fun s => pure (s.2, s.1) := by
   unfold verifySumcheck
   simp only [Std.Legacy.Range.forIn_eq_forIn_range', Std.Legacy.Range.size,
@@ -32,7 +32,7 @@ private theorem unroll (target : EF) (n d : ℕ) :
 variable {m : Memory} {fs new t u r : F} {d n : ℕ}
 
 private theorem scOne (h : Round Poseidon.permute m d fs t new u r) (point : List EF) :
-    Span m fs new false false (roundCells d) (scRound d (ef m t, point))
+    Span m fs new false false (roundCells d) (scRound d 0 (ef m t, point))
       (.yield (ef m u, point ++ [ef m r])) := by
   obtain ⟨a, read, pad, eq, value, copy⟩ := h
   obtain ⟨k, hk⟩ : ∃ k, (5 * (d + 1) + 7) / 8 = k + 1 :=
@@ -48,7 +48,7 @@ private theorem scOne (h : Round Poseidon.permute m d fs t new u r) (point : Lis
 private theorem scLoop (h : Rounds Poseidon.permute m d n fs t new u r)
     (i : ℕ) (point : List EF) :
     Span m fs new false false (n * roundCells d)
-      (forIn (List.range' i n) (ef m t, point) fun _ s => scRound d s)
+      (forIn (List.range' i n) (ef m t, point) fun _ s => scRound d 0 s)
       (ef m u, point ++ (efs m r n).reverse) := by
   induction n generalizing fs t i point with
   | zero =>
@@ -66,7 +66,7 @@ private theorem scLoop (h : Rounds Poseidon.permute m d n fs t new u r)
 theorem sumcheck_span (h : Rounds Poseidon.permute m d n fs t new u r) :
     Span m fs new false false (n * roundCells d)
       (verifySumcheck Poseidon.permute (ef m t) n d 0) ((efs m r n).reverse, ef m u) := by
-  rw [unroll]
+  rw [sumcheck_eq]
   refine (scLoop h 0 []).bind (k := 0) ?_
   exact Span.result _
 

@@ -23,6 +23,14 @@ variable (permute : List F → List F) (m : Memory)
 theorem powers_le (k : ℕ) {n : ℕ} (hk : k ≤ n) {alpha res : F} (h : Powers m n alpha res) :
     Powers m k alpha res := fun i hi => h i (by omega)
 
+/-- A power of two below the tenth is a count the dot product takes. -/
+theorem WhirRounds.pow_count {f : ℕ} (h : f < 10) :
+    natToF (2 ^ f) = (512 : F) ∨ ∃ k, 1 ≤ k ∧ k < 400 ∧ natToF (2 ^ f) = natToF k := by
+  rcases Nat.lt_succ_iff_lt_or_eq.1 h with h | rfl
+  · exact .inr ⟨2 ^ f, Nat.one_le_two_pow, lt_of_le_of_lt
+      (Nat.pow_le_pow_right (by decide) (Nat.le_of_lt_succ h)) (by decide), rfl⟩
+  · exact .inl rfl
+
 namespace WhirRound
 
 /-- **What `whir_round` asks of its frame**: its counts are ones its callees' tables have, the
@@ -37,10 +45,16 @@ structure Asks (m : Memory) (bf ko bq kf nq : ℕ) (fp : F) : Prop where
   bitsq : cell m (fp + 10) = natToF bq
   hkf : kf < 10
   fold : cell m (fp + 4) = natToF kf
-  pow : cell m (fp + 5) = 512 ∨ ∃ k, 1 ≤ k ∧ k < 400 ∧ cell m (fp + 5) = natToF k
+  width : cell m (fp + 5) = natToF (2 ^ kf)
   nq1 : 1 ≤ nq
   nq400 : nq < 400
   queries : cell m (fp + 7) = natToF nq
+
+variable {m} in
+theorem Asks.pow {bf ko bq kf nq : ℕ} {fp : F} (h : Asks m bf ko bq kf nq fp) :
+    cell m (fp + 5) = 512 ∨ ∃ k, 1 ≤ k ∧ k < 400 ∧ cell m (fp + 5) = natToF k := by
+  rw [h.width]
+  exact WhirRounds.pow_count h.hkf
 
 /-! The frame has the state at 2, the last root at 3, the count of variables folded at 4 and its
 power of two at 5, whether the leaves are of base elements at 6, the count of queries at 7, the

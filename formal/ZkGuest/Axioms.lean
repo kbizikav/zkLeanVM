@@ -4,6 +4,7 @@ import ZkGuest.Node.Main
 import ZkGuest.Programs
 import ZkGuest.Fixture
 import ZkGuest.Replay
+import ZkGuest.ReaderFinish
 import ZkGuest.Composition
 import ZkGuest.Barrier
 import ZkGuest.Node.GenSumcheck
@@ -250,9 +251,24 @@ info: 'ZkGuest.Node.recording_exists' depends on axioms: [propext, Classical.cho
 #guard_msgs in #print axioms ZkGuest.Node.recording_exists
 
 /--
-info: 'ZkGuest.Node.unresolved_suffix' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: 'ZkGuest.Node.unresolved_impossible' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
-#guard_msgs in #print axioms ZkGuest.Node.unresolved_suffix
+#guard_msgs in #print axioms ZkGuest.Node.unresolved_impossible
+
+/--
+info: 'ZkGuest.Node.pr_unresolved' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.pr_unresolved
+
+/--
+info: 'ZkGuest.Node.delta_le_bias' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.delta_le_bias
+
+/--
+info: 'ZkGuest.Fixture.residual_eq_drift' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Fixture.residual_eq_drift
 
 /--
 info: 'ZkGuest.Node.delta_le' depends on axioms: [propext, Classical.choice, Quot.sound]
@@ -595,14 +611,184 @@ info: 'ZkGuest.Reader.AtOpening.gap' depends on axioms: [propext, Classical.choi
 #guard_msgs in #print axioms ZkGuest.Reader.AtOpening.gap
 
 /--
+info: 'ZkGuest.Reader.batch_values' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Reader.batch_values
+
+/--
+info: 'ZkGuest.Reader.register_sum' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Reader.register_sum
+
+/--
+info: 'ZkGuest.Reader.first_batch' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Reader.first_batch
+
+/--
+info: 'ZkGuest.Reader.work_span' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Reader.work_span
+
+/--
+info: 'ZkGuest.Reader.folding_span' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Reader.folding_span
+
+/--
+info: 'ZkGuest.Reader.leaf_hash' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Reader.leaf_hash
+
+/--
+info: 'ZkGuest.Reader.merkle_path' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Reader.merkle_path
+
+/--
+info: 'ZkGuest.Reader.query_read' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Reader.query_read
+
+/--
+info: 'ZkGuest.Reader.queries_span' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Reader.queries_span
+
+/--
+info: 'ZkGuest.Reader.whir_eq' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Reader.whir_eq
+
+/--
+info: 'ZkGuest.Reader.turn_reads' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Reader.turn_reads
+
+/--
+info: 'ZkGuest.Reader.AtRound.run' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Reader.AtRound.run
+
+/--
+info: 'ZkGuest.Reader.opening_rounds' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Reader.opening_rounds
+
+/--
+info: 'ZkGuest.Reader.final_queries' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Reader.final_queries
+
+/--
+info: 'ZkGuest.Reader.coeff_value' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Reader.coeff_value
+
+/--
+info: 'ZkGuest.Reader.full_point' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Reader.full_point
+
+/--
+info: 'ZkGuest.Reader.carry_step' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Reader.carry_step
+
+/--
+info: 'ZkGuest.Reader.checked_output' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Reader.checked_output
+
+/--
+info: 'ZkGuest.Reader.whir_read' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Reader.whir_read
+
+/--
+info: 'ZkGuest.Reader.AtOpening.accepts' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Reader.AtOpening.accepts
+
+/--
+info: 'ZkGuest.Reader.column_range' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Reader.column_range
+
+/--
+info: 'ZkGuest.Reader.stack_terms' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Reader.stack_terms
+
+/--
+info: 'ZkGuest.Reader.sparse_exec' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Reader.sparse_exec
+
+/--
+info: 'ZkGuest.Reader.sparse_ext' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Reader.sparse_ext
+
+/--
+info: 'ZkGuest.Reader.sparse_perm' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Reader.sparse_perm
+
+/--
+info: 'ZkGuest.Reader.execution_weights' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Reader.execution_weights
+
+/--
+info: 'ZkGuest.Reader.extension_weights' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Reader.extension_weights
+
+/--
+info: 'ZkGuest.Reader.poseidon_weights' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Reader.poseidon_weights
+
+/--
+info: 'ZkGuest.Reader.global_sum' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Reader.global_sum
+
+/--
+info: 'ZkGuest.Reader.caller_sum' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Reader.caller_sum
+
+/--
+info: 'ZkGuest.Reader.final_equation' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Reader.final_equation
+
+/--
+info: 'ZkGuest.Reader.lift_heights' depends on axioms: [propext, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Reader.lift_heights
+
+/--
+info: 'ZkGuest.Reader.AtOpening.complete' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Reader.AtOpening.complete
+
+/--
 info: 'ZkGuest.Recursion.proof_evidence' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs in #print axioms ZkGuest.Recursion.proof_evidence
 
 /--
-info: 'ZkGuest.Recursion.MissingLift.suffix' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: 'ZkGuest.Recursion.lift_proof' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
-#guard_msgs in #print axioms ZkGuest.Recursion.MissingLift.suffix
+#guard_msgs in #print axioms ZkGuest.Recursion.lift_proof
+
+/--
+info: 'ZkGuest.Recursion.MissingLift.impossible' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Recursion.MissingLift.impossible
 
 /--
 info: 'ZkGuest.Node.compact_error' depends on axioms: [propext, Classical.choice, Quot.sound]

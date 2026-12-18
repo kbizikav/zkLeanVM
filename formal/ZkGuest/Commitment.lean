@@ -18,7 +18,7 @@ open ZkStatement ZkStatement.Verifier ZkLeanVM.Guest
 
 variable {m : Memory} {fs new tp : F}
 
-private theorem read_root {s : State} (hr : Received Poseidon.permute m 1 fs new tp)
+theorem read_root {s : State} (hr : Received Poseidon.permute m 1 fs new tp)
     (hs : s.sponge = cells m fs 16)
     (ht : (s.transcript.toList.drop s.offset).take 8 = cells m tp 8) :
     (nextBaseScalars (m := Id) Poseidon.permute 8).run s =

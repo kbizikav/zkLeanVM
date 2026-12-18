@@ -33,7 +33,7 @@ private theorem pure_capacity (profile : Profile) {code : List F} (hc : code.len
   apply Exists.intro
   rfl
 
-private theorem chunks_prepend {xs : List F} (hx : xs.length = 8) (ys : List F) :
+theorem chunks_prepend {xs : List F} (hx : xs.length = 8) (ys : List F) :
     chunks8 (xs ++ ys) = xs :: chunks8 ys := by
   cases ys with
   | nil =>

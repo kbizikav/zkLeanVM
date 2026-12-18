@@ -55,10 +55,15 @@ def unresolved (N : ℕ) (o : Outcome) : Prop :=
   accepted N o ∧ (∃ e, Witness N (input o) e) ∧
     ∀ e, Witness N (input o) e → MissingLift e
 
-theorem unresolved_suffix (cap : Reader.capacityFor Reader.liftProfile Lift.program =
-    some Node.liftCap) {o : Outcome} (h : unresolved N o) :
-    ∀ e, Witness N (input o) e → SuffixGap e :=
-  fun e he => (h.2.2 e he).suffix cap he
+theorem unresolved_impossible (cap : Reader.capacityFor Reader.liftProfile Lift.program =
+    some Node.liftCap) (o : Outcome) : ¬ unresolved N o := by
+  rintro ⟨_, ⟨e, he⟩, bad⟩
+  exact MissingLift.impossible cap he (bad e he)
+
+theorem pr_unresolved (cap : Reader.capacityFor Reader.liftProfile Lift.program =
+    some Node.liftCap) : Pr (experiment profile A) (unresolved N) = 0 := by
+  rw [Fs.pr_eq_ex]
+  simp only [unresolved_impossible cap, ↓reduceIte, Fs.ex_const]
 
 noncomputable def auditError (n : ℕ) : ℚ :=
   Reader.liftLayer.checkError audit.keys n + n * Reduction.predictionCost n
@@ -71,6 +76,10 @@ noncomputable def bias : ℚ :=
 
 noncomputable def remainder : ℚ :=
   bias profile A t + Pr (experiment profile A) (unresolved N)
+
+theorem remainder_eq_bias (cap : Reader.capacityFor Reader.liftProfile Lift.program =
+    some Node.liftCap) : remainder profile A t = bias profile A t := by
+  rw [remainder, pr_unresolved profile A cap, add_zero]
 
 theorem pr_checks (hi : q < stateCount) :
     Pr (experiment profile A) (fun o => ¬ Checks (t.log o)) ≤ auditError q + bias profile A t := by
@@ -109,6 +118,12 @@ private theorem audit_formula (b : ℕ) :
         24 * (b * Fs.fsDelta (3 / (↑(P ^ 5) : ℚ)) b) + b * Reduction.predictionCost b := by
   rw [auditError, Layer.checkError, Reduction.error, card_EF]
   rfl
+
+theorem delta_le_bias (cap : Reader.capacityFor Reader.liftProfile Lift.program =
+    some Node.liftCap) (lo : liftCalls ≤ q) (hi : q < stateCount) :
+    delta profile A ≤ auditError q + bias profile A t := by
+  rw [← remainder_eq_bias profile A t cap]
+  exact delta_le profile A t lo hi
 
 theorem audit_40 :
     1 / 2 ^ 60 < auditError (2 ^ 40) ∧
@@ -194,7 +209,7 @@ theorem delta_36 (u : Recording 23 (2 ^ 36))
   · decide +kernel
 
 /-- At this budget every non-reader fault fits, regardless of cycle
-length. A reader also fits as soon as its suffix can be completed. -/
+length. A matching initial capacity suffices for the reader. -/
 theorem compact_error : auditError liftCalls < 1 / 2 ^ 81 := by
   rw [audit_formula, lift_size]
   decide +kernel

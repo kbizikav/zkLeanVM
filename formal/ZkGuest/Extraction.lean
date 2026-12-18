@@ -76,6 +76,11 @@ noncomputable def residual : ℚ :=
   Reader.liftLayer.drift keys (Node.experiment profile A) t.log q +
     Pr (Node.experiment profile A) (Node.unresolved N)
 
+theorem residual_eq_drift (cap : Reader.capacityFor Reader.liftProfile Lift.program =
+    some Node.liftCap) : residual profile A t =
+      Reader.liftLayer.drift keys (Node.experiment profile A) t.log q := by
+  rw [residual, Node.pr_unresolved profile A cap, add_zero]
+
 theorem extraction_le (hi : q < stateCount) :
     extractionError profile A ≤ Reader.liftLayer.checkError keys q + residual profile A t := by
   unfold extractionError residual

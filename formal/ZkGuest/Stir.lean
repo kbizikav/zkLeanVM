@@ -209,7 +209,7 @@ by the table of `eq` at the folding randomness, at 13. -/
 def Spec (permute : List F → List F) (m : Memory) (heights : List (ℕ × ℕ × ℕ × F)) (fp : F) :
     Prop :=
   ∃ (b nq kf H a c n : ℕ) (w fs sampled leaves eqs : F) (be : Bool),
-    cell m (fp + 10) = natToF b ∧ Ground permute m b (cell m (fp + 2)) fs
+    b < 31 ∧ kf < 10 ∧ cell m (fp + 10) = natToF b ∧ Ground permute m b (cell m (fp + 2)) fs
     ∧ cell m (fp + 3) = natToF nq ∧ nq < 512
     ∧ Sampled permute m ((nq + 7) / 8) fs (cell m (fp + 11)) sampled
     ∧ (be = true ↔ cell m (fp + 4) = 1)
@@ -559,8 +559,8 @@ theorem met2_o {K : F}
   rwa [a2, zero_add, a3, a4, a6, a7] at h
 
 theorem of {h0 : F}
-    (_ : m.size ≤ 2 ^ 26) (_ : ef m 32 = 1) (b : ℕ) (_ : b < 31)
-    (hbits : cell m (fp + 10) = natToF b) (kf : ℕ) (_ : kf < 10)
+    (_ : m.size ≤ 2 ^ 26) (_ : ef m 32 = 1) (b : ℕ) (hb : b < 31)
+    (hbits : cell m (fp + 10) = natToF b) (kf : ℕ) (hkf : kf < 10)
     (hf : cell m (fp + 5) = natToF kf)
     (_ : cell m (fp + 6) = 512 ∨ ∃ k, 1 ≤ k ∧ k < 400 ∧ cell m (fp + 6) = natToF k)
     (x0 : cell m (fp + 7) = cell m (fp + 14) + cell m (fp + 5))
@@ -648,7 +648,7 @@ theorem of {h0 : F}
   have le2 := le_of_natToF (Nat.lt_trans lt (by decide)) (hk2.symm.trans e3)
   rw [g2, g4] at gk
   rw [q2, q4] at eq
-  refine ⟨b, _, kf, H, a, c, n, w, _, _, _, _, be, hbits, gk, e3, lt, sampled,
+  refine ⟨b, _, kf, H, a, c, n, w, _, _, _, _, be, hb, hkf, hbits, gk, e3, lt, sampled,
     hbe.trans (by rw [b4]; exact add_eq_right.symm), mem, hn, by rw [x0, h14], ?_,
     fun j hj => batch j (by omega), hf, eq, fun j hj => folds j (by omega)⟩
   rw [← h55, ← n8]

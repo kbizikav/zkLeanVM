@@ -3,17 +3,17 @@ module
 public import ZkGuest.BaseRun
 public import ZkGuest.Calls
 public import ZkGuest.ProgramDraws
-public import ZkGuest.ReaderToOpening
+public import ZkGuest.ReaderFinish
 public import ZkLeanVM.Chain.Simulate
 
 @[expose] public section
 
 /-!
-# Isolating the only proof reader that can fail in the sample
+# From the sample's guest calls to standalone verifier evidence
 
-A masked read already has a valid step execution. For a true lift
-claim, a completing proof supplies a bounded supporting log. If no
-proof exists, every suffix of that node frame fails.
+A masked read already has a valid step execution. For the unmasked
+reader the true bytecode claim and matching initial capacity give an
+accepting proof and hence a bounded supporting log.
 -/
 
 namespace ZkGuest.Recursion
@@ -85,39 +85,34 @@ def MissingLift (e : Execution) : Prop :=
     ¬ ∃ proof, verifier (m := Id) Poseidon.permute (Reader.row Reader.liftConfig)
       (some Reader.liftProfile) programs.lift (liftInput e j) proof = true
 
-/-- Every completion fails even at the actual WHIR opening. -/
-def SuffixGap (e : Execution) : Prop :=
-  ∃ j, programs.TrueOf programs.lift (Node.claims e j) ∧
-    let fp := Node.reader e j
-    Reader.Started Poseidon.permute Node.program 40198 false e fp Node.liftCap
-      (liftInput e j) (Node.claims e j) ∧
-    ∃ front, e.memory.readSlice (cell e.memory (fp + 6)) 24 = some front ∧
-    Reader.Stalled e.memory false fp programs.lift (liftInput e j) Node.liftCap front ∧
-    Reader.OpeningGap e.memory fp programs.lift (liftInput e j) Node.liftCap
-
-/-- A missing lift implies failure of every suffix at the actual
-node frame. Only the unmasked initial capacity is used here. -/
-theorem MissingLift.suffix (cap : Reader.capacityFor Reader.liftProfile Lift.program =
-    some Node.liftCap) {N b} (he : Node.Witness N b root) (gap : MissingLift root) : SuffixGap root := by
-  obtain ⟨j, truth, _, missing⟩ := gap
+/-- The compiled reader provides the exact statement verifier with a
+complete transcript and paths for every true Lift bytecode claim. -/
+theorem lift_proof (cap : Reader.capacityFor Reader.liftProfile Lift.program =
+    some Node.liftCap) {N b} (he : Node.Witness N b root) (j : Fin 2)
+    (truth : programs.TrueOf programs.lift (Node.claims root j)) :
+    ∃ proof : Proof, proof.transcript.size = 9888 ∧
+      verifier (m := Id) Poseidon.permute (Reader.row Reader.liftConfig)
+        (some Reader.liftProfile) programs.lift (liftInput root j) proof = true := by
   have v := he.valid
   have frame := ((Node.node_spec Poseidon.permute (node_recursion_returns v)
     (node_reductions_return v _ (.inl rfl)) (node_reductions_return v _ (.inr rfl)) v).1 j).2.2.2
   have started := (node_reader v).started frame
-  have header := started.2
   have site := ProofSite.node (e := root) ⟨_, v⟩ j
-  have run := site.at_logup started lift_width cap
-  refine ⟨j, truth, started, _, header.read_slice, run.stalled_iff.mpr ?_, ?_⟩
-  · exact fun ⟨proof, _, ok⟩ => missing ⟨proof, ok⟩
   obtain ⟨-, -, h8, h32, ones⟩ := Node.start Poseidon.permute v
   obtain ⟨⟨_, eq, -, le⟩, -⟩ := v
-  obtain ⟨_, call, _⟩ := frame
+  obtain ⟨_, call, input, _⟩ := frame
   have size : root.memory.size ≤ 2 ^ 26 := by rw [eq]; exact Nat.pow_le_pow_right (by decide) le
   obtain ⟨_, -, -, post⟩ := Node.Recursion.recursion Poseidon.permute root.memory
     size ones h32 h8 call
   have buses := started.buses size lift_width cap site.zeros h8 h32 post.1 post.2.1 truth
   have columns := buses.columns post lift_width h8 h32
-  exact (columns.opening post size site.zeros h8 h32).gap missing
+  exact (columns.opening post size site.zeros h8 h32).complete post input site.zeros h8 h32
+
+theorem MissingLift.impossible (cap : Reader.capacityFor Reader.liftProfile Lift.program =
+    some Node.liftCap) {N b} (he : Node.Witness N b root) : ¬ MissingLift root := by
+  rintro ⟨j, truth, _, missing⟩
+  obtain ⟨proof, _, accept⟩ := lift_proof cap he j truth
+  exact missing ⟨proof, accept⟩
 
 private theorem masked_valid {caller pc fp cap} (i : Fin 2)
     (site : ProofSite e caller pc true fp cap x c) :

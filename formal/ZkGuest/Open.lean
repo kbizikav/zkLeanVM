@@ -235,14 +235,6 @@ theorem index
   rw [List.getD_eq_getElem _ 0 hr]
   exact lt_trans (ok.folds.2 _ (List.getElem_mem hr)) (by decide)
 
-/-- A power of two below the tenth is a count the dot product takes. -/
-theorem pow_count {f : ℕ} (h : f < 10) :
-    natToF (2 ^ f) = (512 : F) ∨ ∃ k, 1 ≤ k ∧ k < 400 ∧ natToF (2 ^ f) = natToF k := by
-  rcases Nat.lt_succ_iff_lt_or_eq.1 h with h | rfl
-  · exact .inr ⟨2 ^ f, Nat.one_le_two_pow, lt_of_le_of_lt
-      (Nat.pow_le_pow_right (by decide) (Nat.le_of_lt_succ h)) (by decide), rfl⟩
-  · exact .inl rfl
-
 /-- **What the round's `whir_round` asks**: its parameters are the lists' at the round. -/
 theorem asks
     (_ : m.size ≤ 2 ^ 26)
@@ -348,7 +340,6 @@ theorem asks
   refine ⟨bfb, co3x9.trans e42, bo.1, bo.2, co3x8.trans e40, bqb, co3x7.trans e38, bf,
     co3x1.trans e34, ?_, bq.1, bq.2, co3x4.trans e36⟩
   rw [co3x2, co1t, ei]
-  exact pow_count bf
 
 theorem met1_z
     (_ : m.size ≤ 2 ^ 26)
@@ -711,17 +702,17 @@ def Inv (m : Memory) (lo hi : ℕ) (_ : F) (fp : F) : Prop :=
 def Exit (m : Memory) (_ _ : ℕ) (_ : F) (fp : F) : Prop := cell m (fp + 2) = cell m (fp + 9)
 
 /-- **A query**: its fold is the final polynomial's value at its point. -/
-def Query (m : Memory) (fp i : F) : Prop :=
-  ∃ nf r, cell m (fp + 6) = natToF nf
+def Query (m : Memory) (lo hi : ℕ) (fp i : F) : Prop :=
+  ∃ nf r, lo ≤ nf ∧ nf < hi ∧ cell m (fp + 6) = natToF nf
     ∧ UniEval m nf (cell m (fp + 3)) (cell m (cell m (fp + 5) + i)) r
     ∧ ef m (cell m (fp + 4) + 5 * i) = ef m r
 
-def Body (m : Memory) (_ _ : ℕ) (K : F) (fp : F) : Prop :=
-  Counts m K [3, 4, 5, 6, 7, 8, 9] (fun fp => Query m fp (cell m (fp + 2))) fp
+def Body (m : Memory) (lo hi : ℕ) (K : F) (fp : F) : Prop :=
+  Counts m K [3, 4, 5, 6, 7, 8, 9] (fun fp => Query m lo hi fp (cell m (fp + 2))) fp
 
 /-- **What the loop leaves**: the queries from the frame's on. -/
-def Spec (m : Memory) (_ _ : ℕ) (_ : F) (fp : F) : Prop :=
-  ∃ k, cell m (fp + 9) = cell m (fp + 2) + natToF k ∧ ∀ j < k, Query m fp (cell m (fp + 2) + natToF j)
+def Spec (m : Memory) (lo hi : ℕ) (_ : F) (fp : F) : Prop :=
+  ∃ k, cell m (fp + 9) = cell m (fp + 2) + natToF k ∧ ∀ j < k, Query m lo hi fp (cell m (fp + 2) + natToF j)
 
 variable (lo hi : ℕ) (K : F) {fp : F}
 
@@ -790,19 +781,19 @@ theorem body_o
     Body m lo hi K fp ∧ Inv m lo hi K (cell m (fp + K)) := by
   rw [h32, mul_one, e20, e21] at cp
   rw [← e15, e14] at t
-  refine ⟨⟨⟨i, _, ia, t, cp⟩, n2.trans e22, fun c hc => ?_⟩, i, ilo, ihi, n6.trans ia⟩
+  refine ⟨⟨⟨i, _, ilo, ihi, ia, t, cp⟩, n2.trans e22, fun c hc => ?_⟩, i, ilo, ihi, n6.trans ia⟩
   simp only [List.mem_cons, List.not_mem_nil, or_false] at hc
   rcases hc with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> assumption
 
 theorem spec (h : ∃ k, (∀ j < k, Body m lo hi K ((fun fp => cell m (fp + K))^[j] fp))
     ∧ Exit m lo hi K ((fun fp => cell m (fp + K))^[k] fp)) : Spec m lo hi K fp :=
-  counts_spec (n := 9) (R := Query m fp) (by decide)
+  counts_spec (n := 9) (R := Query m lo hi fp) (by decide)
     (fun g hc t => by
-      obtain ⟨nf, r, h6, hu, he⟩ := t
+      obtain ⟨nf, r, small, large, h6, hu, he⟩ := t
       rw [hc 6 (by decide)] at h6
       rw [hc 3 (by decide), hc 5 (by decide)] at hu
       rw [hc 4 (by decide)] at he
-      exact ⟨nf, r, h6, hu, he⟩) h
+      exact ⟨nf, r, small, large, h6, hu, he⟩) h
 
 end Finals
 
@@ -2119,6 +2110,78 @@ claimed sum at 8. -/
 
 variable (heights : List (ℕ × ℕ × ℕ × F)) (cut : F) (first less sub lo hi : ℕ) (sh : Shape)
 
+def Loop (fp combs rands points stirs carry gr : F) : Prop :=
+  cell m carry = cell m (fp + 2) ∧ cell m (carry + 1) = cell m (fp + 5)
+    ∧ cell m (carry + 2) = cell m (fp + 8)
+    ∧ cell m (carry + 3) = cell m (fp + 3) + cell m (fp + 4)
+    ∧ cell m (gr + 2) = 0 ∧ cell m (gr + 3) = combs ∧ cell m (gr + 4) = rands
+    ∧ cell m (gr + 5) = points ∧ cell m (gr + 6) = stirs ∧ cell m (gr + 7) = carry
+    ∧ WhirRounds.Spec permute m heights cut sh 0 gr
+
+def LastFold (carry rands gg : F) : Prop :=
+  cell m (gg + 2) = cell m (carry + 4 * natToF sh.rounds)
+    ∧ cell m (gg + 3) = natToF sub
+    ∧ cell m (gg + 4) = cell m (carry + 4 * natToF sh.rounds + 2)
+    ∧ GroundSumcheck.Spec permute m (sh.foldBits.getD sh.rounds 0) gg
+    ∧ cell m (rands + natToF sh.rounds) = cell m (gg + 7)
+
+def Coefficients (gg ge : F) : Prop :=
+  cell m (ge + 2) = cell m (gg + 6)
+    ∧ Received permute m ((5 * 2 ^ sh.left (sh.rounds + 1) + 7) / 8) (cell m (ge + 2))
+      (cell m (ge + 4)) (cell m (ge + 5))
+    ∧ ∀ i, 5 * 2 ^ sh.left (sh.rounds + 1) ≤ i
+      → i < 8 * ((5 * 2 ^ sh.left (sh.rounds + 1) + 7) / 8)
+      → cell m (cell m (ge + 5) + natToF i) = 0
+
+def Queries (rands stirs carry ge gs : F) : Prop :=
+  cell m (gs + 2) = cell m (ge + 4)
+    ∧ cell m (gs + 3) = natToF (sh.queries.getD sh.rounds 0)
+    ∧ cell m (gs + 4) = 0 ∧ cell m (gs + 5) = natToF sub ∧ cell m (gs + 6) = natToF (2 ^ sub)
+    ∧ cell m (gs + 7) = cell m (carry + 4 * natToF sh.rounds + 3)
+    ∧ cell m (gs + 8) = cell m (carry + 4 * natToF sh.rounds + 1)
+    ∧ cell m (gs + 9) = cell m (rands + natToF sh.rounds)
+    ∧ cell m (gs + 10) = natToF (sh.queryBits.getD sh.rounds 0)
+    ∧ Stir.Spec permute m heights gs
+    ∧ cell m (stirs + natToF sh.rounds) = cell m (gs + 12)
+
+def Evaluations (ge gs gf : F) : Prop :=
+  cell m (gf + 2) = 0 ∧ cell m (gf + 3) = cell m (ge + 5)
+    ∧ cell m (gf + 4) = cell m (gs + 13) ∧ cell m (gf + 5) = cell m (gs + 12)
+    ∧ cell m (gf + 6) = natToF (sh.left (sh.rounds + 1))
+    ∧ cell m (gf + 9) = natToF (sh.queries.getD sh.rounds 0)
+    ∧ Finals.Spec m lo hi 0 gf
+
+def LastSum (fp rands gg gs gp : F) : Prop :=
+  cell m (gp + 2) = cell m (gs + 11)
+    ∧ cell m (gp + 3) = natToF (sh.left (sh.rounds + 1))
+    ∧ cell m (gp + 4) = cell m (gg + 8) ∧ PlainSumcheck.Spec permute m gp
+    ∧ cell m (rands + natToF sh.rounds + 1) = cell m (gp + 6)
+    ∧ cell m (fp + 9) = cell m (gp + 5) ∧ cell m (fp + 13) = cell m (gp + 7)
+
+def Concatenation (fp rands starts gc gl : F) : Prop :=
+  cell m starts = cell m (fp + 10)
+    ∧ cell m (gc + 2) = 0 ∧ cell m (gc + 3) = rands ∧ Listed m sh.folds (cell m (gc + 4))
+    ∧ cell m (gc + 6) = starts ∧ cell m (gc + 7) = natToF (sh.rounds + 1)
+    ∧ Concat.Spec m 0 gc
+    ∧ cell m (gl + 2) = 0 ∧ cell m (gl + 3) = rands
+    ∧ cell m (gl + 4) = natToF (sh.left (sh.rounds + 1)) ∧ cell m (gl + 5) = natToF sh.rounds
+    ∧ cell m (gl + 6) = cell m (starts + natToF sh.rounds + 1) ∧ Last.Spec m 0 gl
+
+def OodSum (fp oodw sum go gd : F) : Prop :=
+  cell m (go + 2) = 0 ∧ cell m (go + 3) = oodw ∧ cell m (go + 4) = cell m (fp + 10)
+    ∧ cell m (go + 5) = natToF sh.vars ∧ cell m (go + 7) = cell m (fp + 6)
+    ∧ cell m (go + 8) = natToF (sh.oods.getD 0 0) ∧ Oods.Spec m 0 go
+    ∧ cell m (gd + 2) = oodw ∧ cell m (gd + 3) = cell m (fp + 7) ∧ cell m (gd + 4) = sum
+    ∧ cell m (gd + 5) = natToF (sh.oods.getD 0 0) ∧ DotEE.Spec m gd
+
+def Weights (fp combs points stirs sum weights gw : F) : Prop :=
+  cell m weights = natToF sh.vars ∧ cell m (weights + 1) = cell m (fp + 10)
+    ∧ cell m (weights + 2) = sum
+    ∧ cell m (gw + 2) = 0 ∧ cell m (gw + 3) = combs ∧ cell m (gw + 4) = points
+    ∧ cell m (gw + 5) = stirs ∧ cell m (gw + 6) = weights
+    ∧ cell m (gw + 8) = natToF sh.rounds ∧ Carry.Spec m sh 0 gw
+    ∧ cell m (fp + 11) = cell m (weights + 3 * natToF sh.rounds + 2)
+
 /-- **What `whir_open` leaves.** There are the arrays, by round, of the powers, of the
 sumchecks' challenges, of the points out of the domain and of the queries' points; the array
 `carry` of states, roots, claimed sums and sizes of the domain; and a frame for each part, each
@@ -2140,60 +2203,15 @@ def Spec (permute : List F → List F) (m : Memory) (heights : List (ℕ × ℕ 
     (first less sub lo hi : ℕ) (sh : Shape) (_ : Opens permute heights cut sh first less sub lo hi)
     (fp : F) : Prop :=
   ∃ combs rands points stirs carry starts oodw sum weights gr gg ge gs gf gp gc gl go gd gw : F,
-    (cell m carry = cell m (fp + 2) ∧ cell m (carry + 1) = cell m (fp + 5)
-      ∧ cell m (carry + 2) = cell m (fp + 8)
-      ∧ cell m (carry + 3) = cell m (fp + 3) + cell m (fp + 4)
-      ∧ cell m (gr + 2) = 0 ∧ cell m (gr + 3) = combs ∧ cell m (gr + 4) = rands
-      ∧ cell m (gr + 5) = points ∧ cell m (gr + 6) = stirs ∧ cell m (gr + 7) = carry
-      ∧ WhirRounds.Spec permute m heights cut sh 0 gr)
-    ∧ (cell m (gg + 2) = cell m (carry + 4 * natToF sh.rounds)
-      ∧ cell m (gg + 3) = natToF sub
-      ∧ cell m (gg + 4) = cell m (carry + 4 * natToF sh.rounds + 2)
-      ∧ GroundSumcheck.Spec permute m (sh.foldBits.getD sh.rounds 0) gg
-      ∧ cell m (rands + natToF sh.rounds) = cell m (gg + 7))
-    ∧ (cell m (ge + 2) = cell m (gg + 6)
-      ∧ Received permute m ((5 * 2 ^ sh.left (sh.rounds + 1) + 7) / 8) (cell m (ge + 2))
-        (cell m (ge + 4)) (cell m (ge + 5))
-      ∧ ∀ i, 5 * 2 ^ sh.left (sh.rounds + 1) ≤ i
-        → i < 8 * ((5 * 2 ^ sh.left (sh.rounds + 1) + 7) / 8)
-        → cell m (cell m (ge + 5) + natToF i) = 0)
-    ∧ (cell m (gs + 2) = cell m (ge + 4)
-      ∧ cell m (gs + 3) = natToF (sh.queries.getD sh.rounds 0)
-      ∧ cell m (gs + 4) = 0 ∧ cell m (gs + 5) = natToF sub ∧ cell m (gs + 6) = natToF (2 ^ sub)
-      ∧ cell m (gs + 7) = cell m (carry + 4 * natToF sh.rounds + 3)
-      ∧ cell m (gs + 8) = cell m (carry + 4 * natToF sh.rounds + 1)
-      ∧ cell m (gs + 9) = cell m (rands + natToF sh.rounds)
-      ∧ cell m (gs + 10) = natToF (sh.queryBits.getD sh.rounds 0)
-      ∧ Stir.Spec permute m heights gs
-      ∧ cell m (stirs + natToF sh.rounds) = cell m (gs + 12))
-    ∧ (cell m (gf + 2) = 0 ∧ cell m (gf + 3) = cell m (ge + 5)
-      ∧ cell m (gf + 4) = cell m (gs + 13) ∧ cell m (gf + 5) = cell m (gs + 12)
-      ∧ cell m (gf + 6) = natToF (sh.left (sh.rounds + 1))
-      ∧ cell m (gf + 9) = natToF (sh.queries.getD sh.rounds 0)
-      ∧ Finals.Spec m lo hi 0 gf)
-    ∧ (cell m (gp + 2) = cell m (gs + 11)
-      ∧ cell m (gp + 3) = natToF (sh.left (sh.rounds + 1))
-      ∧ cell m (gp + 4) = cell m (gg + 8) ∧ PlainSumcheck.Spec permute m gp
-      ∧ cell m (rands + natToF sh.rounds + 1) = cell m (gp + 6)
-      ∧ cell m (fp + 9) = cell m (gp + 5) ∧ cell m (fp + 13) = cell m (gp + 7))
-    ∧ (cell m starts = cell m (fp + 10)
-      ∧ cell m (gc + 2) = 0 ∧ cell m (gc + 3) = rands ∧ Listed m sh.folds (cell m (gc + 4))
-      ∧ cell m (gc + 6) = starts ∧ cell m (gc + 7) = natToF (sh.rounds + 1)
-      ∧ Concat.Spec m 0 gc
-      ∧ cell m (gl + 2) = 0 ∧ cell m (gl + 3) = rands
-      ∧ cell m (gl + 4) = natToF (sh.left (sh.rounds + 1)) ∧ cell m (gl + 5) = natToF sh.rounds
-      ∧ cell m (gl + 6) = cell m (starts + natToF sh.rounds + 1) ∧ Last.Spec m 0 gl)
-    ∧ (cell m (go + 2) = 0 ∧ cell m (go + 3) = oodw ∧ cell m (go + 4) = cell m (fp + 10)
-      ∧ cell m (go + 5) = natToF sh.vars ∧ cell m (go + 7) = cell m (fp + 6)
-      ∧ cell m (go + 8) = natToF (sh.oods.getD 0 0) ∧ Oods.Spec m 0 go
-      ∧ cell m (gd + 2) = oodw ∧ cell m (gd + 3) = cell m (fp + 7) ∧ cell m (gd + 4) = sum
-      ∧ cell m (gd + 5) = natToF (sh.oods.getD 0 0) ∧ DotEE.Spec m gd)
-    ∧ (cell m weights = natToF sh.vars ∧ cell m (weights + 1) = cell m (fp + 10)
-      ∧ cell m (weights + 2) = sum
-      ∧ cell m (gw + 2) = 0 ∧ cell m (gw + 3) = combs ∧ cell m (gw + 4) = points
-      ∧ cell m (gw + 5) = stirs ∧ cell m (gw + 6) = weights
-      ∧ cell m (gw + 8) = natToF sh.rounds ∧ Carry.Spec m sh 0 gw
-      ∧ cell m (fp + 11) = cell m (weights + 3 * natToF sh.rounds + 2))
+    Loop permute m heights cut sh fp combs rands points stirs carry gr
+    ∧ LastFold permute m sub sh carry rands gg
+    ∧ Coefficients permute m sh gg ge
+    ∧ Queries permute m heights sub sh rands stirs carry ge gs
+    ∧ Evaluations m lo hi sh ge gs gf
+    ∧ LastSum permute m sh fp rands gg gs gp
+    ∧ Concatenation m sh fp rands starts gc gl
+    ∧ OodSum m sh fp oodw sum go gd
+    ∧ Weights m sh fp combs points stirs sum weights gw
     ∧ CoeffEval m (sh.left (sh.rounds + 1)) (cell m (ge + 5))
       (cell m (rands + natToF sh.rounds + 1)) (cell m (fp + 12))
 

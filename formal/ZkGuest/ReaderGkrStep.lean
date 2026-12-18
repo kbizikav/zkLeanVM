@@ -33,7 +33,7 @@ theorem eqTable_eval (q : List EF) : eqTable q = evalEq q := by
 
 variable {m : Memory} {n : ℕ} {point table : F}
 
-private theorem dot (m : Memory) (a b : F) (k : ℕ) :
+theorem dot_ext (m : Memory) (a b : F) (k : ℕ) :
     dotSum m false a b k = Verifier.dotProduct (efs m b k) (efs m a k) := by
   rw [dotSum, Verifier.dotProduct, sum_eq, efs, efs, List.zipWith_map, List.zipWith_self]
   refine congrArg List.sum (List.map_congr_left fun j _ => ?_)
@@ -41,14 +41,18 @@ private theorem dot (m : Memory) (a b : F) (k : ℕ) :
 
 theorem dot_eval (h : EqTable m n point table) (a : F) :
     dotSum m false a table (2 ^ n) = evalMultilinearByEvals (efs m a (2 ^ n)) (efs m point n) := by
-  rw [dot, h, eqTable_eval, dotProduct_evalEq _ _ (by simp [efs])]
+  rw [dot_ext, h, eqTable_eval, dotProduct_evalEq _ _ (by simp [efs])]
+
+theorem eq_prod_mapped (m : Memory) (be : Bool) (a b : F) (k : ℕ) :
+    eqProd m be a b k = eqPoly ((List.range k).map (extA m be a)) (efs m b k) := by
+  rw [eqProd, eqPoly, prod_eq, efs, List.zipWith_map, List.zipWith_self]
+  refine congrArg List.prod (List.map_congr_left fun j _ => ?_)
+  simp only [ExtensionOp.term, zero_add]
+  ring
 
 theorem eq_prod (m : Memory) (a b : F) (k : ℕ) :
-    eqProd m false a b k = eqPoly (efs m a k) (efs m b k) := by
-  rw [eqProd, eqPoly, prod_eq, efs, efs, List.zipWith_map, List.zipWith_self]
-  refine congrArg List.prod (List.map_congr_left fun j _ => ?_)
-  simp only [ExtensionOp.term, extA, zero_add, Bool.false_eq_true, ↓reduceIte]
-  ring
+    eqProd m false a b k = eqPoly (efs m a k) (efs m b k) :=
+  eq_prod_mapped m false a b k
 
 abbrev LayerData := List EF × EF × EF
 
@@ -71,7 +75,7 @@ private theorem pair {p w : F} (h : EqTable m 1 p w) (x : F) :
   have h' : efs m w 2 = [1 - ef m p, ef m p] := by
     rw [show 2 = 2 ^ 1 from rfl, h, show efs m p 1 = [ef m p] by simp [efs, natToF_zero]]
     simp [eqTable]
-  rw [dot, h', show efs m x 2 = [ef m x, ef m (x + 5)] from by
+  rw [dot_ext, h', show efs m x 2 = [ef m x, ef m (x + 5)] from by
     rw [efs_succ, efs_succ]; simp [efs, natToF_zero]; rfl]
   simp [Verifier.dotProduct, sum_eq]
 

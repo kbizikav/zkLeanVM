@@ -36,7 +36,7 @@ private theorem read_rate (s : State) (hf : s.rateFresh = true) :
     ↓reduceIte, StateT.run_set, StateT.run_pure]
   rfl
 
-private theorem read_rates (k : ℕ) (s : State) (hf : s.rateFresh = true) :
+theorem read_rates (k : ℕ) (s : State) (hf : s.rateFresh = true) :
     (sampleRates (m := Id) Poseidon.permute (k + 1)).run s =
       pure (rates Poseidon.permute (List.replicate 8 0) (k + 1) s.sponge,
         { s with sponge := (advance^[k]) s.sponge, rateFresh := false }) := by
