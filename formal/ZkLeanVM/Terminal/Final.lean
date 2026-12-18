@@ -293,16 +293,50 @@ theorem ret_run_need {c : Bool} {f : Unit → KP β} {r : β}
   · exact absurd h (not_ret_failure _ _ _)
   · exact ⟨rfl, h⟩
 
+private theorem committedRoot {root : List F}
+    (h : Ret (readRootP.run hash) σ root σ') : root.length = 8 ∧ σ'.remaining = 0 ∧
+      32 ≤ σ'.input.length := by
+  rw [← (KReified.readRoot (N := [])).run_eq m hash] at h
+  unfold readRoot at h
+  simp only [ret_bind, ret_need, ret_pure] at h
+  obtain ⟨_, _, hb, _, _, ⟨-, rfl⟩, rfl, rfl⟩ := h
+  obtain ⟨_, hr, rfl⟩ := ret_readBase_spec hb
+  have size := ret_readRaw hr
+  have ne : root ≠ [] := by rintro rfl; contradiction
+  exact ⟨size, by simp [ne], by simp [ne, -List.length_flatMap, length_flatMap_leBytes, size]⟩
+
+set_option maxRecDepth 4096 in
+private theorem firstChallenge {v : EF}
+    (h : Ret (drawEFP.run hash) σ v σ') (empty : σ.remaining = 0)
+    (wide : 32 ≤ σ.input.length) {E : HLog} (recorded : HashIn hash E) :
+    ∃ entry ∈ E, 32 ≤ entry.1.length := by
+  rw [← (KReified.drawEF (N := [])).run_eq m hash] at h
+  unfold drawEF at h
+  rw [ret_bind] at h
+  obtain ⟨_, _, draws, _⟩ := h
+  unfold drawEFs at draws
+  rw [ret_bind] at draws
+  obtain ⟨_, _, bases, _⟩ := draws
+  rw [show List.range (5 * 1) = [0, 1, 2, 3, 4] by decide, List.mapM_cons, ret_bind] at bases
+  obtain ⟨_, _, base, _⟩ := bases
+  rw [drawBase, show 2 ^ 20 = (1048575 : ℕ) + 1 by decide, drawBaseFuel, ret_bind] at base
+  obtain ⟨_, _, word, _⟩ := base
+  rw [drawU32, ret_bind] at word
+  obtain ⟨_, _, first, _⟩ := word
+  rcases ret_drawByte recorded first with ⟨_, _, mem, _⟩ | ⟨ne, _⟩
+  · exact ⟨_, mem, wide⟩
+  exact absurd empty ne
+
 set_option maxRecDepth 10000 in
 set_option maxHeartbeats 1600000 in
-/-- **A run of the verifier that returns has found the instructions' block** in the fixed
-polynomial. -/
-theorem ret_body_offset {whirConfig : (logInvRate numVariables : ℕ) → Option WhirConfig}
+/-- The fixed root is read before the first fresh challenge and increases its input length. -/
+theorem ret_body_checks {whirConfig : (logInvRate numVariables : ℕ) → Option WhirConfig}
     {profile : Profile} {bytecodeLog : ℕ} {publicInput : List F} {region : Region}
     {fixed : Fixed} {u : Unit}
     (h : Ret ((terminalBodyP whirConfig profile bytecodeLog publicInput region fixed).run hash)
       σ u σ') :
-    (fixedProgramOffset fixed.numVariables bytecodeLog fixed.programPrefix).isSome := by
+    (fixedProgramOffset fixed.numVariables bytecodeLog fixed.programPrefix).isSome ∧
+    fixed.root.length = 8 ∧ ∀ {E : HLog}, HashIn hash E → ∃ entry ∈ E, 32 ≤ entry.1.length := by
   unfold terminalBodyP at h
   obtain ⟨dims, σ₁, -, h⟩ := ret_run_bind h
   obtain ⟨-, h⟩ := ret_run_need h
@@ -320,9 +354,11 @@ theorem ret_body_offset {whirConfig : (logInvRate numVariables : ℕ) → Option
   obtain ⟨-, h⟩ := ret_run_need h
   obtain ⟨primary, σ₂, -, h⟩ := ret_run_bind h
   obtain ⟨hnv, h⟩ := ret_run_need h
-  obtain ⟨fixedRoot, σ₃, -, h⟩ := ret_run_bind h
-  obtain ⟨-, h⟩ := ret_run_need h
-  obtain ⟨gamma, σ₄, -, h⟩ := ret_run_bind h
+  obtain ⟨fixedRoot, σ₃, read, h⟩ := ret_run_bind h
+  obtain ⟨eq, h⟩ := ret_run_need h
+  obtain ⟨gamma, σ₄, draw, h⟩ := ret_run_bind h
+  obtain ⟨size, empty, wide⟩ := committedRoot read
+  refine ⟨?_, (beq_iff_eq.mp eq) ▸ size, fun recorded => firstChallenge draw empty wide recorded⟩
   obtain ⟨-, σ₅, -, h⟩ := ret_run_bind h
   obtain ⟨beta, σ₆, -, h⟩ := ret_run_bind h
   split at h
@@ -330,6 +366,16 @@ theorem ret_body_offset {whirConfig : (logInvRate numVariables : ℕ) → Option
     rw [← beq_iff_eq.mp hnv, hfo]
     rfl
   · exact absurd h (not_ret_failure _ _ _)
+
+/-- **A run of the verifier that returns has found the instructions' block** in the fixed
+polynomial. -/
+theorem ret_body_offset {whirConfig : (logInvRate numVariables : ℕ) → Option WhirConfig}
+    {profile : Profile} {bytecodeLog : ℕ} {publicInput : List F} {region : Region}
+    {fixed : Fixed} {u : Unit}
+    (h : Ret ((terminalBodyP whirConfig profile bytecodeLog publicInput region fixed).run hash)
+      σ u σ') :
+    (fixedProgramOffset fixed.numVariables bytecodeLog fixed.programPrefix).isSome :=
+  (ret_body_checks h).1
 
 omit [LawfulMonad m] in
 /-- An absorption from a state with no byte left to draw. -/
@@ -555,6 +601,21 @@ theorem tVerify_run (whirConfig : (logInvRate numVariables : ℕ) → Option Whi
     unfold tProg
     rw [ite_eq_left hok, KP.bind_eq, KP.run_bind]
     exact (ret_bind _ _ _ _ _).mpr ⟨u, σ', hbody', (ret_pure _ _ _ _).mpr ⟨rfl, rfl⟩⟩
+
+set_option maxRecDepth 4096 in
+/-- The fresh challenge absorbs at least the eight four-byte field elements of the fixed root. -/
+theorem tVerify_challenge {whirConfig : (logInvRate numVariables : ℕ) → Option WhirConfig}
+    {profile : Profile} {bytecodeLog : ℕ} {E : HLog} {b : {b : TInput // b.Small}}
+    (accepted : HMayIn E (tVerify whirConfig profile bytecodeLog b) true) :
+    b.1.fixed.root.length = 8 ∧ ∃ entry ∈ E, 32 ≤ entry.1.length := by
+  let _ := hsupportIn E
+  obtain ⟨_, _, _, _, _, h⟩ := tVerify_run whirConfig profile bytecodeLog E b accepted
+  unfold tProg at h
+  split at h
+  · obtain ⟨_, _, body, _⟩ := ret_run_bind h
+    have checks := ret_body_checks body
+    exact ⟨checks.2.1, checks.2.2 (hashIn_queryHash E)⟩
+  exact absurd h (not_ret_failure _ _ _)
 
 /-- **What an accepted input should give**: the fixed commitment's statements have more than
 `Mf` values, or some polynomial close to the word the log holds under the fixed root satisfies

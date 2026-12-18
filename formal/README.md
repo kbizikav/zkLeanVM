@@ -300,8 +300,13 @@ successful static call on the recorded bytes. `ReadOnly.checked` certifies
 a read-only prefix with an optional designated local. Its scan depth limits
 the syntax inspected and the calls unfolded. Loops have independent fuel.
 `Checkpoint.transaction` transfers such a prefix property to a committed
-journal even if a later statement returns early. `ZkEvm/Stateful.lean`
-checks these results, including the behavior of missing inputs and reverts.
+journal even if a later statement returns early. `JournalSpec` separates
+the postcondition on a committed journal from the one on a local result.
+A Yul `leave` can finish a function whose caller immediately returns.
+In that case the exact final journal can rule out any additional effects.
+`JournalSpec.loop` tracks a loop invariant until either exit or a specified
+prefix, which the post block and subsequent turns cannot erase.
+`ZkEvm/Stateful.lean` checks these results, missing inputs and reverts.
 
 ## From the terminal node to two execution trees
 
@@ -309,6 +314,11 @@ checks these results, including the behavior of missing inputs and reverts.
 are true, and `Chained C e st` holds. The last clause is conditional. `Covered C st`
 also requires an ideal family **containing that execution**.
 `Chain.pr_not_derived` charges a separate term for evidence without coverage.
+
+In the random-oracle model, `Terminal.tVerify_challenge` proves that
+an accepting verifier reads an eight-limb fixed root and hashes at
+least 32 bytes. Even a cache hit costs at least 33 units with the
+input-length-plus-one meter.
 
 The terminal theorem retains a `NodeWitness` for the submitted input `b`.
 It includes `NodeEvidence` for `b.publicInput`, the two claims used in

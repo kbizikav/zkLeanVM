@@ -562,6 +562,31 @@ theorem SExecs.call0 {f : Nat} {g : Fun} {args : List Expr} {ss : List Stmt}
     SExecs R env (.expr (.call f args) :: ss) l m Q :=
   SExecs.exprOf (spec_call (Q := fun _ m' => SExecs R env ss l m' Q) hg h)
 
+theorem SExecs.sstore {e1 e2 : Expr} {ss : List Stmt} {ctx : Context}
+    {Q : Flow → List Word → Machine → Prop} (hc : env.context = some ctx)
+    (h : SEval1 R env e2 l m fun v m' => SEval1 R env e1 l m' fun k t =>
+      SExecs R env ss l { t with journal := .store k v :: t.journal } Q) :
+    SExecs R env (.expr (.op .sstore [e1, e2]) :: ss) l m Q :=
+  SExecs.exprOf (spec_op (Q := fun _ m' => SExecs R env ss l m' Q)
+    (SArgs.cons (SArgs.cons (SArgs.nil (h.mono fun v m' h1 =>
+      h1.mono fun k t hq => by
+        simp only [OpSpec, pureOp, memOp, hc, Option.map_some, contextual]
+        exact Spec.ok hq)))))
+
+theorem SExecs.log2 {offset size first second : Expr} {ss : List Stmt} {ctx : Context}
+    {Q : Flow → List Word → Machine → Prop} (hc : env.context = some ctx)
+    (h : SEval1 R env second l m fun b m₁ => SEval1 R env first l m₁ fun a m₂ =>
+      SEval1 R env size l m₂ fun n m₃ => SEval1 R env offset l m₃ fun p t =>
+      tooFar p n = false → SExecs R env ss l
+        { t with journal := .emit [a, b] (readBytes t.memory p.toNat n.toNat).toArray :: t.journal } Q) :
+    SExecs R env (.expr (.op .log2 [offset, size, first, second]) :: ss) l m Q :=
+  SExecs.exprOf (spec_op (Q := fun _ m' => SExecs R env ss l m' Q)
+    (SArgs.cons (SArgs.cons (SArgs.cons (SArgs.cons (SArgs.nil
+      (h.mono fun b m₁ h₁ => h₁.mono fun a m₂ h₂ => h₂.mono fun n m₃ h₃ =>
+        h₃.mono fun p t hq => by
+          simp only [OpSpec, pureOp, memOp, hc, Option.map_some, contextual]
+          exact Spec.far hq)))))))
+
 theorem SExecs.mstore {e1 e2 : Expr} {ss : List Stmt} {Q : Flow → List Word → Machine → Prop}
     (h : SEval1 R env e2 l m fun v m' => SEval1 R env e1 l m' fun p m'' =>
       tooFar p 32 = false → SExecs R env ss l (m''.store p v) Q) :
