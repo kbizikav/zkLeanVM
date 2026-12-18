@@ -133,6 +133,36 @@ abbrev AirTail := WhirCommitment → EF → List EF → LogupClaims EF → Verif
 
 def liftTables : List (Table × ℕ) := tables.zip [18, 17, 14]
 
+def airColumns : VerifierM Id (List EF) := do
+  let mut cols : List EF := []
+  for t in tables do
+    cols := cols ++ (← nextEFs Poseidon.permute (t.nColumns + t.nShift))
+  pure cols
+
+def airRounds (gamma : EF) (claims : LogupClaims EF) : VerifierM Id (EF × List EF × EF) := do
+  let a ← sampleEF Poseidon.permute
+  let result ← verifySumcheck Poseidon.permute (airInitialSum claims gamma (powers a 145)) 18 11 0
+  pure (a, result)
+
+abbrev OpenData := List EF × List EF × List EF
+
+def readAir (gamma : EF) (beta : List EF) (claims : LogupClaims EF) : VerifierM Id OpenData := do
+  let (a, point, value) ← airRounds gamma claims
+  let cols ← airColumns
+  require (airFinalValue liftTables claims.gkrPoint point (evalEq beta) (powers a 145) cols == value)
+  let publicPoint ← sampleEFs Poseidon.permute 3
+  pure (point, cols, publicPoint)
+
+def whirTail (x : List F) (w : WhirCommitment) (claims : LogupClaims EF)
+    (data : OpenData) : VerifierM Id Unit := do
+  let publicValue := evalMultilinearByEvals (x.map EF.ofBase) data.2.2
+  let stmts := globalStatements 24 19 17 liftTables claims data.1 data.2.1 data.2.2 publicValue
+  verifyWhir Poseidon.permute liftConfig w stmts
+  fullyConsumed
+
+def checkAir (x : List F) : AirTail := fun w gamma beta claims =>
+  readAir gamma beta claims >>= whirTail x w claims
+
 def afterColumns (k : AirTail) (w : WhirCommitment) (gamma : EF) (beta : List EF)
     (r : EF × List EF × EF × EF) (values : ColumnData) : VerifierM Id Unit := do
   require (values.2.1 == r.2.2.1 && values.2.2 == r.2.2.2)
@@ -155,8 +185,8 @@ theorem continuation_staged (masked : Bool) {code x : List F}
     (hc : code.length = 2 ^ 21) (hx : x.length = 8) :
     if masked then ∃ k : LineTail, Continuation true code x
       (fun w => beforeLogUp true (throughLine k w))
-    else ∃ k : AirTail, Continuation false code x
-      (fun w => beforeLogUp false (throughQuotient (throughColumns code k) w)) := by
+    else Continuation false code x
+      (fun w => beforeLogUp false (throughQuotient (throughColumns code (checkAir x)) w)) := by
   have size : (code.length == 2 ^ Nat.log2 code.length && 4 ≤ Nat.log2 code.length) = true := by
     rw [hc]
     rfl
@@ -168,7 +198,7 @@ theorem continuation_staged (masked : Bool) {code x : List F}
   cases masked
   all_goals
     simp only [Bool.false_eq_true, ↓reduceIte]
-    apply Exists.intro
+    try apply @Exists.intro LineTail
     unfold Continuation
     simp only [Bool.false_eq_true, ↓reduceIte] at valid hw hp ⊢
     apply Exists.intro
@@ -183,7 +213,8 @@ theorem continuation_staged (masked : Bool) {code x : List F}
       repeat refine pass rfl ?_
       simp only [beforeLogUp, Bool.false_eq_true, ↓reduceIte]
       first
-      | simp only [throughQuotient, throughColumns, afterColumns, verifyLogup, hc, bind_assoc]
+      | simp only [throughQuotient, throughColumns, afterColumns, verifyLogup, checkAir, readAir, airRounds,
+          airColumns, whirTail, hc, bind_assoc, pure_bind]
         rfl
       | simp only [throughLine, verifyLogupZk, verifyGkrQuotientZk, Verifier.line, alloc, hc,
           StateT.run_bind, StateT.run_modifyGet, StateT.run_monadLift, StateT.run_pure,
@@ -195,9 +226,7 @@ theorem continuation_draws (masked : Bool) {code x : List F}
     ∃ rest : WhirCommitment → Rest,
       Continuation masked code x (fun w => beforeLogUp masked (rest w)) := by
   cases masked
-  · obtain ⟨k, hk⟩ := (show ∃ k : AirTail, Continuation false code x
-      (fun w => beforeLogUp false (throughQuotient (throughColumns code k) w)) from continuation_staged false hc hx)
-    exact ⟨_, hk⟩
+  · exact ⟨throughQuotient (throughColumns code (checkAir x)), continuation_staged false hc hx⟩
   · obtain ⟨k, hk⟩ := (show ∃ k : LineTail, Continuation true code x
       (fun w => beforeLogUp true (throughLine k w)) from continuation_staged true hc hx)
     exact ⟨_, hk⟩

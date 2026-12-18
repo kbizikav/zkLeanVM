@@ -390,9 +390,12 @@ recovers the bytecode fingerprint in `logupClaims` at that point.
 of the three tables it tracks which columns have already been read.
 `Reader.column_span` identifies the returned memory and bytecode values,
 precompile claims, column values and both reconstructed sums. At offset
-7,232 the verifier must compare the sums to the GKR claims. Proving both
-comparisons from the guest arithmetic and following the AIR checks and
-opening remain open.
+7,232 `Reader.compared` proves both GKR comparisons using the bytecode
+claim, the table lookups and the trailing padding. `Reader.Columns.opening`
+follows all 18 AIR rounds, the three tables' column reads and the final
+comparison. The verifier reaches WHIR at offset 9,264 with the same
+public memory challenge on every completion of that prefix. The WHIR
+opening itself remains to be checked.
 
 For a masked proof, `ProofSite.at_line` matches the first line opening
 through offset 496. Starting at 16, both readers absorb 32 extension
@@ -496,8 +499,8 @@ bounded fault or a true lift request with neither a valid execution nor
 an accepting verifier proof. With the one unmasked capacity equality,
 `Node.unresolved_suffix` ties this last case to the actual frame. Every
 completion fails at the 24-cell cut after the draws, at offset 6,608
-before the bus reads and at 7,232 before the GKR comparisons. The other
-two capacity equalities remain explicit in `verified_resume`.
+before the bus reads, at 7,232 before AIR and at 9,264 before WHIR.
+The other two capacity equalities remain explicit in `verified_resume`.
 
 `Node.delta_le` and `Fixture.extraction_le` give bounds of the form
 

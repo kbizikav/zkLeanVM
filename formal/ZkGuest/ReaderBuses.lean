@@ -38,21 +38,25 @@ def BusGap (m : Memory) (fp : F) (program : Program) (x cap : List F) : Prop :=
 
 variable {m : Memory} {fp : F} {program : Program} {x cap : List F}
 
-/-- The first post-quotient receipt checks the far endpoint. Both ends
-lie below the VM's memory limit, so the pointer cannot have wrapped. -/
-theorem prefix_slice {start : F} (size : m.size ≤ 2 ^ 26) (head : InN m start 8)
-    (next : InN m (start + natToF busOffset) 8) :
-    m.readSlice start busOffset = some (cells m start busOffset) := by
-  refine (readSlice_eq_some m _ _ _).mpr ⟨?_, rfl⟩
-  have lo := head 0 (by decide)
-  have hi := next 0 (by decide)
+/-- A later receipt bounds the intervening reads. The memory and the prefix
+are both too short for the cursor to have wrapped in the field. -/
+theorem between_reads {start : F} {n a b : ℕ} (size : m.size ≤ 2 ^ 26)
+    (count : n ≤ 2 ^ 26) (head : InN m start a) (next : InN m (start + natToF n) b)
+    (left : 0 < a) (right : 0 < b) : InN m start n := by
+  have lo := head 0 left
+  have hi := next 0 right
   rw [natToF_zero, add_zero] at lo hi
   intro i bound
-  have count : busOffset = 6608 := rfl
   unfold In at lo hi ⊢
-  rw [Fin.val_add, val_natToF (by decide), Nat.mod_eq_of_lt (by unfold P; omega)] at hi
+  rw [Fin.val_add, val_natToF (by unfold P; omega), Nat.mod_eq_of_lt (by unfold P; omega)] at hi
   rw [Fin.val_add, val_natToF (by unfold P; omega), Nat.mod_eq_of_lt (by unfold P; omega)]
   omega
+
+theorem prefix_slice {start : F} (size : m.size ≤ 2 ^ 26) (head : InN m start 8)
+    (next : InN m (start + natToF busOffset) 8) :
+    m.readSlice start busOffset = some (cells m start busOffset) :=
+  (readSlice_eq_some m _ _ _).mpr
+    ⟨between_reads size (by decide) head next (by decide) (by decide), rfl⟩
 
 theorem Header.buses (h : Header Poseidon.permute m false fp) (size : m.size ≤ 2 ^ 26)
     (width : program.bytecode.length = 2 ^ 21)
@@ -60,12 +64,13 @@ theorem Header.buses (h : Header Poseidon.permute m false fp) (size : m.size ≤
     (zero : cells m 8 8 = List.replicate 8 0) (h8 : ef m 8 = 0) (h32 : ef m 32 = 1)
     (post : Rec1.Post Poseidon.permute m fp) (second : Rec2.Post Poseidon.permute m fp)
     (truth : Chain.trueOf program (readerClaim m fp)) :
-    ∃ k, Buses m fp program (cells m (cell m (fp + 2)) 8)
-      (cells m (cell m (fp + 3)) 8) (throughColumns program.bytecode k) := by
-  have cont : ∃ k : AirTail, Continuation false program.bytecode (cells m (cell m (fp + 2)) 8)
-      (fun w => beforeLogUp false (throughQuotient (throughColumns program.bytecode k) w)) :=
+    Buses m fp program (cells m (cell m (fp + 2)) 8)
+      (cells m (cell m (fp + 3)) 8)
+      (throughColumns program.bytecode (checkAir (cells m (cell m (fp + 2)) 8))) := by
+  have hk : Continuation false program.bytecode (cells m (cell m (fp + 2)) 8)
+      (fun w => beforeLogUp false (throughQuotient
+        (throughColumns program.bytecode (checkAir (cells m (cell m (fp + 2)) 8))) w)) :=
     continuation_staged false width (length_cells _ _ _)
-  obtain ⟨k, hk⟩ := cont
   have align := h.align width eq zero (plain_draws post) hk
   obtain ⟨replay, beyond⟩ := plain_quotient zero h8 h32 post
   have pos : cell m (betaState m false fp + 16) = cell m (fp + 6) + natToF 24 := align.1
@@ -73,7 +78,7 @@ theorem Header.buses (h : Header Poseidon.permute m false fp) (size : m.size ≤
     rw [replay.1, pos, add_assoc, ← natToF_add]
     rfl
   rw [endPos] at beyond
-  refine ⟨k, code_binding h32 post second truth, prefix_slice size h.1.2 beyond, align, endPos,
+  refine ⟨code_binding h32 post second truth, prefix_slice size h.1.2 beyond, align, endPos,
     fun proof suffix ht => ?_⟩
   · rw [busOffset, cells_add m _ 24 quotientCells, List.append_assoc, ← pos] at ht
     refine (align.2.2 proof _ ht).trans ?_
@@ -103,7 +108,7 @@ theorem Started.buses {p : Program} {pc : F} {e : Execution} {c : Chain.BClaim}
     (zero : cells e.memory 8 8 = List.replicate 8 0) (h8 : ef e.memory 8 = 0)
     (h32 : ef e.memory 32 = 1) (post : Rec1.Post Poseidon.permute e.memory fp)
     (second : Rec2.Post Poseidon.permute e.memory fp) (truth : Chain.trueOf program c) :
-    ∃ k, Buses e.memory fp program x cap (throughColumns program.bytecode k) := by
+    Buses e.memory fp program x cap (throughColumns program.bytecode (checkAir x)) := by
   obtain ⟨⟨_, _, hx, hc, claim⟩, header⟩ := h
   rw [← claim] at truth
   have aligned := header.buses size width (eq.trans (congrArg some hc.symm)) zero h8 h32 post second truth

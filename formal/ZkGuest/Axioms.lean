@@ -510,6 +510,91 @@ info: 'ZkGuest.Reader.Columns.gap' depends on axioms: [propext, Classical.choice
 #guard_msgs in #print axioms ZkGuest.Reader.Columns.gap
 
 /--
+info: 'ZkGuest.Reader.prefix_eval' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Reader.prefix_eval
+
+/--
+info: 'ZkGuest.Reader.initial_tally' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Reader.initial_tally
+
+/--
+info: 'ZkGuest.Reader.subtotal_eq' depends on axioms: [propext]
+-/
+#guard_msgs in #print axioms ZkGuest.Reader.subtotal_eq
+
+/--
+info: 'ZkGuest.Reader.execution_entries' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Reader.execution_entries
+
+/--
+info: 'ZkGuest.Reader.extension_entries' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Reader.extension_entries
+
+/--
+info: 'ZkGuest.Reader.poseidon_entries' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Reader.poseidon_entries
+
+/--
+info: 'ZkGuest.Reader.zeros_eval' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Reader.zeros_eval
+
+/--
+info: 'ZkGuest.Reader.reported_eq' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Reader.reported_eq
+
+/--
+info: 'ZkGuest.Reader.compared' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Reader.compared
+
+/--
+info: 'ZkGuest.Reader.air_target' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Reader.air_target
+
+/--
+info: 'ZkGuest.Reader.air_rounds' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Reader.air_rounds
+
+/--
+info: 'ZkGuest.Reader.air_values' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Reader.air_values
+
+/--
+info: 'ZkGuest.Reader.coefficient_eq' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Reader.coefficient_eq
+
+/--
+info: 'ZkGuest.Reader.air_final' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Reader.air_final
+
+/--
+info: 'ZkGuest.Reader.air_read' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Reader.air_read
+
+/--
+info: 'ZkGuest.Reader.Columns.opening' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Reader.Columns.opening
+
+/--
+info: 'ZkGuest.Reader.AtOpening.gap' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Reader.AtOpening.gap
+
+/--
 info: 'ZkGuest.Recursion.proof_evidence' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs in #print axioms ZkGuest.Recursion.proof_evidence
