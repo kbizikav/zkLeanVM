@@ -1,6 +1,7 @@
 module
 
 public import ZkGuest.Reader
+public import ZkGuest.MaskedTop
 
 @[expose] public section
 
@@ -35,20 +36,28 @@ def Draws (π : List F → List F) (m : Memory) (masked : Bool) (fp : F) : Prop 
     ∃ s, Pos π m g 8 s false none true ∧ cell m (s + 16) = cell m (g + 16) ∧
       Sampled π m 3 s (betaState m masked fp) (betaPtr m masked fp)
 
-/-- The masked quotient's two reads straddle a scalar from the first rate. -/
-def Masked.LineAt (π : List F → List F) (m : Memory) (fs frame : F) : Prop :=
-  cell m (frame + 15) = cell m (frame + 13) + 8 ∧
-  Receipt π m 20 fs (cell m (frame + 13)) (cell m (frame + 14)) ∧
-  Receipt π m 40 (cell m (frame + 13)) (cell m (frame + 17)) (cell m (frame + 18))
-
-abbrev Masked.Quotient.Post (π : List F → List F) (m : Memory) (fp : F) :=
-  Masked.LineAt π m (cell m (fp + 2)) fp
-
 def lineFrame (m : Memory) (fp : F) : F := cell m (fp + 9541)
 
+def Masked.Link (π : List F → List F) (m : Memory) (fp : F) : Prop :=
+  let f := lineFrame m fp
+  ef m 8 = 0 ∧ ef m 32 = 1 ∧
+    cell m (f + 2) = betaState m true fp ∧ cell m (f + 3) = cell m (fp + 123) ∧
+    cell m (f + 4) = cell m (fp + 9084) ∧ cell m (f + 5) = cell m (fp + 9300) ∧
+    MaskedTop.Quotient π m f ∧
+    cell m (f + 6) = cell m (fp + 9540) ∧ cell m (f + 7) = cell m (fp + 9542) ∧
+    cell m (f + 8) = cell m (fp + 9543) ∧ cell m (f + 9) = cell m (fp + 9544) ∧
+    cell m (f + 10) = cell m (fp + 9545) ∧ cell m (f + 11) = cell m (fp + 9546) ∧
+    m.size ≤ 2 ^ 26 ∧ InN m (cell m (cell m (fp + 9540) + 16)) 8
+
 def LogUpStart (π : List F → List F) (m : Memory) (masked : Bool) (fp : F) : Prop :=
-  Draws π m masked fp ∧
-    if masked then Masked.LineAt π m (betaState m true fp) (lineFrame m fp) else True
+  Draws π m masked fp ∧ if masked then Masked.Link π m fp else True
+
+theorem LogUpStart.top_line {π : List F → List F} {m : Memory} {fp : F} (h : LogUpStart π m true fp) :
+    Masked.LineAt π m (betaState m true fp) (lineFrame m fp) := by
+  have link : Masked.Link π m fp := h.2
+  obtain ⟨_, _, src, _, _, _, ⟨_, ⟨line, _⟩, _⟩, _⟩ := link
+  rw [← src]
+  exact line
 
 abbrev Masked.Initial.Post (π : List F → List F) (m : Memory) (fp : F) :=
   Masked.Post π m fp ∧ LogUpStart π m true fp

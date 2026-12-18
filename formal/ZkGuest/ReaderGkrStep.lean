@@ -33,6 +33,10 @@ theorem eqTable_eval (q : List EF) : eqTable q = evalEq q := by
 
 variable {m : Memory} {n : ℕ} {point table : F}
 
+theorem powers_efs {gamma pw : F} (h : Powers m n gamma pw) : efs m pw n = powers (ef m gamma) n := by
+  refine List.map_congr_left fun i hi => ?_
+  exact (h i (List.mem_range.mp hi)).trans (EF_pow_eq _ _).symm
+
 theorem dot_ext (m : Memory) (a b : F) (k : ℕ) :
     dotSum m false a b k = Verifier.dotProduct (efs m b k) (efs m a k) := by
   rw [dotSum, Verifier.dotProduct, sum_eq, efs, efs, List.zipWith_map, List.zipWith_self]
@@ -70,7 +74,7 @@ def gkrLayer (k : ℕ) (s : LayerData) : VerifierM Id (ForInStep LayerData) := d
     failure
     pure (.yield s)
 
-private theorem pair {p w : F} (h : EqTable m 1 p w) (x : F) :
+theorem dot_pair {p w : F} (h : EqTable m 1 p w) (x : F) :
     dotSum m false x w 2 = (1 - ef m p) * ef m x + ef m p * ef m (x + 5) := by
   have h' : efs m w 2 = [1 - ef m p, ef m p] := by
     rw [show 2 = 2 ^ 1 from rfl, h, show efs m p 1 = [ef m p] by simp [efs, natToF_zero]]
@@ -79,7 +83,7 @@ private theorem pair {p w : F} (h : EqTable m 1 p w) (x : F) :
     rw [efs_succ, efs_succ]; simp [efs, natToF_zero]; rfl]
   simp [Verifier.dotProduct, sum_eq]
 
-private theorem four (m : Memory) (a : F) :
+theorem efs_four (m : Memory) (a : F) :
     efs m a 4 = [ef m a, ef m (a + 5), ef m (a + 10), ef m (a + 15)] := by
   rw [efs_succ, efs_succ, efs_succ, efs_succ]
   simp [efs, natToF_zero]
@@ -105,12 +109,12 @@ theorem layer_span {fp : F} (zero : cells m 8 8 = List.replicate 8 0)
   simp only [← target]
   refine (sumcheck_span rounds).bind (k := 24) ?_
   have hr := receive (n := 4) (b := false) (k := 2) rfl read pad
-  rw [four] at hr
+  rw [efs_four] at hr
   refine hr.bind (k := 0) ?_
   simp only [List.reverse_reverse, ← claim, beq_self_eq_true,
     show (require true : VerifierM Id Unit) = pure () from rfl, pure_bind]
   refine squeeze.bind (k := 0) ?_
-  rw [num, den, pair table, pair table, efs_succ, natToF_mul, show natToF 5 = 5 from rfl,
+  rw [num, den, dot_pair table, dot_pair table, efs_succ, natToF_mul, show natToF 5 = 5 from rfl,
     beta, add_assoc a (10 : F) 5, show (10 : F) + 5 = 15 from rfl]
   exact Span.result _
 

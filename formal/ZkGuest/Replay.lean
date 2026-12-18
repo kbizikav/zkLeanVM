@@ -143,7 +143,7 @@ private theorem Round.cons {fs target new target' r : F} {point : List EF} {fina
   · rw [embed_block, challenge_of_state hb, ← hv']
     exact tail b hb (by rw [ht]; exact hl)
 
-private theorem efs_cons (m : Memory) (ch : F) (k : ℕ) :
+theorem efs_cons (m : Memory) (ch : F) (k : ℕ) :
     efs m ch (k + 1) = ef m ch :: efs m (ch + 5) k := by
   simp only [efs, List.range_succ_eq_map, List.map_cons, List.map_map, Nat.mul_zero, natToF_zero,
     add_zero]

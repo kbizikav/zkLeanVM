@@ -1,6 +1,6 @@
 module
 
-public import ZkGuest.ChallengeRun
+public import ZkGuest.ReaderMaskedResume
 
 @[expose] public section
 
@@ -183,8 +183,8 @@ set_option maxRecDepth 4000 in
 set_option maxHeartbeats 400000 in
 theorem continuation_staged (masked : Bool) {code x : List F}
     (hc : code.length = 2 ^ 21) (hx : x.length = 8) :
-    if masked then ∃ k : LineTail, Continuation true code x
-      (fun w => beforeLogUp true (throughLine k w))
+    if masked then Continuation true code x
+      (fun w => beforeLogUp true (Masked.throughGkr code x w))
     else Continuation false code x
       (fun w => beforeLogUp false (throughQuotient (throughColumns code (checkAir x)) w)) := by
   have size : (code.length == 2 ^ Nat.log2 code.length && 4 ≤ Nat.log2 code.length) = true := by
@@ -198,7 +198,6 @@ theorem continuation_staged (masked : Bool) {code x : List F}
   cases masked
   all_goals
     simp only [Bool.false_eq_true, ↓reduceIte]
-    try apply @Exists.intro LineTail
     unfold Continuation
     simp only [Bool.false_eq_true, ↓reduceIte] at valid hw hp ⊢
     apply Exists.intro
@@ -216,10 +215,19 @@ theorem continuation_staged (masked : Bool) {code x : List F}
       | simp only [throughQuotient, throughColumns, afterColumns, verifyLogup, checkAir, readAir, airRounds,
           airColumns, whirTail, hc, bind_assoc, pure_bind]
         rfl
-      | simp only [throughLine, verifyLogupZk, verifyGkrQuotientZk, Verifier.line, alloc, hc,
-          StateT.run_bind, StateT.run_modifyGet, StateT.run_monadLift, StateT.run_pure,
-          bind_assoc, pure_bind]
+      | unfold Masked.throughGkr Masked.afterGkr Masked.afterColumns Masked.columns Masked.air
+          Masked.opening
+        simp only [verifyLogupZk, hc, StateT.run_bind, StateT.run_pure, bind_assoc, pure_bind]
         rfl
+
+theorem throughGkr_line (code x : List F) :
+    ∃ k, Masked.throughGkr code x = throughLine k := by
+  apply Exists.intro
+  funext w zeta gamma beta
+  simp only [Masked.throughGkr, throughLine, verifyGkrQuotientZk, Verifier.line, alloc,
+    StateT.run_bind, StateT.run_modifyGet, StateT.run_monadLift, StateT.run_pure,
+    bind_assoc, pure_bind]
+  rfl
 
 theorem continuation_draws (masked : Bool) {code x : List F}
     (hc : code.length = 2 ^ 21) (hx : x.length = 8) :
@@ -227,9 +235,7 @@ theorem continuation_draws (masked : Bool) {code x : List F}
       Continuation masked code x (fun w => beforeLogUp masked (rest w)) := by
   cases masked
   · exact ⟨throughQuotient (throughColumns code (checkAir x)), continuation_staged false hc hx⟩
-  · obtain ⟨k, hk⟩ := (show ∃ k : LineTail, Continuation true code x
-      (fun w => beforeLogUp true (throughLine k w)) from continuation_staged true hc hx)
-    exact ⟨_, hk⟩
+  · exact ⟨Masked.throughGkr code x, continuation_staged true hc hx⟩
 
 theorem continuation (masked : Bool) {code x : List F}
     (hc : code.length = 2 ^ 21) (hx : x.length = 8) :

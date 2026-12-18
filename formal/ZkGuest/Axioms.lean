@@ -776,6 +776,26 @@ info: 'ZkGuest.Reader.AtOpening.complete' depends on axioms: [propext, Classical
 #guard_msgs in #print axioms ZkGuest.Reader.AtOpening.complete
 
 /--
+info: 'ZkGuest.Reader.Masked.sumcheck' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Reader.Masked.sumcheck
+
+/--
+info: 'ZkGuest.Reader.Masked.quotient_span' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Reader.Masked.quotient_span
+
+/--
+info: 'ZkGuest.Reader.Masked.buses' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Reader.Masked.buses
+
+/--
+info: 'ZkGuest.Reader.Masked.AtBuses.gap' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Reader.Masked.AtBuses.gap
+
+/--
 info: 'ZkGuest.Recursion.proof_evidence' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs in #print axioms ZkGuest.Recursion.proof_evidence
@@ -819,6 +839,11 @@ info: 'ZkGuest.Reader.Header.line' depends on axioms: [propext, Classical.choice
 info: 'ZkGuest.Reader.AtLine.gap' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs in #print axioms ZkGuest.Reader.AtLine.gap
+
+/--
+info: 'ZkGuest.ProofSite.masked_buses' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.ProofSite.masked_buses
 
 /--
 info: 'ZkGuest.ProofSite.at_line' depends on axioms: [propext, Classical.choice, Quot.sound]

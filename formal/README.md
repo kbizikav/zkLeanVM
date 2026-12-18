@@ -403,12 +403,20 @@ It proves acceptance by the statement verifier including full consumption.
 `Recursion.lift_proof` applies it at either actual node call under the
 Lift capacity equality and truth of that call's bytecode claim.
 
-For a masked proof, `ProofSite.at_line` matches the first line opening
-through offset 496. Starting at 16, both readers absorb 32 extension
-coefficients, draw the scalar from the resulting rate and absorb 64
-extension values. Both reads are bounds checked. This identifies the
-values used to construct the affine forms. The subsequent masked
-sumchecks, pad constraints and opening are still outstanding.
+For a masked Step proof, `ProofSite.masked_buses` matches the full GKR
+quotient through offset 7,792. After the 16-cell header the readers
+absorb 32 coefficients and 64 values, with a challenge between them.
+Five pairwise reductions give the numerator on that line. For each of
+19 layers the guest's masked sumcheck and four-value line opening
+produce the same point and two affine claims as the verifier. The common
+sumcheck proof also covers the degree-11 specialization, including the
+inverse check. `Reader.Masked.buses` verifies the cursor and slice and
+identifies the remaining computation for every completion of this prefix.
+It matches 1,274 pad allocations and all 39 relation slots, including
+the top numerator after the layer equations. The guest stores the
+constant and the negated linear contribution at its supplied weights.
+The remaining checks start with the sealed LogUp reads. The AIR, binding
+those weights to the pad claim and the masked WHIR opening remain open.
 
 `ExecutionTree N b` requires a single terminal witness for that input
 and table size, two matching lift executions, and finite trees of valid step

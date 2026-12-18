@@ -3406,23 +3406,69 @@ theorem recursion {{n d : ℕ}} {{fp : F}} {binders}
     return out + f"end {namespace}.Recursion\n"
 
 
-def masked_line(kind: str, known: InstructionFacts, way: str) -> tuple[str, InstructionFacts]:
-    """Bind both transcript reads to the same masked GKR frame."""
+def masked_turn(degree: int, kind: str, known: InstructionFacts, way: str) -> tuple[str, InstructionFacts]:
+    """Bind both polynomial evaluations to the same challenge and the correct pad row."""
+    if kind == "ret":
+        return "", known
+    assert kind == "tail" and way == "o" and degree in (3, 11)
     facts, x = zip(*known)
-    assert kind == "fact" and not way and len(facts) >= 9
-    assert [i for i, c in enumerate(facts[:9]) if c is None] == [1, 6]
-    script = f"""  rw [{x[0]}, {x[2]}, {x[3]}] at {x[1]}
-  rw [{x[5]}, {x[7]}, {x[8]}] at {x[6]}
+    regs = {c["s1"]: i for i, c in enumerate(facts) if c and c["op"] == "deref" and c["s0"] == 12}
+    ext = [i for i, c in enumerate(facts) if c and c["op"] == "ext"]
+    assert len(ext) == 4 * degree + 7 and sorted(regs) == list(range(8))
+    assert facts[10] is None and facts[18]["size"] == facts[ext[3]]["size"] == degree + 1
+    assert facts[-7]["s1"] == 0 and facts[-6]["s1"] == 1
+
+    def horner(start: int) -> str:
+        proof = ".zero m"
+        for j in range(degree):
+            idx = start + 2 * (degree - j - 1)
+            dot, add = x[ext[idx]], x[ext[idx + 1]]
+            if j == 0:
+                add = f"(by simpa only [Nat.mul_zero, natToF_zero, add_zero] using {add})"
+            proof = f".succ m {dot} {add}\n        ({proof})"
+        return proof
+
+    script = f"""  rw [{x[5]}] at {x[6]}
+  rw [{x[9]}, {x[11]}, {x[12]}] at {x[10]}
+  rw [{x[17]}] at {x[19]}
+  rw [{x[21]}, {x[20]}] at {x[26]}
+  rw [{x[20]}] at {x[regs[4]]}
+  rw [{x[-8]}] at {x[-5]}
 """
-    return script, [known[i] for i in (4, 1, 6)]
+    clean = [c or {"op": "call"} for c in facts]
+    # Leave the shared pad base symbolic in both Horner evaluation and mask sum.
+    clean[ext[3] - 3] = {"op": "base"}
+    for i in ext[4:] + [regs[j] for j in (5, 6, 7)]:
+        rewrites = closure(clean, cells(facts[i]))
+        if rewrites:
+            rules = lines([x[j] for j in rewrites] + ["guest_code"], 4)
+            script += f"  simp only [{rules}] at {x[i]}\n"
+    loc = ", ".join(reversed(x[27:ext[3] - 2])) + (", " + x[5] if degree == 3 else "")
+    script += f"""  have step : MaskedRounds.Trial permute m {degree} (cell m (fp + 3)) (cell m (fp + 4))
+      (cell m (fp + 5)) (cell m (fp + 6)) (cell m (fp + 2)) := by
+    refine MaskedRounds.checked permute m (out := fp + {facts[ext[-2]]['res']['fp']}) H.2.1 H.2.2.1\n      (by decide) {x[6]} {x[7]} {x[8]}
+      {x[10]} rfl (by intro i lo hi; interval_cases i; exacts [{', '.join(x[13:17])}])
+      {x[18]} {x[19]} ?_ {x[26]} ?_ {x[ext[3]]} {x[ext[4]]} {x[regs[4]]} ?_ ?_ ?_ ?_
+    · rw [{x[25]}, {x[24]}, {x[22]}, {x[23]}, add_sub_cancel_right, add_sub_cancel_right]
+    · rw [{loc}]; rfl
+    · rw [{x[regs[5]]}]
+      exact {horner(5)}
+    · rw [{x[regs[6]]}, {x[regs[2]]}]
+      exact {x[ext[5 + 2 * degree]]}
+    · exact {horner(6 + 2 * degree)}
+    · rw [{x[regs[7]]}, {x[regs[3]]}]
+      exact {x[ext[-1]]}
+"""
+    return script, [(None, "step"), *known[-7:]]
 
 
 def masked_header(kind: str, known: InstructionFacts, way: str) -> tuple[str, InstructionFacts]:
-    """Keep the commitment, duplexes and the first line of the masked quotient."""
+    """Bind the header, duplexes and the full masked quotient to their caller's frame."""
     facts, x = zip(*known)
-    assert kind == "call" and not way and len(facts) >= 91
-    assert [i for i, c in enumerate(facts[:91]) if c is None] == [46, 49, 61, 65, 80, 84, 90]
+    assert kind == "call" and not way and len(facts) >= 105
+    assert [i for i, c in enumerate(facts[:97]) if c is None] == [46, 49, 61, 65, 80, 84, 90]
     assert [i for i, c in enumerate(facts[:83]) if c and c["op"] == "poseidon"] == [35, 42, 69, 76]
+    assert facts[104] is None
     tags = [", ".join("← " + f for f in x[i:29:2]) for i in (13, 14)]
     script = f"""  have cap := Reader.copied m H.2.2.1 {x[1]} {x[2]} {x[3]} {x[4]}
   rw [{x[0]}] at cap
@@ -3453,18 +3499,169 @@ def masked_header(kind: str, known: InstructionFacts, way: str) -> tuple[str, In
       exact {x[71]}.trans {x[70]}.symm
     · simp only [guest_code]
       exact {x[78]}.trans {x[77]}.symm
-  unfold Reader.Masked.Quotient.Post at {x[90]}
-  rw [{x[86]}] at {x[90]}
+  rw [{x[103]}] at {x[104]}
+  have beyond := {x[104]}.2
+  rw [{x[104]}.1.1] at beyond
 """
-    return script, [(None, "header"), (None, "draws"), known[90]]
+    return script, [(None, "header"), (None, "draws"), (None, "H.2.2.2"), (None, "H.2.2.1"),
+                    *known[86:97], (None, "H.1"), (None, "beyond")]
+
+
+def masked_top(kind: str, known: InstructionFacts, way: str) -> tuple[str, InstructionFacts]:
+    """Fold the 32 pairs on the top line before checking the relation at slot 38."""
+    assert kind == "fact" and not way
+    facts, x = zip(*known)
+    assert len(x) == 226 and [i for i, f in enumerate(facts) if f is None] == [1, 6, 197, 211, 215]
+    script = f"""  rw [{x[0]}, {x[2]}, {x[3]}] at {x[1]}
+  rw [{x[5]}, {x[7]}, {x[8]}] at {x[6]}
+"""
+    a, b = "(cell m (fp + 18))", "(cell m (fp + 19))"
+    for n, start, stop in [(16, 10, 136), (8, 136, 168), (4, 168, 184), (2, 184, 192), (1, 192, 196)]:
+        arithmetic = [i for i in range(start, stop) if facts[i]["op"] == "ext"]
+        assert len(arithmetic) == 4 * n
+        c, d = [f"(fp + {facts[i]['res']['fp']})" for i in arithmetic[2:4]]
+        den = set(arithmetic[3::4])
+        nums = lines([x[i] for i in range(start, stop) if i not in den], 6)
+        dens = lines([x[i] for i in range(start, stop) if i in den
+                      or facts[i].get("c") == {"m": 19}], 6)
+        script += f"""  have fold{n} := MaskedTop.fold m {n} {a} {b} {c} {d}
+    (by simp only [Nat.reduceMul, efs_cons, upNum, guest_code, {nums}]; rfl)
+    (by simp only [Nat.reduceMul, efs_cons, upDen, guest_code, {dens}]; rfl)
+"""
+        a, b = c, d
+    script += f"""  rw [{x[196]}, {x[198]}] at {x[197]}
+  rw [{x[210]}, {x[212]}, {x[213]}] at {x[211]}
+  rw [{x[214]}, {x[216]}] at {x[215]}
+  have c := {x[203]}
+  rw [{x[200]}, dotSum_of m (by decide) {x[201]}, {x[199]}, {x[202]}] at c
+  have w := {x[209]}
+  rw [← {x[208]}, H.2.2.2, {x[205]}, dotSum_of m (by decide) {x[206]}, {x[204]},
+    {x[199]}, {x[207]}] at w
+  have den := dotSum_of m (by decide) {x[218]}
+  rw [{x[9]}] at den
+  have nw := {x[221]}
+  rw [{x[219]}, dotSum_of m (by decide) {x[220]}] at nw
+  have dw := {x[225]}
+  rw [{x[223]}, dotSum_of m (by decide) {x[224]}, {x[222]}] at dw
+"""
+    num = f"""(by rw [MaskedTop.split, ← {x[9]}, fold16, fold8, fold4, fold2, fold1, MaskedTop.single]; exact c)"""
+    return script, [(None, f"⟨{x[4]}, {x[1]}, {x[6]}⟩"),
+                    *[(None, t) for t in ("_", "_", x[197], num, "w", x[211], x[215],
+                                          f"dotSum_of m (by decide) {x[217]}", "den", "nw", "dw")]]
+
+
+def masked_layer(k: int, on: str, kind: str, known: InstructionFacts, way: str) -> tuple[str, InstructionFacts]:
+    """Bind each inlined line to the preceding sumcheck, its pad interval and its two relations."""
+    facts, names = zip(*known)
+    assert not way and kind == ("ret" if k == 23 else "fact")
+    # The first layer uses the two bare base pointers, the last writes the four results out.
+    x = list(names)
+    if k == 5:
+        x[12:12] = ["", ""]
+        zero = "show natToF (5 * (2 * (5 - 5))) = 0 from rfl"
+        rel = [f"rw [{x[21 + i]}, MaskedLayer.atPad, {zero}, add_zero]" for i in (0, 1)]
+    else:
+        rel = [f"rw [{x[21 + i]}, {x[12 + i]}]; rfl" for i in (0, 1)]
+    outputs = [""] * 4
+    if k == 23:
+        for i, j in reversed(list(enumerate([76, 78, 83, 88]))):
+            name = x.pop(j)
+            outputs[i] = f"rw [{name}]; " if i < 2 else f"{name}, "
+    assert len(x) == 87 and [i for i, v in enumerate(x) if v.endswith("k")] == [23, 28, 39, 57, 74]
+    f = facts[12 if k == 5 else 14]["s0"]
+    sub = facts[59 if k == 5 else 61]["b"]["fp"]
+    point = f"(fp + {facts[10]['a']['c']})"
+    # The first equality precompile reads through a pointer, the others read the frame.
+    at_point = f"  rw [{x[10]}] at {x[64]}\n" if k == 5 else ""
+    last = f"{x[10]}, " if k == 23 else ""
+    script = f"""  rw [{x[27]}, ← {x[24]}, {x[29]}, {x[30]}] at {x[28]}
+  rw [{x[38]}, {x[40]}, {x[41]}] at {x[39]}
+  rw [{x[56]}, {x[37]}, {x[58]}] at {x[57]}
+  rw [{x[73]}, {x[46]}, {x[75]}] at {x[74]}
+{at_point}  have eq := eqProd_of m (by decide) {x[64]}
+  have lc := dotSum_of m (by decide) {x[60]}
+  have lw := dotSum_of m (by decide) {x[63]}
+  have nw := dotSum_of m (by decide) {x[80]}
+  have dw := dotSum_of m (by decide) {x[84]}
+  have layer : MaskedLayer.Post{on} fp := by
+    dsimp only [MaskedLayer.Post]\n    refine ⟨_, cell m (fp + {f}), _, _, _, _, _, ef m (fp + {sub}), {x[1]}, ?_, {x[23]}, {x[14]}.trans {x[0]},
+      {x[15]}, ?_, ?_, {x[18]}, ?_, ?_, ?_, ?_, {x[28]}, ?_, {x[39]}, ?_, {x[57]}, ?_,
+      ?_, ?_, {x[74]}, ?_, ?_, ?_, ?_, ?_⟩
+    · simp only [guest_code]; exact {x[3]}.trans {x[2]}.symm
+    · rw [{x[16]}, {x[5]}, {x[6]}, {x[4]}]; simp only [guest_code]
+    · rw [{x[17]}, {x[8]}, {x[9]}, {x[7]}]; simp only [guest_code]
+    · rw [{x[19]}, {x[11]}]; rfl
+    · rw [{x[20]}]{"" if k == 23 else "; exact " + x[10]}
+    · {rel[0]}
+    · {rel[1]}
+    · intro i lo hi; interval_cases i; exacts [{', '.join(x[31:37])}]
+    · intro i lo hi; interval_cases i; exacts [{', '.join(x[42:46])}]
+    · have line := {x[61]}
+      rw [{x[55]}, {x[53]}, {x[51]}, {x[52]}, {x[54]}, {x[50]}, {x[47]}, {x[48]}, {x[49]},
+        lc, {x[59]}] at line
+      simpa only [MaskedLayer.check, guest_code] using line
+    · have c := {x[68]}
+      rw [{x[65]}, {x[66]}, eq, {x[67]}] at c
+      rw [{x[25]}{", " + x[10] if k == 23 else ""}]
+      exact c
+    · have w := {x[72]}
+      rw [{x[69]}, {x[70]}, eq, lw, {x[62]}, {x[59]}, {x[71]}] at w
+      rw [{x[26]}{", " + x[10] if k == 23 else ""}]
+      exact w
+    · {outputs[0]}exact dotSum_of m (by decide) {x[76]}
+    · have den := dotSum_of m (by decide) {x[77]}
+      rw [{x[47]}] at den
+      {outputs[1]}exact den
+    · rw [{outputs[2]}{x[81]}, {x[37]}, {x[79]}, nw, {x[78]}]; rfl
+    · rw [{outputs[3]}{x[85]}, {x[37]}, {x[83]}, dw, {x[82]}]; rfl
+    · rw [{last}show {point} + natToF (5 * {k}) = fp + {facts[-1]["res"]["fp"]} from (by
+        change {point} + {5 * k} = fp + {facts[-1]["res"]["fp"]}
+        simp only [guest_code]), {x[86]}, {x[46]}, H.2.2.1, mul_one]
+"""
+    return script, [(None, "layer")]
+
+
+def masked_quotient(code, pc, lean, where, whole, callees, held):
+    """Split at the 19 duplexes that draw the layer challenges."""
+    offsets = [i - 1 for i, (kind, c) in enumerate(whole) if kind == "fact" and c["op"] == "poseidon"]
+    assert len(offsets) == 19
+    cuts = [where[id(whole[i][1])] for i in offsets]
+
+    def row(start):
+        ops = [c for kind, c in whole[start:start + 10]]
+        fs = ops[1]["a"]["m"]
+        values = [ops[i][key]["fp"] for i, key in [(6, "a"), (9, "a"), (4, "b"), (7, "b")]]
+        point, = [c["a"] for kind, c in whole[start:start + 90]
+                  if kind == "fact" and c["op"] == "ext" and c["kind"] == "eq"]
+        pt = f"fp + {point['fp']}" if "fp" in point else f"cell m (fp + {point['m']})"
+        return f"⟨cell m (fp + {fs}), {pt}, " + ", ".join(f"ef m (fp + {v})" for v in values) + "⟩"
+
+    rows = [row(i) for i in offsets] + [
+        "⟨cell m (fp + 6), cell m (fp + 7), " + ", ".join(
+            f"ef m (cell m (fp + {i}))" for i in range(8, 12)) + "⟩"]
+    out = seg(code, pc, cuts[0], f"{lean}_top", "MaskedTop", callees, held,
+              f" permute m {rows[0]}", bundle=masked_top)
+    steps = f"  obtain ⟨_, ltop, s, head⟩ := {lean}_top permute m H s\n"
+    for k, (a, b, x, y) in enumerate(zip(cuts, cuts[1:] + [None], rows, rows[1:]), 5):
+        on = f" permute m {k}\n      {x}\n      {y}"
+        out += seg(code, a, b, f"{lean}_{k}", "MaskedLayer", callees, held, on,
+                   bundle=lambda *args: masked_layer(k, on, *args))
+        steps += f"  obtain ⟨_, l{k}, s, p{k}⟩ := {lean}_{k} permute m H s\n"
+    return out + f"""theorem {lean} {{n d : ℕ}} {{fp : F}} (H : {held[0][1]})
+    (s : After permute program m n d ⟨{pc}, fp⟩) :
+    ∃ d', d ≤ d' ∧ After permute program m n d' ⟨cell m fp, cell m (fp + 1)⟩ ∧
+      MaskedTop.Quotient permute m fp := by
+{steps}  exact ⟨_, by omega, s, _, head, {', '.join(f'_, p{k}' for k in range(5,24))}, rfl⟩
+
+"""
 
 
 def zk(code: list[dict], labels: list[list], namespace: str) -> str:
-    """The masked reader binds the header, draws and first quotient line before returning."""
+    """The masked reader binds the header, draws and quotient before returning."""
     out = header(namespace, "Zk", "`zk_recursion`: the reader of a masked proof returns",
                  ["Piop", "Receive", "Sample", "EqMle", "Powers", "Eq", "Air", "NextMle", "Grinding",
                   "Decompose", "Merkle", "Sumloop", "Expand", "Final", "ReceiveEf"],
-                 ["ZkGuest.Stir", "ZkGuest.Challenges"])
+                 ["ZkGuest.Stir", "ZkGuest.Challenges", "ZkGuest.MaskedTop"])
     at = dict(map(tuple, labels))
     top = [pc for n, pc in labels if n.startswith("@function_zk_recursion_n_pads=")]
     if not top:  # (the node reads proofs that are not masked)
@@ -3473,6 +3670,11 @@ def zk(code: list[dict], labels: list[list], namespace: str) -> str:
     given = lambda k: f"(by rw [⟪{k}⟫]; rfl)"
     terms = terms_of(labels)
     quotient = at["@function_zk_gkr_quotient_n_vars=24"]
+    mask_loops: dict[int, int] = {}
+    for degree in (3, 11):
+        start = at[f"@function_zk_sumcheck_degree={degree}"]
+        turn, = [pc for pc in calls(run(code, start)) if names[pc].startswith("@loop_")]
+        mask_loops[turn] = degree
     terms.update({
         "fs_grinding": lambda c: (
             f"(fun s => Grinding.grinding permute m hm {c[3]} (by decide) s {given(3)})", True),
@@ -3557,9 +3759,21 @@ def zk(code: list[dict], labels: list[list], namespace: str) -> str:
         callees = {c["to"]: (lambda consts, to=c["to"]: entry(to, consts)) for _, c in calls}
         tabled = lambda hyps: [lambda *a, t=t: t(*a, hyps=hyps) for t in tables]
         facts = sum(kind == "fact" for kind, _ in whole)
-        if any(kind == "tail" for kind, _ in whole):
+        if pc == quotient:
+            text = masked_quotient(code, pc, lean, where, whole, callees, held)
+            h = " H"
+        elif pc in mask_loops:
+            degree = mask_loops[pc]
+            text = loop(code, pc, lean, "MaskedRounds", callees, held, f" permute m {degree} FRAME",
+                        bundle=lambda *args: masked_turn(degree, *args))
+            h = " H"
+        elif any(kind == "tail" for kind, _ in whole):
             text, h = exact(lambda hyps: loop(code, pc, lean, None, callees, hyps, plain=True),
                             lean)
+        elif name.startswith("zk_sumcheck_degree="):
+            degree = int(name.split("=")[1])
+            text = seg(code, pc, None, lean, "MaskedSum", callees, held, f" permute m {degree}")
+            h = " H"
         elif facts <= 250:
             text, h = exact(lambda hyps: fn(code, pc, lean, None, callees, hyps,
                                             tables=tabled(hyps), plain=True), lean)
@@ -3598,20 +3812,15 @@ def zk(code: list[dict], labels: list[list], namespace: str) -> str:
                 if a in top:
                     text += seg(code, a, b, f"{lean}_{i}", "Reader.Masked.Initial", callees, held,
                                 used=used, bundle=masked_header)
-                elif a == quotient:
-                    text += seg(code, a, b, f"{lean}_{i}", "Reader.Masked.Quotient", callees, held,
-                                used=used, bundle=masked_line)
                 else:
                     text += seg(code, a, b, f"{lean}_{i}", None, callees, held,
                                 tables=tabled(held) if b is None else (), used=used, plain=True)
             h = " H" if any(used) else ""
             if pc in top:
                 post, result = "Reader.Header permute m true fp", "front.1"
-            elif pc == quotient:
-                post, result = "Reader.Masked.Quotient.Post permute m fp", "front"
             else:
                 post, result = "True", "trivial"
-            first_result = "front" if pc in top or pc == quotient else "-"
+            first_result = "front" if pc in top else "-"
             steps = "".join(f"  obtain ⟨_, l{i}, s, {first_result if i == 1 else '-'}⟩ := "
                             f"{lean}_{i} permute m{' H' if u else ''} s\n"
                             for i, u in enumerate(used, 1))

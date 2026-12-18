@@ -55,12 +55,13 @@ theorem Header.line (h : Header Poseidon.permute m true fp)
     (eq : capacityFor stepProfile program = some (cells m (cell m (fp + 3)) 8))
     (zero : cells m 8 8 = List.replicate 8 0) (start : LogUpStart Poseidon.permute m true fp) :
     ∃ k, AtLine m fp program (cells m (cell m (fp + 2)) 8) (cells m (cell m (fp + 3)) 8) k := by
-  have cont : ∃ k : LineTail, Continuation true program.bytecode (cells m (cell m (fp + 2)) 8)
-      (fun w => beforeLogUp true (throughLine k w)) :=
+  have hk : Continuation true program.bytecode (cells m (cell m (fp + 2)) 8)
+      (fun w => beforeLogUp true (Masked.throughGkr program.bytecode (cells m (cell m (fp + 2)) 8) w)) :=
     continuation_staged true width (length_cells _ _ _)
-  obtain ⟨k, hk⟩ := cont
+  obtain ⟨k, eqk⟩ := throughGkr_line program.bytecode (cells m (cell m (fp + 2)) 8)
+  rw [eqk] at hk
   have align := h.align width eq zero start.1 hk
-  have data : Masked.LineAt Poseidon.permute m (betaState m true fp) (lineFrame m fp) := start.2
+  have data : Masked.LineAt Poseidon.permute m (betaState m true fp) (lineFrame m fp) := start.top_line
   obtain ⟨replay, valid⟩ := data.run
   have pos : cell m (betaState m true fp + 16) = cell m (fp + 6) + natToF 16 := align.1
   refine ⟨k, align, ?_, ?_, fun proof suffix ht => ?_⟩

@@ -35,10 +35,6 @@ theorem next_values :
   rw [first_ef _ _ 0, first_ef _ _ 0]
   rfl
 
-theorem powers_efs (h : Powers m n gamma pw) : efs m pw n = powers (ef m gamma) n := by
-  refine List.map_congr_left fun i hi => ?_
-  exact (h i (List.mem_range.mp hi)).trans (EF_pow_eq _ _).symm
-
 theorem next_combination (sum : EF) (h : Powers m (n + 1 + 1) gamma pw) :
     combineWhirConstraints sum (nextBatch m vars n root pt ev qs folds) (ef m gamma) true =
       (sum + (dotSum m false ev (pw + 5) 1 +

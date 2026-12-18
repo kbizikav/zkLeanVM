@@ -1,7 +1,7 @@
 module
 
 public import ZkGuest.Programs
-public import ZkGuest.ReaderLine
+public import ZkGuest.ReaderMaskedBuses
 
 @[expose] public section
 
@@ -98,6 +98,16 @@ theorem ProofSite.at_line (h : ProofSite e p pc true fp cap x c)
     ∃ k, Reader.AtLine e.memory fp target x cap k := by
   obtain ⟨⟨_, call, hx, hc, _⟩, header⟩ := start
   have run := header.line len (eq.trans (congrArg some hc.symm)) h.zeros (h.draws call)
+  rw [hx, hc] at run
+  exact run
+
+theorem ProofSite.masked_buses (h : ProofSite e p pc true fp cap x c)
+    (start : Reader.Started Poseidon.permute p pc true e fp cap x c)
+    {target : Program} (len : target.bytecode.length = 2 ^ 21)
+    (eq : Reader.capacityFor Reader.stepProfile target = some cap) :
+    ∃ g, Reader.Masked.AtBuses e.memory fp target x cap g := by
+  obtain ⟨⟨_, call, hx, hc, _⟩, header⟩ := start
+  have run := Reader.Masked.buses header len (eq.trans (congrArg some hc.symm)) h.zeros (h.draws call)
   rw [hx, hc] at run
   exact run
 
