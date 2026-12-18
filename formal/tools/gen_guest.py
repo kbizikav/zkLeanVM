@@ -13,6 +13,7 @@ import os
 import random
 import re
 import sys
+from functools import partial
 
 PROBE = "  trace_state\n" if os.environ.get("PROBE") else ""  # to see what a lemma is given
 RETURN = {"op": "jump", "cond": {"c": 1}, "dest": {"m": 0}, "fp": {"m": 1}}
@@ -366,10 +367,11 @@ def closure(facts, of):
     return sorted(used)
 
 
-def receive(code, labels, namespace):
+def receive(code: list[dict], labels: list[list], namespace: str) -> str:
     """`fs_receive_chunks(fs, n_chunks)` (fiat_shamir.py): chunks of the transcript absorbed."""
     out = header(namespace, "Receive",
-                 "`fs_receive_chunks`: chunks read from the transcript, a function by count")
+                 "`fs_receive_chunks`: chunks read from the transcript, a function by count",
+                 more=["ZkGuest.Receipt"])
     for k, pc in members(labels, "@function_fs_receive_chunks_n_chunks="):
         path = run(code, pc)
         facts = [c for kind, c in path if kind == "fact"]
@@ -382,9 +384,12 @@ def receive(code, labels, namespace):
         base = facts[pos[0]]["res"]["fp"]
         assert len(pos) == k and len(new) == 1, (k, pc)
         assert facts[-1] == {"op": "add", "a": {"c": 0}, "c": {"m": 5}, "res": {"m": base + 16 * k}}
-        out += f"""theorem receive_{k} {{n d : ℕ}} {{fp : F}} (h : After permute program m n d ⟨{pc}, fp⟩) :
-    After permute program m n (d + {len(path)}) ⟨cell m fp, cell m (fp + 1)⟩
-      ∧ Received permute m {k} (cell m (fp + 2)) (cell m (fp + 3)) (cell m (fp + 4)) := by
+        args = f"{{n d : ℕ}} {{fp : F}} (h : After permute program m n d ⟨{pc}, fp⟩)"
+        after = f"After permute program m n (d + {len(path)}) ⟨cell m fp, cell m (fp + 1)⟩"
+        cells_read = f"permute m {k} (cell m (fp + 2)) (cell m (fp + 3)) (cell m (fp + 4))"
+        out += f"""theorem receipt_{k} {args} :
+    {after}
+      ∧ Receipt {cells_read} := by
 {script}"""
         for i in pos + new + [len(facts) - 1]:
             c = facts[i]
@@ -393,11 +398,19 @@ def receive(code, labels, namespace):
                 rules = lines([names[e] for e in eqs] + ["guest_code"], 4)
                 out += f"  simp only [{rules}] at {names[i]}\n"
         zero = ", add_zero" if k == 1 else ""
-        out += f"""  refine ⟨s, received_of permute m (k := {k - 1}) (C := fp + {base}) ?_
+        out += f"""  have calls : Guest.Absorbs permute m {k} (cell m (fp + 2)) (cell m (fp + 4))
+      (fp + {base}) := by
+    simp only [Guest.Absorbs, guest_code]
+    exact ⟨{lines([names[i] for i in pos] + ['trivial'], 6)}⟩
+  exact ⟨s, received_of permute m (k := {k - 1}) (C := fp + {base}) calls
     (by simpa only [guest_code, Nat.reduceMul{zero}] using {names[new[0]]})
-    (by simpa only [guest_code, Nat.reduceMul, Nat.reduceAdd] using {names[-1]}) {names[0]}.symm⟩
-  simp only [Guest.Absorbs, guest_code]
-  exact ⟨{lines([names[i] for i in pos] + ['trivial'], 4)}⟩
+    (by simpa only [guest_code, Nat.reduceMul, Nat.reduceAdd] using {names[-1]}) {names[0]}.symm,
+    absorbed_in_bounds calls⟩
+
+theorem receive_{k} {args} :
+    {after}
+      ∧ Received {cells_read} :=
+  (receipt_{k} permute m h).imp_right And.left
 
 """
     return out + f"end {namespace}.Receive\n"
@@ -1577,7 +1590,7 @@ theorem log2_ceil (hm : m.size ≤ 2 ^ 26) {{n d : ℕ}} {{fp : F}}
     return out + f"end {namespace}.Log2\n"
 
 
-def commit(code, labels, namespace):
+def commit(code: list[dict], labels: list[list], namespace: str) -> str:
     """`parse_whir_commitment_const(fs, num_ood)` (whir.py): a root read, points sampled out
     of the domain, and the answers at them read."""
     receive_ = dict(members(labels, "@function_fs_receive_chunks_n_chunks="))
@@ -1587,8 +1600,8 @@ def commit(code, labels, namespace):
     for k, pc in members(labels, "@function_parse_whir_commitment_const_num_ood="):
         chunks = (5 * k + 7) // 8
         one = "h32 " if chunks >= 2 else ""
-        callees = {receive_[1]: ("Receive.receive_1 permute m", False),
-                   receive_[chunks]: (f"Receive.receive_{chunks} permute m", False),
+        callees = {receive_[1]: ("Receive.receipt_1 permute m", False),
+                   receive_[chunks]: (f"Receive.receipt_{chunks} permute m", False),
                    sample_[chunks]: (f"Sample.sample_{chunks} permute m {one}".strip(), False)}
         path = run(code, pc)
         facts = [c for kind, c in path if kind == "fact"]
@@ -1612,10 +1625,10 @@ def commit(code, labels, namespace):
         out += f"""theorem commit_{k} {'(h32 : ef m 32 = 1) ' if one else ''}{{n d : ℕ}} {{fp : F}}
     (h : After permute program m n d ⟨{pc}, fp⟩) :
     ∃ d', d ≤ d' ∧ After permute program m n d' ⟨cell m fp, cell m (fp + 1)⟩
-      ∧ Committed permute m {k} (cell m (fp + 2)) (cell m (fp + 3)) (cell m (fp + 4))
+      ∧ CommitmentRead permute m {k} (cell m (fp + 2)) (cell m (fp + 3)) (cell m (fp + 4))
         (cell m (fp + 5)) (cell m (fp + 6)) := by
-{script}  exact ⟨_, by omega, s, _, _, {said[0][1]}, {said[1][1]}, {said[2][1]},
-    fun i h1 h2 => by interval_cases i; exacts [{zeros}]⟩
+{script}  exact ⟨_, by omega, s, ⟨_, _, {said[0][1]}.1, {said[1][1]}, {said[2][1]}.1,
+    fun i h1 h2 => by interval_cases i; exacts [{zeros}]⟩, {said[0][1]}.2, {said[2][1]}.2⟩
 
 """
     one = lambda k: [("h32", "ef m 32 = 1")] if (5 * k + 7) // 8 >= 2 else []
@@ -1625,7 +1638,7 @@ def commit(code, labels, namespace):
         "points out of\nthe domain is the caller's: one the table has.",
         {k: (f"commit_{k} permute m{''.join(' ' + n for n, _ in one(k))}", True)
          for k, _ in members(labels, "@function_parse_whir_commitment_const_num_ood=")},
-        lambda k, c: f"Committed permute m {k} ({c[2]}) ({c[3]}) ({c[4]}) ({c[5]}) ({c[6]})", one)
+        lambda k, c: f"CommitmentRead permute m {k} ({c[2]}) ({c[3]}) ({c[4]}) ({c[5]}) ({c[6]})", one)
     return out + f"end {namespace}.Commit\n"
 
 
@@ -2322,7 +2335,8 @@ def whir(code, labels, namespace):
         at["@function_sumcheck_verify_with_grinding_degree=2"]: (
             "Sumloop.ground permute m hm hones h32 bf ha.hbf (by rw [⟪5⟫]; exact ha.bitsf)", True),
         at["@function_parse_commitment"]: (
-            "(fun s => Commit.parse permute m h32 ko ha.ko1 ha.ko5 s (by rw [⟪3⟫]; exact ha.ood))",
+            "(fun s => (Commit.parse permute m h32 ko ha.ko1 ha.ko5 s (by rw [⟪3⟫]; exact ha.ood))"
+            ".imp fun _ => And.imp_right (And.imp_right And.left))",
             True),
         at["@function_sample_stir_indexes_and_fold"]: (
             "Stir.stir permute m hm h32 bq ha.hbq (by rw [⟪10⟫]; exact ha.bitsq) kf ha.hkf "
@@ -2506,7 +2520,7 @@ def gkr(code, labels, namespace):
             "(fun s => Eq.eq_ext permute m k hlo (by omega) s (by rw [⟪4⟫]; exact harg))", True),
         at["@function_compute_eq_mle_extension_n=1"]: ("EqMle.eq_mle_1 permute m h32", True),
     }, hyps, " permute m", mem=True)
-    turn = loops(labels)[2, 714, 0]
+    turn = loops(labels)[2, 701, 0]
     v = code[code[turn + 4]["dest"]["c"]]["a"]["c"]  # the first layer the loop checks
     out += loop(code, turn, "layers", "GkrLayers", {at["@function_verify_gkr_quotient_step"]: (
         "step permute m hones h32 _ ⟪pre⟫.1 ⟪pre⟫.2.1 ⟪pre⟫.2.2", True, "asks")},
@@ -3062,11 +3076,151 @@ def air(code, labels, namespace):
     return out + f"end {namespace}.Air\n"
 
 
-def reduce(code, labels, namespace):
-    """The reductions of bytecode claims (binary_node.py, pcd_info.py), on two to four claims:
-    that they return to their caller."""
-    out = header(namespace, "Reduce", "the reductions, on two to four claims: they return",
-                 ["Powers", "Dot", "Sumloop"])
+# Point width and offset of the first full sponge state in the compiled frame.
+PCD_REDUCTION_DOMAIN = int.from_bytes(b"PCR1", "big")
+REDUCTION_LAYOUT: dict[str, tuple[int, int]] = {
+    "reduce_bytecode_claims": (21, 542),
+    "reduce_original_bytecode_claims": (22, 568),
+}
+InstructionFacts = list[tuple[dict | None, str]]
+
+
+def claim_chunks(width: int) -> int:
+    """A claim contains the point and one value, each using five base cells."""
+    return (5 * (width + 1) + 7) // 8
+
+
+def reduction_chunks(n: int, known: InstructionFacts, final: bool) -> str:
+    """One padded claim, either in the loop or the inlined final iteration."""
+    facts, x = zip(*known)
+    chunks = claim_chunks(n)
+    pad = 8 * chunks - 5 * (n + 1)
+    pos = [j for j, c in enumerate(facts) if c and c["op"] == "poseidon"]
+    assert len(pos) == chunks and pos[0] == 5 + pad, ("claim padding", n, pos)
+    assert all(facts[j]["half"] for j in pos[:-1]) and facts[pos[-1]]["half"] != final
+    base = operand([], facts[pos[0]]["b"])
+    zeros = ", ".join(x[4:4 + pad])
+    script = f"""  have pad := ClaimReduction.padded m (n := {n}) (t := {chunks}) (b := {base}) rfl (by
+    change cells m ({base} + {5 * (n + 1)}) {pad} = [{", ".join(["0"] * pad)}]
+    simp only [cells, List.range_succ, List.range_zero, List.map_cons, List.map_nil,
+      List.nil_append, List.cons_append, guest_code, {zeros}])
+  have block := ClaimReduction.first m permute {x[pos[0]]}
+"""
+    first = pos[0]
+    for j in pos[1:]:
+        if final and j == pos[-1]:
+            # The last chunk is absorbed after copying eight cells by two overlapping EFs.
+            u = pos[-2] + 2
+            script += f"""  simp only [h32, mul_one] at {x[u]} {x[u+2]}
+  have cap := cells_eight_of_ef m (by simp only [guest_code]) {x[u+1]} {x[u]} {x[u+2]}
+  have block := ClaimReduction.Prefix.full m permute block {x[j]} cap.symm {x[u+10]}
+"""
+        else:
+            eqs = closure(facts[first - 1:j], cells(facts[j]))
+            rules = ", ".join(x[first - 1 + i] for i in eqs)
+            script += f"""  simp only [{rules}, guest_code] at {x[j]}
+  have block := ClaimReduction.Prefix.more m permute block {x[j]} rfl rfl
+"""
+    if not final:
+        script += f"""  simp only [{x[-2]}, {x[first-1]}, guest_code] at {x[-1]}
+  unfold ClaimReduction.Prefix at block
+  rw [← {x[-1]}] at block
+"""
+    return script + f"  rw [← pad, ← {x[1]}, ← {x[3]}, {x[0]}, {x[2]}] at block\n"
+
+
+def reduction_scan(n: int, job: str, kind: str, known: InstructionFacts,
+                   way: str) -> tuple[str, InstructionFacts]:
+    if kind == "ret":
+        return "", known
+    assert way == "o"
+    # Drop the test and keep the frame transfer for loop().
+    stop = -7 if job == "values" else -8
+    item = known[5:stop]
+    tail = known[stop:]
+    if job == "hashes":
+        proof, result = reduction_chunks(n, item, False), "block"
+    else:
+        x = [name for _, name in item]
+        result = x[-1]
+        rules = x[-2:1:-1] + [f"← {x[1]}", x[0]]
+        proof = f"  rw [{', '.join(rules)}] at {result}\n"
+    if job == "values":
+        tail = tail + tail[-1:]  # the bound is the fifth slot
+    return proof, [(None, result), *tail]
+
+
+def reduction_return(n: int, offset: int, masked: bool, kind: str, known: InstructionFacts,
+                     way: str) -> tuple[str, InstructionFacts]:
+    """Connect the three loops, two dot products and sumcheck through their argument cells."""
+    assert kind == "ret" and not way
+    facts, x = zip(*known)
+    hashes, idx, _, _, index_eq, powers, vals, dot, rounds, eqs, weight = (
+        j for j, c in enumerate(facts) if c is None)
+    # The seven hint cells replace seven zero checks in the masked step.
+    seed = 19 if masked else 26
+    assert hashes == seed + 9 and len(known) == weight + 3 * n + 3, ("reduction layout", n)
+    full, = (j for j, c in enumerate(facts) if c and c["op"] == "poseidon" and not c["half"])
+    assert facts[full]["res"] == {"fp": offset}, ("sumcheck state", n, facts[full])
+    start = facts[seed]
+    assert start and start["op"] == "poseidon" and start["half"]
+    iv = operand([], start["a"])
+    count = operand([], start["b"])
+    copied = [("← " if i % 2 else "") + x[i] for i in range(1, 17)]
+    zeros = "".join(", ← " + a for a in x[18:seed - 1])
+    mode = str(masked).lower()
+    select = "↓reduceIte" if masked else "Bool.false_eq_true, ↓reduceIte"
+    script = f"""  have iv : cells m ({iv}) 8 = (ClaimReduction.initial m {mode} fp).iv := by
+    rw [ClaimReduction.initial, ClaimReduction.startAt, ClaimReduction.ivFor, cells_eight, cells_eight]
+    simp only [ClaimReduction.domain, {select}, List.modifyHead, guest_code,
+      {lines(copied, 6)}]
+  have count : cells m ({count}) 8 = (ClaimReduction.initial m {mode} fp).block K := by
+    rw [cells_eight]
+    simp only [guest_code, {x[17]}, harg{zeros}]
+    rfl
+  have init := pos_half permute m {x[seed]}
+  rw [iv, count, ← {x[seed-1]}, ← {x[seed+1]}, ← {x[seed+2]}] at init
+  have step := {x[hashes]} {x[hashes-5]}
+  simp only [ClaimReduction.hashes, {x[hashes-4]}, {x[hashes-2]}, {x[hashes-1]}] at step
+"""
+    script += reduction_chunks(n, known[hashes + 1:full + 1], True)
+    script += f"""  have idx : {x[idx]} = K := natToF_inj (by unfold P; omega) (by unfold P; omega)
+    ({x[index_eq]}.symm.trans harg)
+  rw [idx, {x[full+2]}, {x[full-1]}] at {x[powers]}
+  have vals := {x[vals]} {x[vals-4]}
+  simp only [ClaimReduction.values, {', '.join(x[vals-3:vals])}] at vals
+  have firstDot := ClaimReduction.dot m hhi ({x[dot-1]}.trans harg) {x[dot]}
+  rw [{', '.join(x[dot-4:dot-1])}] at firstDot
+  rw [PlainSumcheck.Spec, {', '.join(x[rounds-3:rounds])},
+    {', '.join(x[rounds+1:rounds+4])}, {x[full-1]}] at {x[rounds]}
+  have eqs := {x[eqs]} {x[eqs-5]}
+  simp only [ClaimReduction.weights, {', '.join(x[eqs-4:eqs])}] at eqs
+  have secondDot := ClaimReduction.dot m hhi ({x[weight-1]}.trans harg) {x[weight]}
+  rw [{', '.join(x[weight-4:weight-1])}, {x[weight-5]}] at secondDot
+"""
+    # The output point is copied coordinate by coordinate, then the quotient.
+    point = operand([], facts[weight + 3]["a"])
+    for i in range(n):
+        j = weight + 3 + 3 * i
+        rules = list(x[j - 2:j]) if i else []
+        script += f"  rw [{', '.join([*rules, 'h32', 'mul_one'])}] at {x[j]}\n"
+    script += f"""  have point : efs m (cell m (fp + 4)) {n} = efs m ({point}) {n} := by
+    apply List.map_congr_left
+    intro i hi
+    have hi' := List.mem_range.mp hi
+    interval_cases i <;> simp only [Nat.reduceMul, guest_code, add_zero] <;> with_reducible assumption
+  rw [{x[-2]}, {x[weight+1]}, h32, mul_one] at {x[-1]}
+  rw [← {x[-1]}] at {x[weight+2]}
+"""
+    args = [str(claim_chunks(n) - 1), "(by decide)", "rfl", "init", x[hashes-6], "step", "block",
+            x[powers], "vals", "firstDot", x[rounds], "eqs", "secondDot", "point", x[weight + 2]]
+    return script, [(None, arg) for arg in args]
+
+
+def reduce(code: list[dict], labels: list[list], namespace: str) -> str:
+    """The reductions of bytecode claims (binary_node.py, pcd_info.py) on two to four claims."""
+    out = header(namespace, "Reduce", "the reduction of two to four bytecode claims",
+                 ["Powers", "Dot", "Sumloop"], ["ZkGuest.ClaimReduction"])
     at, names = dict(map(tuple, labels)), {pc: n for n, pc in labels}
     h32 = ("h32", "ef m 32 = 1")
     hyps = [("hones", "Ones m"), h32, ("K", "ℕ"), ("hlo", "2 ≤ K"), ("hhi", "K ≤ 4"),
@@ -3074,30 +3228,43 @@ def reduce(code, labels, namespace):
     sizes = sorted(n for n, _ in members(labels, "@function_powers_const_n=") if n & (n - 1) == 0)
     size = lambda k: next(n for n in sizes if n >= k)
     done = set()
-    for name in ["reduce_bytecode_claims", "reduce_original_bytecode_claims"]:
+    for name, (n, offset) in REDUCTION_LAYOUT.items():
         pc = at.get("@function_" + name)
         if pc is None:  # (the second is the node's only)
             continue
+        domain = code[pc + 2]["a"]["c"]
+        assert domain in (1, PCD_REDUCTION_DOMAIN), ("reduction domain", name, domain)
+        masked = domain == PCD_REDUCTION_DOMAIN
         # the powers of the claims' combination, by their count
         powers = lambda *a, name=name: dict(
-            name=f"{name}_powers", spec=lambda k, c: "True", hyps=lambda k: [h32],
+            name=f"{name}_powers", spec=lambda k, c: f"Powers m {k} ({c[2]}) ({c[3]})",
+            hyps=lambda k: [h32],
             index=lambda t, items: ("(⟨K, hlo, by omega, harg⟩ :\n      ∃ k, 2 ≤ k ∧ k < 5 ∧ "
                                     "cell m (fp + 3) = natToF k)"),
             callees={k: (f"(fun s => (Powers.powers_{size(k)} permute m h32 s).imp fun _ => "
-                         "And.imp_right (And.imp_right fun _ => trivial))", True)
+                         f"And.imp_right (And.imp_right (ClaimReduction.powers_prefix m "
+                         f"(k := {k}) (t := {size(k)}) (by decide))))", True)
                      for k in (2, 3, 4)})
         callees = {
             at["@function_dot_product_ee_dynamic"]: (
                 "Dot.dot_ee permute m (Or.inr ⟨K, by omega, by omega, by rw [⟪5⟫]; exact harg⟩)",
                 True),
             at["@function_sumcheck_verify_degree=2"]: ("Sumloop.sumcheck permute m hones h32", True)}
+        jobs = iter(["hashes", "values", "weights"])
         for kind, c in run(code, pc, tables=[powers]):
             if kind == "call" and names[c["to"]].startswith("@function_@loop_"):
-                if c["to"] not in done:  # its loops: of facts only
-                    out += loop(code, c["to"], f"turns_{c['to']}", None, {}, plain=True)
+                job = next(jobs)
+                if c["to"] not in done:
+                    params = f"m permute {n} {claim_chunks(n)}" if job == "hashes" else f"m {n}"
+                    out += loop(code, c["to"], f"turns_{c['to']}", "ClaimReduction.Scan", {},
+                                on=f" m (ClaimReduction.{job} {params} FRAME)",
+                                bundle=partial(reduction_scan, n, job))
                     done.add(c["to"])
                 callees[c["to"]] = (f"turns_{c['to']} permute m", True)
-        out += fn(code, pc, name, "Reduce", callees, hyps, tables=[powers], plain=True)
+        assert next(jobs, None) is None
+        out += fn(code, pc, name, "ClaimReduction", callees, hyps,
+                  on=f" m permute {n} {offset} {str(masked).lower()}", tables=[powers],
+                  bundle=partial(reduction_return, n, offset, masked))
     return out + f"end {namespace}.Reduce\n"
 
 
@@ -3151,7 +3318,7 @@ def terms_of(labels):
         terms[f"powers_const_n={k}"] = lambda c, k=k: (f"Powers.powers_{k} permute m h32", True)
     for k, pc in members(labels, "@function_fs_receive_chunks_n_chunks="):
         terms[f"fs_receive_chunks_n_chunks={k}"] = lambda c, k=k: (
-            f"Receive.receive_{k} permute m", False)
+            f"Receive.receipt_{k} permute m", False)
     for k, pc in members(labels, "@function_fs_sample_chunks_n_chunks="):
         terms[f"fs_sample_chunks_n_chunks={k}"] = lambda c, k=k: (
             f"Sample.sample_{k} permute m h32", False)
@@ -3239,14 +3406,1018 @@ theorem recursion {{n d : ℕ}} {{fp : F}} {binders}
     return out + f"end {namespace}.Recursion\n"
 
 
-def zk(code, labels, namespace):
-    """The reader of a masked proof (zk_piop.py, zk_whir.py), the lift's and the steps': that
-    it returns to its caller. Its counts are the code's, and so are the functions here that
-    are not read elsewhere: each a theorem that it returns, and no more."""
+def masked_turn(degree: int, kind: str, known: InstructionFacts, way: str) -> tuple[str, InstructionFacts]:
+    """Bind both polynomial evaluations to the same challenge and the correct pad row."""
+    if kind == "ret":
+        return "", known
+    assert kind == "tail" and way == "o" and degree in (3, 11)
+    facts, x = zip(*known)
+    regs = {c["s1"]: i for i, c in enumerate(facts) if c and c["op"] == "deref" and c["s0"] == 12}
+    ext = [i for i, c in enumerate(facts) if c and c["op"] == "ext"]
+    assert len(ext) == 4 * degree + 7 and sorted(regs) == list(range(8))
+    assert facts[10] is None and facts[18]["size"] == facts[ext[3]]["size"] == degree + 1
+    assert facts[-7]["s1"] == 0 and facts[-6]["s1"] == 1
+
+    def horner(start: int) -> str:
+        proof = ".zero m"
+        for j in range(degree):
+            idx = start + 2 * (degree - j - 1)
+            dot, add = x[ext[idx]], x[ext[idx + 1]]
+            if j == 0:
+                add = f"(by simpa only [Nat.mul_zero, natToF_zero, add_zero] using {add})"
+            proof = f".succ m {dot} {add}\n        ({proof})"
+        return proof
+
+    script = f"""  rw [{x[5]}] at {x[6]}
+  rw [{x[9]}, {x[11]}, {x[12]}] at {x[10]}
+  rw [{x[17]}] at {x[19]}
+  rw [{x[21]}, {x[20]}] at {x[26]}
+  rw [{x[20]}] at {x[regs[4]]}
+  rw [{x[-8]}] at {x[-5]}
+"""
+    clean = [c or {"op": "call"} for c in facts]
+    # Leave the shared pad base symbolic in both Horner evaluation and mask sum.
+    clean[ext[3] - 3] = {"op": "base"}
+    for i in ext[4:] + [regs[j] for j in (5, 6, 7)]:
+        rewrites = closure(clean, cells(facts[i]))
+        if rewrites:
+            rules = lines([x[j] for j in rewrites] + ["guest_code"], 4)
+            script += f"  simp only [{rules}] at {x[i]}\n"
+    loc = ", ".join(reversed(x[27:ext[3] - 2])) + (", " + x[5] if degree == 3 else "")
+    script += f"""  have step : MaskedRounds.Trial permute m {degree} (cell m (fp + 3)) (cell m (fp + 4))
+      (cell m (fp + 5)) (cell m (fp + 6)) (cell m (fp + 2)) := by
+    refine MaskedRounds.checked permute m (out := fp + {facts[ext[-2]]['res']['fp']}) H.2.1 H.2.2.1\n      (by decide) {x[6]} {x[7]} {x[8]}
+      {x[10]} rfl (by intro i lo hi; interval_cases i; exacts [{', '.join(x[13:17])}])
+      {x[18]} {x[19]} ?_ {x[26]} ?_ {x[ext[3]]} {x[ext[4]]} {x[regs[4]]} ?_ ?_ ?_ ?_
+    · rw [{x[25]}, {x[24]}, {x[22]}, {x[23]}, add_sub_cancel_right, add_sub_cancel_right]
+    · rw [{loc}]; rfl
+    · rw [{x[regs[5]]}]
+      exact {horner(5)}
+    · rw [{x[regs[6]]}, {x[regs[2]]}]
+      exact {x[ext[5 + 2 * degree]]}
+    · exact {horner(6 + 2 * degree)}
+    · rw [{x[regs[7]]}, {x[regs[3]]}]
+      exact {x[ext[-1]]}
+"""
+    return script, [(None, "step"), *known[-7:]]
+
+
+def masked_header(kind: str, known: InstructionFacts, way: str) -> tuple[str, InstructionFacts]:
+    """Bind the header, duplexes and the full masked quotient to their caller's frame."""
+    facts, x = zip(*known)
+    assert kind == "fact" and not way and len(facts) >= 105
+    assert [i for i, c in enumerate(facts[:97]) if c is None] == [46, 49, 61, 65, 80, 84, 90]
+    assert [i for i, c in enumerate(facts[:83]) if c and c["op"] == "poseidon"] == [35, 42, 69, 76]
+    assert facts[104] is None
+    tags = [", ".join("← " + f for f in x[i:29:2]) for i in (13, 14)]
+    script = f"""  have cap := Reader.copied m H.2.2.1 {x[1]} {x[2]} {x[3]} {x[4]}
+  rw [{x[0]}] at cap
+  have whir : cells m (fp + 32) 8 = ZkStatement.Verifier.zkWhirModeObservation := by
+    simp only [cells_eight, guest_code, {tags[0]}]
+    rfl
+  have piop : cells m (fp + 40) 8 = ZkStatement.Verifier.zkPiopModeObservation := by
+    simp only [cells_eight, guest_code, {tags[1]}]
+    rfl
+  have modes := Reader.after_modes permute m cap whir piop {x[35]} {x[42]}
+  simp only [{x[0]}, {x[34]}, guest_code] at {x[29]} {x[37]}
+  have ptr : cell m (fp + 76 + 16) = cell m (fp + 6) := by
+    simp only [guest_code, {x[43]}, ← {x[37]}, {x[36]}, ← {x[29]}, {x[12]}]
+  have dims := Reader.received permute m modes ptr {x[46]} ({x[44]}.trans {x[41]}) {x[45]}
+    {x[49]} ({x[48]}.trans {x[47]}.symm) {x[50]} {x[51]} (by
+      rw [cells_eight, {', '.join(x[52:60])}]
+      rfl)
+  rw [{x[60]}, {x[62]}, {x[63]}] at {x[61]}
+  have header : Reader.Header permute m true fp := ⟨dims, {x[61]}⟩
+  rw [{x[64]}, {x[66]}, {x[67]}] at {x[65]}
+  rw [{x[79]}, {x[75]}, {x[81]}, {x[82]}] at {x[80]}
+  have draws : Reader.Draws permute m true fp := by
+    refine ⟨⟨{x[65]}, ?_, ?_⟩, _, {x[76]}, ?_, {x[80]}⟩
+    · change Pos permute m _ 8 (cell m (fp + 104)) false none true
+      rw [{x[68]}]
+      exact {x[69]}
+    · simp only [Reader.gammaState, ↓reduceIte, {x[68]}, guest_code]
+      exact {x[71]}.trans {x[70]}.symm
+    · simp only [guest_code]
+      exact {x[78]}.trans {x[77]}.symm
+  have beyond := {x[104]}.2
+  rw [{x[104]}.1.1, {x[103]}] at beyond
+"""
+    return script, [(None, "header"), (None, "draws"), (None, "H.2.2.2"), (None, "H.2.2.1"),
+                    *known[86:97], (None, "H.1"), (None, "beyond")]
+
+
+def masked_memory(x: tuple[str, ...]) -> str:
+    """The first two seals are the multiplicity and the data in the memory fraction."""
+    assert len(x) == 149
+    return f"""  rw [{x[83]}, {x[85]}] at {x[84]}
+  have sel := Reader.Masked.location_at 0 20 (by decide) (by decide)
+    {x[97]} {x[98]} {x[99]} {x[100]} {x[101]}
+  have idx := Reader.Masked.index_at 20 (by decide) {x[129]} {x[130]} {x[131]} {x[132]} {x[133]}
+  have count : cell m (fp + 9561) = 1276 := by rw [{x[122]}, {x[112]}, ← {x[102]}]; rfl
+  have globals : Reader.Masked.MemoryBlock m fp := by
+    refine ⟨?_, {x[84]}.trans (Reader.eqTable_eval _),
+      by rw [← {x[6]}, H.2.2.2], {x[73]}, {x[74]}, {x[129]}, ?_, ?_, count, ?_⟩
+    · simp only [Reader.gammaAt, Reader.gammaState, ↓reduceIte, {x[68]}, guest_code]
+    · change ef m (cell m (fp + 9554)) = _
+      rw [{x[111]}, {x[110]}, ← {x[102]}]; rfl
+    · change ef m (cell m (fp + 9560)) = _
+      rw [{x[121]}, {x[120]}, {x[112]}, ← {x[102]}]; rfl
+    intro w
+    have hash := Reader.Masked.memory_eval w idx {x[134]} {x[135]} {x[136]} {x[137]} {x[138]} {x[139]}
+    rw [← {x[124]}, H.2.2.2, {x[123]}] at {x[125]}
+    rw [← {x[127]}, H.2.2.2, {x[126]}, {x[111]}, {x[110]}, ← {x[102]}] at {x[128]}
+    rw [{x[140]}] at {x[141]}
+    rw [{x[140]}, ← sub_eq_of_eq_add' {x[141]}] at {x[142]}
+    rw [← {x[147]}, H.2.2.2, {x[146]}, {x[144]}, {x[145]}, {x[143]}, {x[121]}, {x[120]},
+      {x[112]}, ← {x[102]}] at {x[148]}
+    exact Reader.Masked.memory_block w sel hash {x[125]} {x[128]} {x[142]} {x[148]}
+"""
+
+
+def masked_code(x: tuple[str, ...]) -> str:
+    """Seventeen GKR and four beta coordinates feed the returned bytecode claim."""
+    assert len(x) == 97
+    x = ("",) * 149 + x
+    coords = lines([*x[167:200], "H.2.2.1", "mul_one"], 8)
+    beta = lines([*x[200:207], "H.2.2.1", "mul_one"], 8)
+    return f"""  have codeIdx : cell m (fp + 9622) = 8 := by
+    apply mul_left_cancel₀ (show (131072 : F) ≠ 0 by decide)
+    exact {x[152]}.symm.trans {x[150]}.symm
+  have padIdx : cell m (fp + 9628) = 2 := by
+    apply mul_right_cancel₀ (show (524288 : F) ≠ 0 by decide)
+    rw [← {x[159]}] at {x[160]}
+    exact {x[160]}.symm.trans {x[150]}.symm
+  have sel := Reader.Masked.location_at (2 ^ 20) 17 (by decide) (by decide)
+    (by rw [{x[153]}, codeIdx]; rfl) {x[154]} {x[155]} {x[156]} {x[157]}
+  have fill := Reader.Masked.location_at (2 ^ 20) 19 (by decide) (by decide)
+    (by rw [{x[161]}, padIdx]; rfl) {x[162]} {x[163]} {x[164]} {x[165]}
+  have claim := Reader.Masked.returned {x[151]} {x[166]}
+    (by simp only [efs_cons, guest_code, {coords}]; rfl)
+    (by simp only [efs_cons, guest_code, {beta}]; rfl)
+  have idx := Reader.Masked.index_at 17 (by decide) {x[151]} {x[223]} {x[224]} {x[225]} {x[226]}
+  have fillVal := Reader.Masked.code_padding {x[239]} {x[240]} {x[241]} {x[242]} {x[243]}
+  have globals : Reader.Masked.CodeBlock m fp := by
+    refine ⟨{x[229]}, {x[239]}, {x[151]}, fun h => ?_, fun h => ?_, ?_⟩
+    · change ef m (cell m (fp + 9766)) = _
+      rw [{x[217]}, {x[216]}, h]; rfl
+    · rw [{x[218]}, h]; rfl
+    intro w p truth h
+    rw [{x[219]}] at {x[220]}
+    rw [{x[221]}, {x[217]}, {x[216]}, h] at {x[222]}
+    rw [{x[234]}, {x[233]}, {x[228]}, {x[232]}, {x[227]}, {x[230]}, ← {x[231]}, idx] at {x[236]}
+    rw [{x[238]}, {x[237]}, {x[235]}, ← sub_eq_of_eq_add' {x[236]}, {x[244]}, fillVal] at {x[245]}
+    exact Reader.Masked.code_block w p truth claim sel fill {x[220]} {x[222]} {x[245]}
+"""
+
+
+LookupFacts = tuple[dict | None, ...]
+LookupHead = tuple[str, int, int, int]
+LAST_SEALED_SLOT = 15524
+
+
+def lookup_cuts(whole: list[tuple[str, dict]]) -> set[int]:
+    """Finish each block between lookup updates, keeping each pair of dot products intact."""
+    def end(loc: dict[str, int]) -> int:
+        i, = [i for i, (kind, c) in enumerate(whole) if kind == "fact" and c["res"] == loc]
+        return i
+
+    dots = [i for i, (kind, c) in enumerate(whole) if kind == "fact" and
+            c.get("kind") == "dot" and c["size"] > 1 and c["b"] == m_(9539)]
+    assert len(dots) == 2 * (4 + 15 + 32)
+    # Header, bytecode, and the two precompile reads at the start of each table.
+    cuts = {end(m_(9617)), end({"fp": 9838}), *(end(m_(i)) for i in (9852, 9853, 9854))}
+    # Keep the final lookup with the writes which consume its totals.
+    for n in [1, 4, *range(7, 20, 3), *range(23, 51, 4)]:
+        cuts.add(dots[2 * n - 1] + 2)
+    cuts.add(end(m_(15624)) + 1)
+    return cuts
+
+
+def lookup_row(facts: LookupFacts, x: tuple[str, ...], start: int, div: int, dot: int,
+               last: int, h: int, k: int) -> tuple[str, str, str, str, str]:
+    """One lookup has two dot products over the same columns, with an optional address bias."""
+    size = facts[dot]["size"]
+    indexed = facts[div - 2 * size - 1]["op"] == "ext"
+    copies = div - 2 * size
+    shift = facts[copies - 2]["res"]["c"] if indexed else 0
+    keys = [facts[i]["a"]["m"] for i in range(copies, div, 2)]
+    if indexed:
+        keys[0] = facts[copies - 1]["b"]["m"]
+    desc = f"({facts[dot + 2]['res']['c']}, {shift}, {keys})"
+    before = (f"Reader.Masked.partialAt m fp {facts[start]['c']['m']}"
+              f" (Reader.fieldAt m fp {facts[dot - 1]['a']['m']})"
+              f" {facts[last - 4]['a']['fp']} {facts[last]['res']['fp']}")
+    ptr = facts[dot - 2]["res"]["m"] if facts[dot - 2]["op"] == "add" else None
+    if ptr:
+        num = f"(Reader.fieldAt m fp {ptr})"
+        nc = f"((congrArg (ef m) {x[dot-2]}).trans {x[dot-1]})"
+    else:
+        num = f"(ef m (fp + {facts[dot-1]['res']['fp']}))"
+        nc = x[dot - 1]
+    after = (f"Reader.Masked.partialAt m fp {facts[start]['res']['m']} {num}"
+             f" {facts[last-4]['res']['fp']} {facts[last]['b']['fp']}")
+    row = f"row{k}"
+    buf = copies - (6 if indexed else 2)
+    const = list(x[copies:div:2])
+    if indexed:
+        const += [x[copies-4], x[copies-3], "← " + x[copies-2], x[copies-1], "Reader.Masked.indexed"]
+    else:
+        const.append("Reader.Masked.Rows.direct")
+    masks = lines([*x[copies+1:div:2], "Reader.Masked.masks"], 10)
+    c, w = [facts[b]["a"]["c"] for b in (buf, buf + 1)]
+    script = f"""  rw [{x[dot+4]}, dotSum_of m (by decide) {x[dot]}, {x[buf]}, {x[dot+3]},
+    {x[dot+1]}, ← {x[dot+2]}] at {x[dot+6]}
+  rw [{x[dot+7]}, {x[dot+5]}, ← sub_eq_of_eq_add' {x[dot+6]}] at {x[last-4]}
+  rw [{x[last-1]}, {x[last-3]}, dotSum_of m (by decide) {x[last-2]}, {x[buf+1]}] at {x[last]}
+  have {row} := Reader.Masked.Rows.one m fp {h} {k}
+    ({before})
+    ({after})
+    {desc} (u := fp + {c}) (z := fp + {w}) (frame := cell m (fp + {facts[div+1]['s0']}))
+    (by decide) (by decide) (by decide) {x[start]}
+    (by rw [{x[div+1]}]; exact {x[div]}) {x[div+2]} {x[div+3]} {x[div+4]} {x[div+5]}
+    {nc} {x[last-4]} {x[last]}
+    (by intro one; change efs m _ {size} = _; simp only [efs_cons, guest_code, one, mul_one, {lines(const, 10)}]; rfl)
+    (by intro one; change efs m _ {size} = _; simp only [efs_cons, guest_code, one, mul_one, {masks}]; rfl)
+"""
+    return script, row, before, after, desc
+
+
+def lookup_batch(indices: list[int], facts: LookupFacts, x: tuple[str, ...], calls: list[int],
+                 block: tuple[int, int], params: list[tuple[str, int]]) -> tuple[str, InstructionFacts]:
+    """Construct the directory and accumulator proofs from the instructions in a straight-line block."""
+    keys = [facts[i+6]["res"]["m"] for i in calls]
+    start = facts[calls[0]+7]["c"]["m"]
+    final = calls[-1]
+    if indices[-1] == LAST_SEALED_SLOT:  # No increment after the last use.
+        stop = f"cell m (fp + {facts[final+7]['c']['m']}) + 1"
+    else:
+        stop = f"cell m (fp + {facts[final+9]['res']['m']})"
+    script = f"""  have assigned : Reader.Masked.Assigned m fp (cell m (fp + {start})) ({stop})
+      {indices} {keys} := by
+"""
+    for i, slot, key in zip(calls, indices, keys):
+        script += (f"    refine Reader.Masked.Assigned.cons (key := {key}) (slot := {slot})"
+                   f" {x[i+6]} ({x[i+8]}.trans (congrArg (cell m (fp + 123) + ·) {x[i+7]})) ?_\n")
+        if slot != LAST_SEALED_SLOT:
+            script += f"    rw [← {x[i+9]}]\n"
+    script += "    exact .nil\n"
+    dots = [i for i, f in enumerate(facts) if f and f.get("kind") == "dot" and
+            f["size"] > 1 and f["b"] == m_(9539)]
+    h, k = block
+    rows, specs, first = [], [], 0
+    for a, b in zip(dots[::2], dots[1::2]):
+        div, = [i for i in range(first, a) if facts[i] and facts[i]["op"] == "mul"
+                and facts[i]["a"] == {"c": 2**h}]
+        more, row, before, after, desc = lookup_row(facts, x, first, div, a, b+2, h, k+len(rows))
+        if not rows:
+            initial = before
+        script += more
+        rows.append(row)
+        specs.append(desc)
+        first = b + 3
+    assert rows and first + (14 if indices[-1] == LAST_SEALED_SLOT else 0) == len(x)
+    params.append((f""" {keys}
+        (fun fp => cell m (fp + {start})) (fun fp => {stop}) {h} {k}
+        (fun fp => {initial})
+        (fun fp => {after})
+        [{', '.join(specs)}]""", len(rows)))
+    proof = rows[0]
+    for row in rows[1:]:
+        script += f"  have accu{row} := Reader.Masked.Rows.append {proof} {row}\n"
+        proof = f"accu{row}"
+    return script, [(None, "assigned"), (None, proof)]
+
+
+# Segment number mapped to table, height, first block and first pad.
+HEADERS: dict[int, LookupHead] = {
+    3: ("execution", 19, 3, 1277),
+    6: ("extension", 18, 16, 1298),
+    12: ("permutation", 15, 256, 1318),
+}
+
+
+def lookup_head(header: LookupHead, facts: LookupFacts,
+                names: tuple[str, ...]) -> tuple[str, InstructionFacts]:
+    """The selector, both padded values, and the four directory entries of a precompile."""
+    table, h, k, count = header
+    assert len(facts) == (41 if table == "execution" else 42)
+    f, x = facts[-39:], names[-39:]
+    sec = f"Reader.Masked.{table} m fp"
+    pos, arg = f[0]["res"]["m"], f[1]["s0"]
+    first, last = f[13]["c"]["m"], f[30]["res"]["m"]
+    prev = " ".join(f"(ef m (fp + {f[j]['a']['fp']}))" for j in (18, 20, 32, 34))
+    ptr = f"{names[1]}.trans fromCode" if table == "execution" else f"{names[2]}.trans {names[1]}"
+    script = f"""  have sel := Reader.Masked.block_index (fp := fp) (m := m) {h} {k}
+    (frame := cell m (fp + {arg})) (u := cell m (fp + {pos})) (by decide) (by decide)
+    (by rw [← {names[0]}]; rfl) (by rw [{x[1]}]; exact {x[0]}) {x[2]} {x[3]} {x[4]} {x[5]}
+  have headSpec : Reader.Masked.Head m fp ({sec}) := by
+    refine ⟨?_, fun fromCode beginAt => ?_⟩
+    · change cell m (fp + {pos}) = natToF ({k} * 2 ^ {h})
+      rw [← {names[0]}]; rfl
+    change cell m (fp + {first}) = {count} at beginAt
+    have count := {x[30]}
+    rw [{x[15]}, beginAt] at count
+    have nw := {x[36]}
+    have dw := {x[38]}
+    rw [{x[14]}, {x[13]}, beginAt] at nw
+    rw [{x[29]}, {x[28]}, {x[15]}, beginAt] at dw
+    refine ⟨count, ⟨{x[35]}, nw, {x[37]}, dw, {ptr}⟩, ?_⟩
+    have nc := (congrArg (ef m) {x[17]}).trans {x[18]}
+    rw [{x[16]}] at nc
+    rw [{x[19]}, {x[14]}, {x[13]}, beginAt] at {x[20]}
+    rw [{x[31]}] at {x[32]}
+    rw [{x[33]}, {x[29]}, {x[28]}, {x[15]}, beginAt] at {x[34]}
+    exact Reader.Masked.accumulate ({sec})
+      {prev}
+      _ (fun _ => rfl) sel nc {x[20]} {x[32]} {x[34]}
+"""
+    return script, [(None, "headSpec")]
+
+
+def last_comparisons(x: tuple[str, ...], before: LookupFacts) -> str:
+    """Close the row total and derive both comparisons from their actual four writes."""
+    a = x[-14:]
+    pointer, = [i for i, f in enumerate(before) if f and f["res"] == m_(15592)]
+    return f"""  have fill := Reader.Masked.layout_value {a[0]} {a[1]} {a[2]} {a[3]}
+  rw [{a[4]}] at fill
+  rw [{x[pointer]}, fill] at {a[5]}
+  rw [{a[6]}] at {a[7]}
+  rw [{a[8]}] at {a[9]}
+  rw [{a[10]}] at {a[11]}
+  rw [{a[12]}] at {a[13]}
+  have writes : Reader.Masked.Writes m fp := ⟨{a[5]}, {a[7]}, {a[9]}, {a[11]}, {a[13]}⟩
+"""
+
+
+def join_batches() -> str:
+    """Form exactly the three host tables. The type fixes the keys using the host read schedule."""
+    code = ""
+    for start, stop, label in [(3, 6, "Exec"), (6, 12, "Ext"), (12, 21, "Perm")]:
+        a, b = f"a{start+1}", f"b{start+1}"
+        for i in range(start+2, stop):
+            code += (f"  have assigned{i} := Reader.Masked.Assigned.append {a} a{i}\n"
+                     f"  have got{i} := Reader.Masked.Rows.append {b} b{i}\n")
+            a, b = f"assigned{i}", f"got{i}"
+        key = {"Exec": "execution", "Ext": "extension", "Perm": "poseidon"}[label]
+        code += f"""  have {label.lower()}Data : Reader.Masked.{label}Data m fp := by
+    unfold Reader.Masked.{label}Data Reader.Masked.TableData
+    rw [Reader.{key}_keys]
+    exact ⟨p{start}, {a}, {b}⟩
+"""
+    return code
+
+
+def sealed_part(indices: list[int], initial: bool, header_at: LookupHead | None,
+                block: tuple[int, int] | None, params: list[tuple[str, int]], kind: str,
+                known: InstructionFacts, way: str) -> tuple[str, InstructionFacts]:
+    """Trace each sealed extension field read and the zero padding required by the reader."""
+    facts, x = zip(*known)
+    script, result = "", []
+    if initial:
+        script, header = masked_header(kind, known, way)
+        link = "⟨" + ", ".join(n for _, n in header[2:]) + "⟩"
+        result = header[:2] + [(None, link)]
+    calls = [i for i in range(104 if initial else 1, len(facts) - 5)
+             if facts[i] is None and facts[i + 3] and facts[i + 3].get("s1") == 5]
+    assert indices == [facts[i + 2]["res"]["m"] for i in calls]
+    for i in calls:
+        script += f"  rw [{x[i-1]}, {x[i+1]}, {x[i+2]}] at {x[i]}\n"
+    tail = "MaskedInput.Reads.nil"
+    for i in reversed(calls):
+        tail = f"(MaskedInput.Reads.cons {x[i]} {x[i+3]} {x[i+4]} {x[i+5]}\n      {tail})"
+    result.append((None, tail))
+    if initial or indices == [9764]:
+        script += masked_memory(x) if initial else masked_code(x)
+        result.append((None, "globals"))
+    elif header_at:
+        more, fields = lookup_head(header_at, facts, x)
+        script += more
+        result.extend(fields)
+    elif block:
+        more, fields = lookup_batch(indices, facts, x, calls, block, params)
+        script += more
+        result.extend(fields)
+        if indices[-1] == LAST_SEALED_SLOT:
+            script += last_comparisons(x, facts)
+            packed = "⟨" + ", ".join(n for _, n in result) + "⟩"
+            result = [(None, packed), (None, "writes")]
+    return script, result
+
+
+def sealed_parts(code: list[dict], pc: int, lean: str, whole: list[tuple[str, dict]],
+                 parts: list[tuple[int, int, list[int]]], callees: dict,
+                 held: list[tuple[str, str]]) -> str:
+    """Concatenate the blocks up to the last sealed lookup. The instantiation fixes all 82 slots."""
+    out, steps, chunks = "", "", []
+    assert len(parts) == 20
+    for j, (start, stop, reads) in enumerate(parts, 1):
+        assert reads
+        src = whole[reads[0] - 1][1]["res"]["m"]
+        dst = whole[reads[-1] + 1][1]["res"]["m"]
+        indices = [whole[i + 2][1]["res"]["m"] for i in reads]
+        spec = {1: "Reader.Masked.StartMemory", 2: "Reader.Masked.StartCode"}.get(j, "MaskedInput")
+        on = f" permute m {src} {dst} {indices}"
+        header_at = HEADERS.get(j)
+        if header_at:
+            table, height, index, _ = header_at
+            spec, on = "Reader.Masked.Precompile", on + f" Reader.Masked.{table}"
+        block = (height, index) if j > 3 and not header_at else None
+        used, params = [], []
+        if block:
+            spec = "Reader.Masked.LastBatch" if indices[-1] == LAST_SEALED_SLOT else "Reader.Masked.Batch"
+            on += "DETAILS"
+        text = seg(code, start, stop, f"{lean}_read_{j}", spec, callees, held, on, used=used,
+                   bundle=lambda *args: sealed_part(indices, j == 1, header_at, block, params, *args))
+        if block:
+            (arguments, count), = params
+            index += count
+            text = text.replace("DETAILS", arguments)
+        out += text
+        chunk = f"r{j}"
+        chunks.append(chunk)
+        pattern = {1: f"header, draws, link, {chunk}, mem", 2: f"{chunk}, code"}.get(j, chunk)
+        if header_at:
+            pattern = f"{chunk}, p{j}"
+        if block:
+            pattern = f"{chunk}, a{j}, b{j}"
+            if indices[-1] == LAST_SEALED_SLOT:
+                pattern = f"⟨{pattern}⟩, writes"
+        steps += (f"  obtain ⟨_, l{j}, s, {pattern}⟩ := {lean}_read_{j} permute m"
+                  f"{' H' if used[0] else ''} s\n")
+    proof = chunks.pop()
+    for chunk in reversed(chunks):
+        proof = f"(MaskedInput.Reads.append {chunk}\n      {proof})"
+    return out + f"""theorem {lean}_1 {{n d : ℕ}} {{fp : F}} (H : {held[0][1]})
+    (s : After permute program m n d ⟨{pc}, fp⟩) :
+    ∃ d', d ≤ d' ∧ After permute program m n d' ⟨{parts[-1][1]}, fp⟩ ∧
+      Reader.Masked.Checked permute m fp := by
+{steps}{join_batches()}  exact ⟨_, by omega, s, ⟨header, draws, link,
+    {proof}⟩, ⟨mem, code, execData, extData, permData⟩, writes⟩
+
+"""
+
+
+def masked_top(kind: str, known: InstructionFacts, way: str) -> tuple[str, InstructionFacts]:
+    """Fold the 32 pairs on the top line before checking the relation at slot 38."""
+    assert kind == "fact" and not way
+    facts, x = zip(*known)
+    assert len(x) == 226 and [i for i, f in enumerate(facts) if f is None] == [1, 6, 197, 211, 215]
+    script = f"""  rw [{x[0]}, {x[2]}, {x[3]}] at {x[1]}
+  rw [{x[5]}, {x[7]}, {x[8]}] at {x[6]}
+"""
+    a, b = "(cell m (fp + 18))", "(cell m (fp + 19))"
+    for n, start, stop in [(16, 10, 136), (8, 136, 168), (4, 168, 184), (2, 184, 192), (1, 192, 196)]:
+        arithmetic = [i for i in range(start, stop) if facts[i]["op"] == "ext"]
+        assert len(arithmetic) == 4 * n
+        c, d = [f"(fp + {facts[i]['res']['fp']})" for i in arithmetic[2:4]]
+        den = set(arithmetic[3::4])
+        nums = lines([x[i] for i in range(start, stop) if i not in den], 6)
+        dens = lines([x[i] for i in range(start, stop) if i in den
+                      or facts[i].get("c") == {"m": 19}], 6)
+        script += f"""  have fold{n} := MaskedTop.fold m {n} {a} {b} {c} {d}
+    (by simp only [Nat.reduceMul, efs_cons, upNum, guest_code, {nums}]; rfl)
+    (by simp only [Nat.reduceMul, efs_cons, upDen, guest_code, {dens}]; rfl)
+"""
+        a, b = c, d
+    script += f"""  rw [{x[196]}, {x[198]}] at {x[197]}
+  rw [{x[210]}, {x[212]}, {x[213]}] at {x[211]}
+  rw [{x[214]}, {x[216]}] at {x[215]}
+  have c := {x[203]}
+  rw [{x[200]}, dotSum_of m (by decide) {x[201]}, {x[199]}, {x[202]}] at c
+  have w := {x[209]}
+  rw [← {x[208]}, H.2.2.2, {x[205]}, dotSum_of m (by decide) {x[206]}, {x[204]},
+    {x[199]}, {x[207]}] at w
+  have den := dotSum_of m (by decide) {x[218]}
+  rw [{x[9]}] at den
+  have nw := {x[221]}
+  rw [{x[219]}, dotSum_of m (by decide) {x[220]}] at nw
+  have dw := {x[225]}
+  rw [{x[223]}, dotSum_of m (by decide) {x[224]}, {x[222]}] at dw
+"""
+    num = f"""(by rw [MaskedTop.split, ← {x[9]}, fold16, fold8, fold4, fold2, fold1, MaskedTop.single]; exact c)"""
+    return script, [(None, f"⟨{x[4]}, {x[1]}, {x[6]}⟩"),
+                    *[(None, t) for t in ("_", "_", x[197], num, "w", x[211], x[215],
+                                          f"dotSum_of m (by decide) {x[217]}", "den", "nw", "dw")]]
+
+
+def masked_layer(k: int, on: str, kind: str, known: InstructionFacts, way: str) -> tuple[str, InstructionFacts]:
+    """Bind each inlined line to the preceding sumcheck, its pad interval and its two relations."""
+    facts, names = zip(*known)
+    assert not way and kind == ("ret" if k == 23 else "fact")
+    # The first layer uses the two bare base pointers, the last writes the four results out.
+    x = list(names)
+    if k == 5:
+        x[12:12] = ["", ""]
+        zero = "show natToF (5 * (2 * (5 - 5))) = 0 from rfl"
+        rel = [f"rw [{x[21 + i]}, MaskedLayer.atPad, {zero}, add_zero]" for i in (0, 1)]
+    else:
+        rel = [f"rw [{x[21 + i]}, {x[12 + i]}]; rfl" for i in (0, 1)]
+    outputs = [""] * 4
+    if k == 23:
+        for i, j in reversed(list(enumerate([76, 78, 83, 88]))):
+            name = x.pop(j)
+            outputs[i] = f"rw [{name}]; " if i < 2 else f"{name}, "
+    assert len(x) == 87 and [i for i, v in enumerate(x) if v.endswith("k")] == [23, 28, 39, 57, 74]
+    f = facts[12 if k == 5 else 14]["s0"]
+    sub = facts[59 if k == 5 else 61]["b"]["fp"]
+    point = f"(fp + {facts[10]['a']['c']})"
+    # The first equality precompile reads through a pointer, the others read the frame.
+    at_point = f"  rw [{x[10]}] at {x[64]}\n" if k == 5 else ""
+    last = f"{x[10]}, " if k == 23 else ""
+    script = f"""  rw [{x[27]}, ← {x[24]}, {x[29]}, {x[30]}] at {x[28]}
+  rw [{x[38]}, {x[40]}, {x[41]}] at {x[39]}
+  rw [{x[56]}, {x[37]}, {x[58]}] at {x[57]}
+  rw [{x[73]}, {x[46]}, {x[75]}] at {x[74]}
+{at_point}  have eq := eqProd_of m (by decide) {x[64]}
+  have lc := dotSum_of m (by decide) {x[60]}
+  have lw := dotSum_of m (by decide) {x[63]}
+  have nw := dotSum_of m (by decide) {x[80]}
+  have dw := dotSum_of m (by decide) {x[84]}
+  have layer : MaskedLayer.Post{on} fp := by
+    dsimp only [MaskedLayer.Post]\n    refine ⟨_, cell m (fp + {f}), _, _, _, _, _, ef m (fp + {sub}), {x[1]}, ?_, {x[23]}, {x[14]}.trans {x[0]},
+      {x[15]}, ?_, ?_, {x[18]}, ?_, ?_, ?_, ?_, {x[28]}, ?_, {x[39]}, ?_, {x[57]}, ?_,
+      ?_, ?_, {x[74]}, ?_, ?_, ?_, ?_, ?_⟩
+    · simp only [guest_code]; exact {x[3]}.trans {x[2]}.symm
+    · rw [{x[16]}, {x[5]}, {x[6]}, {x[4]}]; simp only [guest_code]
+    · rw [{x[17]}, {x[8]}, {x[9]}, {x[7]}]; simp only [guest_code]
+    · rw [{x[19]}, {x[11]}]; rfl
+    · rw [{x[20]}]{"" if k == 23 else "; exact " + x[10]}
+    · {rel[0]}
+    · {rel[1]}
+    · intro i lo hi; interval_cases i; exacts [{', '.join(x[31:37])}]
+    · intro i lo hi; interval_cases i; exacts [{', '.join(x[42:46])}]
+    · have line := {x[61]}
+      rw [{x[55]}, {x[53]}, {x[51]}, {x[52]}, {x[54]}, {x[50]}, {x[47]}, {x[48]}, {x[49]},
+        lc, {x[59]}] at line
+      simpa only [MaskedLayer.check, guest_code] using line
+    · have c := {x[68]}
+      rw [{x[65]}, {x[66]}, eq, {x[67]}] at c
+      rw [{x[25]}{", " + x[10] if k == 23 else ""}]
+      exact c
+    · have w := {x[72]}
+      rw [{x[69]}, {x[70]}, eq, lw, {x[62]}, {x[59]}, {x[71]}] at w
+      rw [{x[26]}{", " + x[10] if k == 23 else ""}]
+      exact w
+    · {outputs[0]}exact dotSum_of m (by decide) {x[76]}
+    · have den := dotSum_of m (by decide) {x[77]}
+      rw [{x[47]}] at den
+      {outputs[1]}exact den
+    · rw [{outputs[2]}{x[81]}, {x[37]}, {x[79]}, nw, {x[78]}]; rfl
+    · rw [{outputs[3]}{x[85]}, {x[37]}, {x[83]}, dw, {x[82]}]; rfl
+    · rw [{last}show {point} + natToF (5 * {k}) = fp + {facts[-1]["res"]["fp"]} from (by
+        change {point} + {5 * k} = fp + {facts[-1]["res"]["fp"]}
+        simp only [guest_code]), {x[86]}, {x[46]}, H.2.2.1, mul_one]
+"""
+    return script, [(None, "layer")]
+
+
+def masked_quotient(code, pc, lean, where, whole, callees, held):
+    """Split at the 19 duplexes that draw the layer challenges."""
+    offsets = [i - 1 for i, (kind, c) in enumerate(whole) if kind == "fact" and c["op"] == "poseidon"]
+    assert len(offsets) == 19
+    cuts = [where[id(whole[i][1])] for i in offsets]
+
+    def row(start):
+        ops = [c for kind, c in whole[start:start + 10]]
+        fs = ops[1]["a"]["m"]
+        values = [ops[i][key]["fp"] for i, key in [(6, "a"), (9, "a"), (4, "b"), (7, "b")]]
+        point, = [c["a"] for kind, c in whole[start:start + 90]
+                  if kind == "fact" and c["op"] == "ext" and c["kind"] == "eq"]
+        pt = f"fp + {point['fp']}" if "fp" in point else f"cell m (fp + {point['m']})"
+        return f"⟨cell m (fp + {fs}), {pt}, " + ", ".join(f"ef m (fp + {v})" for v in values) + "⟩"
+
+    rows = [row(i) for i in offsets] + [
+        "⟨cell m (fp + 6), cell m (fp + 7), " + ", ".join(
+            f"ef m (cell m (fp + {i}))" for i in range(8, 12)) + "⟩"]
+    out = seg(code, pc, cuts[0], f"{lean}_top", "MaskedTop", callees, held,
+              f" permute m {rows[0]}", bundle=masked_top)
+    steps = f"  obtain ⟨_, ltop, s, head⟩ := {lean}_top permute m H s\n"
+    for k, (a, b, x, y) in enumerate(zip(cuts, cuts[1:] + [None], rows, rows[1:]), 5):
+        on = f" permute m {k}\n      {x}\n      {y}"
+        out += seg(code, a, b, f"{lean}_{k}", "MaskedLayer", callees, held, on,
+                   bundle=lambda *args: masked_layer(k, on, *args))
+        steps += f"  obtain ⟨_, l{k}, s, p{k}⟩ := {lean}_{k} permute m H s\n"
+    return out + f"""theorem {lean} {{n d : ℕ}} {{fp : F}} (H : {held[0][1]})
+    (s : After permute program m n d ⟨{pc}, fp⟩) :
+    ∃ d', d ≤ d' ∧ After permute program m n d' ⟨cell m fp, cell m (fp + 1)⟩ ∧
+      MaskedTop.Quotient permute m fp := by
+{steps}  exact ⟨_, by omega, s, _, head, {', '.join(f'_, p{k}' for k in range(5,24))}, rfl⟩
+
+"""
+
+
+def masked_products(kind: str, known: InstructionFacts, way: str) -> tuple[str, InstructionFacts]:
+    """Each sparse column writes both sums and advances one power. The first execution
+    column also advances past the final program counter."""
+    assert kind == "fact" and not way
+    shift = 1 if len(known) == 95 else 0
+    assert len(known) in (95, 89, 179)
+    names = [x for _, x in known[shift:]] + ["rfl"]
+    rest = ".nil"
+    for i in reversed(range(0, len(names), 5)):
+        rest = f"(.step {' '.join(names[i:i + 5])}\n      {rest})"
+    return "", known[:shift] + [(None, rest)]
+
+
+def masked_selectors(kind: str, known: InstructionFacts, way: str) -> tuple[str, InstructionFacts]:
+    """A sparse selector uses the initial power cursor again. Only the first execution
+    selector uses the base pointer itself instead of a computed offset."""
+    assert not way
+    count, stop = {89: (19, 69), 87: (18, 67), 136: (36, 121)}[len(known)]
+    block = [x for _, x in known[11:stop]]
+    if count == 19:
+        block.insert(0, "(by rw [Nat.mul_zero, natToF_zero, add_zero])")
+    ptr = block.pop(1)
+    block[2] = f"(by rw [{ptr}] at {block[2]}; exact {block[2]})"
+    block.pop(-2)
+    assert len(block) == 3 * count
+    rest = ".nil"
+    for i in reversed(range(0, len(block), 3)):
+        rest = f"(.step {' '.join(block[i:i + 3])}\n      {rest})"
+    return "", known[:11] + [(None, rest), known[stop - 2]] + known[stop:]
+
+
+def pad_columns(kind: str, known: InstructionFacts, way: str) -> tuple[str, InstructionFacts]:
+    """Read the unrolled 32 columns of each row. The first has no column offset."""
+    if kind == "ret":
+        return "", known
+    assert kind == "tail" and len(known) == 176
+    rest = "PadRows.Columns.last"
+    for i in reversed(range(13, 168, 5)):
+        step = " ".join(x for _, x in known[i:i + 5])
+        rest = f"(PadRows.Columns.step {step}\n      {rest})"
+    args = " ".join(x for _, x in known[10:13])
+    cols = f"(PadRows.Columns.first {args}\n      {rest})"
+    return "", known[5:10] + [(None, cols)] + known[168:]
+
+
+def fixed_turn(term: str, kind: str, known: InstructionFacts, way: str,
+               arity: int = 3) -> tuple[str, InstructionFacts]:
+    """Separate the counter test and tail call from the facts used for the current row."""
+    if kind == "ret":
+        return "", known
+    assert kind == "tail" and way == "o"
+    split = len(known) - (arity + 4)
+    body = lines([x for _, x in known[5:split]], 8, sep="")
+    args = ", ".join(x for _, x in known[-arity:])
+    copied = f"(by funext j; fin_cases j; exacts [{args}])"
+    return "", [(None, f"({term}\n        {body})"), *known[split:-arity], (None, copied)]
+
+
+def salted_switch(kind: str, known: InstructionFacts, way: str) -> tuple[str, InstructionFacts]:
+    """Resolve the singleton sampling table and keep the same leaf array at the two calls."""
+    assert kind == "ret" and not way and len(known) == 83
+    facts, x = zip(*known)
+    n = facts[56]["res"]["c"]
+    assert facts[77]["size"] == n
+    script = f"""  rw [{x[0]}, {x[2]}, {x[3]}] at {x[1]}
+  rw [{x[4]}, {x[6]}, {x[7]}] at {x[5]}
+  rw [{x[8]}, {x[10]}, {x[11]}] at {x[9]}
+  rw [{x[15]}, {x[18]}] at {x[17]}
+  rw [show {x[49]} = {(n + 7) // 8} by omega] at {x[53]}
+  rw [MerkleBatch.Spec, {", ".join(x[56:61])}] at {x[61]}
+  rw [SaltedFold.Spec, {x[62]}, {x[63]}, {x[65]}] at {x[64]}
+  rw [← {x[66]}] at {x[67]}
+  rw [{x[71]}, {x[70]}, {x[73]}] at {x[72]}
+"""
+    fields = [x[j] for j in (1, 5, 9, 12, 13, 14, 17, 53, 67)]
+    fields += [f"SaltedSwitch.cursor m {x[66]} {x[68]} {x[69]}", x[82], "_", "_", "_",
+               "by decide +kernel", x[61], x[64], x[72], x[74],
+               f"SaltedSwitch.target m (n := {n}) (by decide) " + " ".join(x[75:82])]
+    return script, [(None, field) for field in fields]
+
+
+def salted_batch(part: int, kind: str, known: InstructionFacts, way: str) -> tuple[str, InstructionFacts]:
+    """Associate the sampled epsilon and the whole copied folding point with their sumcheck."""
+    assert not way and 1 <= part <= 6
+    facts, x = zip(*known)
+    if part == 1:
+        assert len(x) == 8
+        return f"  rw [{x[3]}, {x[5]}, {x[6]}, ← {x[7]}] at {x[4]}\n", known[:3] + [known[4]]
+    width = facts[14]["res"]["c"]
+    first = 22 if part == 2 else 23
+    stop = first + 2 * width - 1
+    assert len(x) == stop + (0 if part == 6 else 17)
+    script = f"""  rw [{x[0]}, {x[2]}, {x[3]}] at {x[1]}
+  rw [{x[9]}, {x[10]}, ← {x[8]}] at {x[12]}
+  rw [← {x[11]}] at {x[12]}
+  rw [GroundSumcheck.Spec, {x[13]}, {x[14]}, {x[15]}, {x[18]}, {x[19]}, {x[20]}, ← {x[21]}] at {x[17]}
+  rw [← {x[21]}] at {x[first]} {" ".join(x[first + 1:stop:2])}
+"""
+    # The first copy uses its source without a pointer addition.
+    copies = [f"SaltedBatches.firstCopy m H.2.2.1 {x[first]}"]
+    for j in range(first + 1, stop, 2):
+        copies.append(f"SaltedBatches.copy m H.2.2.1 {x[j]} {x[j + 1]}")
+    copied = (f"by\n      intro j hj\n      change j < {width} at hj\n      interval_cases j\n" +
+              "\n".join(f"      · exact {p}" for p in copies))
+    point = "(fun h => False.elim (h rfl))" if part == 2 else f"(fun _ => {x[22]})"
+    batch = ["_", "_", "_", x[1], x[4], x[5], x[6], f"({x[8]}.trans {x[7]})", x[12], x[17], point, copied]
+    if part < 6:
+        tail = x[stop:]
+        script += f"  rw [← {x[21]}] at {tail[3]}\n"
+        for dest, src in zip(tail[7:12], tail[12:]):
+            script += f"  rw [← {src}] at {dest}\n"
+        batch = ["_", "⟨" + ", ".join(batch) + "⟩", tail[4], *tail[:4], *tail[5:12]]
+    return script, [(None, x) for x in batch]
+
+
+def spot_checks(kind: str, known: InstructionFacts, way: str) -> tuple[str, InstructionFacts]:
+    """Authenticate the five mask trees and the blind tree before checking their combination."""
+    facts, x = zip(*known)
+    assert kind == "ret" and not way and len(x) == 269
+    script = f"""  rw [← {x[0]}] at {x[1]}
+  rw [{x[5]}, {x[4]}, {x[7]}] at {x[6]}
+  rw [← {x[8]}] at {x[9]}
+  rw [show {x[42]} = 5 by omega] at {x[46]}
+"""
+    trees = []
+    for j in range(56, 97, 10):
+        args = ", ".join(x[j - 5:j])
+        script += f"  rw [MerkleBatch.Spec, {args}, ← {x[j - 6]}, ← {x[j + 1]}] at {x[j]}\n"
+        trees.append(x[j])
+    script += f"""  rw [MerkleBatch.Spec, {", ".join(x[100:105])}] at {x[105]}
+  have acc0 := SpotChecks.first m (cell m (fp + 5)) _ {x[6]}
+"""
+    calls = [j for j in range(110, 260) if facts[j] is None]
+    assert len(calls) == 21
+    for idx, j in enumerate(calls, 1):
+        group, row = (0, idx) if idx < 6 else (1 + (idx - 6) // 4, (idx - 6) % 4)
+        if row == 0 or idx == 1:
+            directory = x[j - 6]
+        args = [*x[j - 3:j], x[j + 1], x[j - 4], f"← {x[j - 5]}", f"← {directory}"]
+        if idx == 1:
+            args.extend([f"← {x[107]}", f"← {x[106]}"])
+        script += f"""  simp only [SpotRow.Add.Post, {", ".join(args)}] at {x[j]}
+  have acc{idx} := SpotChecks.next m _ _ {group} {row} acc{idx - 1}
+    (dst := cell m (fp + {facts[j + 1]["res"]["m"]})) (by
+      simpa only [SpotChecks.source, show SpotChecks.offset {group} =
+        {0 if group == 0 else 2 + 5 * group} from rfl, Nat.reduceAdd, Nat.reduceMul, guest_code, add_zero] using {x[j]})
+"""
+    batch = (f"by\n      intro i hi\n      interval_cases i <;> simp only [SaltedBatches.slot, "
+             f"guest_code, {x[47]}, add_zero]\n      exacts [{', '.join(trees)}]")
+    fields = [x[1], f"SaltedSwitch.cursor m {x[0]} {x[2]} {x[3]}", x[6], x[9],
+              f"SaltedSwitch.cursor m {x[8]} {x[10]} {x[11]}", x[46], batch, x[105], "acc21",
+              "SpotChecks.visited m " + " ".join(x[260:])]
+    return script, [(None, field) for field in fields]
+
+
+def spot_add(kind: str, known: InstructionFacts, way: str) -> tuple[str, InstructionFacts]:
+    """All 41 coefficients, including the blinding part, use the same scalar."""
+    facts, x = zip(*known)
+    assert kind == "ret" and not way and len(facts) == 204
+    script = f"""  have add : SpotRow.Add.Post m fp := by
+    intro pt
+    apply SpotRow.add
+    simp only [{x[0]}]
+    intro i hi
+    interval_cases i <;> simp only [Nat.reduceMul, guest_code, add_zero]
+"""
+    for i in range(41):
+        end = 3 + i * 5
+        terms = ", ".join(x[1 if i == 0 else end - 4:end])
+        script += f"    · simpa only [{terms}] using {x[end]}\n"
+    return script, [(None, "add")]
+
+
+def spot_turn(kind: str, known: InstructionFacts, way: str) -> tuple[str, InstructionFacts]:
+    """Bind the five polynomial lengths and the six row products to one sampled point."""
+    if kind == "ret":
+        return "", known
+    facts, x = zip(*known)
+    assert len(x) == 278 and way == "o"
+    script = f"""  have hp : BasePowers m (cell m (fp + 215)) (cell m (fp + 14)) 199 := by
+    rw [{x[5]}]
+    refine ⟨{x[6]}.symm, ?_⟩
+    intro j hj
+    have lt : j < 198 := by omega
+    interval_cases j <;> simp only [guest_code, Nat.reduceAdd, add_zero]
+    exacts [{", ".join(x[9:207])}]
+"""
+    for j in (207, 210, 216, 222, 228):
+        script += (f"  have e{j} := SpotRow.eval m (n := {facts[j]['size']}) "
+                   f"(by decide) (by decide) hp {x[j]}\n")
+    for j in (237, 242, 247, 252, 257, 262):
+        script += (f"  have e{j} := SpotRow.dot_row m (n := {facts[j]['size']}) "
+                   f"(by decide) {x[j]}\n")
+    lhs = [x[7], f"← {x[8]}", "e207"]
+    for j in (210, 216, 222, 228):
+        lhs.extend([x[j - 2], f"← {x[j - 1]}", f"e{j}", x[j + 1], x[j + 2], x[j + 3]])
+    rhs = [f"← {x[232]}", x[234], x[258], x[259], x[260], f"← {x[261]}", "e262", *x[263:266]]
+    for j in (237, 242, 247, 252, 257):
+        rhs.extend([x[j - 2], f"← {x[j - 1]}", f"e{j}"])
+        if j < 257:
+            rhs.append(x[j + 1])
+        if j > 237:
+            rhs.append(x[211 + (j - 242) // 5 * 6])
+        rhs.append(f"← {x[233 if j == 237 else j - 3]}")
+    script += f"""  simp only [{", ".join(lhs[:-1])}] at {x[231]}
+  simp only [{", ".join(rhs)}] at {x[266]}
+"""
+    return script, [(None, f"({x[231]}.symm.trans {x[266]})"), *known[267:271],
+                    (None, f"(by funext j; fin_cases j; exacts [{', '.join(x[271:])}])")]
+
+
+def reveal_tail(kind: str, known: InstructionFacts, way: str) -> tuple[str, InstructionFacts]:
+    """Bind both Merkle batches to the sample, then combine the four switch contributions."""
+    facts, x = zip(*known)
+    assert kind == "ret" and not way and len(x) == 165
+    script = f"""  rw [{x[0]}, {x[3]}] at {x[2]}
+  rw [show {x[34]} = 2 by omega] at {x[38]}
+  rw [MerkleBatch.Spec, {", ".join(x[43:48])}] at {x[48]}
+  rw [MerkleBatch.Spec, {", ".join(x[49:54])}] at {x[54]}
+  rw [SaltedFold.Spec, {x[55]}, {x[56]}, {x[58]}] at {x[57]}
+  rw [PlainSumcheck.Spec, {", ".join([*x[75:78], *x[79:82]])}] at {x[78]}
+  rw [H.2.2.1, mul_one] at {x[82]} {x[84]} {x[86]}
+  rw [{x[83]}] at {x[84]}
+  rw [{x[85]}] at {x[86]}
+  rw [{x[87]}, {x[88]}, {x[90]}] at {x[89]}
+"""
+    terms = [x[106]]
+    for i, j in enumerate((91, 109, 126, 143)):
+        item = x[j:j + 17]
+        d = facts[j + 4]["size"]
+        assert facts[j + 4]["kind"] == "eq" and facts[j + 11] is None
+        args = ", ".join([*item[8:11], item[12], item[7]])
+        script += f"""  rw [{item[1]}, {item[3]}] at {item[2]}
+  rw [{item[0]}] at {item[6]}
+  simp only [SwitchSums.Query.Spec, {args}] at {item[11]}
+  rw [{item[5]}] at {item[14]}
+  have w{i} := RevealWeights.combined m _ {d} (by decide) (by decide)
+    {item[2]} {item[4]} {item[6]} {item[11]} {item[14]}
+"""
+        terms.extend([item[13], f"w{i}", *x[j + 15 + int(i == 0):j + 17 + int(i == 0)]])
+    script += f"""  simp only [{", ".join(terms[:-1])}] at {x[159]}
+  rw [{x[160]}, ← {x[161]}] at {x[162]}
+  rw [{x[160]}, ← {x[163]}] at {x[164]}
+"""
+    check = f"RevealFresh.checks m fp H.2.2.1 " + " ".join(x[59:66])
+    openings = "⟨" + ", ".join([x[2], x[38], x[48], x[54], x[57], check]) + "⟩"
+    plain = "⟨" + ", ".join(x[j] for j in (78, 82, 84, 86, 89)) + "⟩"
+    spots = "⟨" + ", ".join([*x[67:69], f"({x[69]}.trans {x[66]})", *x[70:75]]) + "⟩"
+    return script, [(None, a) for a in (openings, spots, plain, f"({x[159]}.symm.trans {x[162]})", x[164])]
+
+
+def reveal_suffix(kind: str, known: InstructionFacts, way: str) -> tuple[str, InstructionFacts]:
+    facts, x = zip(*known)
+    assert not way and len(facts) == 14
+    steps = [f"(congrArg (ef m) ({x[j + 2]}.trans {x[j]})).trans {x[j + 1]}" for j in (10, 7, 4, 1)]
+    eq = "by\n      intro i hi\n      interval_cases i\n" + "\n".join(
+        f"      · exact {proof}" for proof in steps)
+    return "", [(None, f"(congrArg (ef m) {x[13]}.symm).trans H.2.2.2"),
+                (None, f"(congrArg (ef m) {x[0]}.symm).trans H.2.2.1"), (None, eq)]
+
+
+def reveal_group(i: int, kind: str, known: InstructionFacts, way: str) -> tuple[str, InstructionFacts]:
+    """Use the two Horner steps of each quadratic, then the optional switch evaluation."""
+    facts, x = zip(*known)
+    count = 6 if i == 0 else 4
+    assert not way and 0 <= i <= 4
+    script = f"""  have check : RevealSums.Group.Post m {i} fp := by
+    intro init
+    change ef m (cell m (fp + 479)) = 0 at init
+    have sum0 : ef m (cell m (fp + 479)) = RevealSums.subtotal m fp {i} 0 :=
+      init.trans (RevealSums.zero m fp {i}).symm
+"""
+    for j in range(count):
+        start = 12 * j
+        end = start + 11 + int(j + 1 == count and i < 4)
+        assert facts[start]["op"] == "deref" and facts[start]["s1"] == j
+        equations = ", ".join([f"← {x[start]}", *x[start + 1:end]])
+        dst = facts[end]["res"]["fp"]
+        script += f"""    have sum{j + 1} := RevealSums.next m fp {i} {j} (w := ef m (fp + {dst})) sum{j} (by
+      simpa only [RevealSums.row, RevealSums.horner, SaltedBatches.slot, Nat.reduceAdd,
+        Nat.reduceMul, guest_code, add_zero, {equations}] using {x[end]})
+"""
+    k = count * 12
+    extra = []
+    if i < 4:
+        spec = x[k + 5]
+        args = ", ".join([*x[k + 1:k + 5], x[k + 6]])
+        script += f"    simp only [SwitchSums.Mask.Post, {args}] at {spec}\n"
+        extra = [x[k - 1], spec, x[k + 7]]
+        k += 8
+    terms = [*extra, x[k], f"← {x[k + 1]}", x[k + 2], *x[k + 3:k + 4 + int(i == 0)], f"sum{count}"]
+    if i == 0:
+        terms.append("init")
+    last = k + 4 + int(i == 0)
+    script += f"    simp only [{', '.join(terms)}] at {x[last]}\n    exact {x[last]}\n"
+    fields = [(None, "check")]
+    if i == 4:
+        script += f"  rw [{x[53]}, {x[54]}] at {x[55]}\n  rw [← {x[56]}] at {x[57]}\n"
+        fields.append((None, f"{x[55]}.symm.trans {x[57]}"))
+    return script, fields
+
+
+def reveal_rows(kind: str, known: InstructionFacts, way: str) -> tuple[str, InstructionFacts]:
+    """Bind each receipt and its padding checks to the pointer used for the revealed member."""
+    facts, x = zip(*known)
+    reads = [j for j, c in enumerate(facts) if c is None]
+    assert not way and reads[:3] == [1, 5, 13] and len(reads) == 29
+    ptrs = {c["res"]["m"]: j for j, c in enumerate(facts) if c and c["op"] == "add"}
+    script = ""
+    for j in reads:
+        dst = f", ← {x[j + 3]}" if j > 13 else ""
+        script += f"  rw [{x[j - 1]}, {x[j + 1]}, {x[j + 2]}{dst}] at {x[j]}\n"
+    aliases = []
+    for group in range(335, 340):
+        outer = ptrs[group]
+        inner = ptrs[facts[outer]["c"]["m"]]
+        aliases.append(f"({x[outer]}.trans {x[inner]})")
+    dirs = (f"⟨{x[16]}, {x[17]}, by\n      intro i hi\n      interval_cases i\n" +
+            "\n".join(f"      · exact {p}" for p in aliases) + "⟩")
+    rows = ".nil"
+    for j in reversed(reads[3:]):
+        rows = f"(.cons {x[j]} {rows})"
+    fields = [x[1], x[5], *x[8:12], x[13], dirs, rows]
+    return script, [(None, value) for value in fields]
+
+
+def base_eval(n: int, kind: str, known: InstructionFacts, way: str) -> tuple[str, InstructionFacts]:
+    """Check both power tables and the dot products at their actual block offsets."""
+    facts, x = zip(*known)
+    dots = [j for j, c in enumerate(facts) if c["op"] == "ext"]
+    count = len(dots) - 1
+    assert kind == "ret" and not way and n >= 16 and count == (n + 15) // 16
+    assert facts[-1]["size"] == count
+    script = f"""  have inner : BasePowers m (cell m (fp + 3)) (cell m (fp + 6)) 16 := by
+    rw [{x[0]}]
+    refine ⟨{x[1]}.symm, ?_⟩
+    intro j hj
+    have lt : j < 15 := by omega
+    interval_cases j <;> simp only [guest_code, Nat.reduceAdd, add_zero]
+    exacts [{", ".join(x[2:17])}]
+  have outer : BlockedEval.Scales m (cell m (fp + 4)) (cell m (fp + 3) ^ 16)
+      (fp + 23) {count} := by
+    refine ⟨{x[17]}, ?_⟩
+    intro j hj
+"""
+    if count == 1:
+        script += "    omega\n"
+    else:
+        script += f"""    have stride := BlockedEval.ratio inner
+      (w := cell m (fp + {facts[18]["res"]["m"]})) (by rw [{x[0]}]; simpa only [guest_code] using {x[18]})
+    rw [← stride]
+    have lt : j < {count - 1} := by omega
+    interval_cases j {';' if count == 2 else '<;>'} simp only [guest_code, Nat.reduceAdd, add_zero]
+    exacts [{", ".join(x[19:dots[0]])}]
+"""
+    block_sums = facts[dots[0]]["res"]["fp"]
+    for block in reversed(range(count)):
+        j = dots[block]
+        assert facts[j]["size"] == min(16, n - 16 * block)
+        coeff = "cell m (fp + 2)"
+        if block:
+            script += f"  rw [{x[j - 1]}] at {x[j]}\n"
+            coeff += f" + {80 * block}"
+        script += f"""  have block{block} : BlockedEval.Pieces m (cell m (fp + 3))
+      ({coeff}) (fp + {block_sums + 5 * block}) {n - 16 * block} {count - block} := by
+"""
+        dot = f"(BlockedEval.value inner (by decide) (by decide) {x[j]})"
+        if block == count - 1:
+            script += f"    exact .last {dot}\n"
+        else:
+            script += f"""    refine .more (n := {n - 16 * (block + 1)}) {dot} ?_
+    simpa only [guest_code] using block{block + 1}
+"""
+    outer = x[-1] if count > 1 else f"(BlockedEval.one {x[-1]})"
+    return script, [(None, f"BlockedEval.result block0 outer (by decide) {outer}")]
+
+
+def mask_sum(n: int, kind: str, known: InstructionFacts, way: str) -> tuple[str, InstructionFacts]:
+    """The long out-of-domain polynomial uses Horner's rule. Only its last value meets the loop."""
+    assert kind == "ret" and not way
+    facts, x = zip(*known)
+    ext = [i for i, c in enumerate(facts) if c and c["op"] == "ext"]
+    assert len(ext) == 2 * n + 4
+    clean = [c or {"op": "call"} for c in facts]
+    script = ""
+    for i in ext[:2 * n]:
+        rewrites = closure(clean, cells(facts[i]))
+        if rewrites:
+            rules = ", ".join([x[j] for j in rewrites] + ["guest_code"])
+            script += f"  simp only [{rules}] at {x[i]}\n"
+    end = facts[ext[2 * n - 1]]["res"]["fp"]
+    proof = ".zero m"
+    for j in range(n):
+        dot, add = (x[ext[2 * (n - 1 - j) + k]] for k in (0, 1))
+        if j == 0:
+            add = f"(by simpa only [Nat.mul_zero, natToF_zero, add_zero] using {add})"
+        proof = f".succ m {dot} {add}\n      ({proof})"
+    script += f"""  have poly : HornerAt m (ef m (cell m (fp + 3))) (cell m (fp + 2)) {n}
+      (cell m (fp + 2) + {5 * n}) (fp + {end}) := by
+    exact {proof}
+  simp only [{x[ext[2 * n - 1] - 1]}, {x[4]}, guest_code] at {x[ext[2 * n]]}
+"""
+    selected = ["(by decide)", "(by decide)", *x[:4], "poly", *x[-13:-10], *x[-9:]]
+    return script, [(None, field) for field in selected]
+
+
+def zk(code: list[dict], labels: list[list], namespace: str) -> str:
+    """The masked reader binds the header, draws and quotient before returning."""
     out = header(namespace, "Zk", "`zk_recursion`: the reader of a masked proof returns",
                  ["Piop", "Receive", "Sample", "EqMle", "Powers", "Eq", "Air", "NextMle", "Grinding",
                   "Decompose", "Merkle", "Sumloop", "Expand", "Final", "ReceiveEf"],
-                 ["ZkGuest.Stir"])
+                 ["ZkGuest.Stir", "ZkGuest.MaskedEnd"])
     at = dict(map(tuple, labels))
     top = [pc for n, pc in labels if n.startswith("@function_zk_recursion_n_pads=")]
     if not top:  # (the node reads proofs that are not masked)
@@ -3254,6 +4425,27 @@ def zk(code, labels, namespace):
     names = {pc: n[len("@function_"):] for n, pc in labels if n.startswith("@function_")}
     given = lambda k: f"(by rw [⟪{k}⟫]; rfl)"
     terms = terms_of(labels)
+    quotient = at["@function_zk_gkr_quotient_n_vars=24"]
+    pad_check = at["@function_zk_check_pad_weights_n_pads=1768"]
+    pad_loop, = [pc for pc in calls(run(code, pad_check)) if names[pc].startswith("@loop_")]
+    folds: dict[int, str] = {}
+    fold_loops: dict[int, tuple[int, str]] = {}
+    row_loops: dict[int, tuple[str, int, str]] = {}
+    spot_loops: set[int] = set()
+    for frame, name in names.items():
+        if not name.startswith("zk_fold_rows_r="):
+            continue
+        eq, turn = calls(run(code, frame))
+        width = int(names[eq].removeprefix("compute_eq_mle_extension_n="))
+        base = str(name.endswith("=0")).lower()
+        count = code[turn]["a"]["c"]
+        folds[frame] = f" m {base} {width} {count}"
+        fold_loops[turn] = (count, f" m {base} {width}")
+    mask_loops: dict[int, int] = {}
+    for degree in (3, 11):
+        start = at[f"@function_zk_sumcheck_degree={degree}"]
+        turn, = [pc for pc in calls(run(code, start)) if names[pc].startswith("@loop_")]
+        mask_loops[turn] = degree
     terms.update({
         "fs_grinding": lambda c: (
             f"(fun s => Grinding.grinding permute m hm {c[3]} (by decide) s {given(3)})", True),
@@ -3328,19 +4520,109 @@ def zk(code, labels, namespace):
                         f"cell m (fp + {t['arg']}) = natToF k)")
             sample = entry(at[f"@function_fs_sample_chunks_n_chunks={chunks}"], {})[0]
             tables = [lambda *a, hyps=held: dict(
-                name=f"{lean}_chunks", spec=lambda k, c: "True", hyps=lambda k: hyps, index=index,
-                callees={chunks: (f"(fun s => ({sample} s).imp_right fun _ => trivial)", False)})]
+                name=f"{lean}_chunks", hyps=lambda k: hyps, index=index,
+                spec=lambda k, c: f"Sampled permute m {k} ({c[2]}) ({c[3]}) ({c[4]})",
+                callees={chunks: (sample, False)})]
             whole = list(flat(run(code, pc, tables=tables)))
         calls = [(t, c) for t, (kind, c) in enumerate(whole) if kind == "call"]
+        if name == "zk_mask_spot_checks_n_rounds=4":
+            turn, = [c["to"] for _, c in calls if names[c["to"]].startswith("@loop_")]
+            spot_loops.add(turn)
+        if name.startswith(("zk_query_weights_r=", "zk_switch_mask_value_r=", "zk_whir_open_n_rounds=")):
+            turn, = [c["to"] for _, c in calls if names[c["to"]].startswith("@loop_")]
+            if name.startswith("zk_whir_open_n_rounds="):
+                row_loops[turn] = ("fresh", 5, "")
+            else:
+                expand, = [c["to"] for kind, c in flat(run(code, turn)) if kind == "call"
+                           and names[c["to"]].startswith("expand_from_univariate_base_const_n=")]
+                width = int(names[expand].removeprefix("expand_from_univariate_base_const_n="))
+                if name.startswith("zk_query_weights_r="):
+                    row_loops[turn] = ("query", 3, f" {width}")
+                else:
+                    row_loops[turn] = ("mask", 3, f" {width - 1} {code[turn]['a']['c']}")
         for _, c in calls:
             if names[c["to"]] not in terms and c["to"] not in done:
                 read_fn(c["to"])
         callees = {c["to"]: (lambda consts, to=c["to"]: entry(to, consts)) for _, c in calls}
         tabled = lambda hyps: [lambda *a, t=t: t(*a, hyps=hyps) for t in tables]
         facts = sum(kind == "fact" for kind, _ in whole)
-        if any(kind == "tail" for kind, _ in whole):
+        if pc == quotient:
+            text = masked_quotient(code, pc, lean, where, whole, callees, held)
+            h = " H"
+        elif name == "zk_add_scaled_n=41":
+            text = seg(code, pc, None, lean, "SpotRow.Add", callees, on=" m", bundle=spot_add)
+            h = ""
+        elif name == "zk_mask_spot_checks_n_rounds=4":
+            text = seg(code, pc, None, lean, "SpotChecks", callees, held, tables=tabled(held),
+                       bundle=spot_checks)
+            h = " H"
+        elif pc in spot_loops:
+            text = loop(code, pc, lean, "FixedLoop", callees,
+                        on=" m 38 FRAME 7 (SpotRow.turn m)", bundle=spot_turn)
+            h = ""
+        elif name.startswith(("zk_query_weights_r=", "zk_switch_mask_value_r=")):
+            turn, = [c["to"] for _, c in calls if c["to"] in row_loops]
+            row, _, params = row_loops[turn]
+            n = code[turn]["a"]["c"]
+            d = int(params.split()[0])
+            pack = partial(mask_sum, n) if row == "mask" else (
+                lambda k, xs, w: ("", [(None, "(by decide)")] * 2 + xs[1:]))
+            if row == "mask":
+                def finish_mask(*args):
+                    script, fields = pack(*args)
+                    proof = lines([x for _, x in fields], 6, sep="")
+                    return script, [(None, f"SwitchSums.Mask.of m {n} {d}\n      {proof}")]
+                text = seg(code, pc, None, lean, "SwitchSums.Mask", callees, held,
+                           on=f" m {n} {d}", bundle=finish_mask)
+                h = " H"
+            else:
+                text = fn(code, pc, lean, "SwitchSums.Query", callees, on=f" m {n} {d}", bundle=pack)
+                h = ""
+        elif name.startswith("zk_eval_on_base_n="):
+            n = int(name.split("=")[1])
+            text = seg(code, pc, None, lean, "BlockedEval", callees, on=f" m {n}", bundle=partial(base_eval, n))
+            h = ""
+        elif name.startswith("zk_code_switch_r="):
+            round_id = int(name.split("=")[1])
+            text = seg(code, pc, None, lean, "SaltedSwitch", callees, held, f" permute m {round_id}",
+                       tables=tabled(held), bundle=salted_switch)
+            h = " H"
+        elif pc in row_loops:
+            row, arity, params = row_loops[pc]
+            n = code[pc]["a"]["c"]
+            bounds = " (by decide) (by decide)" if row == "query" else ""
+            step = f"SwitchRows.{row}_step m{params}{bounds}"
+            text = loop(code, pc, lean, "FixedLoop", callees,
+                        on=f" m {n} FRAME {arity} (SwitchRows.{row} m{params})",
+                        bundle=lambda *a: fixed_turn(step, *a, arity=arity))
+            h = ""
+        elif pc in fold_loops:
+            count, args = fold_loops[pc]
+            text = loop(code, pc, lean, "FixedLoop", callees, on=f" m {count} FRAME 3 (SaltedFold.turn{args})",
+                        bundle=lambda *a: fixed_turn(f"SaltedFold.step{args}", *a))
+            h = ""
+        elif pc in folds:
+            text = fn(code, pc, lean, "SaltedFold", callees, held, folds[pc],
+                      bundle=lambda k, xs, w: ("", xs + [(None, "(by decide)")]))
+            h = " H"
+        elif pc == pad_loop:
+            text = loop(code, pc, lean, "PadRows", callees, on=" m FRAME", bundle=pad_columns)
+            h = ""
+        elif pc == pad_check:
+            text = seg(code, pc, None, lean, "PadWeights", callees, held)
+            h = " H"
+        elif pc in mask_loops:
+            degree = mask_loops[pc]
+            text = loop(code, pc, lean, "MaskedRounds", callees, held, f" permute m {degree} FRAME",
+                        bundle=lambda *args: masked_turn(degree, *args))
+            h = " H"
+        elif any(kind == "tail" for kind, _ in whole):
             text, h = exact(lambda hyps: loop(code, pc, lean, None, callees, hyps, plain=True),
                             lean)
+        elif name.startswith("zk_sumcheck_degree="):
+            degree = int(name.split("=")[1])
+            text = seg(code, pc, None, lean, "MaskedSum", callees, held, f" permute m {degree}")
+            h = " H"
         elif facts <= 250:
             text, h = exact(lambda hyps: fn(code, pc, lean, None, callees, hyps,
                                             tables=tabled(hyps), plain=True), lean)
@@ -3361,9 +4643,44 @@ def zk(code, labels, namespace):
                     first[t] = min(c["add"], c["idx"])
             if tables:
                 first[len(whole)] = first[dec]
+            seals, blocks = [], []
+            if pc in top:
+                gkr, = [t for t, c in calls if c["to"] == quotient]
+                seals = [t for t, c in calls if t > gkr and names[c["to"]] == "fs_receive_chunks_n_chunks=1"]
+                assert len(seals) == 82, len(seals)
+                # The postcondition of a receive also needs both returned pointers and all three zeroes.
+                for t in seals:
+                    first[t + 5] = first[t]
+            sealed_ends = lookup_cuts(whole) if seals else set()
+            air_ends = {t for t, (kind, f) in enumerate(whole) if seals and kind == "fact"
+                        and (f.get("res") == m_(15905) or
+                             f.get("res", {}).get("fp") in [9511, 16045, 16176, 16575, 16627,
+                                                            17004, 17056, 17811, 17880, 18005,
+                                                            18266, 18517] or
+                             f.get("b") == {"fp": 17868})}
+            batches = set()
+            if name.startswith("zk_whir_open_n_rounds="):
+                # After the first mask root, then after each group of saved roots and weights.
+                batches = {t for t, (kind, c) in enumerate(whole) if kind == "fact" and
+                           ((c["op"] == "add" and c["res"].get("m") in (141, 164, 165, 166, 167, 339))
+                            or (c["op"] == "add" and c["res"] == {"c": 8} and c["c"] == {"m": 479})
+                            or (c["op"] == "ext" and c["kind"] == "add" and
+                                (c["res"].get("fp") in (693, 846, 999, 1152) or
+                                 (c["res"] == {"fp": 1308} and c["b"] == {"fp": 1314})))
+                            or c.get("res") == {"fp": 115})}
+                assert len(batches) == 13
             cuts, last, start = [], 0, pc
             for t in range(len(whole) - 1):
-                if sum(kind == "fact" for kind, _ in whole[last:t + 1]) < 150 or any(
+                if batches:
+                    if t not in batches:
+                        continue
+                elif air_ends and last > seals[-1] and last <= max(air_ends):
+                    if t not in air_ends:
+                        continue
+                elif seals and last < seals[-1]:
+                    if t not in sealed_ends:
+                        continue
+                elif sum(kind == "fact" for kind, _ in whole[last:t + 1]) < 150 or any(
                         u <= t < v for v, u in first.items()):
                     continue
                 if whole[t][0] == "call":
@@ -3372,19 +4689,74 @@ def zk(code, labels, namespace):
                     stop = where[id(whole[t + 1][1])]
                 else:
                     continue
-                cuts.append((start, stop))
+                if seals and last < seals[-1]:
+                    blocks.append((start, stop, [i for i in seals if last <= i <= t]))
+                else:
+                    cuts.append((start, stop))
                 start, last = stop, t + 1
             text, used = "", []
-            for i, (a, b) in enumerate(cuts + [(start, None)], 1):
-                text += seg(code, a, b, f"{lean}_{i}", None, callees, held,
-                            tables=tabled(held) if b is None else (), used=used, plain=True)
+            if blocks:
+                text = sealed_parts(code, pc, lean, whole, blocks, callees, held)
+                used.append(["H"])
+            specs = {
+                2: "MaskedAir.Initial", 3: "MaskedAir.Line", 4: "MaskedAir.Batch",
+                5: "MaskedStart.Start", 6: "MaskedStart.Exec", 7: "MaskedStart.ExecAir",
+                8: "MaskedStart.Ext", 9: "MaskedStart.ExtAir", 10: "MaskedStart.Perm",
+                11: "MaskedStart.PermAir", 12: "PadWeights.Call",
+                13: "MaskedEnd.Global", 14: "MaskedEnd.Exec",
+                15: "MaskedEnd.Ext", 16: "MaskedEnd.Perm",
+            } if blocks else {}
+            if batches:
+                specs = {1: "SaltedBatches.Start", 6: "SaltedBatches.Last", 7: "Reveals",
+                         8: "RevealSums.Suffix", 13: "RevealSums.Balance",
+                         14: "RevealFresh.Tail",
+                         **{j: "RevealSums.Group" for j in range(9, 13)},
+                         **{j: "SaltedBatches.Turn" for j in range(2, 6)}}
+            for i, (a, b) in enumerate(cuts + [(start, None)], len(used) + 1):
+                text += seg(code, a, b, f"{lean}_{i}", specs.get(i), callees, held,
+                            tables=tabled(held) if b is None else (), used=used, plain=i not in specs,
+                            **({"bundle": partial(salted_batch, i),
+                                "on": f" permute m {i - 2}" if 2 <= i <= 5 else " permute m"}
+                               if batches and i <= 6 else
+                               {"bundle": reveal_rows} if batches and i == 7 else
+                               {"bundle": reveal_tail} if batches and i == 14 else
+                               {"bundle": reveal_suffix, "on": " m"} if batches and i == 8 else
+                               {"bundle": partial(reveal_group, i - 9),
+                                "on": f" m {i - 9}" if i < 13 else " m"}
+                               if batches and i in range(9, 14) else
+                               {"bundle": masked_products} if blocks and i in (6, 8, 10) else
+                               {"bundle": masked_selectors} if blocks and i in (14, 15, 16) else {}))
             h = " H" if any(used) else ""
-            steps = "".join(f"  obtain ⟨_, l{i}, s, -⟩ := {lean}_{i} permute m{' H' if u else ''} s\n"
+            name, post, result, facts = lean, "True", "trivial", {}
+            if batches:
+                post = "RevealFresh.Checked permute m fp"
+                facts = {j: f"p{j}" for j in range(1, 15)}
+                result = ("⟨⟨p1, p2, p3, p4, p5, p6⟩, p7, "
+                          "⟨p8, p9, p10, p11, p12, p13⟩, p14⟩")
+            if blocks:
+                name, post = f"{lean}_trace", "MaskedEnd.Checked permute m fp"
+                facts = {1: "front", 2: "initial", 3: "line", 4: "batch"}
+                facts.update({5: "start", 6: "ex", 7: "execAir", 8: "ext", 9: "extAir",
+                              10: "perm", 11: "permAir", 12: "opening", 13: "globals",
+                              14: "execSum", 15: "extSum", 16: "permSum"})
+                result = ("⟨⟨⟨front, initial, line, batch⟩, start, ex, execAir, ext, extAir, perm, permAir⟩, "
+                          "opening, globals, execSum, extSum, permSum⟩")
+            steps = "".join(f"  obtain ⟨_, l{i}, s, {facts.get(i, '-')}⟩ := "
+                            f"{lean}_{i} permute m{' H' if u else ''} s\n"
                             for i, u in enumerate(used, 1))
-            text += f"""theorem {lean} {{n d : ℕ}} {{fp : F}} {f"({held[0][0]} : {held[0][1]})" if h else ""}
+            text += f"""theorem {name} {{n d : ℕ}} {{fp : F}} {f"({held[0][0]} : {held[0][1]})" if h else ""}
     (s : After permute program m n d ⟨{pc}, fp⟩) :
-    ∃ d', d ≤ d' ∧ After permute program m n d' ⟨cell m fp, cell m (fp + 1)⟩ ∧ True := by
-{steps}  exact ⟨_, by omega, s, trivial⟩
+    ∃ d', d ≤ d' ∧ After permute program m n d' ⟨cell m fp, cell m (fp + 1)⟩ ∧ {post} := by
+{steps}  exact ⟨_, by omega, s, {result}⟩
+
+"""
+            if blocks:
+                text += f"""theorem {lean} {{n d : ℕ}} {{fp : F}} (H : {held[0][1]})
+    (s : After permute program m n d ⟨{pc}, fp⟩) :
+    ∃ d', d ≤ d' ∧ After permute program m n d' ⟨cell m fp, cell m (fp + 1)⟩ ∧
+      Reader.Header permute m true fp := by
+  obtain ⟨_, le, rest, data⟩ := {name} permute m H s
+  exact ⟨_, le, rest, data.inputs.air.columns.1.1⟩
 
 """
         out += text

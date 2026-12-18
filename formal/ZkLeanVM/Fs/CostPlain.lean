@@ -477,12 +477,12 @@ def zkRoundCalls (cfg : WhirConfig) : ℕ :=
 /-- **Calls of a hiding opening**, at most. -/
 def zkWhirCalls (cfg : WhirConfig) : ℕ :=
   (3 + 4 * maxFold cfg) + cfg.nRounds * zkRoundCalls cfg
-    + (9 + (5 * (2 ^ cfg.numVariables + maxQueries cfg) + 7) / 8
+    + (9 + (5 * (2 ^ finalVars cfg + maxQueries cfg) + 7) / 8
       + maskCount cfg * ((5 * (maskLen cfg + cfg.maskQueries) + 7) / 8)
       + (maxQueries cfg + 7) / 8 + 2 * rowCalls (maxQueries cfg) (5 * 2 ^ maxFold cfg) 24
       + (cfg.maskQueries + 7) / 8
       + (cfg.nRounds + 1) * rowCalls cfg.maskQueries (5 * (1 + maxFold cfg)) 24
-      + rowCalls cfg.maskQueries (5 * maskCount cfg) 24 + 4 * cfg.numVariables)
+      + rowCalls cfg.maskQueries (5 * maskCount cfg) 24 + 4 * finalVars cfg)
 
 /-- What the rounds of a hiding opening keep: a tree of masks more by round, as wide as a fold
 allows, and masks no more and no longer than the configuration allows. -/
@@ -583,11 +583,10 @@ theorem spends_verifyZkWhirP (cfg : WhirConfig) (root : List F)
     · exact spends_forIn_free _ _ _ fun _ _ => by costed; omega
   · have h1 := oracle_fold_le cfg 0
     have h2 := oracle_randomness_le cfg cfg.nRounds
-    have h4 : (cfg.oracle cfg.nRounds).vars - (cfg.oracle cfg.nRounds).fold ≤ cfg.numVariables :=
-      le_trans (Nat.sub_le _ _) (oracle_vars_le cfg _)
-    have h3 : 2 ^ ((cfg.oracle cfg.nRounds).vars - (cfg.oracle cfg.nRounds).fold)
-        ≤ 2 ^ cfg.numVariables := Nat.pow_le_pow_right (by norm_num) h4
-    simp only [Nat.sub_zero, ← Nat.add_assoc, Nat.zero_add, Nat.add_zero]
+    have hfin : (cfg.oracle cfg.nRounds).vars - (cfg.oracle cfg.nRounds).fold = finalVars cfg := by
+      rw [finalVars, foldedVars_succ, foldedVars, Nat.sub_add_eq, List.sum_eq_foldl]
+      rfl
+    simp only [Nat.sub_zero, ← Nat.add_assoc, Nat.zero_add, Nat.add_zero, hfin]
     unfold zkWhirCalls maskCount
     omega
 

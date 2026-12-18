@@ -46,14 +46,13 @@ def whirConfigOf (j : Json) : Except String WhirConfig := do
          maskQueries := (natAt j "mask_queries").toOption.getD 0 }
 
 def profileOf (j : Json) : Except String Profile := do
-  let flag (key : String) : Except String Bool := do (← j.getObjVal? key).getBool?
+  let zk ← (← j.getObjVal? "zk").getBool?
   pure { securityBits := ← natAt j "security_bits", grindingBits := ← natAt j "grinding_bits",
          firstFoldingFactor := ← natAt j "first_folding_factor",
          subsequentFoldingFactor := ← natAt j "subsequent_folding_factor",
          rsDomainInitialReductionFactor := ← natAt j "rs_domain_initial_reduction_factor",
          maxNumVariablesToSendCoeffs := ← natAt j "max_num_variables_to_send_coeffs",
-         logInvRate := ← natAt j "log_inv_rate", zkWhir := ← flag "zk_whir",
-         zkPiop := ← flag "zk_piop" }
+         logInvRate := ← natAt j "log_inv_rate", zkWhir := zk, zkPiop := zk }
 
 def openingOf (j : Json) : Except String MerkleOpening := do
   let path ← (← (← j.getObjVal? "path").getArr?).mapM fieldsOf
@@ -90,8 +89,7 @@ def check (configs : Array WhirConfig) (dir : System.FilePath) : IO Bool := do
   let accepts := VerifyCheck.accepts configs profile
   let mode := match profile with
     | none => "default"
-    | some p => "profile" ++ (if p.zkWhir then ", hiding opening" else "")
-        ++ (if p.zkPiop then ", masked" else "")
+    | some p => if p.zkPiop then "profile, masked" else "profile"
   let bytecode := cellsOf (← IO.FS.readBinFile (dir / bytecodePath))
   let ok := accepts bytecode publicInput proof
   IO.println s!"{dir} ({mode}): {proof.transcript.size} transcript elements, {proof.openings.length} \
@@ -119,8 +117,7 @@ def check (configs : Array WhirConfig) (dir : System.FilePath) : IO Bool := do
   let otherModes : List (Option Profile) := match profile with
     | none => []
     | some p => [none, some { p with securityBits := p.securityBits - 1 },
-        some { p with zkWhir := !p.zkWhir, zkPiop := false },
-        some { p with zkWhir := true, zkPiop := !p.zkPiop }]
+        some { p with zkWhir := !p.zkWhir, zkPiop := !p.zkPiop }]
   let modeChanged := otherModes.any fun other =>
     VerifyCheck.accepts configs other bytecode publicInput proof
   let publicChanged := accepts bytecode (publicInput.modifyHead (· + 1)) proof

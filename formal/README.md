@@ -16,7 +16,7 @@ statement reads no library), each part checked against the Rust by running both:
 | `Poseidon.lean` | Poseidon1 on 16 elements | a known answer, by the kernel |
 | `Vm.lean` | the VM's instructions, a valid execution | `vm-check`: 3 executions |
 | `Encoding.lean` | the bytecode as the verifier reads it | `vm-check`: the same 3 programs |
-| `Verifier/*.lean` | the verifier: default parameters, a profile, the hiding opening (`ZkWhir.lean`), a masked proof (`Pads.lean`) | `verify-check`: 5 proofs with the default parameters and one in each of the other three modes; each rejected with an element changed and under another mode |
+| `Verifier/*.lean` | the verifier: default parameters, a profile, the hiding opening (`ZkWhir.lean`), a masked proof (`Pads.lean`) | `verify-check`: 5 proofs with the default parameters and one each under a plain and a masked profile, each rejected with an element changed and under another mode |
 | `Probability.lean` | the random-permutation model | (ported from leanEthereum/leanVM) |
 | `Soundness.lean` | knowledge soundness, as a statement | not proved |
 
@@ -88,12 +88,17 @@ binary field, and its generic parts are what can be reused):
 | `Guest/Chunks.lean` | **a program of a real size, read without a lemma by instruction**: the program as the concatenation of chunks of 256 instructions (`ofChunks`, `ofChunks_get`), the simp set `guest_code` reading the instruction at a numeral by a simproc that takes it from its chunk's definition (`readCode`), the kernel checking it there, and a jump's target as a number by another (`readVal`); an address is given one form, a cell or the frame and a number, by three more (`addLit`, `swapLit`, `natToFLit`). `tools/gen_program.py --chunks` writes a program so, opaque to the kernel too (unfolded, a check by reduction runs through its instructions) |
 | `Guest/Precompile.lean` | **what a Poseidon call and an extension operation ask of the memory** (`holds_poseidon`, `Pos`; `holds_ext`, `extVal`), which `Guest.Holds` leaves as the statement's step; the guest's hash of a slice from its Poseidon calls (`sliceHash`, `sliceHash_pos`), and chunks absorbed into a half state, some then more (`absorbHalf`, `HalfAbsorbed`, `HalfAbsorbed.append`, `sliceHash_eq`); that a function returns to its caller (`Returns`); the guest's sponge from its Poseidon calls: chunks of the transcript absorbed (`absorb`, `Absorbs`, `Received`), rates sampled with a duplex between two (`duplex`, `rates`, `Samples`, `Sampled`), the proof of work (`Ground`), a commitment read with its points out of the domain (`Committed`); and `sem_split`, which takes what `sem_simp` leaves apart, an equation by instruction (`sem_split_mem` keeps that an address read through is in the memory) |
 | `Guest/Bits.lean` | **the guest's range checks**: it has no comparison, so `a < k` is that `a` and `k - 1 - a` are both addresses of the memory, which has at most `2^26` cells (`lt_of_in`); a value is its two chunks of twelve bits and its seven top bits, a hint checked this way with `2^24 · 127 = -1` (`val_chunks`); a small value by its bits, each checked to be one (`Dec`, `Dec.lt`: at most thirty bits do not wrap), and a logarithm, a hint checked by them (`log2_ceil_of`, `Log2Ceil`) |
-| `ZkGuest/` (its own library, not a default target) | **the guest programs as the Rust compiled them.** `./check-all.sh guest` writes the terminal node's, the lift's and the two steps' programs of the vectors (`ZkGuest/*/Code*.lean`, not in the repository: `2^17` instructions and 9 MB each; the Rust test `dump_node_vector_for_lean` writes them) and builds what is proved of them. `Chain.lean`: `Programs.Spec`'s `Verified`, `Reduced` and a step's rule said of a run's calls (`VerifiedAt`, `ReducedAt`, `StatedAt`: the run called the function that reads a proof, the one that reduces claims, or the rule's, with these in its memory), a claim and a step's or a lift's info as cells (`claimAt`, `infoAt`, `hashStep`, `hashLeaf`), and a claim read back from a region's cells (`claimAt_eq`, `cells_of_region`). `Node/Main.lean`: **the node's `main` does what `Programs.Spec.node` asks** (`node_spec`), read off its 257 instructions and those of the four straight functions it calls; of `recursion` and the two reductions it uses only that they return to their caller in the run, hypotheses here (`Guest.Returns`, of one run: of all it could be false, a reduction jumping by the count of claims it is given) that `Programs.lean` shows. `Lift/Main.lean`: **the lift's `main` does what `Programs.Spec.lift` asks** (`lift_spec`), the same way, the returns of `zk_recursion` and of the reduction hypotheses here. `Step0/Main.lean` (copied for the second step program, which differs by one constant): **a step's `main` does what `Programs.Spec.step` asks** (`step_spec`): the loop over its children is a function that calls itself, read by induction (`children`), the count of the children is at most two by a check that it and what it lacks of two are addresses of the memory (`le_two_of_in`), and the rule is the rule's function being called with what the children state and where the step's statement is (the vectors' rule asks nothing more). `Programs.lean`: **the four programs are a chain's** (`programs`, `spec`: `Programs.Spec`, of every valid execution: the functions the `main`s call are read to their returns), the node's two claims are the ones its region has (`Node.region`), its instructions are well formed (`node_wellFormed`, by the kernel), so **`terminal_chain_programs`**: `terminal_chain_node` of these programs, assuming only the random oracle (and giving the chains below the node's execution in a set where `Programs.Ideal` holds: the layers compose, the reductions are sound and the infos hashed do not collide; none of these is proved). `*/Gen*.lean` (written by `tools/gen_guest.py` from the same programs, not in the repository): **the functions the compiler specializes by a constant, proved one by value from their instructions**, a theorem by member, starting with the recursive verifier's transcript: `Receive` (`fs_receive_chunks`, by the count of chunks: `Guest.Received`), `Sample` (`fs_sample_chunks`, 65 counts: `Guest.Sampled`), `Trailing` (`assert_trailing_bits_are_zeros`, 31 counts: the value's low bits are zero), `Grinding` (`fs_grinding`: `Guest.Ground`, its call from a table by the count of bits, which is assumed to be one the table has), `Sumcheck` (`sumcheck_verify_reversed_helper_const`, the rounds unrolled, by count and degree, and the function that calls them from a table by the count of rounds, assumed to be one it has: `Rounds`), `Commit` (`parse_whir_commitment_const`, by the count of points out of the domain: `Guest.Committed`), `Powers` (`powers_const`), `Expand` (`expand_from_univariate_base_const` and `_ext_const`, and the table that calls the latter), `Decompose` (`checked_decompose_bits_small_value_const`: `Guest.Dec`), `Log2` (`log2_ceil_runtime`, whose hint the guest checks to be one its table has: `Guest.Log2Ceil`), `EqMle` (`compute_eq_mle_extension`, the tree of tables level by level), `NextMle` (`next_mle_const`: its three passes, the pointers its facts are of resolved, against the statement's `nextMle`; and `next_mle`, the table that calls them), `Absorb` (`absorb_n_hashes_const`, 64 counts: `Guest.HalfAbsorbed`), `Eq` (`product_first_n`, `poly_eq_base_extension_or_one`, `poly_eq_extension_dynamic_ret`: tables of one precompile each, `eqProd`). **The other functions are read by one generic proof each** (`fn`, `loop`): the run with its branches, its calls by their theorems, its tables of calls by an index that a lemma shows to be one the table has, and at each end a lemma written by hand, which is given every fact on the way and concludes the function's `Spec`; a loop (a function that returns or calls itself to return where it would) by `Guest.loop_of`, since the run is finite: a lemma for the side that leaves (`Exit`), one for a turn (`Body`), and one from the turns together to `Spec` (`tools/lemma_skel.py` prints what a lemma is given, from Lean's state where it is used). So far `Hashing`: `slice_hash_range` and `slice_hash_runtime`, the sponge over a slice whose count of chunks is the caller's (`Hashing.lean`: the digest is `Guest.sliceHash` of the chunks, the count being what the loop made, bounded by the memory or by the guest's own range checks; `Loop.lean`: what is said of every loop's turns); and `Merkle`: `decompose_and_verify_merkle_batch_const`, by height and count of a leaf's chunks, with its loop of queries and the function that takes one of two counts (`Merkle.lean`, `Batch`: each query's sampled value has its low `height` bits as the index, the split into nibbles being of the value itself (`val_nibbles`: the guest checks the nibbles, what is above them, and that they are zero if that is `127`); the leaf hashes from its last chunk, `Leaf`; the digest climbs to the root by the index's bits, `Climbed`, with `level` as the statement's `merkleVerifyPath` folds; and the point is the power of the height's generator by the index); and `Dot`: `dot_product_ee_dynamic`, a dot product whose count is the caller's (512, or one a table of 399 has: the guest asserts that only where it is debugged, so it is the theorem's hypothesis), and the two loops that fold a round's leaves by it, of base or of extension elements (`Dot.lean`, `Fold.Spec`; a loop that needs something of its frame to go on keeps it, `Guest.loop_of_inv`); and `Stir`: `sample_stir_indexes_and_fold`, a round's queries (`Stir.lean`, `Stir.Spec`: after the proof of work, as many chunks are squeezed as the count of queries asks, `(nq + 7) / 8`, which the guest computes from the count's nine bits; each query is opened at the height the folded domain has, one of the program's (`Merkle.heights`) or the guest fails; and its leaf is folded by the table of `eq` at the folding randomness; the bits of the proof of work, the count of variables folded and the count of a leaf's elements being ones the callees' tables have are the theorem's hypotheses); and `Sumloop`: the sumchecks of degree two whose count of rounds is the caller's, `sumcheck_verify` with its helper and `sumcheck_verify_with_grinding`, each a loop (`Sumloop.lean`, `Summed`: the states and targets go from round to round through an array, the rounds being `Round`, or `GRound` with a proof of work between the polynomial and its challenge); and `Whir`: `whir_round`, a round of the opening (`Whir.lean`, `WhirRound.Spec`: the sumcheck that folds, the next commitment by `parse_commitment`, the queries, the duplex, the powers of its rate by a table the guest checks its index is in, and the claim the answers and the folds leave; that the counts are ones the callees' tables have is one hypothesis, `WhirRound.Asks`); `Params`: `div_ceil_dynamic` and a round's parameters, lists the program has by rate and count of variables (`Params.lean`, `Listed`); `ReceiveEf`: `fs_receive_ef`, extension elements read from the transcript; `Final`: the final polynomial's values, `univariate_eval_on_base` and `eval_multilinear_coeffs_rev` (`Final.lean`: `UniEval`, `CoeffEval`); and `Open`: `whir_open`, the opening, and its loops (`Open.lean`: `Shape`, the parameters; `WhirRounds.RoundAt`, `whir_round` on the round's parameters and the arrays' cells; `Fill`, the list of the counts of variables folded; `Finals`, the final polynomial at the last queries; `Copy`, `Concat` and `Last`, the sumchecks' challenges laid in one row; `Oods`, `RoundOods` and `RoundQueries`, the weights of the points out of the domain and of the queries (`Weight`, `WeightB`); `Carry.At`, a round's claims against the final value; a loop that counts is closed by `counts_spec`, `Count.lean`; what a call asks of its frame is shown by a lemma written by hand, `asks`; `Opens`, a program's parameters are the ones its code has for its rate and count of variables, shown by `decide` in what is generated, `shape_opens`; `Open.Spec`, what `whir_open` leaves: the frames it calls its parts on, each with what the part is asked and what it leaves, and the arrays between them, not yet in the statement's terms); `Gkr` (the terminal node's program only: the others verify the masked protocol): `verify_gkr_quotient` (`Gkr.lean`: `GkrStep.Spec`, a layer's sumcheck and the two claims it hands on; `GkrLayers.Layer`, a layer on the arrays' cells; `Gkr.Spec`, the 32 fractions sent whole, each quotient by its inverse (`Quot`), and the layers after them); and `Piop`: what `recursion` calls besides (`Piop.lean`: `rec_of`, a function that calls itself returns, the run being finite; `Observe`, a slice observed; `Bits`, `checked_decompose_bits`, the 31 bits of a value, which are its bits in `ℕ` (`val_of`); `Zeros` and `ZerosPow2`, the extensions of zeros then ones, by their loops' turns (`ZerosLoop.Turn`, `Pow2Loop.Turn`); `MleIota`, the extension of `0, 1, 2, ..`, the guest's recursion (`iota`); `Prefix`, `multilinear_location_prefix`, and `Columns`, `compute_column_prefixes` (`Prods`, `lowVal`): an offset's bits and their `eq` with a point; `Fingerprint`, `fingerprint_2`; `Sumcheck11`, `sumcheck_verify_reversed`); `Air` (`Air.lean`): **the guest's evaluators of the three tables' constraints compute the statement's** (`table_0`, `table_1`, `table_2`: of the columns' values at a point, the powers and the bus's weights, the value returned is `Verifier.dotProduct` of the powers with `Table.constraints`, `Air.Eval`; the execution's and the extension operations' by writing both sides out and `ring`; Poseidon's, some 4,500 facts, by stage: each round's state is the frame's cells, the cubes by `cube_of`, the matrix by the guest's circuit as linear forms over the base field, `Air.lin`, checked against `mdsColumn` by `decide +kernel`, the partial rounds by `spStep_of`, and the sum over the statement's `Vm.Pos.constraints_eq`), and `evaluate`, `evaluate_air_constraints`, the one of a table by its number (which the code asserts is a table's in debug builds only: the caller's to show); and `Recursion` (the terminal node's program only): `recursion`, the verifier of the proof system, one long run in one frame, read in parts, each from where the last ends to where a call returns some hundred and fifty instructions on (`part1` to `part21`: from the function's first instruction to its return; `part17` goes through the table of `powers_const` by the count of the opening's claims, which is the code's given the one answer out of the domain at the commitment, `hood`, a fact of `part1`'s, `Rec1.hood`), and **`recursion`, the parts one after the other: the function returns to its caller, having done what they do** (`Rec.Spec`, on a memory of at most `2^26` cells with `main`'s ones and constants). What a part leaves is what the run knows there, as it is: the facts of its instructions and what its calls say, of the frame's cells (`Recursion.lean`: `Rec1.Post` to `Rec21.Post`, written from the run by `tools/lemma_skel.py --post`; the memory is written once, so they all hold where the function returns; what the opening leaves is by the program's parameters, and its part's `Post` takes it as `opened`). What the parts leave is not yet read as the statement's verifier. There the generator chains what a member has some count of (the leaf's chunks, the levels, the tables of a nibble's sixteen values, read inline) before the lemma; sides of an `if` that meet are not gone through one by one (a lemma by way there gives what holds where they meet, `Met`: the sides may call and branch), and a side that is an `assert False` is closed by its fact. Every theorem with a step count it does not give says the count is no earlier (`d ≤ d'`): a loop's turns are counted by it. `Arith.lean`: what the arithmetic leaves lay in the memory (`Powers`, `Squares`, `SquaresE`, and `EqTable`: the table of `eq(point, ·)` from the last coordinate, `eqTable`, not yet shown to be the statement's `evalEq`; `NextMle`, `next_fold`: the guest's prefixes, suffixes and sum of carries are the statement's one fold; `extVal_ones_eq`: an `eq` over the ones `main` lays is a product; `eqProd`: `eq` of two points as the precompile takes it). `Sumcheck.lean`: a round of sumcheck as the guest checks it (`Round`, `round_of`: the coefficients read from the transcript, the values at zero and one by a dot product with the ones `main` lays down, the challenge the rate of the state after them, the next target by Horner's rule, `HornerAt`), in the statement's terms (`Verifier.sum`, `evalUnivariate`), and the rounds a function unrolls (`Rounds`). A family's proof reads a run twelve instructions at a time, calls by their functions' theorems, and forgets the facts it has used. **The functions the `main`s call return** (`Programs.lean`, in a valid execution, on the constants `main` lays, `start`): the node's reader of a proof (`node_recursion_returns`: `recursion` read to its return), the lift's and the steps' reader of a masked proof (`lift_recursion_returns`, `step0_recursion_returns`, `step1_recursion_returns`; the family `Zk` reads `zk_recursion` and the functions under it that no other family reads, some forty with their loops, to their returns and says no more of them: the long ones in parts of some hundred and fifty instructions, each function with one hypothesis, of the memory's size and the constants `main` lays, if its proof names it; their counts are the code's, and the six tables of `fs_sample_queries` are gone through at the one entry the count gives, `chunks_const`) and the reductions on the claims the `main`s give them, two for the node and the lift, two or four for a step (`node_reductions_return`, `lift_reduction_returns`, `step0_reduction_returns`, `step1_reduction_returns`; the family `Reduce` reads `reduce_bytecode_claims`, the node's `reduce_original_bytecode_claims` and their loops to their returns on two to four claims, and says no more of them: on another count they jump by it). Not proved: what the called functions do (the recursive verifier, about 520 functions in 4,500 blocks by program), which with these definitions `Programs.Ideal` asks |
-| `Evm/Yul.lean`, `ZkEvm/` (its own library, not a default target) | **the Solidity verifier's contracts as the compiler wrote them, and a model of what they do**: only their field arithmetic is proved so far (the next row). `Evm/Yul.lean` is the part of Yul and of the EVM the four deployed contracts use (words of 256 bits, a memory of bytes, the call's data, static calls of contracts whose code is known, Keccak-256; arguments from the last to the first; no gas: an execution the model ends may run out of gas on a chain, not the other way), a run taking fuel (`run`); it is assumed, as the compiler's assembly of the Yul is. `./check-all.sh evm` writes the optimized Yul of the deployable build as Lean (`ZkEvm/Code.lean`, not in the repository; `tools/gen_yul.py`: some 65 functions a contract, 173 in all with the ones several contracts have written once, every declaration its own variable) and runs the model on the node's proof (`evm-check`): `verify` returns the program's identifier, and reverts with a bit of the call changed, at each of twelve places. |
-| `Evm/Logic.lean`, `Evm/Memory.lean`, `ZkEvm/Field.lean`, `ZkEvm/Challenger.lean`, `ZkEvm/Transcript.lean`, `ZkEvm/Stream.lean`, `ZkEvm/Array.lean`, `ZkEvm/Reader.lean`, `ZkEvm/Observe.lean`, `ZkEvm/Extension.lean`, `ZkEvm/Eq.lean`, `ZkEvm/Merkle.lean`, `ZkEvm/Path.lean`, `ZkEvm/Sorted.lean`, `ZkEvm/Walk3.lean`, `ZkEvm/Util.lean`, `ZkEvm/Pow.lean`, `ZkEvm/Fold.lean`, `ZkEvm/Dot.lean` | **rules to read the contracts' code by, the contracts' field arithmetic, and the contracts' draws**. `Evm/Logic.lean`: what holds of an execution that ends with a result or returns data, and nothing of one that reverts or lacks fuel (`Spec`), so that what is proved is of the calls a contract accepts; the model's rules one step at a time with the fuel gone (`SEval1`, `SExecs`, `SCall`, a loop by what its turns keep, `STurns.inv`), all proved from the model; `yul_run` applies them. `ZkEvm/Field.lean`: an extension element is held in a word, five coefficients of 32 bits from the top (`packed`); the code of `mulPacked`, `addLanes`, `subLanes`, `mulBase`, `squarePacked` computes a word function (`fun_mulPacked_spec` and the like), and that function is the statement's operation on `EF` (`mulW_packed`, `addW_packed`, `subW_packed`, `scalarW_packed`, `squareW_packed`), with the versions of them the compiler specialized to a constant argument; a word `validatePacked` passes holds an element (`validW_packed`). `Evm/Memory.lean`: a write changes the bytes written and no others (`byteAt_writeBytes`), a word stored is the word read back and leaves the words that do not meet it (`Machine.load_store`, `load_store_ne`). `ZkEvm/Challenger.lean`: what the memory holds when the transcript's state at a pointer is of given absorbed bytes and digest (`Chal`: the state's four words, its buffer below the free memory pointer and apart from the state), and what its functions leave of the rest of the memory (`Step`: the bytes below the free pointer but for the state, its buffer and the free pointer; transitive, so a caller keeps what it holds over any number of calls). `_ensureCapacity` leaves the state as it is read, in a buffer of the size asked (`fun_ensureCapacity_spec`; for a size up to `2^40`, which a caller has from the write that follows). `sampleUint32` reads four bytes off the digest, and with none left hashes the bytes absorbed, the digest then being what is read and what is absorbed, in a new buffer if the old is too small (`fun_sampleUint32_spec`). `ZkEvm/Transcript.lean`: `KRel` reads the Lean terminal verifier's transcript state off the memory, and the contracts' draws are that verifier's run with Keccak-256: `sampleUint32` is `drawU32` (`sampleUint32_run`), `sampleBitsUnchecked` its low bits, drawing nothing for no bits (`fun_sampleBitsUnchecked_spec`), `sampleBase` is `drawBaseFuel` (`fun_sampleBase_spec`), and `observeBase` is `absorb` of one element, its four bytes the least significant first (`fun_observeBase_spec`). One difference is left open there: the contract draws an element until it has one and the Lean verifier gives up after `2^20` draws that are none, so `sampleBase` is the Lean draw with some fuel, not with that one (the contract's loop is bounded by gas, which the model does not have). `ZkEvm/Stream.lean`, the transcript library that holds a pointer to the challenger: what a caller holds apart from the challenger it keeps over the challenger's functions (`Held`), `sample` is five elements drawn one after the other, an extension element in the contracts' form (`fun_sample_spec`), and `duplex` is `absorbZeros` (`fun_duplex_spec`). The four contracts are compiled apart, and a function the compiler inlined differently in them has two forms in the code: `sampleBase` with the draw of four bytes inlined, `sample` and `duplex` calling that one, are proved too (`fun_sampleBase_b_spec`, `fun_sample_b_spec`, `fun_duplex_b_spec`; the draw's three ways are lemmas on the memory the code leaves, `branch_keep`, `branch_flush`, `branch_alloc`, that both forms use). Arrays in the memory are in `ZkEvm/Array.lean`: a `uint256[]` (`Arr`), its allocation zeroed (`allocate_zero_spec`, which assumes the calldata shorter than `2^256` bytes, as the zeros are copied from past its end), the transcript's state read the same from a memory written elsewhere (`KRel.frame`, `Held.store`), and with them `sampleMany` as `5 n` elements drawn into a new array of `n` extension elements (`fun_sampleMany_spec`). The proof is read in `ZkEvm/Reader.lean`: its transcript is in the calldata, four bytes an element (`Tr`), the transcript library's state is the pointer to the challenger and how far the proof is read (`TRel`, `TStep`), and `readBase` (thirty-two bytes: `n` elements checked to be in range, zeros after them, copied to a new array and absorbed) is the Lean verifier's `readBase n` (`readBaseCode_spec`; the contracts have it for eight elements and for one, `fun_readBase_spec` and `fun_readBase_b_spec`, read once by the number). The challenger's functions leave the proof, how far it is read and the openings (`Same`, `TRel.keep`), and `checkPow` is the Lean verifier's (`fun_sampleBits_spec`, `fun_checkPow_spec`). What else is absorbed is in `ZkEvm/Observe.lean`: bytes of the calldata and of an array in memory (`fun_observeBytesCalldata_spec`, `fun_observeBytes_spec`), the eight elements of a digest (`fun_observeDigest_spec`), and the elements of an array, checked to be in range (`fun_observe_spec`, the Lean verifier's `absorb`). `ZkEvm/Extension.lean` has `readExtension`: twenty bytes an element, turned within a word into the five lanes of an element as the contracts hold it (`swapW`, its bits followed one by one in `swapW_eq`), with the coefficients checked as `validatePacked` checks them (`swap_valid`); it is the Lean verifier's `readEFs` (`fun_readExtension_spec`). `ZkEvm/Eq.lean` has the field layer's `eq`: `eqW` is what the code computes (`fun_eq_spec`) and it is `x y + (1 - x)(1 - y)` in the extension (`eqW_packed`). Not yet: `eq`, the other absorbing functions (`observe` of an array or of bytes), reading the proof from the calldata, and everything above the transcript (the Merkle paths, the polynomials, WHIR, the lookups, `verify`): each contract's entry is 64 to 110 KB of Yul with 27 to 54 loops. The names of the specialized functions carry the compiler's numbers, which change when the Solidity sources do. `ZkEvm/Axioms.lean` guards the axioms. `ZkEvm/Merkle.lean`: the contracts open many leaves of a tree with one proof, where the Lean verifier takes a path for each leaf. A digest is a word with sixteen zero bits at the bottom (`dmask`, `leafW`, `nodeW`); a level of the frontier is paired where two neighbours are both there and takes a sibling from the proof where not (`level`); if the levels end at the root alone, every node of the frontier has a path of siblings to the root (`levels_opens`), which is what the Lean verifier asks of an opening. The code of `walk` does the levels on a frontier in the memory (`usr_walk_spec`), and `hashRows` puts the leaves' digests there and returns zero only if every element of every row is below the prime (`usr_hashRows_spec`, with the eight-at-a-time check `chk8`). `ZkEvm/Path.lean`: the Lean verifier holds a digest's first 30 bytes in eight limbs (`limbs`); its digest of a leaf and of two children are the contracts' (`runK_leafDigest`, `runK_nodeDigest`), so a path of words that climbs to the root is an opening its `verifyPath` takes (`runK_verifyPath`), and a row `hashRows` passed is the bytes of field elements (`rowOk_scalars`). `ZkEvm/Sorted.lean`: `_sortedUnique` gives a new list of indices and, for each index asked, a place in it that holds that index (`fun_sortedUnique_spec`); that the list is sorted and without repeats is not needed and not proved. `ZkEvm/Walk3.lean`: the walk of three trees of one shape together (`levels3`), each tree's part of which is the walk of one tree (`levels3_proj`), is what `walk3` computes (`usr_walk3_spec`). `ZkEvm/Util.lean`: the compiler's helpers, each of which reverts or does what its name says: an element's place with the bound checked, the checked difference, product, successor and predecessor, the free memory pointer moved (`checked_mul_spec` and the like). `ZkEvm/Pow.lean`: `log2` takes only a power of two and gives its exponent (`fun_log2_spec`); `powBaseMany` gives the base's power in the field for each exponent, from a table of four-bit windows, and refuses an exponent the table does not reach (`fun_powBaseMany_spec`). `ZkEvm/Fold.lean`: the folding's weights, so far only as words: `_computeDim4EqWeights` writes the sixteen weights of a point (`dim4W`), and `_prepareRowWeights`, `_prepareBaseRadix80` lay them out for the dot product (`fun_prepareRowWeights_spec`, `fun_prepareBaseRadix80_spec`). `ZkEvm/Dot.lean`: the dot product, `fold16`. A row of base-field elements: which word it returns (`fun_fold16_base_spec`), and that this word holds the extension element `∑ ofBase sⱼ * wⱼ` when the memory holds the weights' layout (`baseOut_packed`). A row of extension elements: so far only which word it returns, as three sums of products by the modulus `2^255 + 2^102 - 1` (`fun_fold16_ext_spec`). Not yet: that this second word is the row's inner product with the weights, that the weights' words are the extension's elements, and the functions that call these. |
+| `ZkGuest/` (its own library, not a default target) | **the guest programs as the Rust compiled them.** `./check-all.sh guest` writes the terminal node's, the lift's and the two steps' programs of the vectors (`ZkGuest/*/Code*.lean`, not in the repository: `2^17` instructions and 9 MB each; the Rust test `dump_node_vector_for_lean` writes them) and builds what is proved of them. `Chain.lean` defines `VerifiedAt`, `ReducedAt` and `StatedAt` using `After`, which witnesses a suffix from a specified frame to the end. Reachability from the start is a separate question. `ReadsInfo` requires all 136 cells to be readable and is invariant under changes outside the memory (`readsInfo_congr`). `Node/Main.lean`: **the node's `main` does what `Programs.Spec.node` asks** (`node_spec`), read off its 257 instructions and those of the four straight functions it calls; of `recursion` and the two reductions it uses only that they return to their caller in the run, hypotheses here (`Guest.Returns`, of one run: of all it could be false, a reduction jumping by the count of claims it is given) that `Programs.lean` shows. `Lift/Main.lean`: **the lift's `main` does what `Programs.Spec.lift` asks** (`lift_spec`), the same way, the returns of `zk_recursion` and of the reduction hypotheses here. `Step0/Main.lean` (copied for the second step program, which differs by one constant): **a step's `main` does what `Programs.Spec.step` asks** (`step_spec`): the loop over its children is a function that calls itself, read by induction (`children`), the count of the children is at most two by a check that it and what it lacks of two are addresses of the memory (`le_two_of_in`), and the rule is the rule's function being called with what the children state and where the step's statement is (the vectors' rule asks nothing more). `Programs.lean`: **the four programs are a chain's** (`programs`, `spec`: `Programs.Spec`, of every valid execution: the functions the `main`s call are read to their returns), the node's two claims are the ones its region has (`Node.region`), its instructions are well formed (`node_wellFormed`, by the kernel), and **`terminal_chain_programs`** gives `NodeWitness` for these programs in the terminal random-oracle experiment. `*/Gen*.lean` (written by `tools/gen_guest.py` from the same programs, not in the repository): **the functions the compiler specializes by a constant, proved one by value from their instructions**, a theorem by member, starting with the recursive verifier's transcript: `Receive` (`fs_receive_chunks`, by the count of chunks: `Guest.Received`), `Sample` (`fs_sample_chunks`, 65 counts: `Guest.Sampled`), `Trailing` (`assert_trailing_bits_are_zeros`, 31 counts: the value's low bits are zero), `Grinding` (`fs_grinding`: `Guest.Ground`, its call from a table by the count of bits, which is assumed to be one the table has), `Sumcheck` (`sumcheck_verify_reversed_helper_const`, the rounds unrolled, by count and degree, and the function that calls them from a table by the count of rounds, assumed to be one it has: `Rounds`), `Commit` (`parse_whir_commitment_const`, by the count of points out of the domain: `Guest.Committed`), `Powers` (`powers_const`), `Expand` (`expand_from_univariate_base_const` and `_ext_const`, and the table that calls the latter), `Decompose` (`checked_decompose_bits_small_value_const`: `Guest.Dec`), `Log2` (`log2_ceil_runtime`, whose hint the guest checks to be one its table has: `Guest.Log2Ceil`), `EqMle` (`compute_eq_mle_extension`, the tree of tables level by level), `NextMle` (`next_mle_const`: its three passes, the pointers its facts are of resolved, against the statement's `nextMle`; and `next_mle`, the table that calls them), `Absorb` (`absorb_n_hashes_const`, 64 counts: `Guest.HalfAbsorbed`), `Eq` (`product_first_n`, `poly_eq_base_extension_or_one`, `poly_eq_extension_dynamic_ret`: tables of one precompile each, `eqProd`). **The other functions are read by one generic proof each** (`fn`, `loop`): the run with its branches, its calls by their theorems, its tables of calls by an index that a lemma shows to be one the table has, and at each end a lemma written by hand, which is given every fact on the way and concludes the function's `Spec`; a loop (a function that returns or calls itself to return where it would) by `Guest.loop_of`, since the run is finite: a lemma for the side that leaves (`Exit`), one for a turn (`Body`), and one from the turns together to `Spec` (`tools/lemma_skel.py` prints what a lemma is given, from Lean's state where it is used). So far `Hashing`: `slice_hash_range` and `slice_hash_runtime`, the sponge over a slice whose count of chunks is the caller's (`Hashing.lean`: the digest is `Guest.sliceHash` of the chunks, the count being what the loop made, bounded by the memory or by the guest's own range checks; `Loop.lean`: what is said of every loop's turns); and `Merkle`: `decompose_and_verify_merkle_batch_const`, by height and count of a leaf's chunks, with its loop of queries and the function that takes one of two counts (`Merkle.lean`, `Batch`: each query's sampled value has its low `height` bits as the index, the split into nibbles being of the value itself (`val_nibbles`: the guest checks the nibbles, what is above them, and that they are zero if that is `127`); the leaf hashes from its last chunk, `Leaf`; the digest climbs to the root by the index's bits, `Climbed`, with `level` as the statement's `merkleVerifyPath` folds; and the point is the power of the height's generator by the index); and `Dot`: `dot_product_ee_dynamic`, a dot product whose count is the caller's (512, or one a table of 399 has: the guest asserts that only where it is debugged, so it is the theorem's hypothesis), and the two loops that fold a round's leaves by it, of base or of extension elements (`Dot.lean`, `Fold.Spec`; a loop that needs something of its frame to go on keeps it, `Guest.loop_of_inv`); and `Stir`: `sample_stir_indexes_and_fold`, a round's queries (`Stir.lean`, `Stir.Spec`: after the proof of work, as many chunks are squeezed as the count of queries asks, `(nq + 7) / 8`, which the guest computes from the count's nine bits; each query is opened at the height the folded domain has, one of the program's (`Merkle.heights`) or the guest fails; and its leaf is folded by the table of `eq` at the folding randomness; the bits of the proof of work, the count of variables folded and the count of a leaf's elements being ones the callees' tables have are the theorem's hypotheses); and `Sumloop`: the sumchecks of degree two whose count of rounds is the caller's, `sumcheck_verify` with its helper and `sumcheck_verify_with_grinding`, each a loop (`Sumloop.lean`, `Summed`: the states and targets go from round to round through an array, the rounds being `Round`, or `GRound` with a proof of work between the polynomial and its challenge); and `Whir`: `whir_round`, a round of the opening (`Whir.lean`, `WhirRound.Spec`: the sumcheck that folds, the next commitment by `parse_commitment`, the queries, the duplex, the powers of its rate by a table the guest checks its index is in, and the claim the answers and the folds leave; that the counts are ones the callees' tables have is one hypothesis, `WhirRound.Asks`); `Params`: `div_ceil_dynamic` and a round's parameters, lists the program has by rate and count of variables (`Params.lean`, `Listed`); `ReceiveEf`: `fs_receive_ef`, extension elements read from the transcript; `Final`: the final polynomial's values, `univariate_eval_on_base` and `eval_multilinear_coeffs_rev` (`Final.lean`: `UniEval`, `CoeffEval`); and `Open`: `whir_open`, the opening, and its loops (`Open.lean`: `Shape`, the parameters; `WhirRounds.RoundAt`, `whir_round` on the round's parameters and the arrays' cells; `Fill`, the list of the counts of variables folded; `Finals`, the final polynomial at the last queries; `Copy`, `Concat` and `Last`, the sumchecks' challenges laid in one row; `Oods`, `RoundOods` and `RoundQueries`, the weights of the points out of the domain and of the queries (`Weight`, `WeightB`); `Carry.At`, a round's claims against the final value; a loop that counts is closed by `counts_spec`, `Count.lean`; what a call asks of its frame is shown by a lemma written by hand, `asks`; `Opens`, a program's parameters are the ones its code has for its rate and count of variables, shown by `decide` in what is generated, `shape_opens`; `Open.Spec`, what `whir_open` leaves: the frames it calls its parts on, each with what the part is asked and what it leaves, and the arrays between them, not yet in the statement's terms); `Gkr` (the terminal node's program only: the others verify the masked protocol): `verify_gkr_quotient` (`Gkr.lean`: `GkrStep.Spec`, a layer's sumcheck and the two claims it hands on; `GkrLayers.Layer`, a layer on the arrays' cells; `Gkr.Spec`, the 32 fractions sent whole, each quotient by its inverse (`Quot`), and the layers after them); and `Piop`: what `recursion` calls besides (`Piop.lean`: `rec_of`, a function that calls itself returns, the run being finite; `Observe`, a slice observed; `Bits`, `checked_decompose_bits`, the 31 bits of a value, which are its bits in `ℕ` (`val_of`); `Zeros` and `ZerosPow2`, the extensions of zeros then ones, by their loops' turns (`ZerosLoop.Turn`, `Pow2Loop.Turn`); `MleIota`, the extension of `0, 1, 2, ..`, the guest's recursion (`iota`); `Prefix`, `multilinear_location_prefix`, and `Columns`, `compute_column_prefixes` (`Prods`, `lowVal`): an offset's bits and their `eq` with a point; `Fingerprint`, `fingerprint_2`; `Sumcheck11`, `sumcheck_verify_reversed`); `Air` (`Air.lean`): **the guest's evaluators of the three tables' constraints compute the statement's** (`table_0`, `table_1`, `table_2`: of the columns' values at a point, the powers and the bus's weights, the value returned is `Verifier.dotProduct` of the powers with `Table.constraints`, `Air.Eval`; the execution's and the extension operations' by writing both sides out and `ring`; Poseidon's, some 4,500 facts, by stage: each round's state is the frame's cells, the cubes by `cube_of`, the matrix by the guest's circuit as linear forms over the base field, `Air.lin`, checked against `mdsColumn` by `decide +kernel`, the partial rounds by `spStep_of`, and the sum over the statement's `Vm.Pos.constraints_eq`), and `evaluate`, `evaluate_air_constraints`, the one of a table by its number (which the code asserts is a table's in debug builds only: the caller's to show); and `Recursion` (the terminal node's program only): `recursion`, the verifier of the proof system, one long run in one frame, read in parts, each from where the last ends to where a call returns some hundred and fifty instructions on (`part1` to `part21`: from the function's first instruction to its return; `part17` goes through the table of `powers_const` by the count of the opening's claims, which is the code's given the one answer out of the domain at the commitment, `hood`, a fact of `part1`'s, `Rec1.hood`), and **`recursion`, the parts one after the other: the function returns to its caller, having done what they do** (`Rec.Spec`, on a memory of at most `2^26` cells with `main`'s ones and constants). What a part leaves is what the run knows there, as it is: the facts of its instructions and what its calls say, of the frame's cells (`Recursion.lean`: `Rec1.Post` to `Rec21.Post`, written from the run by `tools/lemma_skel.py --post`; the memory is written once, so they all hold where the function returns; what the opening leaves is by the program's parameters, and its part's `Post` takes it as `opened`). The correspondence with the statement's verifier extends through the first commitment. There the generator chains what a member has some count of (the leaf's chunks, the levels, the tables of a nibble's sixteen values, read inline) before the lemma; sides of an `if` that meet are not gone through one by one (a lemma by way there gives what holds where they meet, `Met`: the sides may call and branch), and a side that is an `assert False` is closed by its fact. Every theorem with a step count it does not give says the count is no earlier (`d ≤ d'`): a loop's turns are counted by it. `Arith.lean`: what the arithmetic leaves lay in the memory (`Powers`, `Squares`, `SquaresE`, and `EqTable`: the table of `eq(point, ·)` from the last coordinate, `eqTable`, not yet shown to be the statement's `evalEq`; `NextMle`, `next_fold`: the guest's prefixes, suffixes and sum of carries are the statement's one fold; `extVal_ones_eq`: an `eq` over the ones `main` lays is a product; `eqProd`: `eq` of two points as the precompile takes it). `Sumcheck.lean`: a round of sumcheck as the guest checks it (`Round`, `round_of`: the coefficients read from the transcript, the values at zero and one by a dot product with the ones `main` lays down, the challenge the rate of the state after them, the next target by Horner's rule, `HornerAt`), in the statement's terms (`Verifier.sum`, `evalUnivariate`), and the rounds a function unrolls (`Rounds`). A family's proof reads a run twelve instructions at a time, calls by their functions' theorems, and forgets the facts it has used. **The functions the `main`s call return** (`Programs.lean`, in a valid execution, on the constants `main` lays, `start`): the node's reader of a proof (`node_recursion_returns`: `recursion` read to its return), the lift's and the steps' reader of a masked proof (`lift_recursion_returns`, `step0_recursion_returns`, `step1_recursion_returns`; the family `Zk` reads `zk_recursion` and the functions under it that no other family reads, some forty with their loops, to their returns and retains the transcript header of the top call. It reads the long ones in parts of some hundred and fifty instructions, each function with one hypothesis, of the memory's size and the constants `main` lays, if its proof names it; their counts are the code's, and the six tables of `fs_sample_queries` are gone through at the one entry the count gives, `chunks_const`) and the reductions on the claims the `main`s give them, two for the node and the lift, two or four for a step (`node_reductions_return`, `lift_reduction_returns`, `step0_reduction_returns`, `step1_reduction_returns`). `ClaimReduction.lean` and `*/GenReduce.lean` prove the seed, the initial and final weighted sums and the output of the quadratic sumcheck. `Receipt.lean`, `Reader.lean` and `Commitment.lean` cover the bounded prefix. `Replay.lean` checks logged permutation calls. The unmasked Lift reader constructs a full verifier proof. The masked Step reader currently reaches the first line opening. |
+| `Evm/Yul.lean`, `ZkEvm/Code.lean` | **Executable model of the four contracts.** `./check-all.sh evm` runs `forge build` with the deploy profile. `tools/gen_yul.py` reads the optimized Yul for `LeanVmGroupedTerminalVerifier` and its three helpers next to their deploy artifacts. The separate `TerminalDemo` wrapper with its `submit` event is outside the model. This matters because the compiler also produces a verifier for the claims profile. The model implements 256-bit words, byte memory, calldata, static calls and Keccak-256. It uses fuel and does not model gas. With the node vector present the model returns a 32-byte result for the proof and reverts on twelve single-bit mutations. |
+| `Evm/Logic.lean`, `Evm/Memory.lean`, `ZkEvm/Inline.lean`, `ZkEvm/Axioms.lean` | **Proof scope.** `Spec` describes executions that finish normally or return data. It imposes no postcondition on reverts or fuel exhaustion. `SEval1`, `SExecs`, `SCall` and `STurns.inv` derive expression, block, call and loop rules from this model. The memory lemmas track the bytes affected by writes. Where solc inlines a helper, the proof selects the statements from its generated caller. Changes to the compiler's function numbers, stack order or control flow can require updating those proofs. `Axioms.lean` checks the dependency lists of the main results. The Yul model, the translation to Lean and the compiler's translation to bytecode remain assumptions. Equivalence of the entire `verify` entry point to the Lean verifier remains open. |
+| `ZkEvm/Field.lean`, `MulAdd.lean`, `Eq.lean`, `Scalar.lean`, `FromBase.lean` | **Arithmetic.** Five coefficients occupy the top 160 bits of a word. `validW_packed` shows that a word passing validation represents a field element. The call rules and the `*_packed` theorems connect the optimized product, square, sum, difference, multiply-add and equality polynomial to the extension field. The product proof tracks the carry in the combined middle lane and the reduction at bit 128. `eqW_toNat` retains the full 31-bit input range of the original formula. `quinticDomain_spec` and `executionFlags_spec` check the inlined doublings and half product under the compiler's scratch-word invariant at address 512. The four inlined `fromBase` sites check a scalar before a shift, a masked load or a validation-only use. |
+| `ZkEvm/Challenger.lean`, `Transcript.lean`, `Stream.lean`, `SampleLanes.lean`, `Sampling.lean`, `Array.lean` | **Transcript draws.** `Chal` and `KRel` relate the digest, cursor and buffer to the Lean Keccak transcript. `Step` and `Held` track the caller's other memory through growth, allocation and absorption. The low-bit draw and the three versions of `sampleExt5Packed` are checked against the Lean draws, including rejection, the batched path, the single-coefficient fallback and the final cursor write. The `scalarSuffix` results cover the inlined loop with one coefficient left and a buffered cursor. `fun_sampleMany_spec` gives five draws per element of the allocated array. Allocation by copying past the end of calldata assumes a length below `2^256`. Rejection sampling is proved for some sufficient fuel. The Lean verifier's fixed cap of `2^20` draws and the gas available to the contract can differ. |
+| `ZkEvm/Reader.lean`, `Observation*.lean`, `Observe.lean`, `Extension*.lean` | **Proof reads and absorption.** `TRel` includes the calldata cursor. The reader covers the eight-element read, the single-element read in the proof-of-work check, padding, field bounds and transcript updates. The observation proof includes full batches of eight and their partial tail. Both the general extension reader and the three-element specialization agree with `readEFs`, including the lane bounds, byte order, padding, bytes absorbed and array contents. |
+| `ZkEvm/Merkle*.lean`, `Path.lean`, `Sorted.lean`, `Walk*.lean` | **Merkle openings.** The row hashes check scalar bounds, including partial batches. The key and index proofs locate every requested row and prove its bound. They do not assert sortedness or uniqueness. The two walks use 64- and 128-byte strides, an end marker and 30-byte siblings. The proofs relate their words and memory writes to `levels` and `levels3`. `levels3_proj` projects each tree. When the frontier reaches the root alone, `levels_opens` gives a path for each node. `SortedRows.queryPath` combines the lookup and path proofs. For checked rows and correctly encoded digests, reduction to the expected root alone implies that each request has a corresponding row and a path accepted by the Lean verifier. |
+| `ZkEvm/Util.lean`, `Air.lean`, `Pow.lean`, `Fold.lean`, `Radix.lean`, `Table*.lean`, `Dot*.lean`, `BaseLeaf.lean`, `LeafTable.lean`, `ExtensionDot.lean`, `Leaf.lean` | **Bounds, powers and folding.** The helper proofs cover grouped array checks, allocations and arithmetic. `fun_log2_spec` covers powers of two and `fun_powBaseMany_spec` covers the four-bit window table and exponent bounds. `hashAir_prepareRadix80_spec` checks the AIR matrix layout. `radix80Out_packed` proves the corresponding inner product identity separately. The WHIR base case uses 64-bit lanes for groups of four products. `prepareLeaf16_spec` and `prepareLeaf32_spec` prove the table entries are equality weights. `fun_foldLeaf_base_mle` combines such a table and a checked row to obtain `evalMultilinearByEvals` under the stated memory and shape hypotheses. `fold16_ext_packed` identifies the extension accumulators with a field inner product. `fun_foldLeaf_ext16` and `fun_foldLeaf_ext32` give the extension row evaluation assuming the prepared weights, including both scaled halves for length 32. |
 | `Guest/Tiny/` | a small compiled program read this way (`Tiny.sound`: a valid execution has an array of four cells whose sum is ten, none of them five): a call, a return, a loop as a function calling itself, a test for zero by a hinted inverse, a panic. `Code.lean` is written by `tools/gen_program.py` from what the Rust test `dump_program_for_lean` writes of a compiled program |
 | `Terminal/` | **the verifier of a proof in the terminal form** (`verifyTerminal`), and the soundness of its one sumcheck: Keccak-256 (`Keccak.lean`), the transcript as a chain of hashes and the Merkle trees of 240-bit digests (`Transcript.lean`), the opening of several commitments by one WHIR (`Whir.lean`: `verifyWhirMany`), and grouped LogUp over the memory, the bytecode and the tables with the public region and the fixed commitment (`Grouped.lean`). `cli/TerminalCheck.lean` runs it on the proofs the Rust test `dump_grouped_vectors_for_lean` writes: accepted, and rejected with an element changed. **`grouped_sound`** (`Piop.lean`): if the sumcheck passes on a claim of zero, the evaluations read are the witness's and no challenge is bad (a sumcheck challenge, the balance's weight: 1 value, `weightBad`; the batching challenge: `coeffsBad`; a coordinate of the zero-check's point), then at every row of every section the table's own constraints hold, no fraction's denominator is zero, and all the fractions add up to zero. From `finalEvaluation_eq` (`Summand.lean`: the summand is two of the AIR's, a section's constraints and its balance each a table), `consTable_airDeg`, `tables_deg` (`Degree.lean`: degree at most 10, each table's precompile bus of degree at most 2) and `group_sound` (`Fractions.lean`: a group's helper is the inverse of its fractions' common denominator). **`grouped_balanced`**, **`grouped_air`** (`Witness.lean`): with the witness the sections read from the three polynomials (`groupedWitness`: the execution's, laid out as the plain proof's stacked polynomial, the fixed one's program and the helpers), these fractions are, in another order, those of the plain proof's bus (`grouped_cells`, from `memory_fractions`, `bytecode_fractions`, `table_fractions` in `Cells.lean` and `layout_core`), so the bus is balanced and the tables' constraints hold: the two hypotheses of `stacked_valid`. **`terminal_valid_for`** (`Sound.lean`): if the sumcheck's checks pass, the statements of the opening (`groupedStatements`) are true of three polynomials, the execution's over the base field, and no challenge is bad (`GoodT`: the above, `gamma` and `beta` for the bus, a coordinate of the public input's point or of the region's), then the program the fixed polynomial holds at its offset has a valid execution on the public input, with the region's values in its memory. From `grouped_trueAt` (`Statements.lean`: the statements give the sections' evaluations), `program_slices` and `region_cells`. **`terminal_valid`**: if `verifyTerminal` accepts, whatever the hash, then the opening's verifier (`verifyWhirMany`) returned on these statements, on the roots the proof gives for the execution and the helpers and on the fixed root, and the above holds of the values the run read and drew (`Run.lean`: `ret_sumcheck`, `ret_mapM`, the lengths of what is read and drawn). The opening's first batch, the transcript apart (`Batch.lean`): a polynomial that fails a statement of its group fails the group's combination outside fewer values of `γ` than the group has values (`gamma_step`); a wrong row of sums stays wrong on the polynomials' combination outside fewer values of `λ` than there are polynomials (`lambda_step`); then the claim the verifier computes is not what the combination gives the weights it computes, outside fewer values of `θ` than out-of-domain answers and groups (`batch_theta`); and **`batch_johnson`**, from ArkLib's exact agreement on curves and its transfer to interleaved codes: outside `2ℓ` times the Johnson count of values of `λ`, every polynomial close to `ℓ + 1` trees' leaves combined with the powers of `λ` is the combination of polynomials each close to its tree. The Fiat–Shamir engine over the Keccak chain, in the random-oracle model (`Rom.lean`: a fresh string is answered by 32 uniform bytes, a log's size counts the bytes hashed; `pr_le_of_hpotential`, `pr_two_phase_h`): the verifier as a tree of the transcript's operations and its reading as a public-coin protocol (`Prog.lean`: `KP`, `kesc`, `KDoomed`); the encodings' injectivity (`Bytes.lean`); a log without accident and the trees in it (`Trees.lean`: `NoAcc`, `Opens`, `opens_unique`, `wordIn_cons`), an accident's probability at most four times the log's size over `256^30` (`Accident.lean`: `ex_not_fresh`); the program read against the bytes one hash holds (`Feed.lean`), the runs in the log (`Role.lean`: `KFamily`, `KRole`, `krole_unique`, `krole_cons`), and the potential (`Potential.lean`): **`kfs_bound`**, a game ends in a log of size at most `N` in which a session's run accepts on a bad history with probability at most `N (ε + 4N/256^30)`, and **`kfs_bound_two`**, the verifier after the adversary, with `T/256^30` more for the proof's `T` roots. The program's run as the code follows the log (`Sim.lean`: a Merkle path accepted is a path in the log, `ret_verifyPath`; **`kaccepts_of_run`**), and the experiment (`Experiment.lean`): the adversary's hashes recorded, then the verifier; **`ks_of_kfamily`**, for a family of sessions sound round by round whose program the verifier runs from the session's seed, an adversary hashing `Q` bytes is accepted while the words of its log are not good with probability at most `N (ε + 4N/256^30 + T/256^30)`, `N = Q + QV`. The terminal verifier as such a program (`Code.lean`; `Reify.lean`: **`KReified.terminalBody`**, the verifier's code after its seed is the program's reading, for every monad and hash, and the program opens roots it has read). The doom of a group in means over uniform bytes (`Mean.lean`: `mE`, **`kdoomed_iff_mean`**), in which the challenges are uniform (`Draws.lean`: four bytes a number below `2^32`, a field element by rejection, `mE_drawEFsP_le`; indices, `mE_drawIndicesP_le`; a proof of work passes with probability `2^-bits`, `mE_checkPowP`); **the opening is sound round by round** (`Rounds.lean`: a sumcheck with a property its bad challenges are few for keeps it, `mE_sumcheckP`; `Steps.lean`: a root read, a commitment whose out-of-domain points separate a list, queries that miss a set, leaves opened against the word under a root; `Opening.lean`: for parameters of the rounds' codes `MParams` (list sizes, the exceptions of correlated agreement and of the trees' combination, as hypotheses), `opening_many_sound`: if no polynomials, each close to its tree's word, satisfy each its group's statements, the opening's first challenge escapes with at most the tuples of close polynomials times a group's values, over the field); **the verifier is sound round by round** (`Kept.lean`: the properties each group's challenges keep but for few, by tuples of polynomials, `goodT_of_kept`; `Root.lean`: the groups after the helpers' commitment `mE_tMidP`, the last group `mE_tOpenP`, and `terminal_root_of`: the verifier's first group escapes with at most `ε`, an acceptance being bad when no polynomial close to a word under the fixed root gives, for each well-formed program it holds, a valid execution with the region in its memory (`TConcl`, `terminalB`); the statements' numbers of values are hypotheses there (`hM`, `Mf`)). **the theorem in the random-oracle model** (`Final.lean`, `terminal_sound`): the sessions as a family (`terminalFamily`; a session is the capacity, the public input, the region and the fixed commitment, less its bindings), the seed being one session's with what the verifier reads up to its first challenge (`tSeed_inj`, `feed_head`: the sizes are absorbed as field elements, so the theorem is for inputs of sizes below `2^30`, `TInput.Small`), an accepting verifier having run the session's program from its seed (`tVerify_run`); an adversary hashing at most `Q` is accepted on an input that is not good (`TGood`: more than `Mf` values in the fixed statements, or a polynomial close to the word its log holds under the fixed root that gives, for each well-formed program whose instructions it holds, a valid execution on the public input with the region in its memory) with probability at most `N (ε + 4N/256^30 + T/256^30)`, `N = Q + QV`. The groups' statements have at most `tValues Mf` values (`Values.lean`, `grouped_values`). Hypotheses: the rounds' codes' parameters (`MParams`), the verifier's cost (`hsize`, on a log whose digests are of 32 bytes, as the oracle's are: on others no bound holds; asked on the inputs not good, so on a node's inputs alone in `Chain/`), and each group's bad challenges few against `ε`. `Cost.lean`, `Size.lean`: **what an accepting verifier spends** (`terminal_size`): bytes are counted along the program (`KP.costs`: 4 by element absorbed or read, 33 by byte drawn, a leaf and 66 bytes by level of an opening), a run on the oracle adds to the log's size and to what is held to be hashed at most the count (`krun_costs`), and the verifier's count is at most what it absorbs of its input plus `tbodyCost 26 CW`, `CW` a bound of an opening's count (`kwhirCost`) over the parameters' table; the proof has a quarter of that count of elements at most. The count is for the worst case, a field element drawn counted for the `2^20` draws the rejection sampling allows. `Params.lean`: what `MParams` asks of the three trees combined, up to the Johnson radius from ArkLib (`batch_domPt`; a round's code is `Whir.roundCode_domPt`). `terminal_sound_fixed`: for a given fixed polynomial, when the adversary's log opens its leaves under the fixed root (`FixedIn`), an accepted input's statements on the fixed commitment hold of that polynomial, and each well-formed program it holds where the verifier looks has a valid execution on the public input with the region in its memory (`TConcl`) — a tree that holds a polynomial's leaves is close to no other (`eq_of_close_codeword`). `Check.lean`: **the numbers, checked on a configuration**: given for each round a slack over the Johnson radius, an agreement and bounds of the multiplicity, the degree and the height the exceptions are counted with (`RoundCert`), the conditions are inequalities of natural numbers (`cfgOk`, the square root and the ceilings bounded by squares: `johnson_of_squares`), and a configuration that passes has its `MParams` at `ε = 1 / 2 ^ k` (`MParams.ofOk`); `termOk`, the four conditions on a bound of the first lists. The node's table of the vectors (`terminal/src/lean_vector.rs`: rate 1/64, 28 bits of grinding, 12 to 23 variables) passes at 102 bits (`Chain/Table.lean`), the bound then `N` times that; `tools/params-estimate.py` estimates the same in floating point, about 102.7 bits. On an input whose statements are not bounded the verifier absorbs, and so hashes, as much as it is given: `hsize` holds with a bound that means something only where the input's form is fixed (`Chain/Size.lean`). That a log in which the fixed commitment was computed opens those leaves is `Chain/Commit.lean` |
-| `Chain/` | **a chain of proofs, down from the terminal node**. `Claims.lean`: the reduction of several claims of a program's bytecode to one (`reduce_bytecode_claims`), the transcript apart: a wrong claim gives a wrong claim passed on, outside fewer values of `α` than there are claims and two of each of the sumcheck's challenges (`claims_reduce_out`). `Tree.lean`: if the terminal node has a valid execution whose two claims are true, what it states is derived by a finite tree of steps of each of the two step programs' rules (`chain_sound`: the claims' truth goes down through the reductions, the capacities are compared at the node and handed down). Hypotheses: what the programs do (`Programs.Spec`; proved of the vectors' programs' `main`s in `ZkGuest/`), and what is assumed of a set of executions that has the node's (`Programs.Ideal`, each part of those executions and of the chain's programs only, since of all it would be false: the layers compose, for the lift and the step programs, a reduction passes on a wrong claim of the chain's programs, the infos those executions hash do not collide). `Chained`: an execution gives the chains in every such set it is in. `Node.lean`: the terminal verifier's input for a node (`nodeStatements`, `nodeRegion`, `NodeInput`: the two claims as statements on the fixed commitment, whose polynomial holds the two step programs as one, the lift and the node); the statements, holding of the fixed polynomial, are evaluations of its tables (`nodeStatements_hold`, from `evalML_bits`); and **the terminal verifier's acceptance gives the chains** (`terminal_chain_sound`): in the random-oracle model, on an accepted input that is a node's, its fixed commitment opened by the adversary's log as the given polynomial's, the node has a valid execution on what the input states that gives the chains (`Chained`), outside the probability of `terminal_sound`. `Programs.Ideal` is not a hypothesis of the theorem, which would be one no set of all the node's valid executions meets: the theorem gives the execution, and the chains below it if that execution is in a set where the layers compose. Further hypotheses: the tables of the fixed polynomial are the programs' (`hnode`, `hlift`, `hpair`), and the node's two claims are the ones its region has, if they are of the tables' sizes (`hreg`). `Commit.lean`: the condition on the adversary's log is what an adversary has who is given the root of the tree computed over the fixed polynomial's leaves (`treeDigest`, `treeDigest_opens`, `may_committed`), so the theorem holds of such an adversary, returning inputs with that root, with no condition on its log (`terminal_chain_committed`, the tree's hashes counted in the adversary's). `Tables.lean`: the fixed polynomial as the three programs' tables one after another (`fixedTable`), a claim true by its value on a program's table (`trueOf`), so the hypotheses on the polynomial's blocks hold, the leaves of its code are of the base field (`baseLeaf_map`, by the Frobenius map), and the theorem is of the tree computed over them (`terminal_chain_tables`). `Size.lean`: a node's input has two statements of `N` variables and a region of the two claims, the capacity and the public input, so the verifier's cost on it is bounded (`node_size`) and the theorem holds with `QV = nodeQV` and `T = nodeT`, no cost assumed (**`terminal_chain`**). `TableData.lean`, `Table.lean`: the node's parameter table with the numbers it is checked against (written by `tools/params-cert.py` from the node's vector; `./check-all.sh vectors` compares), checked by the kernel (`nodeEntries_ok`, `node_termOk`, `nodeEntries_cost`), so the theorem holds of that table at `ε = 1 / 2 ^ 102`, a first list of at most 937 and an opening counted for at most `nodeCW` bytes, about `2^35`, with no hypothesis on numbers (**`terminal_chain_node`**): what is left assumed is of the programs (`Programs.Spec`, the sizes of their tables, the node's region) and of the hash, and what is not proved is that the execution found is in a set where the layers compose (`Programs.Ideal`); and a true claim of two programs as one is, at a half, a true claim of that one (`half_true`: `Programs.Spec.half` for `pairProgram`). `Input.lean` has the definitions `terminal-check` compares with the Rust's |
+| `Chain/` | **a chain of proofs, down from the terminal node**. `Claims.lean` proves soundness of the algebraic reduction outside bad challenges. `Tree.lean` derives both statements under `Programs.Spec` and `Programs.Ideal` for a family containing the node execution. `Node.lean` proves **`terminal_chain_sound`**, with a bound on accepted node inputs lacking a `NodeWitness`. This witness includes a valid execution, the submitted region, both true claims and `Chained`. The latter quantifies over ideal families containing the execution and gives no existence guarantee. The fixed polynomial must contain the programs' tables, both claims must come from the node's region and the adversary's log must open the fixed commitment. `Commit.lean`: the condition on the adversary's log is what an adversary has who is given the root of the tree computed over the fixed polynomial's leaves (`treeDigest`, `treeDigest_opens`, `may_committed`), so the theorem holds of such an adversary, returning inputs with that root, with no condition on its log (`terminal_chain_committed`, the tree's hashes counted in the adversary's). `Tables.lean`: the fixed polynomial as the three programs' tables one after another (`fixedTable`), a claim true by its value on a program's table (`trueOf`), so the hypotheses on the polynomial's blocks hold, the leaves of its code are of the base field (`baseLeaf_map`, by the Frobenius map), and the theorem is of the tree computed over them (`terminal_chain_tables`). `Size.lean`: a node's input has two statements of `N` variables and a region of the two claims, the capacity and the public input, so the verifier's cost on it is bounded (`node_size`) and the theorem holds with `QV = nodeQV` and `T = nodeT`, no cost assumed (**`terminal_chain`**). `TableData.lean`, `Table.lean`: the node's parameter table with the numbers it is checked against (written by `tools/params-cert.py` from the node's vector; `./check-all.sh vectors` compares), checked by the kernel (`nodeEntries_ok`, `node_termOk`, `nodeEntries_cost`). **`terminal_chain_node`** uses these parameter checks with `ε = 1 / 2 ^ 102`, a first list of at most 937 and at most `nodeCW` bytes per opening. `half_true` supplies `Programs.Spec.half` for `pairProgram`. `Input.lean` has the definitions `terminal-check` compares with the Rust's |
 
 The soundness theorems are about the verifier's checks as functions of what is read and drawn
 (`sumcheckClaim`, `gkrVerify`); `Run.lean` ties the verifier's code to them. A challenge is bad
@@ -240,8 +245,544 @@ and a terminal node's over the chains of two step programs, whose input is compa
 the two accept the same proof, which is a test and proves nothing of the Solidity; and the
 contracts' compiled Yul, run by a model of it in Lean, accepts that proof too (`./check-all.sh evm`,
 the row of `Evm/Yul.lean` above). It is sound in the random-oracle model (`terminal_sound`,
-`terminal_sound_fixed`), and its acceptance gives the chains under what is assumed of the layers
-(`terminal_chain_sound`); the rows of `Terminal/` and `Chain/` above have the hypotheses.
+`terminal_sound_fixed`). The rows of `Terminal/` and `Chain/` above list the hypotheses.
+
+## Optimized terminal verifier
+
+The EVM proofs use the four deploy artifacts produced by this checkout. Rebuild them
+with `./check-all.sh evm` after changing the compiler, optimization settings or
+contracts. The results refer to the generated Yul and its memory model. A consumer
+compiling the same Solidity with another profile must check its own artifacts.
+
+* `ZkEvm/Execution.lean` proves `air_exec` for the execution-table branch.
+  Given `ExecutionRows`, the initial free-memory bound and the specified local
+  frame, a normal return yields the fourteen packed entries of
+  `executionConstraints` in order. Two are bus columns and twelve are vanishing
+  constraints. The proof derives the minimum flat and shifted widths from the
+  guard, tracks both three-word scratch arrays, and accounts for all 736 newly
+  allocated bytes.
+* `ZkEvm/InputReady.lean` proves `cons_pre` for the 81 statements preceding
+  the constraints loop. It accounts for the single calldata copy, its array
+  offsets, the two groups of claims and the challenges. `FractionLow.lean` and
+  `FractionHigh.lean` identify the numerator and denominator arrays of the
+  grouped lookups. The low kinds require a height below 256. The high kinds
+  require the stated flat width, at least sixteen challenge weights and two AIR
+  entries. The five-table loop and its connection to these branch results remain
+  open.
+* `Sumcheck.lean` and `SumTwelve.lean` prove the three compiled sumcheck calls
+  realize `SumRun` for degree two with or without grinding and degree eleven
+  with a zero initial target. They track the transcript and the stored point.
+  `Cube.lean` derives the power-of-two length and field bounds from a successful
+  base-hypercube call and identifies its result with the equality-weighted dot
+  product. `QuinticProduct.lean` checks the optimized extension product.
+* `Selector.lean` requires a marked root at positive cache depth. A miss in
+  `SharedCommon.lean` requires room at the next cache slot. The results identify
+  the selector weight, the equality polynomial or the next-row evaluation under
+  these invariants. `FlattenClaim.lean` derives the canonical point and value
+  from a successful call on an in-bounds calldata slice and verifies zero padding.
+* `Stir.lean`, `StirPoints.lean`, `StirPrepare.lean` and `StirFolds.lean`
+  prove separate blocks of the optimized STIR routine. The fold block assumes
+  the row checks, layout and prepared weights. `LeafLoop.lean` covers the
+  extension-row fallback loop as well as the two specialized widths.
+
+### Stateful callers
+
+`Evm.runTransaction` runs one account. A commit returns storage reads and
+writes, logs and calls in reverse chronological order. A revert discards
+the journal. Missing reads, code sizes or external replies can stop the run
+with `.bad`. The environment supplies the initial state, a fixed gas word
+and replies to ordinary calls. There is no simulated balance transfer, gas
+metering or reentry into this account.
+
+`Recorded.transaction` proves consistency of each entry with its preceding
+effects. For known code, `Recorded.checked` recovers an execution of a
+successful static call on the recorded bytes. `ReadOnly.checked` certifies
+a read-only prefix with an optional designated local. Its scan depth limits
+the syntax inspected and the calls unfolded. Loops have independent fuel.
+`Checkpoint.transaction` transfers such a prefix property to a committed
+journal even if a later statement returns early. `JournalSpec` separates
+the postcondition on a committed journal from the one on a local result.
+A Yul `leave` can finish a function whose caller immediately returns.
+In that case the exact final journal can rule out any additional effects.
+`JournalSpec.loop` tracks a loop invariant until either exit or a specified
+prefix, which the post block and subsequent turns cannot erase.
+`ZkEvm/Stateful.lean` checks these results, missing inputs and reverts.
+
+## From the terminal node to two execution trees
+
+`NodeEvidence C e st` says that the same execution is valid, both its table claims
+are true, and `Chained C e st` holds. The last clause is conditional. `Covered C st`
+also requires an ideal family **containing that execution**.
+`Chain.pr_not_derived` charges a separate term for evidence without coverage.
+
+In the random-oracle model, `Terminal.tVerify_challenge` proves that
+an accepting verifier reads an eight-limb fixed root and hashes at
+least 32 bytes. Even a cache hit costs at least 33 units with the
+input-length-plus-one meter.
+
+The terminal theorem retains a `NodeWitness` for the submitted input `b`.
+It includes `NodeEvidence` for `b.publicInput`, the two claims used in
+`b.fixed.statements` and equality of the memory cells with `b.region`.
+For the compiled node, `Node.Witness.claims_eq` identifies the claims for
+any presentation of that input. `Node.Witness.read_region` proves that
+the VM can read exactly the submitted 256 cells at address 4096.
+
+### The compiled programs with fixed Poseidon
+
+`ZkGuest/Records.lean` identifies the records and reader outputs by their
+addresses in the caller. The step loop follows the next frame pointer and
+visits only the children counted by the step. The proofs of the four
+`main` functions establish these addresses. `programs.Reads` and
+`programs.ReadsLeaf` require the corresponding role and record.
+`ProofSite` fixes the caller, reader entry point, frame, mode and arguments.
+The node keeps two frame pointers and the lift keeps one. `Step.calls`
+pairs each child and returned claim with the pointer from that loop iteration.
+`ReductionSite.computed` fixes the state address, domain, initial capacity
+and count block of each reduction. Public node and lift calls absorb the
+count and seven zeros under domain 1. A masked step reads seven private
+cells after the count under domain `PCR1` (1346589233). The transcript
+binds these cells before sampling challenges. The soundness proof
+allows arbitrary values and assumes neither entropy nor secrecy.
+The public Lift reader still verifies a masked step. Its own reduction
+mode is independent of the proof it reads.
+
+The four `*_reader` proofs follow the compiled calls through their returns.
+`Reader.Started` keeps the frame that supplies both the returned claim and
+the header. The Poseidon instructions require the input cells of each
+chunk to be in memory. `Reader.Header.read_slice` combines those checks
+into a single VM read of the proof prefix.
+
+| Proof being read | Reader | Header fields before padding | First commitment | Cells consumed |
+| --- | --- | --- | --- | --- |
+| Lift | Node | 4, 19, 18, 17, 14 | Root and one padded evaluation | 24 |
+| Step | Lift or step | 1, 20, 19, 18, 15 | Root alone | 16 |
+
+For the same initial capacity and public input, `Reader.Read.verifier`
+matches the two mode observations where present, the public input and
+the five dimensions padded to eight cells. `Reader.Read.first_commit`
+checks that the verifier program for the selected row reaches the first
+commitment on these dimensions and a bytecode of length `2^21`.
+`Reader.Header.verifier` uses the verifier's `WhirCommitment.parse`.
+`verified_prefix` combines these checks for any call in `programs.Verified`.
+For every suffix of the proof, the root, any evaluation point and
+answer, sponge and next read position agree with the guest's frame.
+
+`Reader.continuation` decomposes the statement's `verifyExecutionM` at
+the dimensions and the first commitment. If the capacity supplied by
+the caller is the one computed from the program and its profile,
+`Reader.Header.resume` lets the verifier resume at that commitment
+and sponge state. Running the continuation gives the same result as
+starting verification from the beginning, including on a rejected suffix.
+
+`Reader.capacityFor_eq` reduces the capacity condition to a computation
+independent of the proof. Each instruction yields two sponge chunks
+(`Reader.codeChunks_eq`). `Reader.CapacitiesMatch` groups the three
+equalities for a lift and two steps. `verified_resume` takes their
+instance for these programs, `ZkGuest.CapacitiesMatch`, as an explicit
+hypothesis. `./check-all.sh guest` runs `cli/CapacityCheck.lean` against
+the compiled node's constants. This test supplies no kernel proof or axiom.
+
+The node passes the fixed lift capacity. For a masked read, the caller
+still has to pass the capacity of the selected child. That depends on the
+records of the execution.
+
+`verified_logup` takes the same three equalities. It advances the
+comparison to the entry of LogUp. The masked reader draws three pad
+challenges from two rates. Both readers draw gamma from one rate and
+four beta coordinates from three rates. `ProofSite.zeros` checks all
+eight zero cells used for duplexing. `Reader.Draws.run` matches these
+draws, the updated sponge and its freshness flag. No transcript cell
+or opening is consumed during this interval.
+
+`Reader.Header.at_logup` proves the equality of the two runs for
+every completion of the frame's 16- or 24-cell prefix.
+`Reader.AtLogUp.stalled_iff` proves that a stall at this state is
+equivalent to the absence of an accepting proof extending the prefix.
+
+For a true unmasked claim, `Reader.Started.buses` continues to the first
+bus read. The prefix now contains 6,608 cells. The commitment uses 24,
+the 32 initial numerators and denominators use 320, and the 18 GKR
+layers use 6,264. `Reader.prefix_slice` derives the bounds of the entire
+slice from the header, the next receipt and the VM memory limit.
+`Reader.plain_quotient` checks the sum is zero and identifies the point,
+numerator and denominator handed to the bus checks. The verifier resumes
+at the same position and sponge state for every suffix and every choice
+of auxiliary openings.
+
+`Reader.returned` identifies the 21 coordinates of the claim in the
+caller with the last 17 coordinates of the GKR point followed by the
+four beta coordinates. Given the truth of that claim, `Reader.code_binding`
+recovers the bytecode fingerprint in `logupClaims` at that point.
+
+`Reader.Buses.columns` follows 60 more receipts over 624 cells. For each
+of the three tables it tracks which columns have already been read.
+`Reader.column_span` identifies the returned memory and bytecode values,
+precompile claims, column values and both reconstructed sums. At offset
+7,232 `Reader.compared` proves both GKR comparisons using the bytecode
+claim, the table lookups and the trailing padding. `Reader.Columns.opening`
+follows all 18 AIR rounds, the three tables' column reads and the final
+comparison. The verifier reaches WHIR at offset 9,264 with the same
+public memory challenge on every completion of that prefix. The five WHIR
+folds consume 624 more cells. `Reader.final_equation` derives the final
+weight equality from the caller, including all 253 coefficients after
+the initial out-of-domain answer. `Reader.AtOpening.complete` constructs
+a proof with the Merkle paths and exactly 9,888 transcript elements.
+It proves acceptance by the statement verifier including full consumption.
+`Recursion.lift_proof` applies it at either actual node call under the
+Lift capacity equality and truth of that call's bytecode claim.
+
+For a masked Step proof, `ProofSite.masked_buses` matches the full GKR
+quotient through offset 7,792. After the 16-cell header the readers
+absorb 32 coefficients and 64 values, with a challenge between them.
+Five pairwise reductions give the numerator on that line. For each of
+19 layers the guest's masked sumcheck and four-value line opening
+produce the same point and two affine claims as the verifier. The common
+sumcheck proof also covers the degree-11 specialization, including the
+inverse check. `Reader.Masked.buses` verifies the cursor and slice and
+identifies the remaining computation for every completion of this prefix.
+It matches 1,274 pad allocations and all 39 relation slots, including
+the top numerator after the layer equations. The guest stores the
+constant and the negated linear contribution at its supplied weights.
+
+Under the same initial capacity equality and a true bytecode claim,
+`ProofSite.masked_air` reaches the AIR at offset 8,448. Each of the 82
+sealed values occupies five cells and has three checked zero cells.
+`Reader.Masked.compared` matches the memory, bytecode and all three
+table sums. The proof traces the pad assigned on the first use of
+each column, all 51 lookup tuples and the denominator padding after
+9,469,952 positions. It checks both writes against the caller's
+constant and mask arrays. The next pad is 1,356 and the ledger then
+has 41 relations.
+
+`ProofSite.masked_opening` reaches offset 10,600 for every suffix. The
+19 AIR rounds consume 1,224 cells, and the line through the 174 column
+evaluations consumes 928. The guest and the verifier use the same
+three table heights (19, 18, 15), 43 relations and 1,768 pads.
+`Reader.Masked.LedgerAt.finish` matches the two dot products to the
+opening target and covector. Each relation depends only on allocated
+pads. This permits truncation without assuming zero for unused memory.
+`ProofSite.masked_rounds` fixes the opening challenge and its target.
+The caller reuses the power addresses for the 253 terms. The 1,768
+pad weights use the final block of the table, with eleven leading
+ones, a six-bit row and a five-bit column. Only these allocated pads
+enter the sum. The initial relation's weight plus the later rounds'
+contribution is multiplied by the returned message value and checked
+against the final claim. `ProofSite.masked_base` replays five batches and
+four code switches through offset 11,176. Authentication includes the
+salt, while folding uses just the message coordinates. All 22 folding
+challenges, the inherited terms and masks and the contributions of
+the four switches are fixed.
+
+`ProofSite.step_proof` constructs an accepting standalone masked proof
+from the reader call, a true bytecode claim, a matching initial capacity
+and a bytecode of length `2^21`. The base case reads 6,712 more elements.
+The 22 quadratic masks and four switch masks use their actual lengths
+and individual padding checks. Each of the 13 fresh rows shares its
+sampled position with the corresponding folded row. The mask spot
+checks authenticate five trees and one blind tree at 38 positions.
+The last three rounds extend the same point to 25 coordinates. The
+return equation uses multiplication throughout, including when a
+challenge is zero. `Reader.Masked.AtBase.accepts` proves full consumption
+of the 17,888 transcript elements and the concatenated Merkle openings.
+This is an implication from a checked call to verifier acceptance.
+Extracting a valid execution from that acceptance still requires
+the soundness argument for the proof system.
+
+`ExecutionTree N b` requires a single terminal witness for that input
+and table size, two matching lift executions, and finite trees of valid step
+executions following the recorded children. All intermediate claims must
+be true. `ExecutionTree.derived` recovers both rule derivations.
+
+`ZkGuest.Node.fixed_bound` works in the original terminal random-oracle
+experiment, with the fixed guest permutation. For an accepted input of
+the required node form it bounds a **joint** probability.
+
+```text
+Pr[accepted and no ExecutionTree]
+  ≤ nodeError(N, 17, 8, Q) + Pr[accepted and Obstructed]
+```
+
+`Obstructed` requires a terminal witness and an obstruction for **every**
+witness matching that input. Starting at each such execution, follow verified
+calls with true claims to possible valid executions on their public inputs.
+`Recursion.tree_or_obstruction` proves the following alternatives suffice
+to cover all failures of extraction.
+
+* A reader leaves a true claim, yet its input has no valid child execution.
+* A reduction hides a false input at an exceptional challenge.
+* Two different step records or two different lift records have the same digest.
+* A nonempty sequence of child steps returns to the same complete record.
+  An infinite sequence repeats an eight-field public input, so it yields
+  either a collision or such a cycle.
+
+These are mathematical witnesses. The proof gives no efficient way to
+find one. With `N = 23` and
+`Q = 2^40`, including fixed-tree hashing, `nodeError_40` places the
+terminal term alone strictly between `2^(-62)` and `2^(-61)`.
+`Node.fixed_40` specializes the joint bound to this profile, retaining
+the probability of acceptance with an obstruction.
+The budget counts input bytes plus one per hash. For `nodeTable 6 23`,
+`setupCost_node` reserves 3,288,334,270 for the fixed tree.
+`setup_budget` shows that a proposal costing at most 1,096,223,293,506
+for each possible root then fits in the total budget of `2^40`.
+
+### Why the original δ can charge successful extractions
+
+`ZkGuest/Delta.lean` names the joint probability above `Node.delta`.
+An alternative execution on a digest is reachable even when the
+prover has never looked for it. Consequently a small bound on δ would
+also have to rule out many successes of the sample programs.
+
+* `Fixture.Base.leaf` runs the 214 instructions of each sample step's
+  zero-child path on a constructed memory. Every record with a
+  21-coordinate point, a value, an eight-cell capacity and an eight-cell
+  statement has a valid execution on its own digest.
+* `Fixture.unique_of_clear` shows why this matters. For an unobstructed
+  witness each of the two step records requested by its lifts must be
+  the **only** sized record hashing to that digest. The programs have
+  different capacities, so each such public input needs two distinct
+  digests, neither available to any other input.
+* `Fixture.majority` proves that **more than half** of the `P^8` public
+  inputs force every matching witness to be obstructed. This holds
+  across all terminal inputs and sizes. For each such statement `s`,
+  `Fixture.point_delta_40` gives
+  `δ > Pr[accepted and publicInput = s] - 2^(-61)` for the vector profile.
+  `Fixture.completeness_barrier` thus rules out a uniformly small δ
+  **if** every statement admits a prover with high acceptance within
+  budget. It does not establish completeness, estimate any concrete
+  prover's acceptance, or exhibit an attack.
+
+`Fixture.delta_split` proves an exact identity on the same terminal coins.
+
+```text
+δ = Pr[accepted and a matching witness exists and no ExecutionTree]
+  + Pr[accepted and Obstructed and an ExecutionTree exists].
+```
+
+The first summand is `Fixture.extractionError`. `ZkGuest/Selection.lean`
+prefers a matching lift and closes each sample step with a real
+zero-child execution. These two sample-specific arguments do not apply
+to an arbitrary application.
+
+### Bounds on the original terminal coins
+
+A bounded log can display a fault. `ZkGuest/Calls.lean` needs 17
+permutation calls for a record and at most 99 for a reduction. The
+sample's selected check uses at most 396 calls when both required
+lifts are valid. A successful standalone lift proof can be displayed
+in at most 279,249 calls (`Recursion.lift_size`). A masked step uses at
+most 343,179 (`Recursion.step_size`). `Fs.verifier_size_for` charges the
+bytecode's actual 2^18 chunks. The WHIR count pays for the final
+polynomial at its dimension after folding and charges the commitment
+parse and opening together once. `Fixed.verifier_run`
+proves existence of a run with the fixed permutation. This is a support
+statement with no lower bound on its probability.
+
+`Recursion.Obstruction.isolate` reduces the original event to a
+bounded fault or a true lift request with neither a valid execution nor
+an accepting verifier proof. With the unmasked capacity equality,
+`Recursion.MissingLift.impossible` rules out the second case.
+The other two capacity equalities remain explicit in `verified_resume`.
+
+`Node.delta_le` and `Fixture.extraction_le` give bounds of the form
+
+```text
+error ≤ ideal cost(q) + drift of the selected log
+                      + Pr[accepted with a witness and all witnesses missing a lift].
+```
+
+`Node.pr_unresolved` proves that the last probability is zero under
+the Lift capacity equality. Thus `Node.delta_le_bias` bounds the original
+event by the ideal cost plus bias, and `Fixture.residual_eq_drift` leaves
+only the drift for the selected extraction bound.
+
+Here `q` bounds the distinct permutation calls displayed, independently
+of the terminal budget `Q`. It does not account for the work of finding
+the evidence. `Trace.excess` sums positive differences in expected
+potential between the actual next edge and a fresh output at the same
+prefix and input. It averages over the terminal coins at each index
+before taking the positive part. Both the fixed permutation and any
+selection after seeing the outcome can contribute. The log existence
+lemmas give **no** small bound on this term.
+
+For the vector profile with `Q = 2^40`, the following are **conditional**
+bounds. With that capacity equality each residual is the corresponding
+drift term. The last column bounds the joint probability of
+acceptance without a tree, including the terminal cost.
+
+| Theorem | Display limit | Required residual | Joint bound |
+| --- | ---: | ---: | ---: |
+| `Node.delta_40` | 2^40 | ≤ 2^(-60) | < 2^(-58) |
+| `Node.delta_36` | 2^36 | ≤ 2^(-64) | < 2^(-61) |
+| `Node.delta_compact` | 279,249 | ≤ 2^(-63) | < 2^(-61) |
+| `Fixture.tree_40` | 279,249 | ≤ 2^(-63) | < 2^(-61) |
+
+The original event tests reductions against all four tables at six
+initial states. Its 24 keys and cycle test give an ideal cost below
+`2^(-81)` at the compact limit. The selected sample uses six intended
+keys and no cycle test. Its ideal cost is also below `2^(-81)`.
+`Fixture.success_40` shows that for the original event the drift alone
+can be forced large by successful trees on the inputs of the counting
+argument. None of these numerical costs alone is a security level for a
+fixed implementation.
+
+### Selecting executions for arbitrary rules
+
+`Protocol.Selection.derived` in `Chain/Selection.lean` works for both
+rules of any `Programs.Spec` with the actual table truth predicate and
+21-variable steps. A selected family contains a matching terminal node
+and closes under its true reader calls. Disagreements must exhibit the
+two hashes, invalid reads must supply verifier evidence and relevant
+reductions must be logged. No height bound is assumed.
+
+`Reduction.Key.Checked.rank_lt` orders carried claims by the first
+occurrence of the first coordinate in the permutation inputs. On an
+ordered log the rank strictly decreases toward a child. The extra
+timing cost for forward and inverse queries together is
+`q^2 P^11 / (P^16 - q)`, below `2^(-74)` at `q = 2^40`.
+`Recursion.descent` and `Protocol.order_witness` reduce a repeated
+coordinate on an arbitrarily long path to a violation on at most three
+edges from a shortest supporting log.
+
+`Protocol.pr_breach_average` in `Chain/Average.lean` gives another way
+to evaluate the concrete error. Add the two reader potentials, the
+potentials for the intended reduction keys and the timing indicator,
+then cap the score at one. Every breach has score one. Choose a uniform
+index independently of the terminal coins (`Trace.average_coin`).
+Let β be the expected score after the actual next call minus its
+expected score with a fresh unused output on the same prefix and input.
+Positions past the end contribute zero. For a log of length at most
+`q < P^16` the probability of a breach is at most
+`recursionError(q) + q · β`. This comparison allows cancellation across
+indices. The score is a mathematical function without an efficiency
+guarantee. Selecting a log after seeing the outcome can make β large.
+
+`Protocol.pr_breach_on` sharpens the ideal term to
+`Pr[active] · recursionError(q)` if the log is empty outside an event
+`active`. The average β still includes the inactive outcomes. When
+every active log shows a breach and the ideal cost is at most `r < 1`,
+this gives `Pr[active] ≤ q · β / (1 - r)`. In particular, recording
+only failures forces the mean gap to account for almost their entire
+probability after multiplication by q.
+
+`Trace.difference_zero` and `Trace.joint_zero` in `Chain/Online.lean`
+prove the reference value β = 0 for the complete log of an adaptive
+forward-only game against the lazily sampled permutation. This holds
+at each index for any score, even with repeated calls, early stopping
+and a terminal prover chosen using the log. Inverse calls can specify
+the output and need the separate two-direction argument in
+`Protocol.pr_breach`. Neither result bounds β on fixed, selected logs.
+
+`Protocol.Breach.of_sublist` lets one charge the comparison to a
+longer trace. A failed verification, reduction or hash check on a
+subsequence remains a failure on the full log. So does an order
+violation if the subsequence preserves chronology. In the ideal game
+`Protocol.pr_sublist` permits choosing the evidence after all the calls
+without a union bound over subsequences. The game pays for every call.
+
+`Node.delta_recorded` applies this to the original fixed-permutation
+event. For a full log of at most `2^36` edges, it suffices to bound β
+on that log by `2^(-101)` and the probability of a missing lift or
+failure to find the displayed evidence in order by `2^(-65)`. With the
+capacity equality only the evidence ordering condition contributes. The
+result includes the terminal term at `Q = 2^40` and is below `2^(-61)`.
+Neither the existence of a short display nor the Keccak budget
+guarantees these hypotheses. Calls from alternative executions may
+be absent from the prover's log.
+
+`Protocol.pr_selection_36` gives a joint bound below `2^(-61)` for
+acceptance without both derivations when the terminal bound above
+holds, the log has at most `2^36` edges, both layer errors are at most
+`2^(-100)` and there are at most 24 keys. Its remaining hypothesis
+bounds the drift plus the accepted mass with a witness but no selection
+on that log by `2^(-64)`. The meaning of a rule derivation must still
+be proved for each application.
+
+### What the permutation experiment proves
+
+The permutation experiment in `Chain/Probability.lean` samples a log first.
+The terminal prover can depend on the entire result, including the log.
+For a fixed protocol and at most `q` permutation queries in either direction,
+`Protocol.pr_not_derived` proves
+
+```text
+Pr[accepted and at least one derivation fails]
+  ≤ terminalError + logError(q) + Pr[accepted and Missing]
+logError(q) = q · (fsDelta(εlift, q) + fsDelta(εstep, q)
+                   + numberOfKeys · fsDelta(3 / |EF|, q)).
+```
+
+Here `Missing` means the log is good and evidence exists, but no such execution
+has a replay of the required calls. A replay supplies `Programs.Spec` for the
+relations restricted by `Protocol.observed`. This lets the witnesses select the
+calls and hash domains they use. It avoids requiring a hash of every readable
+memory window or a query for every possible suffix of a run.
+
+* `Chain/Layer.lean` extracts each child from a strictly earlier log.
+  `Chain/Composition.lean` ranks an execution by its shortest visited log.
+* `Chain/Binding.lean` proves injectivity on logged records. `Chain/Log.lean`
+  transports the bound through a change of capacity, including inverse queries.
+* `Chain/Reduction.lean` and `Chain/Transcript.lean` handle batches of at most
+  four claims. Reversing the summand aligns the order of the challenges with
+  the guest. The last check is a product equality, including when the weight is zero.
+* `ZkGuest/ClaimReduction.lean` connects both compiled reductions to that
+  check. The count, incremented capacity, padded claims, two dot products and
+  output point come from the instructions.
+* `ZkGuest.reduction_bad` works directly on the fixed guest's memory. If a
+  false claim is reduced to a true one, the batching draw hits one of at
+  most three roots or an actual sumcheck draw hits one of at most two roots
+  for that round. This identifies an event. Its probability depends on the
+  distribution of the draws.
+
+For the compiled programs, `Recursion.LoggedCalls.tree` extracts an
+`ExecutionTree` on a good log. Six reduction keys suffice. The node
+supplies the lift and pair keys. Each step program uses its inherited
+capacity in two domains, public in a lift and private in a step. `LoggedCalls` still requires matching
+verifier transcripts and commitments at each visited log cut, the
+seventeen logged calls of each record, and the logged seed and sumcheck
+calls of each reduction. A proof reader returning to its caller does
+not establish this correspondence.
+
+### Fixed guest hashes and a separate random permutation
+
+Even one replay requires a logged leaf with the digest a fixed function assigns
+to its record. `Chain/Fixed.lean` bounds the probability of such a match even
+when the record is chosen after seeing the log. `Protocol.fixed_replay_40`
+gives `Pr[Replayed] < 2^(-163)` for at most `2^40` permutation calls.
+Thus this experiment cannot justify discarding the missing-replay term.
+
+For example, `Protocol.missing_40` gives
+`Pr[accepted and Missing] > Pr[accepted] - 2^(-58)` assuming the terminal
+error is at most `nodeError 23 17 8 (2^40)`, at most `2^40` permutation calls,
+layer errors at most `2^(-100)` and `2^(-99)`, and at most 24 fixed keys.
+The terminal cost includes building the fixed tree. For the compiled
+programs `ZkGuest.Node.recursion_bounds` gives the upper bound for failure
+of `ExecutionTree` with `Recursion.Missing` defined using `LoggedCalls`
+on witnesses for the submitted input.
+`Node.replay_40` proves both numerical replay bounds with the six keys.
+`ZkGuest/Parameters.lean` checks the 24-variable lift row and 25-variable
+masked step row of the vectors. `liftLayer` and `stepLayer` each have
+`ε = 2^(-100)`. These tables reject every other row. This is a parameter
+in the per-round bound, before charging for queries.
+`Node.checked_replay_40` uses those rows and the terminal profile of the
+vectors. It proves the same upper bound on a match and
+`Pr[accepted and both sample statements derivable and Missing] >
+Pr[accepted] - 5 / 2^61`. This is a joint event in the separate
+permutation experiment.
+These results limit this particular replay argument. They give no lower
+bound on the probability of a false statement or of `Obstructed`.
+
+### Scope of the sample rules
+
+For the two test programs, `ZkGuest.Fixture.derivable_iff` characterizes
+derivability exactly as having eight field elements. A childless call can
+return any such statement. `Fixture.pr_not_derived` proves the probability
+of acceptance without both derivations is zero for these rules, using only
+the verifier's length check. The conclusion carries no application semantics.
+The validity of the node and the truth of its claims still require the
+terminal soundness theorem.
+
+## Checking the development
 
 The WHIR parameters (queries, out-of-domain samples, grinding bits, mask spot checks) are a table
 the verifier is given; the Rust derives them in floating point. The vectors come with the table
@@ -250,8 +791,8 @@ the Rust derived.
 ```sh
 ./check-all.sh lean      # no sorry or axiom, the statement imports only itself, everything builds
 ./check-all.sh vectors   # the Lean against the Rust's executions and proofs (needs cargo, forge)
-./check-all.sh guest     # the compiled guest programs, and what is proved of their executions
-./check-all.sh evm       # the compiled contracts, run by the model of Yul (needs forge)
+./check-all.sh guest     # the compiled guest programs, execution proofs and three capacity checks
+./check-all.sh evm       # build the Yul proofs and run the node vector if present (needs forge)
 ```
 
 Lean is `leanprover/lean4:v4.36.0` (`lean-toolchain`).

@@ -6,7 +6,7 @@ public import ZkLeanVM.Chain.Size
 @[expose] public section
 
 /-!
-# The chains from the terminal verifier's acceptance, on the node's parameter table
+# Node evidence for the checked parameter table
 
 `terminal_chain` asks the parameters of the opening's configurations (`MParams`), four
 conditions on their first lists, and a bound of an opening's count. For the table of
@@ -42,12 +42,9 @@ theorem nodeTable_mem {a b : ℕ} {cfg : WhirConfig} (h : nodeTable a b = some c
   obtain ⟨e, he, rfl⟩ := Option.map_eq_some_iff.mp h
   exact ⟨e, List.mem_of_find?_eq_some he, rfl⟩
 
-/-- **The terminal verifier's acceptance gives the chains, on the node's table.** As
-`terminal_chain`, with the parameters, the conditions on the first lists and the cost of an
-opening checked on the table: `ε = 1 / 2 ^ nodeBits`. What is left assumed is of the programs
-(`Programs.Spec`, their tables' sizes, the node's region) and of the hash (a random oracle);
-the chains below the node's execution are given in a set where the layers compose
-(`Chained`, `Programs.Ideal`). -/
+/-- The checked table discharges the numerical hypotheses for node evidence at
+`ε = 1 / 2 ^ nodeBits`. This bound concerns the terminal verifier in the random-oracle
+model. The failure probability for recursive coverage is separate. -/
 theorem terminal_chain_node (profile : Profile) (bytecodeLog : ℕ)
     {N : ℕ} (hN : bytecodeLog + 6 ≤ N)
     (C : Programs BClaim) (cap : List F)
@@ -76,8 +73,7 @@ theorem terminal_chain_node (profile : Profile) (bytecodeLog : ℕ)
           >>= fun D => A (encode240 D))
           (tVerify nodeTable profile bytecodeLog)))
         (fun o => o.2.2 = true ∧ (∃ spark lift, NodeInput N bytecodeLog cap o.1.1 spark lift)
-          ∧ ¬ ∃ e, Execution.Valid Poseidon.permute C.node o.1.1.publicInput e
-            ∧ Chained C e o.1.1.publicInput)
+          ∧ ¬ ∃ e, NodeWitness C N bytecodeLog cap o.1.1 e)
       ≤ ((Q + nodeQV N bytecodeLog cap.length nodeCW : ℕ) : ℚ)
         * (kfsDelta (1 / 2 ^ nodeBits) (Q + nodeQV N bytecodeLog cap.length nodeCW)
           + nodeT N bytecodeLog cap.length nodeCW / 256 ^ 30) := by

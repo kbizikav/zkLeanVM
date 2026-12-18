@@ -27,8 +27,7 @@ fn a_step_reads_masked_proofs_of_its_own_program() {
                 rs_domain_initial_reduction_factor: 2,
                 max_num_variables_to_send_coeffs: 5,
                 log_inv_rate: env("RATE", "1")[0],
-                zk_whir: true,
-                zk_piop: true,
+                zk: true,
             };
             let options = RecursiveVerifierOptions {
                 horner_evaluation: true,
@@ -57,7 +56,7 @@ fn a_step_reads_masked_proofs_of_its_own_program() {
             let hashed = Bytecode::deserialize_hashed(&mut read, *program.bytecode.hash());
             assert_eq!(hashed.unwrap(), program.bytecode);
             // pcd_hash.py: the hash of the number of children, their statements and 8 local values
-            let step = |children: &[StepProof], seed: usize| {
+            let application = |children: &[StepProof], seed: usize| {
                 let local: [F; 8] = std::array::from_fn(|i| F::from_usize(seed + i));
                 let mut preimage = vec![F::from_usize(children.len())];
                 preimage.resize(8, F::ZERO);
@@ -72,7 +71,7 @@ fn a_step_reads_masked_proofs_of_its_own_program() {
             for children in std::iter::repeat_n(0, max_children.saturating_sub(1)).chain([1, max_children]) {
                 let children: Vec<_> = proofs.iter().rev().take(children).cloned().collect();
                 let start = std::time::Instant::now();
-                let (statement, hints) = step(&children, proofs.len());
+                let (statement, hints) = application(&children, proofs.len());
                 let proof = program
                     .prove(&children, statement, &hints)
                     .unwrap_or_else(|error| panic!("{error:?}"));
@@ -97,13 +96,28 @@ fn a_step_reads_masked_proofs_of_its_own_program() {
             let mut wrong = proofs.last().unwrap().clone();
             wrong.bytecode_claim.value += F::ONE;
             assert!(program.verify(&wrong).is_err());
-            // The guest itself, on what the host would never hand it: a child's statement or
-            // capacity that its proof is not of, and a statement the step does not compute.
+            // Even the exact same child and application inputs must not identify the reduction.
+            let (statement, hints) = application(&proofs[..1], 7);
+            let first = program.prove(&proofs[..1], statement, &hints).unwrap();
+            let second = program.prove(&proofs[..1], statement, &hints).unwrap();
+            assert_eq!(first.statement, second.statement);
+            assert_ne!(first.bytecode_claim.point, second.bytecode_claim.point);
+            program.verify(&first).unwrap();
+            program.verify(&second).unwrap();
+            let mut swapped = first;
+            swapped.bytecode_claim = second.bytecode_claim;
+            assert!(program.verify(&swapped).is_err());
+
+            // Changing just the private nonce must invalidate the original sumcheck.
             let code = &program.bytecode;
-            let (statement, hints) = step(&proofs[..1], 7);
             let mut step = program.prepare(&proofs[..1], statement, &hints).unwrap();
             try_execute_bytecode(code, &step.public_input, &step.witness, false).unwrap();
-            for (hint, back) in [("child_info", 1), ("child_info", 9), ("step_info", 1)] {
+            for (hint, back) in [
+                ("child_info", 1),
+                ("child_info", 9),
+                ("step_info", 1),
+                ("pcd_reduction_nonce", 1),
+            ] {
                 let right = step.witness.hints.entries(code.hint_slot(hint))[0].to_vec();
                 let mut wrong = right.clone();
                 let at = wrong.len() - back;

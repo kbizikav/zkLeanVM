@@ -1,6 +1,7 @@
 module
 
-public import ZkEvm.Array
+public import ZkEvm.Util
+public import ZkEvm.Inline
 
 @[expose] public section
 
@@ -14,8 +15,9 @@ second word (`TStep`).
 
 `readBase` reads thirty-two bytes: `n` elements, each checked to be in range, and zeros after
 them; it copies the elements to a new array and absorbs their bytes. That is the Lean verifier's
-`readBase n` (`readBaseCode_spec`). The contracts have the code for eight elements and for one
-(`fun_readBase_spec`, `fun_readBase_b_spec`): it is read once, by the number (`readBaseCode`).
+`readBase n` (`readBaseCode_spec`). The contracts have code for eight elements (`fun_readBase_spec`)
+and inline the read of one in `checkPow` (`checkPow_readBase_spec`). Their different allocations
+feed the same loop (`readBaseCode`).
 
 The challenger's functions leave the proof, how far it is read and the openings (`Same`), so the
 library's state holds over them (`TRel.keep`). `checkPow`, an element read and four bytes drawn
@@ -27,15 +29,6 @@ namespace ZkEvm
 open ZkLeanVM.Evm ZkStatement ZkLeanVM ZkLeanVM.Terminal
 
 variable {R : Array UInt8 → Prop} {env : Env} {m : Machine}
-
-theorem runK_get (s : KState) : runK (get : KM Id KState) s = some (s, s) := rfl
-
-theorem runK_set (s' s : KState) : runK (set s' : KM Id PUnit) s = some (⟨⟩, s') := rfl
-
-theorem runK_modify (f : KState → KState) (s : KState) :
-    runK (modify f : KM Id PUnit) s = some (⟨⟩, f s) := rfl
-
-theorem runK_need (s : KState) : runK (need true : KM Id Unit) s = some ((), s) := rfl
 
 /-- The `k` elements the transcript is read at. -/
 def chunk (s : KState) (k : Nat) : List F :=
@@ -139,6 +132,29 @@ theorem u32le_lt (cd : Array UInt8) (p : Nat) : u32le cd p < 2 ^ 32 := by
   rw [u32le]
   omega
 
+theorem u32_digits {b0 b1 b2 b3 : ℕ} (h0 : b0 < 256) (h1 : b1 < 256) (h2 : b2 < 256)
+    (h3 : b3 < 256) :
+    (2 ^ 24 * b0 + 2 ^ 16 * b1 + 2 ^ 8 * b2 + b3) / 2 ^ 24 % 256 = b0 ∧
+    (2 ^ 24 * b0 + 2 ^ 16 * b1 + 2 ^ 8 * b2 + b3) / 2 ^ 16 % 256 = b1 ∧
+    (2 ^ 24 * b0 + 2 ^ 16 * b1 + 2 ^ 8 * b2 + b3) / 2 ^ 8 % 256 = b2 ∧
+    (2 ^ 24 * b0 + 2 ^ 16 * b1 + 2 ^ 8 * b2 + b3) / 2 ^ 0 % 256 = b3 := by
+  refine ⟨?_, ?_, ?_, ?_⟩
+  · rw [show 2 ^ 24 * b0 + 2 ^ 16 * b1 + 2 ^ 8 * b2 + b3 =
+      2 ^ 24 * b0 + (2 ^ 16 * b1 + 2 ^ 8 * b2 + b3) by omega, Nat.mul_add_div (by norm_num),
+      Nat.div_eq_of_lt (by omega), add_zero]
+    exact Nat.mod_eq_of_lt h0
+  · rw [show 2 ^ 24 * b0 + 2 ^ 16 * b1 + 2 ^ 8 * b2 + b3 =
+      2 ^ 16 * (256 * b0 + b1) + (2 ^ 8 * b2 + b3) by omega, Nat.mul_add_div (by norm_num),
+      Nat.div_eq_of_lt (by omega), add_zero, Nat.mul_add_mod]
+    exact Nat.mod_eq_of_lt h1
+  · rw [show 2 ^ 24 * b0 + 2 ^ 16 * b1 + 2 ^ 8 * b2 + b3 =
+      2 ^ 8 * (256 * (256 * b0 + b1) + b2) + b3 by omega, Nat.mul_add_div (by norm_num),
+      Nat.div_eq_of_lt (by omega), add_zero, Nat.mul_add_mod]
+    exact Nat.mod_eq_of_lt h2
+  · rw [pow_zero, Nat.div_one, show 2 ^ 24 * b0 + 2 ^ 16 * b1 + 2 ^ 8 * b2 + b3 =
+      256 * (256 * (256 * b0 + b1) + b2) + b3 by omega, Nat.mul_add_mod]
+    exact Nat.mod_eq_of_lt h3
+
 /-- The four bytes of an element in range are its bytes as the Lean verifier absorbs them. -/
 theorem leBytes_calldata (cd : Array UInt8) (p : Nat) (h : u32le cd p < P) :
     leBytes (natToF (u32le cd p)) = readBytes cd p 4 := by
@@ -147,7 +163,7 @@ theorem leBytes_calldata (cd : Array UInt8) (p : Nat) (h : u32le cd p < P) :
   have h1 := (byteAt cd (p + 1)).toNat_lt
   have h2 := (byteAt cd (p + 2)).toNat_lt
   have h3 := (byteAt cd (p + 3)).toNat_lt
-  obtain ⟨d3, d2, d1, d0⟩ := digits4 h3 h2 h1 h0
+  obtain ⟨d3, d2, d1, d0⟩ := u32_digits h3 h2 h1 h0
   show (List.range 4).map (fun k => UInt8.ofNat ((natToF (u32le cd p)).val / 256 ^ k % 256)) =
     (List.range 4).map fun i => cd.getD (p + i) 0
   refine List.map_congr_left fun i hi => ?_
@@ -182,55 +198,6 @@ theorem chunk_getD {s : KState} {k : Nat} (hfit : s.offset + k ≤ s.transcript.
   exact (Array.getElem_eq_getD 0).trans rfl
 
 /-! ## Bytes absorbed, and the state's words written -/
-
-/-- Bytes written past those absorbed, in a buffer that has room for them: they are absorbed. -/
-theorem append_bytes {m m' : Machine} {self : Word} {input : List UInt8} (bs : List UInt8)
-    {out idx out' idx' : Word} (hc : Chal m self input out idx)
-    (hcap : input.length + bs.length ≤ (m.load (m.load self)).toNat)
-    (htop : (m.load self).toNat + 32 + input.length + bs.length ≤ 2 ^ 32)
-    (hnew : readBytes m'.memory ((m.load self).toNat + 32 + input.length) bs.length = bs)
-    (hlen : (m'.load (self + 32#256)).toNat = input.length + bs.length)
-    (hout : m'.load (self + 64#256) = out') (hidx : m'.load (self + 96#256) = idx')
-    (kept : ∀ i, ¬((m.load self).toNat + 32 + input.length ≤ i ∧
-        i < (m.load self).toNat + 32 + (m.load (m.load self)).toNat) →
-      ¬(self.toNat + 32 ≤ i ∧ i < self.toNat + 128) → m'.byte i = m.byte i) :
-    Chal m' self (input ++ bs) out' idx' ∧ Step m m' self := by
-  have hlo := hc.lo
-  have hhi := hc.hi
-  have hF : free m < 2 ^ 256 := (m.load 64#256).isLt
-  have c64 := c64
-  have hbuf := hc.buf
-  have hcap0 := hc.cap
-  have e0 : m'.load self = m.load self :=
-    load_kept fun i h1 h2 => kept i (by omega) (by omega)
-  have e2 : m'.load (m.load self) = m.load (m.load self) :=
-    load_kept fun i h1 h2 => kept i (by omega) (by omega)
-  have ef : free m' = free m := by
-    show (m'.load 64#256).toNat = (m.load 64#256).toNat
-    rw [load_kept fun i h1 h2 => kept i (by omega) (by omega)]
-  refine ⟨⟨hlo, by omega, ?_, hout, hidx, ?_, ?_, ?_, ?_⟩, ⟨by omega, ?_, ?_⟩⟩
-  · rw [hlen, List.length_append]
-  · rw [e0, e2, List.length_append]; exact hcap
-  · rw [e0, List.length_append, readBytes_add]
-    refine congrArg₂ (· ++ ·) ?_ hnew
-    exact (Machine.read_congr fun i hi => kept _ (by omega) (by omega)).trans hc.bytes
-  · rw [e0, List.length_append]; omega
-  · rw [e0, e2, ef]; exact hbuf
-  · intro i hi hs hf hb
-    exact kept i (fun h => hb ⟨by omega, h.2⟩) (by omega)
-  · exact fun i hi => moved_of_kept (fun j hj => kept j (by omega) (by omega)) i hi |> Or.inl
-
-/-- The count of the digest's bytes left is set: the rest of the memory is as it was. -/
-theorem Chal.setLeft_step {self : Word} {input : List UInt8} {out idx : Word}
-    (hc : Chal m self input out idx) (v : Word) : Step m (m.store (self + 96#256) v) self := by
-  have hlo := hc.lo
-  have hhi := hc.hi
-  have hF : free m < 2 ^ 256 := (m.load 64#256).isLt
-  have hbuf := hc.buf
-  have a96 : (self + 96#256).toNat = self.toNat + 96 := toNat_addLit (by omega)
-  exact ⟨le_of_eq (hc.setLeft v).2.symm,
-    fun i hi hs _ _ => Machine.byte_store_ne _ _ (by omega),
-    fun i hi => Or.inl (moved_of_kept (fun j hj => Machine.byte_store_ne _ _ (by omega)) i hi)⟩
 
 /-- Bytes copied past those absorbed, into a buffer grown to hold them, and the new length
 stored: the bytes absorbed. -/
@@ -292,91 +259,81 @@ theorem absorb_bytes {m m2 : Machine} {self n : Word} {s : KState} (bs : List UI
   · intro i h1 h2
     rw [Machine.byte_store_ne _ _ (by omega), Machine.byte_write_ne _ _ (by rw [hn]; omega)]
 
-/-- A sum that does not overflow. -/
-theorem checked_add_spec {a b : Word} {Q : List Word → Machine → Prop}
-    (h : (a + b).toNat = a.toNat + b.toNat → Q [a + b] m) :
-    SCall R env checked_add_uint256 [a, b] m Q := by
-  refine SCall.intro ?_
-  simp only [checked_add_uint256, Nat.reduceSub, List.reduceReplicate, List.cons_append,
-    List.nil_append]
-  yul_run
-  yul_vars
-  subst_vars
-  rename_i hz
-  rw [bool_eq_zero, decide_eq_false_iff_not, BitVec.lt_def, Nat.not_lt, BitVec.toNat_add] at hz
-  have ha := a.isLt
-  have hb := b.isLt
-  exact h (by rw [BitVec.toNat_add]; omega)
+/-- Reject any noncanonical element or nonzero padding. Append the elements' bytes, then
+advance the offset. The caller's statements after the read are `ss`. -/
+def readBaseTail (n : ℕ) (ss : List Stmt) : List Stmt :=
+  [.ite (.op .iszero [(.op .iszero [(.var 9)])]) [.set [17] (.lit 0),
+    .loop (.op .lt [(.var 17), (.lit n)]) [.set [17] (.op .add [(.var 17), (.lit 1)])]
+      [.ite (.op .iszero [(.op .lt [(.op .mload [(.call 27 [(.var 7), (.var 17)])]),
+        (.lit 2130706433)])]) [.expr (.op .revert [(.lit 0), (.lit 0)])] []],
+    .expr (.op .revert [(.lit 0), (.lit 0)])] [],
+    .set [18] (.op .mload [(.var 0)]),
+    .expr (.op .mstore [(.op .add [(.var 18), (.lit 96)]), (.lit 0)]),
+    .set [19] (.op .add [(.var 18), (.lit 32)]), .set [20] (.op .mload [(.var 19)]),
+    .set [21] (.op .add [(.var 20), (.lit (4 * n))]),
+    .ite (.op .gt [(.var 20), (.var 21)]) [
+      .expr (.op .mstore [(.lit 0), (.lit
+        35408467139433450592217433187231851964531694900788300625387963629091585785856)]),
+      .expr (.op .mstore [(.lit 4), (.lit 17)]), .expr (.op .revert [(.lit 0), (.lit 36)])] [],
+    .set [22] (.op .mload [(.var 18)]),
+    .ite (.op .lt [(.op .mload [(.var 22)]), (.var 21)]) [
+      .expr (.call (if n = 1 then 137 else 53) [(.var 18), (.var 21)]),
+      .set [22] (.op .mload [(.var 18)])] [],
+    .expr (.op .calldatacopy [(.op .add [(.op .add [(.var 22), (.var 20)]), (.lit 32)]),
+      (.var 11), (.lit (4 * n))]), .expr (.op .mstore [(.var 19), (.var 21)]),
+    .expr (.op .mstore [(.var 4), (.var 6)])] ++ ss
 
-/-- The end of `readBase`'s code: the proof is rejected if what was read is out of range, and
-the bytes read are absorbed. -/
-def readBaseTail (n : ℕ) : List Stmt :=
-    [.ite (.op .iszero [(.op .iszero [(.var 13)])]) [ .set [21] (.lit 0), .set [21] (.lit 0),
-    .loop (.op .lt [(.var 21), (.lit n)]) [ .set [21] (.op .add [(.var 21), (.lit 1)])] [ .ite
-    (.op .iszero [(.op .lt [(.op .mload [(.call 33 [(.var 10), (.var 21)])]), (.lit
-    2130706433)])]) [ .expr (.op .revert [(.lit 0), (.lit 0)])] []], .expr (.op .revert [(.lit
-    0), (.lit 0)])] [], .set [22] (.op .mload [(.var 0)]), .set [6] (.lit 0), .expr (.op .mstore
-    [(.op .add [(.var 22), (.lit 96)]), (.lit 0)]), .set [23] (.op .add [(.var 22), (.lit 32)]),
-    .set [24] (.op .mload [(.var 23)]), .set [25] (.call 28 [(.var 24), (.lit (4 * n))]), .expr
-    (.call 58 [(.var 22), (.var 25)]), .set [26] (.op .mload [(.var 22)]), .expr (.op
-    .calldatacopy [(.op .add [(.op .add [(.var 26), (.var 24)]), (.lit 32)]), (.op .add [(.var
-    1), (.var 5)]), (.lit (4 * n))]), .expr (.op .mstore [(.var 23), (.var 25)]), .expr (.op
-    .mstore [(.var 4), (.var 7)])]
+/-- The optimized read loop. Locals 7 and 8 are the array and its first element.
+Local 3 holds the result pointer in `readBase` and the untouched bit count in `checkPow`. -/
+def readBaseCode (n : ℕ) (ss : List Stmt) : List Stmt :=
+  [.set [9] (.lit 0), .set [10] (.op .add [(.var 1), (.var 5)]), .set [11] (.var 10),
+    .set [12] (.var 8), .set [13] (.op .add [(.var 7), (.lit (32 * n + 32))]),
+    .loop (.op .lt [(.var 12), (.var 13)]) [.set [12] (.op .add [(.var 12), (.lit 32)]),
+      .set [10] (.op .add [(.var 10), (.lit 4)])] [
+      .set [14] (.op .calldataload [(.var 10)]), .set [15] (.op .or [(.op .or [
+        (.op .and [(.op .shr [(.lit 200), (.var 14)]), (.lit 4278190080)]),
+        (.op .and [(.op .shr [(.lit 216), (.var 14)]), (.lit 16711680)])]),
+        (.op .or [(.op .and [(.op .shr [(.lit 232), (.var 14)]), (.lit 65280)]),
+        (.op .shr [(.lit 248), (.var 14)])])]),
+      .set [9] (.op .or [(.var 9), (.op .iszero [(.op .lt [(.var 15), (.lit 2130706433)])])]),
+      .expr (.op .mstore [(.var 12), (.var 15)])],
+    .set [16] (.op .add [(.op .sub [(.var 11), (.var 10)]), (.lit 32)]),
+    .ite (.var 16) [.set [9] (.op .or [(.var 9), (.op .shr [
+      (.op .sub [(.lit 256), (.op .shl [(.lit 3), (.var 16)])]),
+      (.op .calldataload [(.var 10)])])])] []] ++ readBaseTail n ss
 
-/-- `readBase`'s code, by the number of elements read: the contracts have it for eight and for
-one. -/
-def readBaseCode (n : ℕ) : Fun :=
-    ⟨3, [3], 27, [ .set [4] (.op .add [(.var 0), (.lit 32)]), .set [5] (.op .mload [(.var 4)]),
-    .set [6] (.lit 0), .set [6] (.lit 0), .set [6] (.lit 0), .set [7] (.lit 0), .set [7] (.op
-    .add [(.var 5), (.lit 32)]), .ite (.op .gt [(.var 5), (.var 7)]) [ .expr (.op .mstore [(.lit
-    0), (.lit 35408467139433450592217433187231851964531694900788300625387963629091585785856)]),
-    .expr (.op .mstore [(.lit 4), (.lit 17)]), .expr (.op .revert [(.lit 0), (.lit 36)])] [],
-    .ite (.op .gt [(.var 7), (.var 2)]) [ .expr (.op .revert [(.lit 0), (.lit 0)])] [], .set [8]
-    (.lit 0), .set [9] (.lit 0), .ite (.op .gt [(.lit n), (.lit 18446744073709551615)]) [ .expr
-    (.op .mstore [(.lit 0), (.lit
-    35408467139433450592217433187231851964531694900788300625387963629091585785856)]), .expr (.op
-    .mstore [(.lit 4), (.lit 65)]), .expr (.op .revert [(.lit 0), (.lit 36)])] [], .set [9] (.op
-    .add [(.op .shl [(.lit 5), (.lit n)]), (.lit 32)]), .set [10] (.op .mload [(.lit 64)]),
-    .expr (.call 6 [(.var 10), (.var 9)]), .expr (.op .mstore [(.var 10), (.lit n)]), .set [8]
-    (.var 10), .set [11] (.lit 0), .ite (.op .gt [(.lit n), (.lit 18446744073709551615)]) [
-    .expr (.op .mstore [(.lit 0), (.lit
-    35408467139433450592217433187231851964531694900788300625387963629091585785856)]), .expr (.op
-    .mstore [(.lit 4), (.lit 65)]), .expr (.op .revert [(.lit 0), (.lit 36)])] [], .set [11]
-    (.var 9), .set [12] (.op .add [(.var 10), (.lit 32)]), .expr (.op .calldatacopy [(.var 12),
-    (.op .calldatasize []), (.op .add [(.var 9), (.lit
-    115792089237316195423570985008687907853269984665640564039457584007913129639904)])]), .set
-    [3] (.var 10), .set [13] (.lit 0), .set [13] (.lit 0), .set [14] (.op .add [(.var 1), (.var
-    5)]), .set [15] (.var 14), .set [16] (.var 12), .set [17] (.op .add [(.var 10), (.lit (32 *
-    n + 32))]), .loop (.op .lt [(.var 16), (.var 17)]) [ .set [16] (.op .add [(.var 16), (.lit
-    32)]), .set [14] (.op .add [(.var 14), (.lit 4)])] [ .set [18] (.op .calldataload [(.var
-    14)]), .set [19] (.op .or [(.op .or [(.op .and [(.op .shr [(.lit 200), (.var 18)]), (.lit
-    4278190080)]), (.op .and [(.op .shr [(.lit 216), (.var 18)]), (.lit 16711680)])]), (.op .or
-    [(.op .and [(.op .shr [(.lit 232), (.var 18)]), (.lit 65280)]), (.op .shr [(.lit 248), (.var
-    18)])])]), .set [13] (.op .or [(.var 13), (.op .iszero [(.op .lt [(.var 19), (.lit
-    2130706433)])])]), .expr (.op .mstore [(.var 16), (.var 19)])], .set [20] (.op .add [(.op
-    .sub [(.var 15), (.var 14)]), (.lit 32)]), .ite (.var 20) [ .set [13] (.op .or [(.var 13),
-    (.op .shr [(.op .sub [(.lit 256), (.op .shl [(.lit 3), (.var 20)])]), (.op .calldataload
-    [(.var 14)])])])] []] ++ readBaseTail n⟩
+theorem fun_readBase_eq :
+    fun_readBase.body = fun_readBase.body.take 10 ++ readBaseCode 8 [] := rfl
 
-theorem fun_readBase_eq : fun_readBase = readBaseCode 8 := rfl
+theorem checkPow_readBase_eq (ss : List Stmt) :
+    (yesAt fun_checkPow.body 0).take 30 ++ ss =
+      (yesAt fun_checkPow.body 0).take 10 ++ readBaseCode 1 ss := rfl
 
-theorem fun_readBase_b_eq : fun_readBase_b = readBaseCode 1 := rfl
+/-- A shared proof of the two grow calls, selected by the compiler's specialization. -/
+theorem readBase_grow (n : ℕ) {self minCap : Word} {input : List UInt8} {out idx : Word}
+    {Q : List Word → Machine → Prop} (hc : Chal m self input out idx)
+    (h : ∀ m', (minCap.toNat ≤ 2 ^ 40 → Grown m m' self minCap input out idx) → Q [] m') :
+    SCall R env (if n = 1 then fun_ensureCapacity_b else fun_ensureCapacity) [self, minCap] m Q := by
+  split
+  · exact fun_ensureCapacity_b_spec hc h
+  · exact fun_ensureCapacity_spec hc h
 
-/-- The end of `readBase`: unless what was read is out of range, its bytes are absorbed and the
-proof is read thirty-two bytes further. -/
-theorem readBaseTail_spec (henv : env.self.funs = funs) {n : ℕ} {st off o p bad ch : Word}
-    {s : KState}
-    {x2 x6 x8 x9 x11 x12 x14 x15 x16 x17 x18 x19 x20 x21 x22 x23 x24 x25 x26 : Word}
+/-- The end of the read rejects invalid data and appends exactly the unpadded bytes. -/
+theorem readBaseTail_spec (henv : env.self.funs = funs) {n : ℕ} {st off o p bad ch ret : Word}
+    {s : KState} {ss : List Stmt} {x2 x8 x10 x12 x13 x14 x15 x16 : Word}
     {Q : Flow → List Word → Machine → Prop} (hn8 : n ≤ 8) (hst : m.load st = ch)
     (hr : KRel m ch s)
-    (h : bad = 0 → ∀ m' l', KRel m' ch { s with
+    (h : bad = 0 → ∀ m' (l' : List Word), KRel m' ch { s with
         input := s.input ++ readBytes env.calldata (off + o).toNat (4 * n), remaining := 0 } →
-      Step m m' ch → l'.getD 3 0 = p → Q .next l' (m'.store (st + 32#256) (o + 32#256))) :
-    SExecs R env (readBaseTail n)
-      [st, off, x2, p, st + 32#256, o, x6, o + 32#256, x8, x9, p, x11, x12, bad, x14, x15, x16,
-        x17, x18, x19, x20, x21, x22, x23, x24, x25, x26] m Q := by
-  simp only [readBaseTail]
-  yul_run using henv
+      Step m m' ch → l'.getD 0 0 = st → l'.getD 3 0 = ret →
+      SExecs R env ss l' (m'.store (st + 32#256) (o + 32#256)) Q) :
+    SExecs R env (readBaseTail n ss)
+      [st, off, x2, ret, st + 32#256, o, o + 32#256, p, x8, bad, x10, off + o, x12,
+        x13, x14, x15, x16, 0, 0, 0, 0, 0, 0] m Q := by
+  subst ch
+  have hn4 : (BitVec.ofNat 256 (4 * n) : Word).toNat = 4 * n := toNat_ofNat_small (by omega)
+  simp only [readBaseTail, List.cons_append, List.nil_append]
+  yul_run
   · refine SExecs.loop ?_
     refine STurns.inv (fun _ _ => True) trivial ?_
     intro l m1 _
@@ -384,27 +341,40 @@ theorem readBaseTail_spec (henv : env.self.funs = funs) {n : ℕ} {st off o p ba
     refine index_dyn_spec fun _ => ?_
     yul_run
     exact fun _ => trivial
-  · yul_vars
-    subst_vars
-    have hb : Evm.bool (decide (Evm.bool (decide (bad = 0)) = 0)) = 0 := by
-      with_reducible assumption
-    rw [bool_eq_zero, decide_eq_false_iff_not, bool_eq_zero, decide_eq_false_iff_not,
-      not_not] at hb
-    refine checked_add_spec fun hadd => ?_
-    yul_run using henv
-    yul_vars
-    rename_i w hw
-    subst hw
-    refine fun_ensureCapacity_spec (hr.chal.setLeft 0#256).1 fun m2 hG => ?_
+  all_goals yul_vars
+  case' refine_1 => rename_i hb _ h18 _ h19 _ h20 h21 had _ h22 _ _
+  case' refine_2 => rename_i hb _ h18 _ h19 _ h20 h21 had _ h22 _ _ _ _ _
+  all_goals
+    subst h22
+    subst h21
+    subst h20
+    subst h19
+    subst h18
+    rw [bool_eq_zero, decide_eq_false_iff_not, bool_eq_zero, decide_eq_false_iff_not, not_not] at hb
+    have hadd := toNat_add_of_noOverflow had
+  case refine_1 =>
+    have hg : env.self.funs (if n = 1 then 137 else 53) =
+        some (if n = 1 then fun_ensureCapacity_b else fun_ensureCapacity) := by
+      split <;> exact congrFun henv _
+    refine SExecs.call0 hg ?_
     yul_run
     yul_vars
-    rename_i w _ hw tcp _ _
-    subst hw
-    have hn4 : (BitVec.ofNat 256 (4 * n) : Word).toNat = 4 * n := toNat_ofNat_small (by omega)
+    refine readBase_grow n (hr.chal.setLeft 0#256).1 fun m2 hG => ?_
+    yul_run
+    yul_vars
+    rename_i _ h22 tcp _ _
+    subst h22
     obtain ⟨hK, hS⟩ := absorb_bytes (readBytes env.calldata (off + o).toNat (4 * n)) hr
-      ((readBytes_length _ _ _).trans hn4.symm) hadd hG tcp
+      ((readBytes_length _ _ _).trans hn4.symm) hadd hG (by with_reducible assumption)
     rw [hn4]
-    exact h hb _ _ hK hS rfl
+    exact h hb _ _ hK hS rfl rfl
+  case refine_2 =>
+    obtain ⟨hK, hS⟩ := absorb_bytes (readBytes env.calldata (off + o).toNat (4 * n)) hr
+      ((readBytes_length _ _ _).trans hn4.symm) hadd
+      (fun _ => Grown.refl (hr.chal.setLeft 0#256).1 (by with_reducible assumption))
+      (by with_reducible assumption)
+    rw [hn4]
+    exact h hb _ _ hK hS rfl rfl
 
 /-! ## What is read, as the Lean verifier has it -/
 
@@ -507,56 +477,37 @@ theorem TRel.advance {cd : Array UInt8} {m1 : Machine} {st off len : Word} (v : 
 
 attribute [local irreducible] readBaseTail
 
-/-- `readBase`: `n` elements of the proof, each in range and the rest of the eight zero, read
-into a new array and absorbed. -/
+
+/-- `readBase` after allocation. The initial memory contains the array allocated by the
+caller, whose specialization fixes the number of words. -/
 theorem readBaseCode_spec (henv : env.self.funs = funs) (hcd : env.calldata.size < 2 ^ 256)
-    {n : ℕ} (hn1 : 1 ≤ n) (hn8 : n ≤ 8) {st off len : Word} {s : KState}
-    {Q : List Word → Machine → Prop}
+    {n : ℕ} (hn1 : 1 ≤ n) (hn8 : n ≤ 8) {st off len ret : Word} {s : KState}
+    {ss : List Stmt} {m0 : Machine} {Q : Flow → List Word → Machine → Prop}
     (ht : TRel env.calldata m st off len s)
-    (h : ∀ m' xs s', runK (readBase n) s = some (xs, s') → xs.length = n →
-      TRel env.calldata m' st off len s' → TStep m m' st → Arr m' (m.load 64#256) (xs.map fun x => BitVec.ofNat 256 x.val) →
-      Held m' (m.load st) (free m) (free m + 32 + 32 * n) → Q [m.load 64#256] m') :
-    SCall R env (readBaseCode n) [st, off, len] m Q := by
+    (hov : (m.load (st + 32#256) + 32#256).toNat = (m.load (st + 32#256)).toNat + 32)
+    (hin : (m.load (st + 32#256) + 32#256).toNat ≤ len.toNat)
+    (hF : Fresh m m0 (BitVec.ofNat 256 n)) (hF64 : free m0 < 2 ^ 64)
+    (h : ∀ m' xs s' (l' : List Word), runK (readBase n) s = some (xs, s') → xs.length = n →
+      TRel env.calldata m' st off len s' → TStep m m' st →
+      Arr m' (m.load 64#256) (xs.map fun x => BitVec.ofNat 256 x.val) →
+      Held m' (m.load st) (free m) (free m + 32 + 32 * n) →
+      l'.getD 0 0 = st → l'.getD 3 0 = ret → SExecs R env ss l' m' Q) :
+    SExecs R env (readBaseCode n ss)
+      [st, off, len, ret, st + 32#256, m.load (st + 32#256), m.load (st + 32#256) + 32#256,
+        m.load 64#256, m.load 64#256 + 32#256, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0] m0 Q := by
   have hr := ht.chal
-  have hc := hr.chal
-  have hlo := hc.lo
-  have hhi := hc.hi
   have hheld := ht.held
   have hp := ht.proof
   have hfits := hp.fits
-  refine SCall.intro ?_
-  simp only [readBaseCode, Nat.reduceSub, List.reduceReplicate, List.cons_append, List.nil_append]
-  yul_run using henv
-  yul_vars
-  subst_vars
-  have hov : Evm.bool (decide (m.load (st + 32#256) + 32#256 < m.load (st + 32#256))) = 0 := by
-    with_reducible assumption
-  have hin : Evm.bool (decide (len < m.load (st + 32#256) + 32#256)) = 0 := by
-    with_reducible assumption
-  rw [bool_eq_zero, decide_eq_false_iff_not, BitVec.lt_def, Nat.not_lt] at hov hin
-  refine finalize_allocation_spec fun hA hB => ?_
-  replace hA : _ < 2 ^ 64 := Nat.lt_succ_of_le hA
-  yul_run using henv
-  yul_vars
-  rename_i t5 _ _ _ _ _
-  clear t5
-  subst_vars
   have hnn : (BitVec.ofNat 256 n : Word).toNat = n := toNat_ofNat_small (by omega)
   have hfm : free m = (m.load 64#256).toNat := rfl
   have hoN : (m.load (st + 32#256)).toNat = 4 * s.offset := ht.offset
-  have ho32 : (m.load (st + 32#256) + 32#256).toNat = (m.load (st + 32#256)).toNat + 32 := by
-    have e := BitVec.toNat_add (m.load (st + 32#256)) 32#256
-    rw [show (32#256 : Word).toNat = 32 from rfl] at e
-    have := (m.load (st + 32#256)).isLt
-    omega
+  have ho32 := hov
   rw [ho32] at hin
-  have a32s : (st + 32#256).toNat = st.toNat + 32 := toNat_addLit (by have := hheld.1; omega)
-  obtain ⟨hF, hF64⟩ := alloc_fresh hcd (by omega) (by omega) hA hB
-  generalize ((m.store (64#256) _).store (m.load 64#256) (BitVec.ofNat 256 n)).write _ _ = m0
-    at hF ⊢
   obtain ⟨hK0, hS0, hH0⟩ := Fresh.held hr hF
   have hFf := hF.free
-  rw [hnn] at hFf hF64 hH0
+  rw [hnn] at hFf hH0
+  have a32s : (st + 32#256).toNat = st.toNat + 32 := toNat_addLit (by have := hheld.1; omega)
   have e17 : (m.load 64#256 + BitVec.ofNat 256 (32 * n + 32)).toNat =
       (m.load 64#256).toNat + 32 * n + 32 := by rw [toNat_addLit (by omega)]; omega
   have e16 : (m.load 64#256 + 32#256).toNat = (m.load 64#256).toNat + 32 := toNat_addLit (by omega)
@@ -577,8 +528,9 @@ theorem readBaseCode_spec (henv : env.self.funs = funs) (hcd : env.calldata.size
       ∀ m', KRel m' (m.load st) { s with
         input := s.input ++ readBytes env.calldata (off + m.load (st + 32#256)).toNat (4 * n), remaining := 0 } →
       Step m1 m' (m.load st) →
-      Q [m.load 64#256] (m'.store (st + 32#256) (m.load (st + 32#256) + 32#256)) := by
-    intro m1 hr1 hst1 hh1 hn1' hcan hpad hel m' hK hS
+      ∀ l' : List Word, l'.getD 0 0 = st → l'.getD 3 0 = ret →
+      SExecs R env ss l' (m'.store (st + 32#256) (m.load (st + 32#256) + 32#256)) Q := by
+    intro m1 hr1 hst1 hh1 hn1' hcan hpad hel m' hK hS l' hl0 hl3
     have hz := chunk_drop_zero hfit (n := n) fun j h1 h2 => by
       rw [hU j h2, hpad j h1 h2]; rfl
     have hrun := runK_readBase hn1 (by omega) hfit hz
@@ -597,7 +549,7 @@ theorem readBaseCode_spec (henv : env.self.funs = funs) (hcd : env.calldata.size
     have hlenxs : ((chunk s 8).take n).length = n := by
       rw [List.length_take, chunk_length hfit]; omega
     have hle := hheld.1
-    refine h _ _ _ hrun hlenxs hT hTS ⟨?_, ?_, fun j hj => ?_⟩ (hHt _ _ hh2)
+    refine h _ _ _ l' hrun hlenxs hT hTS ⟨?_, ?_, fun j hj => ?_⟩ (hHt _ _ hh2) hl0 hl3
     · rw [List.length_map, hlenxs]
       refine (congrArg BitVec.toNat ((Machine.load_store_ne _ _ ?_).trans
         ((load_kept fun i h1 h2 => hb2 i ?_ ?_).trans hn1'))).trans hnn
@@ -612,11 +564,14 @@ theorem readBaseCode_spec (henv : env.self.funs = funs) (hcd : env.calldata.size
         Nat.mod_eq_of_lt (hcan j hj), ← hel j hj]
       refine (Machine.load_store_ne _ _ ?_).trans (load_kept fun i h1 h2 => hb2 i ?_ ?_)
       all_goals omega
+  simp only [readBaseCode, List.cons_append, List.nil_append]
+  yul_run
+  yul_vars
+  subst_vars
   refine SExecs.loop ?_
   refine STurns.inv (fun l m1 => ∃ (k : ℕ) (bad cur dst v18 v19 : Word),
-      l = [st, off, len, m.load 64#256, st + 32#256, m.load (st + 32#256), 0#256,
-        m.load (st + 32#256) + 32#256, m.load 64#256, BitVec.ofNat 256 n <<< 5 + 32#256,
-        m.load 64#256, BitVec.ofNat 256 n <<< 5 + 32#256, m.load 64#256 + 32#256, bad, cur,
+      l = [st, off, len, ret, st + 32#256, m.load (st + 32#256),
+        m.load (st + 32#256) + 32#256, m.load 64#256, m.load 64#256 + 32#256, bad, cur,
         off + m.load (st + 32#256), dst, m.load 64#256 + BitVec.ofNat 256 (32 * n + 32),
         v18, v19, 0, 0, 0, 0, 0, 0, 0] ∧ k ≤ n ∧
       cur.toNat = off.toNat + (m.load (st + 32#256)).toNat + 4 * k ∧
@@ -654,7 +609,7 @@ theorem readBaseCode_spec (henv : env.self.funs = funs) (hcd : env.calldata.size
         toNat_ofNat_small (by omega), show (256#256 : Word).toNat = 256 from rfl]
       omega
     rw [hsh]
-    refine readBaseTail_spec henv hn8 hst' hr1 fun hb0 m' l' hK hS hl3 => ?_
+    refine readBaseTail_spec henv hn8 hst' hr1 fun hb0 m' l' hK hS hl0 hl3 => ?_
     obtain ⟨hb, hW⟩ := BitVec.or_eq_zero_iff.mp hb0
     have hW' : (wordOfBytes (readBytes env.calldata cur.toNat 32)).toNat < 2 ^ (32 * n) := by
       have e := congrArg BitVec.toNat hW
@@ -664,10 +619,9 @@ theorem readBaseCode_spec (henv : env.self.funs = funs) (hcd : env.calldata.size
         x < off.toNat + (m.load (st + 32#256)).toNat + 32 → byteAt env.calldata x = 0 := fun x h1 h2 => by
       have := pad_zero hW' (i := x - cur.toNat) (by omega)
       rwa [show cur.toNat + (x - cur.toNat) = x from by omega] at this
-    rw [hl3]
     exact fin m1 hr1 hst1 hh1 hn1' (hbad hb) (fun j h1 h2 => u32le_zero
       (zz _ (by omega) (by omega)) (zz _ (by omega) (by omega)) (zz _ (by omega) (by omega))
-      (zz _ (by omega) (by omega))) hel m' hK hS
+      (zz _ (by omega) (by omega))) hel m' hK hS l' hl0 hl3
   · yul_vars
     rename_i hx h20 hz20
     subst h20
@@ -679,9 +633,8 @@ theorem readBaseCode_spec (henv : env.self.funs = funs) (hcd : env.calldata.size
       rw [BitVec.toNat_add, BitVec.toNat_sub, ecur, hcur,
         show (32#256 : Word).toNat = 32 from rfl, show (0 : Word).toNat = 0 from rfl] at e
       omega
-    refine readBaseTail_spec henv hn8 hst' hr1 fun hb0 m' l' hK hS hl3 => ?_
-    rw [hl3]
-    exact fin m1 hr1 hst1 hh1 hn1' (hbad hb0) (fun j h1 h2 => absurd h2 (by omega)) hel m' hK hS
+    refine readBaseTail_spec henv hn8 hst' hr1 fun hb0 m' l' hK hS hl0 hl3 => ?_
+    exact fin m1 hr1 hst1 hh1 hn1' (hbad hb0) (fun j h1 h2 => absurd h2 (by omega)) hel m' hK hS l' hl0 hl3
   · yul_vars
     rename_i hx h18 h19 h13 tdst hd hcu
     subst hcu
@@ -719,6 +672,9 @@ theorem readBaseCode_spec (henv : env.self.funs = funs) (hcd : env.calldata.size
         exact BitVec.eq_of_toNat_eq
           (h19.trans (toNat_ofNat_small (le_of_lt (u32le_lt _ _))).symm)
 
+
+attribute [local irreducible] readBaseCode
+
 /-- `readBase`: eight elements of the proof, read into a new array and absorbed. -/
 theorem fun_readBase_spec (henv : env.self.funs = funs) (hcd : env.calldata.size < 2 ^ 256)
     {st off len : Word} {s : KState} {Q : List Word → Machine → Prop}
@@ -727,19 +683,64 @@ theorem fun_readBase_spec (henv : env.self.funs = funs) (hcd : env.calldata.size
       TRel env.calldata m' st off len s' → TStep m m' st → Arr m' (m.load 64#256) (xs.map fun x => BitVec.ofNat 256 x.val) →
       Held m' (m.load st) (free m) (free m + 32 + 32 * 8) → Q [m.load 64#256] m') :
     SCall R env fun_readBase [st, off, len] m Q := by
-  rw [fun_readBase_eq]
-  exact readBaseCode_spec henv hcd (by decide) (by decide) ht h
 
-/-- `readBase` of one element, as the proof of work reads it: the seven after it are zero. -/
-theorem fun_readBase_b_spec (henv : env.self.funs = funs) (hcd : env.calldata.size < 2 ^ 256)
-    {st off len : Word} {s : KState} {Q : List Word → Machine → Prop}
+  refine SCall.intro ?_
+  rw [fun_readBase_eq]
+  simp only [fun_readBase, List.take_succ_cons, List.take_zero, Nat.reduceSub, List.reduceReplicate,
+    List.cons_append, List.nil_append]
+  yul_run using henv
+  yul_vars
+  subst_vars
+  have hov := toNat_add_of_noOverflow (a := m.load (st + 32#256)) (b := 32#256) (by with_reducible assumption)
+  have hin : Evm.bool (decide (len < m.load (st + 32#256) + 32#256)) = 0 := by
+    with_reducible assumption
+  rw [bool_eq_zero, decide_eq_false_iff_not, BitVec.lt_def, Nat.not_lt] at hin
+  refine allocate_memory_37063_spec fun h288 hlt => ?_
+  yul_run
+  yul_vars
+  subst_vars
+  have hlo := ht.chal.chal.lo
+  have hhi := ht.chal.chal.hi
+  have hlt' : (m.load 64#256 + 288#256).toNat < 2 ^ 64 := by omega
+  have hge : (m.load 64#256).toNat ≤ (m.load 64#256 + 288#256).toNat := by rw [← show free m = (m.load 64#256).toNat from rfl]; omega
+  obtain ⟨hF, hF64⟩ := alloc_fresh (n := 8#256) hcd (by omega) (by decide) hlt' hge
+  refine readBaseCode_spec (n := 8) (ret := m.load 64#256) henv hcd (by decide) (by decide) ht
+    hov hin hF (lt_of_eq_of_lt hF.free hF64) fun m' xs s' l' hrun hl hT hS ha hh _ hl3 => ?_
+  exact SExecs.nil (by rw [hl3]; exact h m' xs s' hrun hl hT hS ha hh)
+
+/-- The one-element read in `checkPow`, including its allocation, range check and seven
+padding elements. The bit count survives in local 3. -/
+theorem checkPow_readBase_spec (henv : env.self.funs = funs) (hcd : env.calldata.size < 2 ^ 256)
+    {st off len bits : Word} {s : KState} {ss : List Stmt} {Q : Flow → List Word → Machine → Prop}
     (ht : TRel env.calldata m st off len s)
-    (h : ∀ m' xs s', runK (readBase 1) s = some (xs, s') → xs.length = 1 →
-      TRel env.calldata m' st off len s' → TStep m m' st → Arr m' (m.load 64#256) (xs.map fun x => BitVec.ofNat 256 x.val) →
-      Held m' (m.load st) (free m) (free m + 32 + 32 * 1) → Q [m.load 64#256] m') :
-    SCall R env fun_readBase_b [st, off, len] m Q := by
-  rw [fun_readBase_b_eq]
-  exact readBaseCode_spec henv hcd (by decide) (by decide) ht h
+    (h : ∀ m' xs s' (l' : List Word), runK (readBase 1) s = some (xs, s') → xs.length = 1 →
+      TRel env.calldata m' st off len s' → TStep m m' st →
+      Arr m' (m.load 64#256) (xs.map fun x => BitVec.ofNat 256 x.val) →
+      Held m' (m.load st) (free m) (free m + 32 + 32 * 1) →
+      l'.getD 0 0 = st → l'.getD 3 0 = bits → SExecs R env ss l' m' Q) :
+    SExecs R env ((yesAt fun_checkPow.body 0).take 30 ++ ss)
+      [st, off, len, bits, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0] m Q := by
+  rw [checkPow_readBase_eq]
+  simp only [yesAt, fun_checkPow, List.getElem?_cons_zero, List.take_succ_cons, List.take_zero,
+    List.cons_append, List.nil_append]
+  yul_run using henv
+  yul_vars
+  subst_vars
+  have hov := toNat_add_of_noOverflow (a := m.load (st + 32#256)) (b := 32#256) (by with_reducible assumption)
+  have hin : Evm.bool (decide (len < m.load (st + 32#256) + 32#256)) = 0 := by
+    with_reducible assumption
+  rw [bool_eq_zero, decide_eq_false_iff_not, BitVec.lt_def, Nat.not_lt] at hin
+  refine finalize_allocation_44534_spec fun h64 hlt => ?_
+  yul_run
+  yul_vars
+  subst_vars
+  have hlo := ht.chal.chal.lo
+  have hhi := ht.chal.chal.hi
+  have hlt' : (m.load 64#256 + 64#256).toNat < 2 ^ 64 := by omega
+  have hge : (m.load 64#256).toNat ≤ (m.load 64#256 + 64#256).toNat := by omega
+  obtain ⟨hF, hF64⟩ := alloc_fresh (n := 1#256) hcd (by omega) (by decide) hlt' hge
+  exact readBaseCode_spec (n := 1) henv hcd (by decide) (by decide) ht hov hin hF
+    (lt_of_eq_of_lt hF.free hF64) h
 
 /-! ## What the challenger leaves of the state -/
 
@@ -942,15 +943,18 @@ theorem fun_checkPow_spec (henv : env.self.funs = funs) (hcd : env.calldata.size
   refine SCall.intro ?_
   simp only [fun_checkPow, Nat.reduceSub, List.reduceReplicate, List.cons_append,
     List.nil_append]
-  yul_run using henv
+
+  refine SExecs.ite ?_
+  refine SEval1.pure1 (fun _ => rfl) (SEval1.pure1 (fun _ => rfl)
+    (SEval1.var ⟨fun hb => ?_, fun hb => ?_⟩))
   · yul_vars
-    have hb : Evm.bool (decide (Evm.bool (decide (bits = 0)) = 0)) ≠ 0 := by
-      with_reducible assumption
     rw [bool_ne_zero, decide_eq_true_iff, bool_eq_zero, decide_eq_false_iff_not] at hb
     have hbn : bits.toNat ≠ 0 := fun h0 => hb (BitVec.eq_of_toNat_eq h0)
-    refine fun_readBase_b_spec henv hcd ht fun m1 xs s1 hrun1 _ hT1 hTS1 _ _ => ?_
+    refine checkPow_readBase_spec (bits := bits) (ss := (yesAt fun_checkPow.body 0).drop 30)
+      henv hcd ht fun m1 xs s1 l1 hrun1 _ hT1 hTS1 _ _ hl0 hl3 => ?_
+    simp only [yesAt, fun_checkPow, List.getElem?_cons_zero, List.drop_succ_cons, List.drop_zero]
     yul_run using henv
-    yul_vars
+    rw [hl0, hl3]
     refine fun_sampleBits_spec henv hT1.chal (fun h0 => absurd h0 hb)
       fun _ hp m2 v s2 hrun2 hK2 hS2 => ?_
     yul_run
@@ -965,9 +969,8 @@ theorem fun_checkPow_spec (henv : env.self.funs = funs) (hcd : env.calldata.size
       exact e
     obtain ⟨hT2, hTS2⟩ := hT1.keep hK2 hS2 (drawU32_same hrun2)
     exact h m2 s2 (runK_checkPow hbn hrun1 hrun2 hv) hT2 (hTS1.trans hTS2)
-  · yul_vars
-    have hb : Evm.bool (decide (Evm.bool (decide (bits = 0)) = 0)) = 0 := by
-      with_reducible assumption
+  · yul_run
+    yul_vars
     rw [bool_eq_zero, decide_eq_false_iff_not, bool_eq_zero, decide_eq_false_iff_not,
       not_not] at hb
     have h0 := h m s

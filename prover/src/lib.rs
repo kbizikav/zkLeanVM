@@ -114,17 +114,35 @@ pub fn pcd_steps(profiles: &Profiles, shape: &[usize], max_children: usize, log:
     }
 }
 
+// The server cannot undo disclosure by rejecting an unmasked application proof after upload.
+#[cfg(target_arch = "wasm32")]
+fn private_profiles(json: &str) -> Result<Profiles, String> {
+    let profiles: Profiles = serde_json::from_str(json).map_err(|error| error.to_string())?;
+    if !profiles.direct.zk {
+        return Err("private proving requires direct.zk = true".into());
+    }
+    Ok(profiles)
+}
+
 /// [`pcd_steps`] for a browser or Node.
 #[cfg(target_arch = "wasm32")]
 #[wasm_bindgen::prelude::wasm_bindgen]
-pub fn prove_pcd_demo(shape: Vec<usize>, max_children: usize, profiles_json: &str, threads: usize, log: &js_sys::Function) {
+pub fn prove_pcd_demo(
+    shape: Vec<usize>,
+    max_children: usize,
+    profiles_json: &str,
+    threads: usize,
+    log: &js_sys::Function,
+) -> Result<(), String> {
+    let profiles = private_profiles(profiles_json)?;
     console_error_panic_hook::set_once();
     system_info::set_num_threads(threads);
     lean_multisig::setup_prover_without_arena();
     let log = |line: &str| {
         let _ = log.call1(&wasm_bindgen::JsValue::NULL, &line.into());
     };
-    pcd_steps(&serde_json::from_str(profiles_json).unwrap(), &shape, max_children, &log);
+    pcd_steps(&profiles, &shape, max_children, &log);
+    Ok(())
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -177,7 +195,8 @@ pub fn prove_demo(
         GRINDER.set(grind);
         let _ = backend::KECCAK_GRINDER.set(grind_in_host);
     }
-    let (profiles, aggregate, log) = aggregate_demo(count, profiles_json, threads, log);
+    let profiles = serde_json::from_str(profiles_json).unwrap();
+    let (aggregate, log) = aggregate_demo(count, &profiles, threads, log);
     wrap(&aggregate, &profiles, &log).unwrap()
 }
 
@@ -185,23 +204,29 @@ pub fn prove_demo(
 /// `xmss-terminal wrap` on a machine with the memory the other layers take.
 #[cfg(target_arch = "wasm32")]
 #[wasm_bindgen::prelude::wasm_bindgen]
-pub fn prove_application(count: usize, profiles_json: &str, threads: usize, log: &js_sys::Function) -> Vec<u8> {
-    postcard::to_allocvec(&aggregate_demo(count, profiles_json, threads, log).1).unwrap()
+pub fn prove_application(
+    count: usize,
+    profiles_json: &str,
+    threads: usize,
+    log: &js_sys::Function,
+) -> Result<Vec<u8>, String> {
+    let profiles = private_profiles(profiles_json)?;
+    let (aggregate, _) = aggregate_demo(count, &profiles, threads, log);
+    postcard::to_allocvec(&aggregate).map_err(|error| error.to_string())
 }
 
 #[cfg(target_arch = "wasm32")]
 fn aggregate_demo<'a>(
     count: usize,
-    profiles_json: &str,
+    profiles: &Profiles,
     threads: usize,
     log: &'a js_sys::Function,
-) -> (Profiles, SingleMessageAggregateSignature, impl Fn(&str) + 'a) {
+) -> (SingleMessageAggregateSignature, impl Fn(&str) + 'a) {
     console_error_panic_hook::set_once();
     system_info::set_num_threads(threads);
     let log = |line: &str| {
         let _ = log.call1(&wasm_bindgen::JsValue::NULL, &line.into());
     };
-    let profiles: Profiles = serde_json::from_str(profiles_json).unwrap();
     let t = now();
     lean_multisig::setup_prover_without_arena();
     log(&format!("setup: {:.3} s", now() - t));
@@ -209,6 +234,6 @@ fn aggregate_demo<'a>(
     let t = now();
     let signatures = demo_signatures(count, &message, 111);
     log(&format!("{count} signatures: {:.3} s", now() - t));
-    let aggregate = aggregate(signatures, message, 111, &profiles, &log);
-    (profiles, aggregate, log)
+    let aggregate = aggregate(signatures, message, 111, profiles, &log);
+    (aggregate, log)
 }

@@ -1,25 +1,20 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.28;
 
-import { KoalaBearExt5 as EF } from "../field/KoalaBearExt5.sol";
 import { LeanVmTwoCommitmentExecution as Execution } from "./LeanVmTwoCommitmentExecution.sol";
 import { LeanVmGroupedExecution as Grouped } from "./LeanVmGroupedExecution.sol";
-import { LeanVmExecutionClaims } from "./LeanVmExecutionClaims.sol";
-import { LeanVmWhirRounds } from "./LeanVmWhirRounds.sol";
+import { ILeanVmExecutionClaims } from "./ILeanVmTerminal.sol";
+import { ILeanVmWhirRounds } from "./ILeanVmCallees.sol";
 
 /// @dev Experimental terminal grouped LogUp verifier. The program a proof is checked against is
 /// an argument, so one deployment serves every program and WHIR profile.
 contract LeanVmGroupedTerminalVerifier {
-    uint256 internal constant PUBLIC_MEMORY_OFFSET = 4096;
-    uint256 internal constant PUBLIC_MEMORY_LENGTH = 256;
-    uint256 internal constant MODULUS = 2_130_706_433;
-
     /// @dev Two parts of the verification that live in contracts of their own. They hold
     /// nothing specific to a program, so any deployment of them serves.
-    LeanVmExecutionClaims internal immutable EXECUTION_CLAIMS;
-    LeanVmWhirRounds internal immutable WHIR_ROUNDS;
+    ILeanVmExecutionClaims internal immutable EXECUTION_CLAIMS;
+    ILeanVmWhirRounds internal immutable WHIR_ROUNDS;
 
-    constructor(LeanVmExecutionClaims executionClaims, LeanVmWhirRounds whirRounds) {
+    constructor(ILeanVmExecutionClaims executionClaims, ILeanVmWhirRounds whirRounds) {
         EXECUTION_CLAIMS = executionClaims;
         WHIR_ROUNDS = whirRounds;
     }
@@ -44,53 +39,73 @@ contract LeanVmGroupedTerminalVerifier {
         uint256[8] liftedCapacity;
     }
 
-    function flattenClaim(uint256[] memory point, uint256 value)
-        internal
-        pure
-        returns (uint256[] memory fields)
+    /// @dev Internal calls to verify can have a different outer ABI. Reuse the calldata
+    /// behind a fresh tuple head so its two offsets always refer to the actual arguments.
+    /// The returned `Claimed` is decoded in place: its ABI encoding (from the encoder in
+    /// EXECUTION_CLAIMS) already lays out every array, `bytes` and static array as memory does,
+    /// so the returndata is copied once and each offset is turned into a pointer where it lies.
+    /// Only the `Claimed` and `Layout` heads, whose memory form differs, are allocated.
+    function claimProof(Program calldata pinned, Proof calldata proof)
+        private
+        view
+        returns (Grouped.Claimed memory claimed)
     {
-        uint256 count = (point.length + 1) * 5;
-        fields = new uint256[]((count + 7) & ~uint256(7));
-        for (uint256 i; i <= point.length; ++i) {
-            uint256 element = i == point.length ? value : point[i];
-            EF.validatePacked(element);
-            // The allocation contains at least five fields for every point/value.
-            assembly ("memory-safe") {
-                let destination := add(add(fields, 32), mul(i, 160))
-                mstore(destination, shr(224, element))
-                mstore(add(destination, 32), and(shr(192, element), 0xffffffff))
-                mstore(add(destination, 64), and(shr(160, element), 0xffffffff))
-                mstore(add(destination, 96), and(shr(128, element), 0xffffffff))
-                mstore(add(destination, 128), and(shr(96, element), 0xffffffff))
+        address target = address(EXECUTION_CLAIMS);
+        bytes4 selector = ILeanVmExecutionClaims.claimProof.selector;
+        assembly ("memory-safe") {
+            let raw := mload(0x40)
+            mstore(raw, selector)
+            mstore(add(raw, 4), add(64, pinned))
+            mstore(add(raw, 36), add(64, proof))
+            calldatacopy(add(raw, 68), 0, calldatasize())
+            if iszero(staticcall(gas(), target, raw, add(68, calldatasize()), 0, 0)) {
+                returndatacopy(raw, 0, returndatasize())
+                revert(raw, returndatasize())
+            }
+            // The head alone of the encoding is 31 words; also rejects a target without code.
+            if lt(returndatasize(), 0x3e0) { revert(0, 0) }
+            returndatacopy(raw, 0, returndatasize())
+            claimed := add(raw, and(add(returndatasize(), 31), not(31)))
+            let layout := add(claimed, 0xe0)
+            mstore(0x40, add(layout, 0x100))
+            // Claimed head: state, roots[3], layout (22 words), claims, beta, two statements.
+            let t := add(raw, mload(raw))
+            // State {challenger, offset}; challenger {inputBuffer, inputLen, outputBlock, ...}.
+            let state := add(t, mload(t))
+            let challenger := add(state, mload(state))
+            mstore(state, challenger)
+            mstore(challenger, add(challenger, mload(challenger)))
+            mstore(claimed, state)
+            mstore(add(claimed, 0x20), add(t, 0x20))
+            mstore(layout, add(t, 0x80))
+            mstore(add(layout, 0x20), add(t, 0x120))
+            mstore(add(layout, 0x40), add(t, 0x1c0))
+            mstore(add(layout, 0x60), add(t, 0x260))
+            mstore(add(layout, 0x80), mload(add(t, 0x2c0)))
+            mstore(add(layout, 0xa0), mload(add(t, 0x2e0)))
+            mstore(add(layout, 0xc0), mload(add(t, 0x300)))
+            mstore(add(layout, 0xe0), mload(add(t, 0x320)))
+            mstore(add(claimed, 0x40), layout)
+            // Claims {uint256[][5] values, uint256[][5] points}.
+            let claims := add(t, mload(add(t, 0x340)))
+            for { let k := 0 } lt(k, 0x40) { k := add(k, 0x20) } {
+                let group := add(claims, mload(add(claims, k)))
+                mstore(add(claims, k), group)
+                for { let i := 0 } lt(i, 0xa0) { i := add(i, 0x20) } {
+                    mstore(add(group, i), add(group, mload(add(group, i))))
+                }
+            }
+            mstore(add(claimed, 0x60), claims)
+            mstore(add(claimed, 0x80), add(t, mload(add(t, 0x360))))
+            // Statement {variables, point, selectors, values, isNext}.
+            for { let k := 0 } lt(k, 0x40) { k := add(k, 0x20) } {
+                let statement := add(t, mload(add(add(t, 0x380), k)))
+                for { let i := 0x20 } lt(i, 0x80) { i := add(i, 0x20) } {
+                    mstore(add(statement, i), add(statement, mload(add(statement, i))))
+                }
+                mstore(add(add(claimed, 0xa0), k), statement)
             }
         }
-    }
-
-    function publicNodeInfo(Proof calldata proof, uint256[8] memory capacity)
-        internal
-        pure
-        returns (uint256[] memory info)
-    {
-        uint256[] memory spark = flattenClaim(proof.sparkPoint, proof.sparkValue);
-        uint256[] memory lift = flattenClaim(proof.liftPoint, proof.liftValue);
-        info = new uint256[](24 + spark.length + lift.length);
-        info[0] = 1_313_817_649;
-        info[1] = 2;
-        uint256 at = 8;
-        for (uint256 i; i < lift.length; ++i) {
-            info[at++] = lift[i];
-        }
-        for (uint256 i; i < 8; ++i) {
-            info[at++] = capacity[i];
-        }
-        for (uint256 i; i < spark.length; ++i) {
-            info[at++] = spark[i];
-        }
-        for (uint256 i; i < 8; ++i) {
-            require(proof.applicationRoot[i] < MODULUS, "PUBLIC_INPUT_RANGE");
-            info[at++] = proof.applicationRoot[i];
-        }
-        require(at == info.length, "PUBLIC_MEMORY_LAYOUT");
     }
 
     /// @notice Reverts unless `proof` is a valid terminal proof of `program`; returns the
@@ -104,29 +119,13 @@ contract LeanVmGroupedTerminalVerifier {
         returns (bytes32 programId)
     {
         Program memory program = pinned;
-        require(
-            proof.sparkPoint.length == program.fixedPrograms.programDimensions[0]
-                && proof.liftPoint.length == program.fixedPrograms.programDimensions[1],
-            "CARRIED_CLAIM_DIM"
-        );
-        uint256[] memory info = publicNodeInfo(proof, program.liftedCapacity);
-        require(info.length == PUBLIC_MEMORY_LENGTH, "PUBLIC_MEMORY_PROFILE");
+        Grouped.Claimed memory claimed = claimProof(pinned, proof);
         Execution.FixedProgramClaims memory claims = Execution.FixedProgramClaims({
             sparkPoint: proof.sparkPoint,
             sparkValue: proof.sparkValue,
             liftPoint: proof.liftPoint,
             liftValue: proof.liftValue
         });
-        Grouped.Claimed memory claimed = EXECUTION_CLAIMS.claim(
-            proof.transcript,
-            proof.applicationRoot,
-            program.root,
-            proof.rootValue,
-            info,
-            PUBLIC_MEMORY_OFFSET,
-            program.fixedPrograms,
-            claims
-        );
         Grouped.open(
             proof.transcript,
             proof.openings,

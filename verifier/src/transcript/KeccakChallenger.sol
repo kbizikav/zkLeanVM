@@ -26,7 +26,167 @@ library KeccakChallenger {
         uint256 len
     ) internal pure {
         self.outputIndex = 0;
-        _appendBytesCalldata(self, data, offset, len);
+        uint256 oldLen = self.inputLen;
+        uint256 newLen = oldLen + len;
+        bytes memory buffer = self.inputBuffer;
+        if (buffer.length < newLen) {
+            _ensureCapacity(self, newLen);
+            buffer = self.inputBuffer;
+        }
+        assembly ("memory-safe") {
+            calldatacopy(add(add(buffer, 0x20), oldLen), add(data.offset, offset), len)
+        }
+        self.inputLen = newLen;
+    }
+
+    /// @dev Eight observeBase calls, values[0] first.
+    function observeBases8(State memory self, uint256[8] memory values) internal pure {
+        uint256 word;
+        uint256 bad;
+        assembly ("memory-safe") {
+            for { let i := 0 } lt(i, 0x100) { i := add(i, 0x20) } {
+                let v := mload(add(values, i))
+                bad := or(bad, gt(v, 0x7f000000))
+                word := or(shl(32, word), v)
+            }
+            // LE bytes of each 32-bit lane
+            word := or(
+                shl(8, and(word, 0x00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff)),
+                and(shr(8, word), 0x00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff)
+            )
+            word := or(
+                shl(16, and(word, 0x0000ffff0000ffff0000ffff0000ffff0000ffff0000ffff0000ffff0000ffff)),
+                and(shr(16, word), 0x0000ffff0000ffff0000ffff0000ffff0000ffff0000ffff0000ffff0000ffff)
+            )
+        }
+        // Every value fits 31 bits unless this reverts, so `word` holds them lane by lane.
+        require(bad == 0, "BASE_RANGE");
+        _appendWord8(self, word);
+    }
+
+    /// @dev Eight observeBase(0) calls.
+    function observeZeroBases8(State memory self) internal pure {
+        _appendWord8(self, 0);
+    }
+
+    /// @dev The effect of eight _appendBaseLE calls whose encodings form `word`: the same input,
+    /// the same final capacity (each grows to the next doubling at or above its own need, the
+    /// last needing the most), the same zero bytes after the input that the last 32-byte store
+    /// leaves, the same arithmetic panic or out-of-gas for absurd lengths.
+    function _appendWord8(State memory self, uint256 word) private pure {
+        uint256 oldLen = self.inputLen;
+        // the first _appendBaseLE needs oldLen + 4 + 28: same overflow panic
+        uint256 newLen = oldLen + 32;
+        bytes memory buffer = self.inputBuffer;
+        bool grows;
+        unchecked {
+            grows = newLen + 28 < newLen || buffer.length < newLen + 28;
+        }
+        if (grows) {
+            _ensureCapacity(self, newLen);
+            _ensureCapacity(self, newLen + 28);
+            buffer = self.inputBuffer;
+        }
+        assembly ("memory-safe") {
+            let at := add(add(buffer, 0x20), oldLen)
+            mstore(add(at, 28), 0)
+            mstore(at, word)
+        }
+        self.inputLen = newLen;
+        self.outputIndex = 0;
+    }
+
+    /// @dev observeBytes of the LE-u32 encoding of `values` (each required < p, else
+    /// "BASE_RANGE"), encoded straight into the input buffer. Writes exactly the appended bytes:
+    /// the final partial word is merged with what the buffer already holds past them.
+    function observeBaseArray(State memory self, uint256[] memory values) internal pure {
+        uint256 count = values.length;
+        uint256 appendLen = count * 4;
+        uint256 oldLen = self.inputLen;
+        uint256 bad;
+        unchecked {
+            // The former encode-then-append raised "BASE_RANGE" before the checked length
+            // addition: keep that order where the addition overflows. (Growing the buffer
+            // first changes only gas.)
+            if (oldLen + appendLen < oldLen) {
+                _requireBases(values);
+            }
+        }
+        uint256 newLen = oldLen + appendLen;
+        _ensureCapacity(self, newLen);
+        bytes memory buffer = self.inputBuffer;
+        assembly ("memory-safe") {
+            // Reverse the bytes of every 32-bit lane.
+            function bswapLanes(x) -> y {
+                y := or(
+                    shl(8, and(x, 0x00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff)),
+                    and(shr(8, x), 0x00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff)
+                )
+                y := or(
+                    shl(16, and(y, 0x0000ffff0000ffff0000ffff0000ffff0000ffff0000ffff0000ffff0000ffff)),
+                    and(shr(16, y), 0x0000ffff0000ffff0000ffff0000ffff0000ffff0000ffff0000ffff0000ffff)
+                )
+            }
+            let src := add(values, 0x20)
+            let dst := add(add(buffer, 0x20), oldLen)
+            // Eight values fill one word; a value >= p sets `bad`, which reverts below.
+            for { let full := add(src, shl(8, shr(3, count))) } lt(src, full) {
+                src := add(src, 0x100)
+                dst := add(dst, 0x20)
+            } {
+                let v := mload(src)
+                bad := or(bad, gt(v, 0x7f000000))
+                let acc := v
+                v := mload(add(src, 0x20))
+                bad := or(bad, gt(v, 0x7f000000))
+                acc := or(shl(32, acc), v)
+                v := mload(add(src, 0x40))
+                bad := or(bad, gt(v, 0x7f000000))
+                acc := or(shl(32, acc), v)
+                v := mload(add(src, 0x60))
+                bad := or(bad, gt(v, 0x7f000000))
+                acc := or(shl(32, acc), v)
+                v := mload(add(src, 0x80))
+                bad := or(bad, gt(v, 0x7f000000))
+                acc := or(shl(32, acc), v)
+                v := mload(add(src, 0xa0))
+                bad := or(bad, gt(v, 0x7f000000))
+                acc := or(shl(32, acc), v)
+                v := mload(add(src, 0xc0))
+                bad := or(bad, gt(v, 0x7f000000))
+                acc := or(shl(32, acc), v)
+                v := mload(add(src, 0xe0))
+                bad := or(bad, gt(v, 0x7f000000))
+                acc := or(shl(32, acc), v)
+                mstore(dst, bswapLanes(acc))
+            }
+            let rest := and(count, 7)
+            if rest {
+                let acc := 0
+                for { let end := add(src, shl(5, rest)) } lt(src, end) { src := add(src, 0x20) } {
+                    let v := mload(src)
+                    bad := or(bad, gt(v, 0x7f000000))
+                    acc := or(shl(32, acc), v)
+                }
+                // the 4 * rest new bytes on top; keep the 32 - 4 * rest bytes after them
+                let keep := shr(shl(5, rest), not(0))
+                mstore(dst, or(and(mload(dst), keep), bswapLanes(shl(sub(256, shl(5, rest)), acc))))
+            }
+        }
+        require(bad == 0, "BASE_RANGE");
+        self.inputLen = newLen;
+        self.outputIndex = 0;
+    }
+
+    function _requireBases(uint256[] memory values) private pure {
+        uint256 bad;
+        assembly ("memory-safe") {
+            for {
+                let src := add(values, 0x20)
+                let end := add(src, shl(5, mload(values)))
+            } lt(src, end) { src := add(src, 0x20) } { bad := or(bad, gt(mload(src), 0x7f000000)) }
+        }
+        require(bad == 0, "BASE_RANGE");
     }
 
     function observeBase(State memory self, uint256 value) internal pure {
@@ -999,6 +1159,87 @@ library KeccakChallenger {
         }
 
         revert("UNREACHABLE");
+    }
+
+    /// @dev Five sampleBase() results c0..c4 packed as c0 << 224 | c1 << 192 | ... | c4 << 96:
+    /// the same _sampleUint32 calls, rejections and flushes as five sampleBase() calls, and the
+    /// same final state, for every state (including a non-multiple-of-4 or > 32 outputIndex).
+    function sampleExt5Packed(State memory self) internal pure returns (uint256 value) {
+        assembly ("memory-safe") {
+            // _flush: absorb the pending input, keep the digest as the only input and output.
+            function flush(s) -> d {
+                let buffer := mload(s)
+                d := keccak256(add(buffer, 0x20), mload(add(s, 0x20)))
+                if lt(mload(buffer), 32) {
+                    // new bytes(INITIAL_CAPACITY): 64 zero bytes
+                    buffer := mload(0x40)
+                    mstore(buffer, 64)
+                    mstore(add(buffer, 0x20), 0)
+                    mstore(add(buffer, 0x40), 0)
+                    mstore(0x40, add(buffer, 0x60))
+                    mstore(s, buffer)
+                }
+                mstore(add(buffer, 0x20), d)
+                mstore(add(s, 0x20), 32)
+                mstore(add(s, 0x40), d)
+            }
+            let index := mload(add(self, 0x60))
+            let digest := mload(add(self, 0x40))
+            // Accepted coefficient i (in sampling order) is lane i (bits 32i) of `lanes`.
+            let lanes := 0
+            for { let pending := 5 } pending { } {
+                if iszero(index) {
+                    digest := flush(self)
+                    index := 32
+                }
+                // While 4 <= index <= 32, _sampleUint32 reads bits [8(32 - index), +32) of
+                // the block and leaves index - 4 > 0, so the next t <= index / 4 calls read
+                // consecutive lanes without a flush. Take them at once if none is rejected.
+                let taken := 0
+                if lt(index, 33) {
+                    let t := shr(2, index)
+                    if gt(t, pending) { t := pending }
+                    if t {
+                        let chunk := and(
+                            shr(shl(3, sub(32, index)), digest),
+                            shr(shl(5, sub(5, t)), 0x7fffffff7fffffff7fffffff7fffffff7fffffff)
+                        )
+                        // every lane < p (lanes are < 2^31: adding 2^24 - 1 carries into no other)
+                        if iszero(
+                            and(
+                                add(chunk, 0x00ffffff00ffffff00ffffff00ffffff00ffffff),
+                                0x8000000080000000800000008000000080000000
+                            )
+                        ) {
+                            lanes := or(lanes, shl(shl(5, sub(5, pending)), chunk))
+                            pending := sub(pending, t)
+                            index := sub(index, shl(2, t))
+                            taken := 1
+                        }
+                    }
+                }
+                if iszero(taken) {
+                    // one _sampleUint32 call, masked by sampleBase, then its rejection test
+                    let candidate := and(shr(shl(3, and(sub(32, index), 0xff)), digest), 0x7fffffff)
+                    index := sub(index, 4)
+                    if lt(candidate, 0x7f000001) {
+                        lanes := or(lanes, shl(shl(5, sub(5, pending)), candidate))
+                        pending := sub(pending, 1)
+                    }
+                }
+            }
+            // Reverse the eight 32-bit lanes: coefficient i moves to bits 224 - 32i.
+            lanes := or(
+                shl(32, and(lanes, 0x00000000ffffffff00000000ffffffff00000000ffffffff00000000ffffffff)),
+                and(shr(32, lanes), 0x00000000ffffffff00000000ffffffff00000000ffffffff00000000ffffffff)
+            )
+            lanes := or(
+                shl(64, and(lanes, 0x0000000000000000ffffffffffffffff0000000000000000ffffffffffffffff)),
+                and(shr(64, lanes), 0x0000000000000000ffffffffffffffff0000000000000000ffffffffffffffff)
+            )
+            value := or(shl(128, lanes), shr(128, lanes))
+            mstore(add(self, 0x60), index)
+        }
     }
 
     function sampleBits(State memory self, uint256 bits) internal pure returns (uint256) {

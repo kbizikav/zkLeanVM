@@ -5,7 +5,7 @@
 
   python3 tools/params-estimate.py TABLE.json            # a list of configurations, not hidden
   python3 tools/params-estimate.py PROOF.json            # a profile vector: `whir_configs`, and
-                                                         # `profile.zk_whir` says which conditions
+                                                         # `profile.zk` says which conditions
   python3 tools/params-estimate.py TERMINAL_PROOF.json   # a terminal vector (it has `fixed`): the
                                                          # conditions of `MParams` for three trees
                                                          # (Terminal/Opening.lean) and those on
@@ -233,7 +233,7 @@ def best_zk(cfg):
 if __name__ == "__main__":
     d = json.load(open(sys.argv[1]))
     terminal = isinstance(d, dict) and "fixed" in d
-    zk = isinstance(d, dict) and d["profile"].get("zk_whir")
+    zk = isinstance(d, dict) and not terminal and d["profile"]["zk"]
     for cfg in d["whir_configs"] if isinstance(d, dict) else d:
         o = best(cfg, terminal_bits) if terminal else best_zk(cfg) if zk else best(cfg, plain_bits)
         tag = f"rate {cfg['log_inv_rate']} vars {cfg['num_variables']:2d}"

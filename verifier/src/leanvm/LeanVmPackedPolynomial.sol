@@ -2,6 +2,7 @@
 pragma solidity ^0.8.28;
 import { KoalaBearExt5 as EF } from "../field/KoalaBearExt5.sol";
 import { KoalaBearPackedField as Packed } from "../field/KoalaBearPackedField.sol";
+import { LeanVmUnchecked as U } from "./LeanVmUnchecked.sol";
 
 /// @dev Callers validate all inputs as canonical packed quintic elements.
 library LeanVmPackedPolynomial {
@@ -47,9 +48,8 @@ library LeanVmPackedPolynomial {
         for (uint256 i; i < point.length; ++i) {
             size >>= 1;
             for (uint256 j; j < size; ++j) {
-                evaluations[j] = EF.add(
-                    evaluations[j],
-                    Packed.mul(point[i], EF.sub(evaluations[j + size], evaluations[j]))
+                evaluations[j] = EF.mulAdd(
+                    point[i], EF.sub(evaluations[j + size], evaluations[j]), evaluations[j]
                 );
             }
         }
@@ -67,14 +67,19 @@ library LeanVmPackedPolynomial {
         out = new uint256[](uint256(1) << count);
         out[0] = ONE;
         uint256 size = 1;
-        for (uint256 i; i < count; ++i) {
-            uint256 coordinate = point[start + i];
-            for (uint256 j = size; j != 0; --j) {
-                uint256 right = Packed.mul(out[j - 1], coordinate);
-                out[2 * j - 2] = EF.sub(out[j - 1], right);
-                out[2 * j - 1] = right;
+        // start + i < start + count <= point.length (required above, count < 32 so no wrap);
+        // at step i, size = 2^i and 2 * j - 1 < 2^(i + 1) <= 2^count = out.length.
+        unchecked {
+            for (uint256 i; i < count; ++i) {
+                uint256 coordinate = U.at(point, start + i);
+                for (uint256 j = size; j != 0; --j) {
+                    uint256 left = U.at(out, j - 1);
+                    uint256 right = Packed.mul(left, coordinate);
+                    U.put(out, 2 * j - 2, EF.sub(left, right));
+                    U.put(out, 2 * j - 1, right);
+                }
+                size <<= 1;
             }
-            size <<= 1;
         }
     }
 
@@ -147,8 +152,10 @@ library LeanVmPackedPolynomial {
                 EF.fromBase(evaluations[i]);
             }
         }
-        for (uint256 i; i < high.length; ++i) {
-            out = EF.add(out, Packed.mul(high[i], inner[i]));
+        unchecked {
+            for (uint256 i; i < high.length; ++i) { // inner.length == high.length
+                out = EF.mulAdd(U.at(high, i), U.at(inner, i), out);
+            }
         }
     }
 

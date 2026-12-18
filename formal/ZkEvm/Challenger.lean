@@ -8,15 +8,15 @@ public import ZkLeanVM.Evm.Memory
 /-!
 # The contracts' transcript, in the memory
 
-The transcript's state is four words at a pointer: the buffer of the bytes absorbed, their
-number, the digest being read, the number of its bytes left. `Chal` says what the memory holds
-when the state is of given bytes and digest: where the state and its buffer lie (below the free
-memory pointer, apart from each other, the buffer possibly the empty one at the zero slot) and
-that the buffer holds the bytes. Here: `_ensureCapacity` moves the buffer to a larger one when
-it must, and leaves the state as it is read and the rest of the memory (`fun_ensureCapacity_spec`).
-`sampleUint32` reads four bytes off the digest, and when none is left hashes the bytes absorbed:
-the digest is then both what is read and what is absorbed, in the buffer or, when the buffer is
-too small for it, in a new one of 64 bytes (`fun_sampleUint32_spec`).
+The transcript occupies four words holding the input buffer pointer, the input length,
+the digest being read and its remaining byte count. `Chal` locates both the state and
+buffer below the free pointer, allowing the empty buffer at the zero slot.
+`fun_ensureCapacity_spec` shows that resizing preserves the input and other live memory.
+
+The draw inlined in `sampleBitsUnchecked` reads four bytes off the digest. When none
+remain, a fresh digest of the input becomes both the new input and the source of the
+draw. `fun_sampleBitsUnchecked_u32_spec` recovers the full four-byte result from the actual call
+with the mask width set to 32.
 -/
 
 namespace ZkEvm
@@ -54,7 +54,7 @@ structure Chal (m : Machine) (st : Word) (input : List UInt8) (out idx : Word) :
 theorem tooFar32 {p : Word} (h : tooFar p 32 = false) : p.toNat + 32 ≤ 2 ^ 32 := tooFar_iff.mp h
 
 /-- A size rounded up to whole words. -/
-theorem round32 {n : Word} (h : n.toNat ≤ 2 ^ 41) :
+theorem round32 {n : Word} (h : n.toNat ≤ 2 ^ 65) :
     ((n + 63#256) &&& 115792089237316195423570985008687907853269984665640564039457584007913129639904#256).toNat = (n.toNat + 63) / 32 * 32 := by
   have e : ((n + 63#256) &&& 115792089237316195423570985008687907853269984665640564039457584007913129639904#256).toNat = (n + 63#256).toNat &&& 115792089237316195423570985008687907853269984665640564039457584007913129639904 := by
     rw [BitVec.toNat_and]; rfl
@@ -114,6 +114,13 @@ structure Grown (m m' : Machine) (st minCap : Word) (input : List UInt8) (out id
     m'.byte i = m.byte i
   moved : ∀ i, inBuf m' st i → inBuf m st i ∨ ZkEvm.free m ≤ i
 
+/-- If the buffer already fits, the optimized append skips the grow call. -/
+theorem Grown.refl {self n : Word} {input : List UInt8} {out idx : Word}
+    (hc : Chal m self input out idx) (h : Evm.bool (decide (m.load (m.load self) < n)) = 0) :
+    Grown m m self n input out idx := by
+  rw [bool_eq_zero, decide_eq_false_iff_not, BitVec.lt_def, Nat.not_lt] at h
+  exact ⟨hc, h, Nat.le_refl _, fun _ _ _ _ => rfl, fun _ hi => Or.inl hi⟩
+
 theorem Grown.step {m m' : Machine} {st minCap : Word} {input : List UInt8} {out idx : Word}
     (h : Grown m m' st minCap input out idx) : Step m m' st :=
   ⟨h.free, fun i hi hs hf _ => h.kept i hi (fun hh => hs ⟨hh.1, by omega⟩) hf, h.moved⟩
@@ -172,11 +179,25 @@ theorem ensure_final {m3 : Machine} {self minCap nc fp : Word} {input : List UIn
     rw [l0] at h0
     exact Or.inr (by omega)
 
-theorem ensure_tail {self minCap buf cap x4 x5 nc0 : Word} {input : List UInt8} {out idx : Word}
+/-- The compiler emits the alignment mask as a literal or a bitwise complement. -/
+def AlignMask (e : Expr) : Prop :=
+  ∀ {R : Array UInt8 → Prop} {env : Env} {l : List Word} {m : Machine} {Q : Word → Machine → Prop},
+    Q 115792089237316195423570985008687907853269984665640564039457584007913129639904#256 m → SEval1 R env e l m Q
+
+theorem alignMaskLit : AlignMask (.lit 115792089237316195423570985008687907853269984665640564039457584007913129639904) := by
+  intro R env l m Q h
+  exact SEval1.lit h
+
+theorem alignMaskNot : AlignMask (.op .not [.lit 31]) := by
+  intro R env l m Q h
+  yul_run
+  exact h
+
+theorem ensure_tail {mask : Expr} (hm : AlignMask mask) {self minCap buf cap x4 x5 nc0 : Word} {input : List UInt8} {out idx : Word}
     {Q : List Word → Machine → Prop}
     (hc : Chal m self input out idx) (hbuf : buf = m.load self) (hcap : cap = m.load buf)
     (hlt : cap < minCap) (h0 : nc0 = cap ∨ nc0 = 64#256)
-    (h : ∀ m', (minCap.toNat ≤ 2 ^ 40 → Grown m m' self minCap input out idx) → Q [] m') :
+    (h : ∀ m', (minCap.toNat ≤ 2 ^ 64 → Grown m m' self minCap input out idx) → Q [] m') :
     SExecs R env
     [Stmt.loop (Expr.op Op.lt [Expr.var 6, Expr.var 1]) [] [Stmt.set [6] (Expr.op Op.shl [Expr.lit 1, Expr.var 6])],
       Stmt.set [7] (Expr.op Op.mload [Expr.op Op.add [Expr.var 0, Expr.lit 32]]),
@@ -188,7 +209,7 @@ theorem ensure_tail {self minCap buf cap x4 x5 nc0 : Word} {input : List UInt8} 
               [Expr.var 8,
                 Expr.op Op.and
                   [Expr.op Op.add [Expr.var 6, Expr.lit 63],
-                    Expr.lit 115792089237316195423570985008687907853269984665640564039457584007913129639904]]]),
+                    mask]]]),
       Stmt.ite (Expr.var 7)
         [Stmt.expr
             (Expr.op Op.mcopy
@@ -199,13 +220,14 @@ theorem ensure_tail {self minCap buf cap x4 x5 nc0 : Word} {input : List UInt8} 
   have hlt' : cap.toNat < minCap.toNat := BitVec.lt_def.mp hlt
   refine SExecs.loop ?_
   refine STurns.inv (fun l m_ => m_ = m ∧ ∃ nc : Word, l = [self, minCap, buf, cap, x4, x5, nc, 0, 0] ∧
-    (minCap.toNat ≤ 2 ^ 40 → nc.toNat ≤ 2 ^ 41)) ⟨rfl, nc0, rfl, ?_⟩ ?_
+    (minCap.toNat ≤ 2 ^ 64 → nc.toNat ≤ 2 ^ 65)) ⟨rfl, nc0, rfl, ?_⟩ ?_
   · intro hm
     rcases h0 with rfl | rfl
     · omega
     · decide
   rintro l m_ ⟨rfl, nc, rfl, hn⟩
   yul_run
+  all_goals try (refine hm ?_; yul_run)
   all_goals yul_vars
   all_goals subst_vars
   · -- the buffer's bytes are copied
@@ -299,9 +321,9 @@ theorem ensure_tail {self minCap buf cap x4 x5 nc0 : Word} {input : List UInt8} 
     omega
 
 /-- `_ensureCapacity` leaves the state as it is read, in a buffer of the size asked. -/
-theorem fun_ensureCapacity_spec {self minCap : Word} {input : List UInt8} {out idx : Word}
+theorem fun_ensureCapacity_wide_spec {self minCap : Word} {input : List UInt8} {out idx : Word}
     {Q : List Word → Machine → Prop} (hc : Chal m self input out idx)
-    (h : ∀ m', (minCap.toNat ≤ 2 ^ 40 → Grown m m' self minCap input out idx) → Q [] m') :
+    (h : ∀ m', (minCap.toNat ≤ 2 ^ 64 → Grown m m' self minCap input out idx) → Q [] m') :
     SCall R env fun_ensureCapacity [self, minCap] m Q := by
   refine SCall.intro ?_
   simp only [fun_ensureCapacity, Nat.reduceSub, List.reduceReplicate, List.cons_append,
@@ -315,62 +337,57 @@ theorem fun_ensureCapacity_spec {self minCap : Word} {input : List UInt8} {out i
     exact h m fun _ => ⟨hc, hz, Nat.le_refl _, fun _ _ _ _ => rfl, fun _ hi => Or.inl hi⟩
   · rename_i hz _
     simp only [bool_eq_zero, decide_eq_false_iff_not, not_not] at hz
-    exact ensure_tail hc rfl rfl hz (Or.inl rfl) h
+    exact ensure_tail alignMaskLit hc rfl rfl hz (Or.inl rfl) h
   · rename_i hz _
     simp only [bool_eq_zero, decide_eq_false_iff_not, not_not] at hz
-    exact ensure_tail hc rfl rfl hz (Or.inr rfl) h
+    exact ensure_tail alignMaskLit hc rfl rfl hz (Or.inr rfl) h
+
+/-- `_ensureCapacity` leaves the state as it is read, in a buffer of the size asked. -/
+theorem fun_ensureCapacity_b_wide_spec {self minCap : Word} {input : List UInt8} {out idx : Word}
+    {Q : List Word → Machine → Prop} (hc : Chal m self input out idx)
+    (h : ∀ m', (minCap.toNat ≤ 2 ^ 64 → Grown m m' self minCap input out idx) → Q [] m') :
+    SCall R env fun_ensureCapacity_b [self, minCap] m Q := by
+  refine SCall.intro ?_
+  simp only [fun_ensureCapacity_b, Nat.reduceSub, List.reduceReplicate, List.cons_append,
+    List.nil_append]
+  yul_run
+  all_goals yul_vars
+  all_goals subst_vars
+  · rename_i hz
+    simp only [bool_ne_zero, bool_eq_zero, decide_eq_true_eq, decide_eq_false_iff_not,
+      BitVec.lt_def, Nat.not_lt] at hz
+    exact h m fun _ => ⟨hc, hz, Nat.le_refl _, fun _ _ _ _ => rfl, fun _ hi => Or.inl hi⟩
+  · rename_i hz _
+    simp only [bool_eq_zero, decide_eq_false_iff_not, not_not] at hz
+    exact ensure_tail alignMaskNot hc rfl rfl hz (Or.inl rfl) h
+  · rename_i hz _
+    simp only [bool_eq_zero, decide_eq_false_iff_not, not_not] at hz
+    exact ensure_tail alignMaskNot hc rfl rfl hz (Or.inr rfl) h
+
+theorem fun_ensureCapacity_b_spec {self minCap : Word} {input : List UInt8} {out idx : Word}
+    {Q : List Word → Machine → Prop} (hc : Chal m self input out idx)
+    (h : ∀ m', (minCap.toNat ≤ 2 ^ 40 → Grown m m' self minCap input out idx) → Q [] m') :
+    SCall R env fun_ensureCapacity_b [self, minCap] m Q :=
+  fun_ensureCapacity_b_wide_spec hc fun m' hG => h m' fun hsmall => hG (by omega)
+
+theorem fun_ensureCapacity_spec {self minCap : Word} {input : List UInt8} {out idx : Word}
+    {Q : List Word → Machine → Prop} (hc : Chal m self input out idx)
+    (h : ∀ m', (minCap.toNat ≤ 2 ^ 40 → Grown m m' self minCap input out idx) → Q [] m') :
+    SCall R env fun_ensureCapacity [self, minCap] m Q :=
+  fun_ensureCapacity_wide_spec hc fun m' hG => h m' fun hsmall => hG (by omega)
 
 /-- Bytes folded to a number: below the bytes' range, and each byte a digit of it. -/
 theorem fold_digits (bs : List UInt8) :
     bs.foldl (fun acc b => 256 * acc + b.toNat) 0 < 256 ^ bs.length ∧
       ∀ i (h : i < bs.length),
         bs.foldl (fun acc b => 256 * acc + b.toNat) 0 / 256 ^ (bs.length - 1 - i) % 256 =
-          bs[i].toNat := by
-  induction bs using List.reverseRecOn with
-  | nil => exact ⟨by decide, fun i h => absurd h (Nat.not_lt_zero i)⟩
-  | append_singleton bs b ih =>
-    obtain ⟨h1, h2⟩ := ih
-    have hb := b.toNat_lt
-    have hl : (bs ++ [b]).length = bs.length + 1 := by
-      rw [List.length_append]; rfl
-    rw [List.foldl_append]
-    simp only [List.foldl_cons, List.foldl_nil]
-    refine ⟨?_, fun i hi => ?_⟩
-    · rw [hl, Nat.pow_succ]; omega
-    · rw [hl]
-      by_cases hlast : i = bs.length
-      · subst hlast
-        rw [List.getElem_append_right (Nat.le_refl _)]
-        simp only [Nat.sub_self, List.getElem_cons_zero, Nat.add_sub_cancel, Nat.pow_zero,
-          Nat.div_one]
-        omega
-      · have hi' : i < bs.length := by omega
-        rw [List.getElem_append_left hi', ← h2 i hi',
-          show bs.length + 1 - 1 - i = (bs.length - 1 - i) + 1 by omega, Nat.pow_succ,
-          Nat.mul_comm (256 ^ _) 256, ← Nat.div_div_eq_div_mul]
-        congr 2
-        omega
+          bs[i].toNat :=
+  ByteCodec.fold_digits bs
 
 /-- A word of 32 bytes has those bytes. -/
 theorem bytesOfWord_wordOfBytes {bs : List UInt8} (h : bs.length = 32) :
-    bytesOfWord (wordOfBytes bs) = bs := by
-  obtain ⟨h1, h2⟩ := fold_digits bs
-  rw [h] at h1
-  apply List.ext_getElem
-  · rw [bytesOfWord_length, h]
-  · intro i hi hi'
-    have e := getD_bytesOfWord (wordOfBytes bs) i (by rwa [bytesOfWord_length] at hi)
-    rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hi, Option.getD_some] at e
-    rw [e]
-    apply UInt8.toNat_inj.mp
-    have h3 := h2 i hi'
-    rw [h] at h3
-    have hW : (wordOfBytes bs).toNat = bs.foldl (fun acc b => 256 * acc + b.toNat) 0 := by
-      rw [wordOfBytes, BitVec.toNat_ofNat]
-      exact Nat.mod_eq_of_lt (lt_of_lt_of_eq h1 (by norm_num))
-    rw [UInt8.toNat_ofNat', hW, Nat.shiftRight_eq_div_pow, ← h3,
-      show (256 : ℕ) ^ (32 - 1 - i) = 2 ^ (8 * (31 - i)) by
-        rw [show 32 - 1 - i = 31 - i by omega, show (256 : ℕ) = 2 ^ 8 by norm_num, ← pow_mul]]
+    bytesOfWord (wordOfBytes bs) = bs :=
+  ByteCodec.bytesOfWord_wordOfBytes h
 
 theorem keccak256_length (input : List UInt8) : (Terminal.keccak256 input).length = 32 := by
   simp only [Terminal.keccak256, List.length_flatMap, Terminal.bytesOfLane, List.length_map,
@@ -393,6 +410,87 @@ theorem finalize_allocation_spec {p size : Word} {Q : List Word → Machine → 
   rw [show (0#256 : Word) = 0 from rfl, bool_eq_zero, decide_eq_false_iff_not, BitVec.lt_def,
     Nat.not_lt] at z1 z2
   exact h z1 z2
+
+/-- `finalize_allocation_b` moves the free memory pointer past what was taken. -/
+theorem finalize_allocation_b_spec {p size : Word} {Q : List Word → Machine → Prop}
+    (h : (p + ((size + 31#256) &&& 115792089237316195423570985008687907853269984665640564039457584007913129639904#256)).toNat ≤ 18446744073709551615 →
+      p.toNat ≤ (p + ((size + 31#256) &&& 115792089237316195423570985008687907853269984665640564039457584007913129639904#256)).toNat →
+      Q [] (m.store 64#256 (p + ((size + 31#256) &&& 115792089237316195423570985008687907853269984665640564039457584007913129639904#256)))) :
+    SCall R env finalize_allocation_b [p, size] m Q := by
+  refine SCall.intro ?_
+  simp only [finalize_allocation_b, Nat.reduceSub, List.reduceReplicate, List.cons_append,
+    List.nil_append]
+  yul_run
+  yul_vars
+  subst_vars
+  rename_i hz
+  obtain ⟨z1, z2⟩ := BitVec.or_eq_zero_iff.mp hz
+  rw [show (0#256 : Word) = 0 from rfl, bool_eq_zero, decide_eq_false_iff_not, BitVec.lt_def,
+    Nat.not_lt] at z1 z2
+  exact h z1 z2
+
+/-- The free memory pointer moved 96 bytes past a place. -/
+theorem finalize_allocation_44528_spec {p : Word} {Q : List Word → Machine → Prop}
+    (h : (p + 96#256).toNat = p.toNat + 96 → p.toNat + 96 < 2 ^ 64 →
+      Q [] (m.store 64#256 (p + 96#256))) :
+    SCall R env finalize_allocation_44528 [p] m Q := by
+  refine SCall.intro ?_
+  simp only [finalize_allocation_44528, Nat.reduceSub, List.reduceReplicate,
+    List.cons_append, List.nil_append]
+  yul_run
+  yul_vars
+  subst_vars
+  rename_i hz
+  obtain ⟨z1, z2⟩ := BitVec.or_eq_zero_iff.mp hz
+  rw [show (0#256 : Word) = 0 from rfl, bool_eq_zero, decide_eq_false_iff_not, BitVec.lt_def,
+    Nat.not_lt] at z1 z2
+  have e : (p + 96#256).toNat = p.toNat + 96 := by
+    have := p.isLt
+    rw [BitVec.toNat_add, show (96#256 : Word).toNat = 96 from rfl] at z2 ⊢
+    omega
+  rw [show (18446744073709551615#256 : Word).toNat = 18446744073709551615 from rfl] at z1
+  exact h e (by omega)
+
+/-- The free memory pointer moved 64 bytes past a place. -/
+theorem finalize_allocation_44534_spec {p : Word} {Q : List Word → Machine → Prop}
+    (h : (p + 64#256).toNat = p.toNat + 64 → p.toNat + 64 < 2 ^ 64 →
+      Q [] (m.store 64#256 (p + 64#256))) :
+    SCall R env finalize_allocation_44534 [p] m Q := by
+  refine SCall.intro ?_
+  simp only [finalize_allocation_44534, Nat.reduceSub, List.reduceReplicate,
+    List.cons_append, List.nil_append]
+  yul_run
+  yul_vars
+  subst_vars
+  rename_i hz
+  obtain ⟨z1, z2⟩ := BitVec.or_eq_zero_iff.mp hz
+  rw [show (0#256 : Word) = 0 from rfl, bool_eq_zero, decide_eq_false_iff_not, BitVec.lt_def,
+    Nat.not_lt] at z1 z2
+  have e : (p + 64#256).toNat = p.toNat + 64 := by
+    have := p.isLt
+    rw [BitVec.toNat_add, show (64#256 : Word).toNat = 64 from rfl] at z2 ⊢
+    omega
+  rw [show (18446744073709551615#256 : Word).toNat = 18446744073709551615 from rfl] at z1
+  exact h e (by omega)
+
+/-- Memory taken at the free memory pointer, its size rounded up to whole words. -/
+theorem allocate_memory_spec {size : Word} {Q : List Word → Machine → Prop}
+    (h : (m.load 64#256 + ((size + 31#256) &&& 115792089237316195423570985008687907853269984665640564039457584007913129639904#256)).toNat ≤ 18446744073709551615 →
+      free m ≤ (m.load 64#256 + ((size + 31#256) &&& 115792089237316195423570985008687907853269984665640564039457584007913129639904#256)).toNat →
+      Q [m.load 64#256] (m.store 64#256 (m.load 64#256 + ((size + 31#256) &&& 115792089237316195423570985008687907853269984665640564039457584007913129639904#256)))) :
+    SCall R env allocate_memory [size] m Q := by
+  refine SCall.intro ?_
+  simp only [allocate_memory, Nat.reduceSub, List.reduceReplicate,
+    List.cons_append, List.nil_append]
+  yul_run
+  yul_vars
+  subst_vars
+  rename_i hz
+  obtain ⟨z1, z2⟩ := BitVec.or_eq_zero_iff.mp hz
+  rw [show (0#256 : Word) = 0 from rfl, bool_eq_zero, decide_eq_false_iff_not, BitVec.lt_def,
+    Nat.not_lt] at z1 z2
+  exact h z1 z2
+
 
 /-- A word read is the same where the memory's bytes are. -/
 theorem load_kept {m m' : Machine} {q : Word}
@@ -450,6 +548,18 @@ theorem Chal.setLeft {m : Machine} {self : Word} {input : List UInt8} {out idx :
     exact Machine.byte_store_ne _ _ (by omega)
   · rw [Machine.load_store_ne _ _ (by omega)]
     exact hc.block
+
+/-- The count of the digest's bytes left is set: the rest of the memory is as it was. -/
+theorem Chal.setLeft_step {self : Word} {input : List UInt8} {out idx : Word}
+    (hc : Chal m self input out idx) (v : Word) : Step m (m.store (self + 96#256) v) self := by
+  have hlo := hc.lo
+  have hhi := hc.hi
+  have hF : free m < 2 ^ 256 := (m.load 64#256).isLt
+  have hbuf := hc.buf
+  have a96 : (self + 96#256).toNat = self.toNat + 96 := toNat_addLit (by omega)
+  exact ⟨le_of_eq (hc.setLeft v).2.symm,
+    fun i hi hs _ _ => Machine.byte_store_ne _ _ (by omega),
+    fun i hi => Or.inl (moved_of_kept (fun j hj => Machine.byte_store_ne _ _ (by omega)) i hi)⟩
 
 /-- Where the shift of the digest comes from: the count of its bytes left. -/
 theorem shift_left {idx : Word} (h0 : idx ≠ 0) (h4 : idx.toNat % 4 = 0) (h32 : idx.toNat ≤ 32) :
@@ -510,7 +620,7 @@ theorem flush_final {m : Machine} {self dw : Word} (hlo : 128 ≤ self.toNat)
   · rw [e0, e1, ef]
     exact Or.inr ⟨hb, hbf, hd⟩
 
-theorem add_neg4 (x : Word) : x + 115792089237316195423570985008687907853269984665640564039457584007913129639932#256 = x - 4#256 := by bv_omega
+theorem add_neg4 (x : Word) : x + ~~~3#256 = x - 4#256 := by bv_omega
 
 /-- The four bytes read off the digest when `idx` of its bytes are left. -/
 def drawW (out idx : Word) : Word :=
@@ -616,8 +726,8 @@ copies of it the compiler inlined are read by the same lemmas. -/
 /-- Bytes of the digest are left. -/
 theorem branch_keep {self : Word} {input : List UInt8} {out idx : Word}
     (hc : Chal m self input out idx) :
-    Drawn m (m.store (self + 96#256) (m.load (self + 96#256) + 115792089237316195423570985008687907853269984665640564039457584007913129639932#256)) self input out (idx - 4#256) ∧
-    ((m.store (self + 96#256) (m.load (self + 96#256) + 115792089237316195423570985008687907853269984665640564039457584007913129639932#256)).load (self + 64#256) >>> ((32#256 - m.load (self + 96#256)) <<< 3 &&& 2040#256).toNat &&& 4294967295#256) = drawW out idx := by
+    Drawn m (m.store (self + 96#256) (m.load (self + 96#256) + ~~~3#256)) self input out (idx - 4#256) ∧
+    ((m.store (self + 96#256) (m.load (self + 96#256) + ~~~3#256)).load (self + 64#256) >>> ((32#256 - m.load (self + 96#256)) <<< 3 &&& 2040#256).toNat &&& 4294967295#256) = drawW out idx := by
   rw [hc.left, add_neg4]
   have hD := draw_keep hc (idx - 4#256)
   exact ⟨hD, by rw [hD.chal.block]; rfl⟩
@@ -626,8 +736,8 @@ theorem branch_keep {self : Word} {input : List UInt8} {out idx : Word}
 theorem branch_flush {self : Word} {input : List UInt8} {out idx : Word}
     (hc : Chal m self input out idx) (hc32 : ¬m.load (m.load self) < 32#256)
     (t1 : tooFar (m.load self + 32#256) 32 = false) :
-    Drawn m ((((((m).store (m.load self + 32#256) (wordOfBytes (Terminal.keccak256 (readBytes m.memory (m.load self + 32#256).toNat (m.load (self + 32#256)).toNat)))).store (self + 32#256) 32#256).store (self + 64#256) (wordOfBytes (Terminal.keccak256 (readBytes m.memory (m.load self + 32#256).toNat (m.load (self + 32#256)).toNat)))).store (self + 96#256) 32#256).store (self + 96#256) ((((((m).store (m.load self + 32#256) (wordOfBytes (Terminal.keccak256 (readBytes m.memory (m.load self + 32#256).toNat (m.load (self + 32#256)).toNat)))).store (self + 32#256) 32#256).store (self + 64#256) (wordOfBytes (Terminal.keccak256 (readBytes m.memory (m.load self + 32#256).toNat (m.load (self + 32#256)).toNat)))).store (self + 96#256) 32#256).load (self + 96#256) + 115792089237316195423570985008687907853269984665640564039457584007913129639932#256)) self (Terminal.keccak256 input) (wordOfBytes (Terminal.keccak256 input)) 28#256 ∧
-    (((((((m).store (m.load self + 32#256) (wordOfBytes (Terminal.keccak256 (readBytes m.memory (m.load self + 32#256).toNat (m.load (self + 32#256)).toNat)))).store (self + 32#256) 32#256).store (self + 64#256) (wordOfBytes (Terminal.keccak256 (readBytes m.memory (m.load self + 32#256).toNat (m.load (self + 32#256)).toNat)))).store (self + 96#256) 32#256).store (self + 96#256) ((((((m).store (m.load self + 32#256) (wordOfBytes (Terminal.keccak256 (readBytes m.memory (m.load self + 32#256).toNat (m.load (self + 32#256)).toNat)))).store (self + 32#256) 32#256).store (self + 64#256) (wordOfBytes (Terminal.keccak256 (readBytes m.memory (m.load self + 32#256).toNat (m.load (self + 32#256)).toNat)))).store (self + 96#256) 32#256).load (self + 96#256) + 115792089237316195423570985008687907853269984665640564039457584007913129639932#256)).load (self + 64#256) >>> ((32#256 - (((((m).store (m.load self + 32#256) (wordOfBytes (Terminal.keccak256 (readBytes m.memory (m.load self + 32#256).toNat (m.load (self + 32#256)).toNat)))).store (self + 32#256) 32#256).store (self + 64#256) (wordOfBytes (Terminal.keccak256 (readBytes m.memory (m.load self + 32#256).toNat (m.load (self + 32#256)).toNat)))).store (self + 96#256) 32#256).load (self + 96#256)) <<< 3 &&& 2040#256).toNat &&& 4294967295#256) = drawW (wordOfBytes (Terminal.keccak256 input)) 32#256 := by
+    Drawn m ((((((m).store (m.load self + 32#256) (wordOfBytes (Terminal.keccak256 (readBytes m.memory (m.load self + 32#256).toNat (m.load (self + 32#256)).toNat)))).store (self + 32#256) 32#256).store (self + 64#256) (wordOfBytes (Terminal.keccak256 (readBytes m.memory (m.load self + 32#256).toNat (m.load (self + 32#256)).toNat)))).store (self + 96#256) 32#256).store (self + 96#256) ((((((m).store (m.load self + 32#256) (wordOfBytes (Terminal.keccak256 (readBytes m.memory (m.load self + 32#256).toNat (m.load (self + 32#256)).toNat)))).store (self + 32#256) 32#256).store (self + 64#256) (wordOfBytes (Terminal.keccak256 (readBytes m.memory (m.load self + 32#256).toNat (m.load (self + 32#256)).toNat)))).store (self + 96#256) 32#256).load (self + 96#256) + ~~~3#256)) self (Terminal.keccak256 input) (wordOfBytes (Terminal.keccak256 input)) 28#256 ∧
+    (((((((m).store (m.load self + 32#256) (wordOfBytes (Terminal.keccak256 (readBytes m.memory (m.load self + 32#256).toNat (m.load (self + 32#256)).toNat)))).store (self + 32#256) 32#256).store (self + 64#256) (wordOfBytes (Terminal.keccak256 (readBytes m.memory (m.load self + 32#256).toNat (m.load (self + 32#256)).toNat)))).store (self + 96#256) 32#256).store (self + 96#256) ((((((m).store (m.load self + 32#256) (wordOfBytes (Terminal.keccak256 (readBytes m.memory (m.load self + 32#256).toNat (m.load (self + 32#256)).toNat)))).store (self + 32#256) 32#256).store (self + 64#256) (wordOfBytes (Terminal.keccak256 (readBytes m.memory (m.load self + 32#256).toNat (m.load (self + 32#256)).toNat)))).store (self + 96#256) 32#256).load (self + 96#256) + ~~~3#256)).load (self + 64#256) >>> ((32#256 - (((((m).store (m.load self + 32#256) (wordOfBytes (Terminal.keccak256 (readBytes m.memory (m.load self + 32#256).toNat (m.load (self + 32#256)).toNat)))).store (self + 32#256) 32#256).store (self + 64#256) (wordOfBytes (Terminal.keccak256 (readBytes m.memory (m.load self + 32#256).toNat (m.load (self + 32#256)).toNat)))).store (self + 96#256) 32#256).load (self + 96#256)) <<< 3 &&& 2040#256).toNat &&& 4294967295#256) = drawW (wordOfBytes (Terminal.keccak256 input)) 32#256 := by
   have hlo := hc.lo
   have hhi := hc.hi
   have hF : free m < 2 ^ 256 := (m.load 64#256).isLt
@@ -639,7 +749,7 @@ theorem branch_flush {self : Word} {input : List UInt8} {out idx : Word}
   rw [BitVec.lt_def, Nat.not_lt] at hc32
   have t1' := tooFar32 t1
   rw [b32, hc.len, hc.bytes, Machine.load_store,
-    show (32#256 : Word) + 115792089237316195423570985008687907853269984665640564039457584007913129639932#256 = 28#256 from rfl]
+    show (32#256 : Word) + ~~~3#256 = 28#256 from rfl]
   obtain ⟨hC, hf, hk⟩ := draw_flush (m := m) (self := self)
     (dw := wordOfBytes (Terminal.keccak256 input)) hlo hhi (by omega) (by omega) (by omega)
     (by omega) (by omega)
@@ -653,10 +763,10 @@ theorem branch_flush {self : Word} {input : List UInt8} {out idx : Word}
 theorem branch_alloc {self : Word} {input : List UInt8} {out idx : Word} (zs : List UInt8)
     (hc : Chal m self input out idx)
     (hB : (m.load 64#256).toNat ≤
-      (m.load 64#256 + (96#256 + 31#256 &&& 115792089237316195423570985008687907853269984665640564039457584007913129639904#256)).toNat)
+      (m.load 64#256 + 96#256).toNat)
     (t1 : tooFar (m.load 64#256 + 32#256) 32 = false) :
-    Drawn m ((((((((((m.store (64#256) (m.load 64#256 + (96#256 + 31#256 &&& 115792089237316195423570985008687907853269984665640564039457584007913129639904#256))).store (m.load 64#256) 64#256).write (m.load 64#256 + 32#256).toNat zs).store self (m.load 64#256))).store (m.load 64#256 + 32#256) (wordOfBytes (Terminal.keccak256 (readBytes m.memory (m.load self + 32#256).toNat (m.load (self + 32#256)).toNat)))).store (self + 32#256) 32#256).store (self + 64#256) (wordOfBytes (Terminal.keccak256 (readBytes m.memory (m.load self + 32#256).toNat (m.load (self + 32#256)).toNat)))).store (self + 96#256) 32#256).store (self + 96#256) ((((((((((m.store (64#256) (m.load 64#256 + (96#256 + 31#256 &&& 115792089237316195423570985008687907853269984665640564039457584007913129639904#256))).store (m.load 64#256) 64#256).write (m.load 64#256 + 32#256).toNat zs).store self (m.load 64#256))).store (m.load 64#256 + 32#256) (wordOfBytes (Terminal.keccak256 (readBytes m.memory (m.load self + 32#256).toNat (m.load (self + 32#256)).toNat)))).store (self + 32#256) 32#256).store (self + 64#256) (wordOfBytes (Terminal.keccak256 (readBytes m.memory (m.load self + 32#256).toNat (m.load (self + 32#256)).toNat)))).store (self + 96#256) 32#256).load (self + 96#256) + 115792089237316195423570985008687907853269984665640564039457584007913129639932#256)) self (Terminal.keccak256 input) (wordOfBytes (Terminal.keccak256 input)) 28#256 ∧
-    (((((((((((m.store (64#256) (m.load 64#256 + (96#256 + 31#256 &&& 115792089237316195423570985008687907853269984665640564039457584007913129639904#256))).store (m.load 64#256) 64#256).write (m.load 64#256 + 32#256).toNat zs).store self (m.load 64#256))).store (m.load 64#256 + 32#256) (wordOfBytes (Terminal.keccak256 (readBytes m.memory (m.load self + 32#256).toNat (m.load (self + 32#256)).toNat)))).store (self + 32#256) 32#256).store (self + 64#256) (wordOfBytes (Terminal.keccak256 (readBytes m.memory (m.load self + 32#256).toNat (m.load (self + 32#256)).toNat)))).store (self + 96#256) 32#256).store (self + 96#256) ((((((((((m.store (64#256) (m.load 64#256 + (96#256 + 31#256 &&& 115792089237316195423570985008687907853269984665640564039457584007913129639904#256))).store (m.load 64#256) 64#256).write (m.load 64#256 + 32#256).toNat zs).store self (m.load 64#256))).store (m.load 64#256 + 32#256) (wordOfBytes (Terminal.keccak256 (readBytes m.memory (m.load self + 32#256).toNat (m.load (self + 32#256)).toNat)))).store (self + 32#256) 32#256).store (self + 64#256) (wordOfBytes (Terminal.keccak256 (readBytes m.memory (m.load self + 32#256).toNat (m.load (self + 32#256)).toNat)))).store (self + 96#256) 32#256).load (self + 96#256) + 115792089237316195423570985008687907853269984665640564039457584007913129639932#256)).load (self + 64#256) >>> ((32#256 - (((((((((m.store (64#256) (m.load 64#256 + (96#256 + 31#256 &&& 115792089237316195423570985008687907853269984665640564039457584007913129639904#256))).store (m.load 64#256) 64#256).write (m.load 64#256 + 32#256).toNat zs).store self (m.load 64#256))).store (m.load 64#256 + 32#256) (wordOfBytes (Terminal.keccak256 (readBytes m.memory (m.load self + 32#256).toNat (m.load (self + 32#256)).toNat)))).store (self + 32#256) 32#256).store (self + 64#256) (wordOfBytes (Terminal.keccak256 (readBytes m.memory (m.load self + 32#256).toNat (m.load (self + 32#256)).toNat)))).store (self + 96#256) 32#256).load (self + 96#256)) <<< 3 &&& 2040#256).toNat &&& 4294967295#256) = drawW (wordOfBytes (Terminal.keccak256 input)) 32#256 := by
+    Drawn m ((((((((((m.store (64#256) (m.load 64#256 + 96#256)).store (m.load 64#256) 64#256).write (m.load 64#256 + 32#256).toNat zs).store self (m.load 64#256))).store (m.load 64#256 + 32#256) (wordOfBytes (Terminal.keccak256 (readBytes m.memory (m.load self + 32#256).toNat (m.load (self + 32#256)).toNat)))).store (self + 32#256) 32#256).store (self + 64#256) (wordOfBytes (Terminal.keccak256 (readBytes m.memory (m.load self + 32#256).toNat (m.load (self + 32#256)).toNat)))).store (self + 96#256) 32#256).store (self + 96#256) ((((((((((m.store (64#256) (m.load 64#256 + 96#256)).store (m.load 64#256) 64#256).write (m.load 64#256 + 32#256).toNat zs).store self (m.load 64#256))).store (m.load 64#256 + 32#256) (wordOfBytes (Terminal.keccak256 (readBytes m.memory (m.load self + 32#256).toNat (m.load (self + 32#256)).toNat)))).store (self + 32#256) 32#256).store (self + 64#256) (wordOfBytes (Terminal.keccak256 (readBytes m.memory (m.load self + 32#256).toNat (m.load (self + 32#256)).toNat)))).store (self + 96#256) 32#256).load (self + 96#256) + ~~~3#256)) self (Terminal.keccak256 input) (wordOfBytes (Terminal.keccak256 input)) 28#256 ∧
+    (((((((((((m.store (64#256) (m.load 64#256 + 96#256)).store (m.load 64#256) 64#256).write (m.load 64#256 + 32#256).toNat zs).store self (m.load 64#256))).store (m.load 64#256 + 32#256) (wordOfBytes (Terminal.keccak256 (readBytes m.memory (m.load self + 32#256).toNat (m.load (self + 32#256)).toNat)))).store (self + 32#256) 32#256).store (self + 64#256) (wordOfBytes (Terminal.keccak256 (readBytes m.memory (m.load self + 32#256).toNat (m.load (self + 32#256)).toNat)))).store (self + 96#256) 32#256).store (self + 96#256) ((((((((((m.store (64#256) (m.load 64#256 + 96#256)).store (m.load 64#256) 64#256).write (m.load 64#256 + 32#256).toNat zs).store self (m.load 64#256))).store (m.load 64#256 + 32#256) (wordOfBytes (Terminal.keccak256 (readBytes m.memory (m.load self + 32#256).toNat (m.load (self + 32#256)).toNat)))).store (self + 32#256) 32#256).store (self + 64#256) (wordOfBytes (Terminal.keccak256 (readBytes m.memory (m.load self + 32#256).toNat (m.load (self + 32#256)).toNat)))).store (self + 96#256) 32#256).load (self + 96#256) + ~~~3#256)).load (self + 64#256) >>> ((32#256 - (((((((((m.store (64#256) (m.load 64#256 + 96#256)).store (m.load 64#256) 64#256).write (m.load 64#256 + 32#256).toNat zs).store self (m.load 64#256))).store (m.load 64#256 + 32#256) (wordOfBytes (Terminal.keccak256 (readBytes m.memory (m.load self + 32#256).toNat (m.load (self + 32#256)).toNat)))).store (self + 32#256) 32#256).store (self + 64#256) (wordOfBytes (Terminal.keccak256 (readBytes m.memory (m.load self + 32#256).toNat (m.load (self + 32#256)).toNat)))).store (self + 96#256) 32#256).load (self + 96#256)) <<< 3 &&& 2040#256).toNat &&& 4294967295#256) = drawW (wordOfBytes (Terminal.keccak256 input)) 32#256 := by
   have hlo := hc.lo
   have hhi := hc.hi
   have hF : free m < 2 ^ 256 := (m.load 64#256).isLt
@@ -666,11 +776,10 @@ theorem branch_alloc {self : Word} {input : List UInt8} {out idx : Word} (zs : L
   have b32 : (m.load self + 32#256).toNat = (m.load self).toNat + 32 := toNat_addLit (by omega)
   have c32 : (32#256 : Word).toNat = 32 := rfl
   have t1' := tooFar32 t1
-  rw [show (96#256 + 31#256 &&& 115792089237316195423570985008687907853269984665640564039457584007913129639904#256 : Word) = 96#256 from rfl] at hB ⊢
   obtain ⟨m0, e0, f1, f2, f3, f4, f5⟩ := flush_alloc zs hlo hhi hB
   have hfm : free m = (m.load 64#256).toNat := rfl
   rw [← e0, b32, hc.len, hc.bytes, Machine.load_store,
-    show (32#256 : Word) + 115792089237316195423570985008687907853269984665640564039457584007913129639932#256 = 28#256 from rfl]
+    show (32#256 : Word) + ~~~3#256 = 28#256 from rfl]
   obtain ⟨hC, hf, hk⟩ := draw_flush' (m := m0) (self := self)
     (dw := wordOfBytes (Terminal.keccak256 input)) f1 hlo (by omega) (by omega)
     (by rw [f2]; have := c64; omega) (by rw [f2]; exact (by decide : 32 ≤ 64))
@@ -684,22 +793,42 @@ theorem branch_alloc {self : Word} {input : List UInt8} {out idx : Word} (zs : L
     rw [load_kept (m := m0) (q := self) fun j j1 j2 => hk j (by omega) (by omega), f1] at h0
     omega
 
-/-- `sampleUint32`: four bytes of the digest, a new digest of the bytes absorbed when none is
-left. -/
-theorem fun_sampleUint32_spec (henv : env.self.funs = funs) {self : Word} {input : List UInt8}
-    {out idx : Word} {Q : List Word → Machine → Prop} (hc : Chal m self input out idx)
-    (hkeep : idx ≠ 0 → ∀ m', Drawn m m' self input out (idx - 4#256) → Q [drawW out idx] m')
+/-- The low bits selected from a draw. -/
+def lowBits (x bits : Word) : Word :=
+  x &&& (1#256 <<< bits.toNat + ~~~0#256) &&& 4294967295#256
+
+theorem drawW_mask (out idx bits : Word) :
+    out >>> ((32#256 - idx) <<< 3 &&& 2040#256).toNat &&&
+        (1#256 <<< bits.toNat + ~~~0#256) &&& 4294967295#256 =
+      lowBits (drawW out idx) bits := by
+  unfold lowBits drawW
+  rw [BitVec.and_assoc, BitVec.and_assoc, BitVec.and_assoc,
+    BitVec.and_comm 4294967295#256, BitVec.and_assoc, BitVec.and_self]
+
+/-- Local 8 counts remaining bytes before the draw and local 9 contains the digest. The
+optimizer fuses the final 32-bit truncation with the caller's mask in local 2. -/
+def sampleUint32Block (R : Array UInt8 → Prop) (env : Env) (self bits : Word) (m : Machine)
+    (Q : Word → List Word → Machine → Prop) : Prop :=
+  SExecs R env (fun_sampleBitsUnchecked.body.drop 1) [self, bits, 0, 0, 0, 0, 0, 0, 0, 0] m
+    fun _ l m' => Q (drawW (l.getD 9 0) (l.getD 8 0)) [l.getD 2 0] m'
+
+/-- The fused block retains enough information to recover both the whole draw
+and the masked value returned to the caller. -/
+theorem sampleUint32Block_spec (henv : env.self.funs = funs) {self bits : Word} {input : List UInt8}
+    {out idx : Word} {Q : Word → List Word → Machine → Prop} (hc : Chal m self input out idx)
+    (hkeep : idx ≠ 0 → ∀ m', Drawn m m' self input out (idx - 4#256) →
+      Q (drawW out idx) [lowBits (drawW out idx) bits] m')
     (hnew : idx = 0 → ∀ m', Drawn m m' self (Terminal.keccak256 input)
         (wordOfBytes (Terminal.keccak256 input)) 28#256 →
-      Q [drawW (wordOfBytes (Terminal.keccak256 input)) 32#256] m') :
-    SCall R env fun_sampleUint32 [self] m Q := by
-  refine SCall.intro ?_
-  simp only [fun_sampleUint32, Nat.reduceSub, List.reduceReplicate, List.cons_append,
-    List.nil_append]
+      Q (drawW (wordOfBytes (Terminal.keccak256 input)) 32#256)
+        [lowBits (drawW (wordOfBytes (Terminal.keccak256 input)) 32#256) bits] m') :
+    sampleUint32Block R env self bits m Q := by
+  simp only [sampleUint32Block, fun_sampleBitsUnchecked, List.drop_succ_cons, List.drop_zero]
   yul_run using henv
   · yul_vars
     subst_vars
-    refine finalize_allocation_spec fun _ hB => ?_
+    refine finalize_allocation_44528_spec fun hfp _ => ?_
+    have hB : (m.load 64#256).toNat ≤ (m.load 64#256 + 96#256).toNat := by omega
     yul_run using henv
     yul_vars
     subst_vars
@@ -709,7 +838,7 @@ theorem fun_sampleUint32_spec (henv : env.self.funs = funs) {self : Word} {input
     rw [bool_ne_zero, decide_eq_true_iff, hc.left] at hz
     generalize readBytes env.calldata _ _ = zs
     obtain ⟨hD, hv⟩ := branch_alloc zs hc hB t1
-    rw [hv]
+    rw [drawW_mask, drawW, hv]
     exact hnew hz _ hD
   · yul_vars
     subst_vars
@@ -721,14 +850,57 @@ theorem fun_sampleUint32_spec (henv : env.self.funs = funs) {self : Word} {input
     rw [bool_ne_zero, decide_eq_true_iff, hc.left] at hz
     rw [bool_eq_zero, decide_eq_false_iff_not] at hc32
     obtain ⟨hD, hv⟩ := branch_flush hc hc32 t1
-    rw [hv]
+    rw [drawW_mask, drawW, hv]
     exact hnew hz _ hD
   · yul_vars
     subst_vars
     have hz : Evm.bool (decide (m.load (self + 96#256) = 0)) = 0 := by with_reducible assumption
     rw [bool_eq_zero, decide_eq_false_iff_not, hc.left] at hz
     obtain ⟨hD, hv⟩ := branch_keep hc
-    rw [hv]
+    rw [drawW_mask, drawW, hv]
     exact hkeep hz _ hD
+
+/-- A zero-bit request returns before the fused draw block. -/
+theorem sampleUint32Block.call {self bits : Word} {Q : List Word → Machine → Prop}
+    (h0 : bits = 0 → Q [0#256] m)
+    (h : bits ≠ 0 → sampleUint32Block R env self bits m (fun _ rs m' => Q rs m')) :
+    SCall R env fun_sampleBitsUnchecked [self, bits] m Q := by
+  refine SCall.intro ?_
+  simp only [fun_sampleBitsUnchecked, Nat.reduceSub, List.reduceReplicate, List.cons_append,
+    List.nil_append]
+  refine SExecs.ite ?_
+  refine SEval1.pure1 (fun _ => rfl) (SEval1.var ⟨fun h0' => ?_, fun hne => ?_⟩)
+  · yul_run
+    yul_vars
+    subst_vars
+    rw [bool_ne_zero, decide_eq_true_iff] at h0'
+    exact h0 h0'
+  · refine SExecs.nil ?_
+    yul_end
+    yul_vars
+    rw [bool_eq_zero, decide_eq_false_iff_not] at hne
+    exact h hne
+
+theorem lowBits_draw32 (out idx : Word) :
+    lowBits (drawW out idx) 32#256 = drawW out idx := by
+  rw [lowBits, show 1#256 <<< (32#256).toNat + ~~~0#256 = 4294967295#256 by decide,
+    drawW, BitVec.and_assoc, BitVec.and_self, BitVec.and_assoc, BitVec.and_self]
+
+/-- With the full mask the deployed function returns the four-byte draw itself.
+The memory effects include both digest refresh and existing-buffer paths. -/
+theorem fun_sampleBitsUnchecked_u32_spec (henv : env.self.funs = funs) {self : Word} {input : List UInt8}
+    {out idx : Word} {Q : List Word → Machine → Prop} (hc : Chal m self input out idx)
+    (hkeep : idx ≠ 0 → ∀ m', Drawn m m' self input out (idx - 4#256) → Q [drawW out idx] m')
+    (hnew : idx = 0 → ∀ m', Drawn m m' self (Terminal.keccak256 input)
+        (wordOfBytes (Terminal.keccak256 input)) 28#256 →
+      Q [drawW (wordOfBytes (Terminal.keccak256 input)) 32#256] m') :
+    SCall R env fun_sampleBitsUnchecked [self, 32#256] m Q := by
+  refine sampleUint32Block.call (fun hz => False.elim (by contradiction)) ?_
+  intro _
+  refine sampleUint32Block_spec henv hc ?_ ?_
+  · simp only [lowBits_draw32]
+    exact hkeep
+  · simp only [lowBits_draw32]
+    exact hnew
 
 end ZkEvm

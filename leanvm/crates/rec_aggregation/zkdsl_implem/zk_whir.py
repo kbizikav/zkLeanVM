@@ -6,7 +6,6 @@ from whir import *
 # with f the message of the current oracle, W a covector made of eq terms, xi_i the messages of
 # the mask codes and u_i covectors known to the verifier.
 
-ZK_WHIR = ZK_WHIR_PLACEHOLDER
 ZK_WHIR_MODE = ZK_WHIR_MODE_PLACEHOLDER  # observed right after the capacity
 ZK_N_ROUNDS = ZK_N_ROUNDS_PLACEHOLDER
 ZK_FOLDS = ZK_FOLDS_PLACEHOLDER  # [_; N_ROUNDS + 1] variables bound by each sumcheck batch
@@ -178,11 +177,6 @@ def zk_whir_open(prev_fs, root, claimed_sum, n_rounds: Const):
     scaled_weights = div_extension_ret(weights, eps_all)
     scaled_end_sum = div_extension_ret(end_sum, eps_all)
     return fs, challenges, scaled_weights, final_value, scaled_end_sum
-
-
-def zk_parse_commitment(fs, n_chunks: Const):
-    new_fs, root = fs_receive_chunks(fs, n_chunks)
-    return new_fs, 0, root, ZERO_VEC_PTR, ZERO_VEC_PTR
 
 
 def zk_code_switch(prev_fs, target, old_root, gammas, r: Const):

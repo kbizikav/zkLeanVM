@@ -34,6 +34,12 @@ import ZkLeanVM.Chain.Commit
 import ZkLeanVM.Chain.Tables
 import ZkLeanVM.Chain.Size
 import ZkLeanVM.Chain.Table
+import ZkLeanVM.Chain.Bounds
+import ZkLeanVM.Chain.SelectionBound
+import ZkLeanVM.Chain.Average
+import ZkLeanVM.Chain.Online
+import ZkLeanVM.Chain.Window
+import ZkLeanVM.Chain.Simulate
 import ZkLeanVM.Guest.Chunks
 import ZkLeanVM.Guest.Precompile
 
@@ -499,6 +505,11 @@ info: 'ZkLeanVM.Fs.verifier_size' depends on axioms: [propext, Classical.choice,
 #guard_msgs in #print axioms ZkLeanVM.Fs.verifier_size
 
 /--
+info: 'ZkLeanVM.Fs.verifier_size_for' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkLeanVM.Fs.verifier_size_for
+
+/--
 info: 'ZkLeanVM.Fs.knowledge_soundness' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs in #print axioms ZkLeanVM.Fs.knowledge_soundness
@@ -708,6 +719,16 @@ info: 'ZkLeanVM.Chain.chain_sound' depends on axioms: [propext, Classical.choice
 #guard_msgs in #print axioms ZkLeanVM.Chain.chain_sound
 
 /--
+info: 'ZkLeanVM.Chain.derived_of_covered' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkLeanVM.Chain.derived_of_covered
+
+/--
+info: 'ZkLeanVM.Chain.pr_not_derived' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkLeanVM.Chain.pr_not_derived
+
+/--
 info: 'ZkLeanVM.Chain.nodeStatements_hold' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs in #print axioms ZkLeanVM.Chain.nodeStatements_hold
@@ -766,6 +787,171 @@ info: 'ZkLeanVM.Chain.nodeEntries_ok' depends on axioms: [propext]
 info: 'ZkLeanVM.Chain.terminal_chain_node' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs in #print axioms ZkLeanVM.Chain.terminal_chain_node
+
+/--
+info: 'ZkLeanVM.Fs.pr_not_reliable' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkLeanVM.Fs.pr_not_reliable
+
+/--
+info: 'ZkLeanVM.Chain.Layer.extract_before' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkLeanVM.Chain.Layer.extract_before
+
+/--
+info: 'ZkLeanVM.Chain.Reduction.Key.sound' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkLeanVM.Chain.Reduction.Key.sound
+
+/--
+info: 'ZkLeanVM.Chain.Protocol.covered' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkLeanVM.Chain.Protocol.covered
+
+/--
+info: 'ZkLeanVM.Chain.Protocol.pr_not_derived_of_replay' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkLeanVM.Chain.Protocol.pr_not_derived_of_replay
+
+/--
+info: 'ZkLeanVM.Chain.setup_budget' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkLeanVM.Chain.setup_budget
+
+/--
+info: 'ZkLeanVM.Chain.setupCost_node' depends on axioms: [propext]
+-/
+#guard_msgs in #print axioms ZkLeanVM.Chain.setupCost_node
+
+/--
+info: 'ZkLeanVM.Chain.nodeError_40' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkLeanVM.Chain.nodeError_40
+
+/--
+info: 'ZkLeanVM.Chain.Protocol.fixed_replay_40' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkLeanVM.Chain.Protocol.fixed_replay_40
+
+/--
+info: 'ZkLeanVM.Chain.Protocol.missing_40' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkLeanVM.Chain.Protocol.missing_40
+
+/--
+info: 'ZkLeanVM.Chain.Reduction.pr_not_timely' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkLeanVM.Chain.Reduction.pr_not_timely
+
+/--
+info: 'ZkLeanVM.Chain.Reduction.prediction_40' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkLeanVM.Chain.Reduction.prediction_40
+
+/--
+info: 'ZkLeanVM.Chain.Reduction.Key.Checked.rank_lt' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkLeanVM.Chain.Reduction.Key.Checked.rank_lt
+
+/--
+info: 'ZkLeanVM.Chain.Protocol.pr_breach' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkLeanVM.Chain.Protocol.pr_breach
+
+/--
+info: 'ZkLeanVM.Chain.Protocol.order_witness' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkLeanVM.Chain.Protocol.order_witness
+
+/--
+info: 'ZkLeanVM.Chain.Protocol.Ordered.sublist' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkLeanVM.Chain.Protocol.Ordered.sublist
+
+/--
+info: 'ZkLeanVM.Chain.Protocol.Breach.of_sublist' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkLeanVM.Chain.Protocol.Breach.of_sublist
+
+/--
+info: 'ZkLeanVM.Chain.Protocol.pr_sublist' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkLeanVM.Chain.Protocol.pr_sublist
+
+/--
+info: 'ZkLeanVM.Chain.Permutation.injective' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkLeanVM.Chain.Permutation.injective
+
+/--
+info: 'ZkLeanVM.Chain.Fixed.verifier_run' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkLeanVM.Chain.Fixed.verifier_run
+
+/--
+info: 'ZkLeanVM.Chain.Trace.pr_le' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkLeanVM.Chain.Trace.pr_le
+
+/--
+info: 'ZkLeanVM.Chain.Trace.average_coin' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkLeanVM.Chain.Trace.average_coin
+
+/--
+info: 'ZkLeanVM.Chain.Protocol.score_range' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkLeanVM.Chain.Protocol.score_range
+
+/--
+info: 'ZkLeanVM.Chain.Protocol.score_hit' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkLeanVM.Chain.Protocol.score_hit
+
+/--
+info: 'ZkLeanVM.Chain.Protocol.pr_breach_on' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkLeanVM.Chain.Protocol.pr_breach_on
+
+/--
+info: 'ZkLeanVM.Chain.Protocol.pr_breach_average' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkLeanVM.Chain.Protocol.pr_breach_average
+
+/--
+info: 'ZkLeanVM.Chain.Trace.difference_zero' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkLeanVM.Chain.Trace.difference_zero
+
+/--
+info: 'ZkLeanVM.Chain.Trace.average_zero' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkLeanVM.Chain.Trace.average_zero
+
+/--
+info: 'ZkLeanVM.Chain.Trace.joint_zero' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkLeanVM.Chain.Trace.joint_zero
+
+/--
+info: 'ZkLeanVM.Chain.Protocol.Selection.derived' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkLeanVM.Chain.Protocol.Selection.derived
+
+/--
+info: 'ZkLeanVM.Chain.Protocol.pr_selection' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkLeanVM.Chain.Protocol.pr_selection
+
+/--
+info: 'ZkLeanVM.Chain.Protocol.pr_selection_36' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkLeanVM.Chain.Protocol.pr_selection_36
+
+/--
+info: 'ZkLeanVM.Chain.Protocol.pr_recorded_36' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkLeanVM.Chain.Protocol.pr_recorded_36
 
 /--
 info: 'ZkLeanVM.Guest.ofChunks_get' depends on axioms: [propext, Classical.choice, Quot.sound]

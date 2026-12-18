@@ -7,6 +7,84 @@ import { KoalaBearPackedField as Packed } from "../field/KoalaBearPackedField.so
 /// Coordinates and row coefficients must already be canonical. Row bytes are
 /// BE-u32 scalars, with five consecutive scalars per extension-field value.
 library LeanVmWhirFolding {
+    /// @dev Folding weights for tableFold16. `point` is canonical. Base rows get the
+    /// dot-product table of _prepareTable, extension rows prepare16's weights.
+    function prepareTable16(uint256[] memory point, bool baseLeaf)
+        internal
+        pure
+        returns (uint256 ptr)
+    {
+        require(point.length == 4, "FOLD_POINT");
+        uint256 packedPtr = _computeDim4EqWeights(point[0], point[1], point[2], point[3]);
+        return baseLeaf ? _prepareTable(packedPtr, 16) : _prepareRowWeights(packedPtr);
+    }
+
+    /// @dev Folding weights for tableFold32. The 32 weights are (1 - point[0]) * w_i for the
+    /// left half of the row and point[0] * w_i for the right half, w = eq(point[1..5]), so
+    /// one dot product gives left + point[0] * (right - left), the value fold32 returns.
+    /// Extension rows get the two halves as consecutive _prepareRowWeights blocks.
+    function prepareTable32(uint256[] memory point, bool baseLeaf)
+        internal
+        pure
+        returns (uint256 ptr)
+    {
+        require(point.length == 5, "FOLD_POINT");
+        uint256 packedPtr = _computeDim4EqWeights(point[1], point[2], point[3], point[4]);
+        uint256 first = point[0];
+        uint256 wide;
+        assembly ("memory-safe") {
+            wide := mload(0x40)
+            mstore(0x40, add(wide, 0x400))
+        }
+        for (uint256 i; i < 16; ++i) {
+            uint256 w;
+            assembly ("memory-safe") { w := mload(add(packedPtr, shl(5, i))) }
+            uint256 right = Packed.mul(w, first);
+            uint256 left = EF.sub(w, right);
+            assembly ("memory-safe") {
+                mstore(add(wide, shl(5, i)), left)
+                mstore(add(wide, add(0x200, shl(5, i))), right)
+            }
+        }
+        if (baseLeaf) return _prepareTable(wide, 32);
+        ptr = _prepareRowWeights(wide);
+        // Allocated directly after the first block: ptr + 1536.
+        _prepareRowWeights(wide + 0x200);
+    }
+
+    /// @dev fold16's value for `ptr` from prepareTable16 with the same baseLeaf flag and a
+    /// row whose scalars are all canonical (range-checked by the Merkle decoder).
+    function tableFold16(bytes calldata row, uint256 offset, uint256 ptr, bool baseLeaf)
+        internal
+        pure
+        returns (uint256)
+    {
+        _checkRow(row, offset, baseLeaf ? 64 : 320);
+        if (baseLeaf) return _fold(row, offset, ptr, 2);
+        return _evaluateFinalRow16(row, offset, ptr);
+    }
+
+    /// @dev fold32's value (firstPoint = point[0]) for `ptr` from prepareTable32(point,
+    /// baseLeaf) and a canonical row. One check covers both of fold32's halves.
+    function tableFold32(bytes calldata row, uint256 offset, uint256 ptr, bool baseLeaf)
+        internal
+        pure
+        returns (uint256)
+    {
+        _checkRow(row, offset, baseLeaf ? 128 : 640);
+        if (baseLeaf) return _fold(row, offset, ptr, 4);
+        return EF.add(
+            _evaluateFinalRow16(row, offset, ptr), _evaluateFinalRow16(row, offset + 320, ptr + 1536)
+        );
+    }
+
+    function _checkRow(bytes calldata row, uint256 offset, uint256 size) private pure {
+        unchecked {
+            // The subtraction runs only when offset <= row.length.
+            require(offset <= row.length && size <= row.length - offset, "FOLD_ROW");
+        }
+    }
+
     function prepare16(uint256[] memory point, bool baseLeaf) internal pure returns (uint256 ptr) {
         require(point.length == 4, "FOLD_POINT");
         uint256 packedPtr = _computeDim4EqWeights(point[0], point[1], point[2], point[3]);
@@ -24,13 +102,16 @@ library LeanVmWhirFolding {
     {
         uint256 left = fold16(row, offset, ptr, baseLeaf);
         uint256 right = fold16(row, offset + (baseLeaf ? 64 : 320), ptr, baseLeaf);
-        return EF.add(left, Packed.mul(firstPoint, EF.sub(right, left)));
+        return EF.mulAdd(firstPoint, EF.sub(right, left), left);
     }
 
     function fold16(bytes calldata row, uint256 offset, uint256 ptr, bool baseLeaf)
         internal pure returns (uint256 out)
     {
-        require(offset <= row.length && (baseLeaf ? 64 : 320) <= row.length - offset, "FOLD_ROW");
+        unchecked {
+            // The subtraction runs only when offset <= row.length.
+            require(offset <= row.length && (baseLeaf ? 64 : 320) <= row.length - offset, "FOLD_ROW");
+        }
         if (baseLeaf) {
             uint256 w0;
             uint256 w1;
@@ -444,4 +525,109 @@ library LeanVmWhirFolding {
         }
     }
 
+    /// @dev Dot-product table for base rows: row scalar t (the t-th BE u32 of the row)
+    /// contributes s_t * w_t, w_t = mload(weights + 32t), `count` canonical packed values
+    /// with count a multiple of 8. Row word m (scalars 8m..8m+7) owns 320 bytes: for output
+    /// lane k, at 64k the odd scalars' lane-k weights (w[8m+7], w[8m+5], w[8m+3], w[8m+1] in
+    /// 64-bit lanes 3..0), at 64k + 32 the even scalars' (w[8m+6], w[8m+4], w[8m+2], w[8m]).
+    function _prepareTable(uint256 weights, uint256 count) private pure returns (uint256 table) {
+        assembly ("memory-safe") {
+            table := mload(0x40)
+            mstore(0x40, add(table, mul(shr(3, count), 320)))
+            let top := 0xffffffff00000000000000000000000000000000000000000000000000000000
+            for { let m := 0 } lt(m, shr(3, count)) { m := add(m, 1) } {
+                for { let q := 0 } lt(q, 2) { q := add(q, 1) } {
+                    // q = 0: odd scalars (first 8m + 1), q = 1: even scalars (first 8m).
+                    let src := add(weights, shl(5, add(shl(3, m), sub(1, q))))
+                    let a := mload(src)
+                    let b := mload(add(src, 64))
+                    let c := mload(add(src, 128))
+                    let d := mload(add(src, 192))
+                    let dst := add(add(table, mul(m, 320)), shl(5, q))
+                    for { let k := 0 } lt(k, 5) { k := add(k, 1) } {
+                        mstore(
+                            add(dst, shl(6, k)),
+                            or(
+                                or(shr(224, a), shr(160, and(b, top))),
+                                or(shr(96, and(c, top)), shr(32, and(d, top)))
+                            )
+                        )
+                        a := shl(32, a)
+                        b := shl(32, b)
+                        c := shl(32, c)
+                        d := shl(32, d)
+                    }
+                }
+            }
+        }
+    }
+
+    /// @dev Sum over `words` row words of s_t * w_t, reduced per lane; the caller has checked
+    /// the row bounds. A row word masked to its odd (or even) scalars holds four canonical
+    /// values in 64-bit lanes; multiplied by a table word of four canonical values in reversed
+    /// lane order, the product's top 64-bit lane is the four-term dot product: product lane i
+    /// is a sum of at most i + 1 <= 4 terms <= (p - 1)^2, hence < 2^64 with no carries, and
+    /// MUL drops only lanes above it. Each accumulator stays below 2 * words * 2^64 <= 2^67.
+    function _fold(bytes calldata row, uint256 offset, uint256 table, uint256 words)
+        private
+        pure
+        returns (uint256 out)
+    {
+        assembly ("memory-safe") {
+            let mask := 0x00000000ffffffff00000000ffffffff00000000ffffffff00000000ffffffff
+            let a0 := 0
+            let a1 := 0
+            let a2 := 0
+            let a3 := 0
+            let a4 := 0
+            for {
+                let src := add(row.offset, offset)
+                let end := add(src, shl(5, words))
+            } lt(src, end) {
+                src := add(src, 32)
+                table := add(table, 320)
+            } {
+                let v := calldataload(src)
+                let e := and(v, mask)
+                let o := and(shr(32, v), mask)
+                a0 := add(
+                    a0,
+                    add(shr(192, mul(e, mload(table))), shr(192, mul(o, mload(add(table, 32)))))
+                )
+                a1 := add(
+                    a1,
+                    add(
+                        shr(192, mul(e, mload(add(table, 64)))),
+                        shr(192, mul(o, mload(add(table, 96))))
+                    )
+                )
+                a2 := add(
+                    a2,
+                    add(
+                        shr(192, mul(e, mload(add(table, 128)))),
+                        shr(192, mul(o, mload(add(table, 160))))
+                    )
+                )
+                a3 := add(
+                    a3,
+                    add(
+                        shr(192, mul(e, mload(add(table, 192)))),
+                        shr(192, mul(o, mload(add(table, 224))))
+                    )
+                )
+                a4 := add(
+                    a4,
+                    add(
+                        shr(192, mul(e, mload(add(table, 256)))),
+                        shr(192, mul(o, mload(add(table, 288))))
+                    )
+                )
+            }
+            let M := 0x7f000001
+            out := or(
+                or(or(shl(224, mod(a0, M)), shl(192, mod(a1, M))), shl(160, mod(a2, M))),
+                or(shl(128, mod(a3, M)), shl(96, mod(a4, M)))
+            )
+        }
+    }
 }

@@ -1,5 +1,3 @@
-// The lift guest verifies a child proof opened with the hiding WHIR, and a masked one
-// (`zk_piop`), at the cost printed here.
 use backend::{ArenaVec, PrimeCharacteristicRing, PrimeField32, arena_vec};
 use lean_compiler::{ProgramSource, compile_program};
 use lean_prover::{
@@ -13,7 +11,7 @@ use rec_aggregation::{
 };
 
 #[test]
-fn lift_verifies_a_hiding_child_opening() {
+fn lift_verifies_plain_and_masked_children() {
     std::thread::Builder::new()
         .stack_size(256 << 20)
         .spawn(|| {
@@ -29,8 +27,7 @@ fn lift_verifies_a_hiding_child_opening() {
                 rs_domain_initial_reduction_factor: 2,
                 max_num_variables_to_send_coeffs: 5,
                 log_inv_rate: 1,
-                zk_whir: false,
-                zk_piop: false,
+                zk: false,
             };
             let lift_profile = WhirExecutionProfile {
                 first_folding_factor: 5,
@@ -47,9 +44,8 @@ fn lift_verifies_a_hiding_child_opening() {
             let mut input = [F::ZERO; 8];
             input[0] = F::ONE;
 
-            let hiding = WhirExecutionProfile { zk_whir: true, ..plain };
-            let masked = WhirExecutionProfile { zk_piop: true, ..hiding };
-            for child_profile in [plain, hiding, masked] {
+            let masked = WhirExecutionProfile { zk: true, ..plain };
+            for child_profile in [plain, masked] {
                 let proof =
                     prove_execution_with_profile(&child, &input, &ExecutionWitness::default(), &child_profile, false)
                         .unwrap();
@@ -72,10 +68,15 @@ fn lift_verifies_a_hiding_child_opening() {
                     false,
                 )
                 .unwrap();
-                let verified =
-                    verify_lifted_execution_proof_with_profiles(&child, &lift_code, &lifted, &child_profile, &lift_profile)
-                        .unwrap();
-                if child_profile.zk_whir {
+                let verified = verify_lifted_execution_proof_with_profiles(
+                    &child,
+                    &lift_code,
+                    &lifted,
+                    &child_profile,
+                    &lift_profile,
+                )
+                .unwrap();
+                if child_profile.zk {
                     // The guest itself, on a transcript the host would never hand it: the end
                     // of the transcript is the opening's last sumcheck, which only the final
                     // relation of the opening can reject.
@@ -88,30 +89,44 @@ fn lift_verifies_a_hiding_child_opening() {
                         let mut wrong = transcript.clone();
                         let at = wrong.len() - back * 8;
                         wrong[at] += F::ONE;
-                        witness.hints.insert(&lift_code, "proof_transcript", arena_vec![ArenaVec::from_slice(&wrong)]);
-                        assert!(try_execute_bytecode(&lift_code, &guest_input, &witness, false).is_err(), "{back}");
+                        witness
+                            .hints
+                            .insert(&lift_code, "proof_transcript", arena_vec![ArenaVec::from_slice(&wrong)]);
+                        assert!(
+                            try_execute_bytecode(&lift_code, &guest_input, &witness, false).is_err(),
+                            "{back}"
+                        );
                     }
-                    witness.hints.insert(&lift_code, "proof_transcript", arena_vec![ArenaVec::from_slice(&transcript)]);
-                    if child_profile.zk_piop {
-                        // The guest computes with the pads' weights before it can know them:
-                        // it must hold every one it is handed to the opening's point.
-                        let weights = witness.hints.entries(lift_code.hint_slot("zk_pad_weights"))[0].to_vec();
-                        for at in [0, 7, weights.len() / 2, weights.len() - 1] {
-                            let mut wrong = weights.clone();
-                            wrong[at] += F::ONE;
-                            witness.hints.insert(&lift_code, "zk_pad_weights", arena_vec![ArenaVec::from_slice(&wrong)]);
-                            assert!(try_execute_bytecode(&lift_code, &guest_input, &witness, false).is_err(), "{at}");
-                        }
+                    witness.hints.insert(
+                        &lift_code,
+                        "proof_transcript",
+                        arena_vec![ArenaVec::from_slice(&transcript)],
+                    );
+                    // The guest computes with the pads' weights before it can know them:
+                    // it must hold every one it is handed to the opening's point.
+                    let weights = witness.hints.entries(lift_code.hint_slot("zk_pad_weights"))[0].to_vec();
+                    for at in [0, 7, weights.len() / 2, weights.len() - 1] {
+                        let mut wrong = weights.clone();
+                        wrong[at] += F::ONE;
+                        witness
+                            .hints
+                            .insert(&lift_code, "zk_pad_weights", arena_vec![ArenaVec::from_slice(&wrong)]);
+                        assert!(
+                            try_execute_bytecode(&lift_code, &guest_input, &witness, false).is_err(),
+                            "{at}"
+                        );
                     }
                 }
                 println!(
-                    "hiding {} masked {}: child proof {} field elements, lift bytecode {}, cycles {}, lift dimensions {:?}",
-                    child_profile.zk_whir,
-                    child_profile.zk_piop,
+                    "masked {}: child proof {} field elements, lift bytecode {}, cycles {}, lift dimensions {:?}",
+                    child_profile.zk,
                     proof.proof.proof_size_fe(),
                     lift_code.unpadded_size(),
                     lifted.proof.metadata.as_ref().unwrap().cycles,
-                    verified.raw_proof.transcript[..5].iter().map(|v| v.as_canonical_u32()).collect::<Vec<_>>(),
+                    verified.raw_proof.transcript[..5]
+                        .iter()
+                        .map(|v| v.as_canonical_u32())
+                        .collect::<Vec<_>>(),
                 );
             }
         })

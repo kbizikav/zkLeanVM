@@ -258,12 +258,8 @@ fn prove_execution_inner(
     grouped_logup: bool,
     vm_profiler: bool,
 ) -> Result<ExecutionProof, ProverError> {
-    // The hiding opening (`whir::ZkWhirConfig`) replaces the plain one. Alone it hides the
-    // opening only: LogUp, the AIR sumcheck and the column evaluations still send values of the
-    // witness. The proof is zero knowledge with `zk_piop` as well, which masks those.
-    let zk_whir = profile.is_some_and(|profile| profile.zk_whir);
-    let zk_piop = profile.is_some_and(|profile| profile.zk_piop);
-    if zk_whir && (two_commitment_input.is_some() || grouped_logup || hash_profile != ProofHashProfile::Poseidon1) {
+    let masked = profile.is_some_and(|profile| profile.zk);
+    if masked && (two_commitment_input.is_some() || grouped_logup || hash_profile != ProofHashProfile::Poseidon1) {
         return Err(ProverError::InvalidWhirProfile(
             "the hiding opening supports one Poseidon commitment only",
         ));
@@ -296,23 +292,16 @@ fn prove_execution_inner(
             .check_witness(&memory)
             .map_err(ProverError::InvalidPublicMemory)?;
     }
-    if let Some(profile) = profile {
-        let max_height = traces
-            .values()
-            .map(|trace| trace.log_n_rows)
-            .max()
-            .unwrap()
-            .max(bytecode.log_size());
-        let entries = 2 * memory.len()
-            + (1 << max_height)
-            + traces
-                .iter()
-                .map(|(table, trace)| table.n_columns() * (1 << trace.log_n_rows))
-                .sum::<usize>();
+    let pad_cells = if let Some(profile) = profile {
+        let heights = traces.iter().map(|(table, trace)| (*table, trace.log_n_rows)).collect();
+        let (n_vars, pads) = stacked_dimensions(log2_strict_usize(memory.len()), bytecode.log_size(), &heights, masked);
         profile
-            .validate_for_n_vars(log2_ceil_usize(entries))
+            .validate_for_n_vars(n_vars)
             .map_err(ProverError::InvalidWhirProfile)?;
-    }
+        pads
+    } else {
+        0
+    };
     let cap = match (&two_commitment_input, profile) {
         (Some(input), Some(profile)) => crate::profile::two_commitment_fiat_shamir_domain_sep(
             profile,
@@ -340,10 +329,8 @@ fn prove_execution_inner(
     if grouped_logup {
         prover_state.observe_scalars(&crate::grouped_logup_mode_observation());
     }
-    if zk_whir {
+    if masked {
         prover_state.observe_scalars(&crate::zk_whir_mode_observation());
-    }
-    if zk_piop {
         prover_state.observe_scalars(&crate::zk_piop_mode_observation());
     }
     prover_state.observe_scalars(public_input);
@@ -421,43 +408,30 @@ fn prove_execution_inner(
 
     // 1st Commitment
     let StackedPcsPolynomial {
-        mut stacked_n_vars,
+        stacked_n_vars,
         actual_data_len: stacked_actual_data_len,
         mut global_polynomial,
-    } = stack_polynomials(&memory, &memory_acc, &bytecode_acc, &traces);
-    // Pads: fresh randomness in the last cells of the committed polynomial.
-    let mut pad_first_cell = 0;
-    if zk_piop {
-        let heights = traces.iter().map(|(table, trace)| (*table, trace.log_n_rows)).collect();
-        let pad_cells = zk_pad_cells(log2_strict_usize(memory.len()), bytecode.log_size(), &heights);
-        let MleOwned::Base(cells) = &mut global_polynomial else {
-            unreachable!("the stacked polynomial is over the base field")
-        };
-        if stacked_actual_data_len + pad_cells > cells.len() {
-            stacked_n_vars += 1;
-            let mut longer = unsafe { ArenaVec::<F>::zeroed(1 << stacked_n_vars) };
-            longer[..cells.len()].copy_from_slice(cells);
-            *cells = longer;
-        }
-        pad_first_cell = cells.len() - pad_cells;
-        let mut rng = rand::rng();
-        cells[pad_first_cell..].iter_mut().for_each(|cell| *cell = rand::RngExt::random(&mut rng));
-    }
+    } = stack_polynomials_with_padding(&memory, &memory_acc, &bytecode_acc, &traces, pad_cells);
+    let pad_first_cell = (1 << stacked_n_vars) - pad_cells;
     let (mut pad_zeta, mut pads) = (vec![], vec![]);
     let whir = WhirConfig::new(whir_config, stacked_n_vars);
     let mut zk = None;
     let mut inner_witness = None;
-    if zk_whir {
+    if masked {
         let config = zk_whir_config(whir_config, stacked_n_vars).map_err(ProverError::InvalidWhirProfile)?;
-        let base = global_polynomial.as_base().expect("the stacked polynomial is over the base field");
-        let witness = config.commit(&mut prover_state, base, &mut rand::rng());
-        if zk_piop {
-            pad_zeta = prover_state.sample_vec(ZK_PAD_VARS);
-            prover_state.duplex();
-            let weights = eval_eq(&pad_zeta);
-            let pad = |cells: &[F]| cells.iter().zip(weights.iter()).map(|(&cell, &w)| w * cell).sum::<EF>();
-            pads = base[pad_first_cell..].chunks(1 << ZK_PAD_VARS).map(pad).collect();
-        }
+        let MleOwned::Base(base) = &mut global_polynomial else {
+            unreachable!("the stacked polynomial is over the base field")
+        };
+        let mut rng = rand::rng();
+        base[pad_first_cell..]
+            .iter_mut()
+            .for_each(|cell| *cell = rand::RngExt::random(&mut rng));
+        let witness = config.commit(&mut prover_state, base, &mut rng);
+        pad_zeta = prover_state.sample_vec(ZK_PAD_VARS);
+        prover_state.duplex();
+        let weights = eval_eq(&pad_zeta);
+        let pad = |cells: &[F]| cells.iter().zip(weights.iter()).map(|(&cell, &w)| w * cell).sum::<EF>();
+        pads = base[pad_first_cell..].chunks(1 << ZK_PAD_VARS).map(pad).collect();
         zk = Some((config, witness));
     } else if two_commitment_input.is_some() {
         inner_witness = Some(whir.commit_without_ood(&mut prover_state, &global_polynomial, stacked_actual_data_len));
@@ -539,7 +513,7 @@ fn prove_execution_inner(
     // From here to the opening the transcript may mask: what LogUp and the AIR sumcheck send.
     let mut zkp = ZkProver::new(&mut prover_state, &pads);
     #[rustfmt::skip]
-    let logup_forms = zk_piop.then(|| prove_generic_logup_zk(&mut zkp, logup_c, &logup_alphas, &logup_alphas_eq_poly, &memory, &memory_acc, bytecode.instructions_multilinear(), &bytecode_acc, &traces));
+    let logup_forms = masked.then(|| prove_generic_logup_zk(&mut zkp, logup_c, &logup_alphas, &logup_alphas_eq_poly, &memory, &memory_acc, bytecode.instructions_multilinear(), &bytecode_acc, &traces));
     #[rustfmt::skip]
     let logup_statements = match &logup_forms {
         // the values sent, each its evaluation plus a pad

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Contracts' optimized Yul (`forge inspect <contract> irOptimized`) as Lean: the code the
+"""Contracts' optimized Yul (`forge build --extra-output-files irOptimized`) as Lean: the code the
 contracts are deployed with, in the terms of `ZkLeanVM/Evm/Yul.lean`.
 
     gen_yul.py <out.lean> <Name>=<contract.yul> ...
@@ -17,7 +17,9 @@ import sys
 OPS = {"add", "sub", "mul", "div", "mod", "addmod", "mulmod", "lt", "gt", "slt", "sgt", "eq",
        "iszero", "and", "or", "xor", "not", "shl", "shr", "mload", "mstore", "mstore8", "mcopy",
        "keccak256", "calldataload", "calldatasize", "calldatacopy", "returndatasize",
-       "returndatacopy", "callvalue", "gas", "staticcall", "pop", "revert"}
+       "returndatacopy", "callvalue", "gas", "staticcall", "pop", "revert", "caller",
+       "address", "chainid", "timestamp", "extcodesize", "sload", "sstore", "call",
+       "log0", "log1", "log2", "log3", "log4"}
 TOKEN = re.compile(r'\s+|//[^\n]*|/\*.*?\*/|(hex"[0-9a-fA-F]*"|"(?:[^"\\]|\\.)*"|:=|->|[{}(),:]|'
                    r'[A-Za-z_$][A-Za-z_$0-9.]*|0x[0-9a-fA-F]+|[0-9]+)', re.S)
 
@@ -55,13 +57,22 @@ class Parser:
         return tok
 
     # A first pass: where the functions are, and their numbers.
-    def scan(self):
-        depth, i = 0, 0
-        while i < len(self.t):
-            tok = self.t[i]
-            if tok == "function":
-                self.funs[self.t[i + 1]] = len(self.funs)
-            i += 1
+    def scan(self) -> None:
+        # Nested objects carry their own functions, sometimes with the same names.
+        depth = 0
+        for i, tok in enumerate(self.t):
+            if tok == "{":
+                depth += 1
+            elif tok == "}":
+                depth -= 1
+                if depth == 0:
+                    return
+            elif tok == "function":
+                name = self.t[i + 1]
+                if name in self.funs:
+                    raise ValueError(f"Duplicate Yul function {name}")
+                self.funs[name] = len(self.funs)
+        raise ValueError("Unterminated deployed Yul object")
 
     def block(self, scope, fresh, out):
         """The statements of `{ .. }`, appended to `out`; functions defined in it are set
@@ -221,6 +232,11 @@ def parse(path):
     text = open(path).read()
     # (the names of the immutables: what the constructor sets them from)
     named = dict(re.findall(r'setimmutable\(\w+, "(\d+)", mload\(/\*\* @src [-\d:]+\s+"(\w+) = ', text))
+    # With no source annotation on the constructor's load, use the public getter.
+    for name, key in re.findall(
+            r'/\*\* @src [-\d:]+\s+"\w+ public immutable (\w+)" \*/ loadimmutable\("(\d+)"\)', text):
+        if named.setdefault(key, name) != name:
+            raise ValueError(f"Conflicting immutable {key}")
     p = Parser(tokens(deployed(text)))
     p.scan()
     p.defs = {}

@@ -13,7 +13,8 @@ Transcribed from the Rust (`verify_execution_inner`,
 `leanvm/crates/lean_prover/src/verify_execution.rs`) and, for the default mode, the Python
 reference (`verify_execution`, `leanvm/crates/lean_prover/python-verifier/verifier.py`).
 
-The modes are those of a proof on the Poseidon transcript with one commitment:
+The Rust execution profile sets both `zkWhir` and `zkPiop` from `zk`. The formal model
+also covers the hiding opening in isolation. Its modes use one Poseidon commitment:
 
 * no profile: the default WHIR parameters, at the rate the proof names;
 * a profile the application selects (`WhirExecutionProfile`), bound into the transcript;

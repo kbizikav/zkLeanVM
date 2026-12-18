@@ -113,6 +113,18 @@ pub fn stack_polynomials(
     bytecode_acc: &[F],
     traces: &BTreeMap<Table, TableTrace>,
 ) -> StackedPcsPolynomial {
+    stack_polynomials_with_padding(memory, memory_acc, bytecode_acc, traces, 0)
+}
+
+/// Reserve the tail for masking before allocating the polynomial, even when it costs another variable.
+#[instrument(skip_all)]
+pub fn stack_polynomials_with_padding(
+    memory: &[F],
+    memory_acc: &[F],
+    bytecode_acc: &[F],
+    traces: &BTreeMap<Table, TableTrace>,
+    pad_cells: usize,
+) -> StackedPcsPolynomial {
     assert_eq!(memory.len(), memory_acc.len());
     let tables_heights = traces.iter().map(|(table, trace)| (*table, trace.log_n_rows)).collect();
     let tables_heights_sorted = sort_tables_by_height(&tables_heights);
@@ -122,7 +134,8 @@ pub fn stack_polynomials(
     let stacked_n_vars = compute_stacked_n_vars(
         log2_strict_usize(memory.len()),
         log2_strict_usize(bytecode_acc.len()),
-        &tables_heights_sorted.iter().cloned().collect(),
+        &tables_heights,
+        pad_cells,
     );
     let mut global_polynomial = unsafe { ArenaVec::<F>::zeroed(1 << stacked_n_vars) };
     global_polynomial[..memory.len()].copy_from_slice(memory);
@@ -142,7 +155,7 @@ pub fn stack_polynomials(
             offset += n_rows;
         }
     }
-    assert_eq!(log2_ceil_usize(offset), stacked_n_vars);
+    assert_eq!(log2_ceil_usize(offset + pad_cells), stacked_n_vars);
     tracing::info!(
         "{}",
         format!(
@@ -198,7 +211,7 @@ pub fn stacked_pcs_parse_commitment(
         return Err(ProofError::InvalidProof);
     }
 
-    let stacked_n_vars = compute_stacked_n_vars(log_memory, log_bytecode, tables_heights);
+    let stacked_n_vars = compute_stacked_n_vars(log_memory, log_bytecode, tables_heights, 0);
     if stacked_n_vars
         > F::TWO_ADICITY + whir_config_builder.folding_factor.at_round(0) - whir_config_builder.starting_log_inv_rate
     {
@@ -218,7 +231,7 @@ pub fn stacked_pcs_parse_commitment_without_ood(
         return Err(ProofError::InvalidProof);
     }
 
-    let stacked_n_vars = compute_stacked_n_vars(log_memory, log_bytecode, tables_heights);
+    let stacked_n_vars = compute_stacked_n_vars(log_memory, log_bytecode, tables_heights, 0);
     if stacked_n_vars
         > F::TWO_ADICITY + whir_config_builder.folding_factor.at_round(0) - whir_config_builder.starting_log_inv_rate
     {
@@ -227,10 +240,11 @@ pub fn stacked_pcs_parse_commitment_without_ood(
     WhirConfig::new(whir_config_builder, stacked_n_vars).parse_commitment_without_ood(verifier_state)
 }
 
-fn compute_stacked_n_vars(
+pub fn compute_stacked_n_vars(
     log_memory: usize,
     log_bytecode: usize,
     tables_log_heights: &BTreeMap<Table, VarCount>,
+    pad_cells: usize,
 ) -> VarCount {
     let max_table_log_n_rows = tables_log_heights.values().copied().max().unwrap();
     let total_len = (2 << log_memory)
@@ -239,7 +253,7 @@ fn compute_stacked_n_vars(
             .iter()
             .map(|(table, log_n_rows)| table.n_columns() << log_n_rows)
             .sum::<usize>();
-    log2_ceil_usize(total_len)
+    log2_ceil_usize(total_len + pad_cells)
 }
 
 pub fn min_stacked_n_vars(log_bytecode: usize) -> usize {
@@ -247,7 +261,7 @@ pub fn min_stacked_n_vars(log_bytecode: usize) -> usize {
     for table in ALL_TABLES {
         min_tables_log_heights.insert(table, MIN_LOG_N_ROWS_PER_TABLE);
     }
-    compute_stacked_n_vars(MIN_LOG_MEMORY_SIZE, log_bytecode, &min_tables_log_heights)
+    compute_stacked_n_vars(MIN_LOG_MEMORY_SIZE, log_bytecode, &min_tables_log_heights, 0)
 }
 
 pub fn total_whir_statements() -> usize {

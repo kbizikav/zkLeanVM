@@ -70,6 +70,13 @@ contract PackedPolynomialDiffTest is Test {
         assertEq(NewPoly.hornerFrom(values, x, 0), RefPoly.horner(values, x));
     }
 
+    function testEqMaximalSecondLane() external pure {
+        // With only c1 nonzero the product contributes nothing to c1, and the sum exceeds 2p.
+        uint256[] memory point = new uint256[](1);
+        point[0] = uint256(0x7fffffff) << 192;
+        assertEq(New.eqPolynomial(point, point), Ref.eqPolynomial(point, point));
+    }
+
     function testFuzzCoefficientsAndEqMatchReference(uint256 seed, uint8 rawVariables) external pure {
         uint256 variables = uint256(rawVariables) % 7;
         uint256[] memory values = elements(seed, uint256(1) << variables);

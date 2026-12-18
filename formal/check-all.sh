@@ -12,7 +12,7 @@
 # guest:   the node's, the lift's and the two steps' programs as the Rust compiled them
 #          (`vectors` writes them) become Lean code (ZkGuest/*/Code*.lean, not in the
 #          repository), with the proofs of their families of functions (ZkGuest/*/Gen*.lean,
-#          tools/gen_guest.py), and what is proved of their executions builds (ZkGuest/).
+#          tools/gen_guest.py). Build the proofs and check the three fixed reader capacities.
 # evm:     the terminal verifier's four contracts as the Solidity compiler wrote them (needs
 #          forge: the optimized Yul of the deployable build) become Lean code (ZkEvm/Code.lean,
 #          not in the repository, tools/gen_yul.py), and the model of Yul runs them on the
@@ -73,23 +73,25 @@ for target in "$@"; do
         "$target_dir"/lean_node_vectors/0/"$(echo $name | tr A-Z a-z)"_program.json \
         ZkGuest.$name ZkGuest/$name
     done
-    # the two step programs differ by a constant of their rule, which the proof does not use
+    # Main follows the same control flow in both steps. BaseRun checks each rule's own salt.
     sed 's/Step0/Step1/g' ZkGuest/Step0/Main.lean > ZkGuest/Step1/Main.lean
     step "no proof escape"
     python3 -I tools/escape-scan.py ZkGuest
     step "what the guest programs' executions do"
     lake build ZkGuest
+    step "the compiled node's reader capacities"
+    statement_lib=$(lake query ZkStatement:shared)
+    lake env lean --load-dynlib="$statement_lib" --run cli/CapacityCheck.lean
     ;;
   evm)
     step "the terminal verifier's contracts, as the Solidity compiler wrote them"
-    mkdir -p "$target_dir"/lean_evm
+    # The claims profile also emits a verifier. Select the deploy profile's verifier artifact.
+    (cd ../verifier && FOUNDRY_PROFILE=deploy forge build --extra-output-files irOptimized)
     yul=()
-    for pair in Verifier:src/leanvm/LeanVmGroupedTerminalVerifier.sol:LeanVmGroupedTerminalVerifier \
+    for pair in Verifier:LeanVmGroupedTerminalVerifier \
         Claims:LeanVmExecutionClaims Constraints:LeanVmConstraints Rounds:LeanVmWhirRounds; do
-      name=${pair%%:*}
-      (cd ../verifier && FOUNDRY_PROFILE=deploy forge inspect "${pair#*:}" irOptimized) \
-        > "$target_dir"/lean_evm/$name.yul
-      yul+=("$name=$target_dir/lean_evm/$name.yul")
+      contract=${pair#*:}
+      yul+=("${pair%%:*}=../verifier/out-deploy/$contract.sol/$contract.iropt")
     done
     python3 -I tools/gen_yul.py ZkEvm/Code.lean "${yul[@]}"
     step "no proof escape"

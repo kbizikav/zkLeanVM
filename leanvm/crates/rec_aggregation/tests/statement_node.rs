@@ -41,8 +41,7 @@ fn a_node_reads_the_chains_of_two_programs_that_state_the_same() {
                 rs_domain_initial_reduction_factor: 2,
                 max_num_variables_to_send_coeffs: 5,
                 log_inv_rate: 1,
-                zk_whir: true,
-                zk_piop: true,
+                zk: true,
             };
             let lift = WhirExecutionProfile {
                 grinding_bits: 24,
@@ -50,8 +49,7 @@ fn a_node_reads_the_chains_of_two_programs_that_state_the_same() {
                 rs_domain_initial_reduction_factor: 1,
                 max_num_variables_to_send_coeffs: 3,
                 log_inv_rate: 4,
-                zk_whir: false,
-                zk_piop: false,
+                zk: false,
                 ..direct
             };
             let node = WhirExecutionProfile {

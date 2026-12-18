@@ -2,6 +2,9 @@ use backend::*;
 use lean_prover::fiat_shamir_domain_sep;
 use lean_vm::*;
 
+pub(crate) const PCD_REDUCTION_DOMAIN: u32 = u32::from_be_bytes(*b"PCR1");
+pub(crate) type ReductionNonce = [F; DIGEST_LEN - 1];
+
 #[allow(missing_debug_implementations)]
 pub struct ReducedBytecodeClaims {
     pub final_claim: Evaluation<EF>,
@@ -38,13 +41,28 @@ pub(crate) fn reduce_evaluations_for_bytecode_with_cap(
     claims: &[Evaluation<EF>],
     initial_cap: [F; DIGEST_LEN],
 ) -> ReducedBytecodeClaims {
+    reduce_bytecode_claims(bytecode, claims, initial_cap, None)
+}
+
+pub(crate) fn reduce_bytecode_claims(
+    bytecode: &Bytecode,
+    claims: &[Evaluation<EF>],
+    mut reduction_capacity: [F; DIGEST_LEN],
+    step_nonce: Option<&ReductionNonce>,
+) -> ReducedBytecodeClaims {
     assert!(!claims.is_empty(), "bytecode claim reduction requires a claim");
     let n_claims = claims.len();
     let claim_size_padded = bytecode.bytecode_claim_size().next_multiple_of(DIGEST_LEN);
-    let bytecode_claims_fs_input = build_bytecode_claims_ingested_by_fiatshamir(claims, claim_size_padded);
+    // Only masked PCD steps use the private count block. The lift and other reductions
+    // retain their public transcript, distinct even from a step whose nonce is all zeros.
+    let mut bytecode_claims_fs_input = build_bytecode_claims_ingested_by_fiatshamir(claims, claim_size_padded);
+    if let Some(nonce) = step_nonce {
+        reduction_capacity[0] += F::from_u32(PCD_REDUCTION_DOMAIN);
+        bytecode_claims_fs_input[1..DIGEST_LEN].copy_from_slice(nonce);
+    } else {
+        reduction_capacity[0] += F::ONE;
+    }
 
-    let mut reduction_capacity = initial_cap;
-    reduction_capacity[0] += F::ONE; // Domain-separate this sub-protocol's Fiat-Shamir from the main snark
     let mut reduction_prover = ProverState::new(get_poseidon16().clone(), reduction_capacity);
     reduction_prover.observe_scalars(&bytecode_claims_fs_input);
     let alpha: EF = reduction_prover.sample();
@@ -95,10 +113,7 @@ pub(crate) fn reduce_evaluations_for_bytecode_with_cap(
     }
 }
 
-pub fn extract_bytecode_claim_from_input_data(
-    public_input: &[F],
-    bytecode_point_n_vars: usize,
-) -> Evaluation<EF> {
+pub fn extract_bytecode_claim_from_input_data(public_input: &[F], bytecode_point_n_vars: usize) -> Evaluation<EF> {
     let claim_size = (bytecode_point_n_vars + 1) * DIMENSION;
     let packed = pack_scalars_to_extension(&public_input[..claim_size]);
     let point = MultilinearPoint(packed[..bytecode_point_n_vars].to_vec());

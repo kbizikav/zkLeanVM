@@ -84,8 +84,11 @@ structure Programs (Claim : Type) where
   /-- The two claims a node's execution has: of the lift, and of the two step programs. -/
   nodeLift : Execution → Claim
   nodePair : Execution → Claim
-  /-- An info the execution hashes. -/
+  /-- An info the execution hashes as a step. -/
   Reads : Execution → StepInfo Claim → Prop
+  /-- A leaf need only occur under the leaf domain. A program can use
+  the same predicate for both domains when it only records memory reads. -/
+  ReadsLeaf : Execution → StepInfo Claim → Prop := Reads
 
 variable {Claim : Type}
 
@@ -104,7 +107,7 @@ structure Programs.Spec (C : Programs Claim) : Prop where
   /-- The lift: it reads a step under its own capacity, states what the step states, and passes
   on the reduction of the step's two claims. -/
   lift : ∀ e x, Execution.Valid Poseidon.permute C.lift x e →
-    ∃ (leaf step : StepInfo Claim) (c : Claim), C.hashLeaf leaf = x ∧ C.Reads e leaf
+    ∃ (leaf step : StepInfo Claim) (c : Claim), C.hashLeaf leaf = x ∧ C.ReadsLeaf e leaf
       ∧ C.Reads e step ∧ step.cap = leaf.cap
       ∧ step.statement = leaf.statement ∧ C.Verified e leaf.cap (C.hashStep step) c
       ∧ C.Reduced e [step.claim, c] leaf.claim
@@ -114,7 +117,7 @@ structure Programs.Spec (C : Programs Claim) : Prop where
   step programs as one. -/
   node : ∀ e st, Execution.Valid Poseidon.permute C.node st e →
     ∃ (l : Fin 2 → StepInfo Claim) (c : Fin 2 → Claim),
-      (∀ i, (l i).cap = C.capOf (C.step i) ∧ (l i).statement = st ∧ C.Reads e (l i)
+      (∀ i, (l i).cap = C.capOf (C.step i) ∧ (l i).statement = st ∧ C.ReadsLeaf e (l i)
         ∧ C.Verified e (C.capOf C.lift) (C.hashLeaf (l i)) (c i))
       ∧ C.Reduced e [c 0, c 1] (C.nodeLift e)
       ∧ C.Reduced e [C.half 0 (l 0).claim, C.half 1 (l 1).claim] (C.nodePair e)
@@ -136,7 +139,7 @@ structure Programs.Ideal (C : Programs Claim) (E : Execution → Prop) (rank : E
   /-- Two infos the executions hash do not collide. -/
   hashStep_inj : ∀ e e' a b, E e → E e' → C.Reads e a → C.Reads e' b →
     C.hashStep a = C.hashStep b → a = b
-  hashLeaf_inj : ∀ e e' a b, E e → E e' → C.Reads e a → C.Reads e' b →
+  hashLeaf_inj : ∀ e e' a b, E e → E e' → C.ReadsLeaf e a → C.ReadsLeaf e' b →
     C.hashLeaf a = C.hashLeaf b → a = b
 
 /-- What a proof of a step states is derived, the proof read by an execution of `E` under the

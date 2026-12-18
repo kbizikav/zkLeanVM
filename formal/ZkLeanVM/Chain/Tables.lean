@@ -156,13 +156,8 @@ theorem fixedTable_base (pair lift node : Program) (N : ℕ) :
     exact List.map_congr_left fun a _ => frob_ofBase a
   simp only [fixedTable, List.map_append, h, List.map_replicate, map_zero]
 
-/-- **The terminal verifier's acceptance gives the chains, the fixed commitment computed from
-the programs.** As `terminal_chain_committed`, the fixed polynomial being the three programs'
-tables and a claim true by its value (`trueOf`): an adversary given the root of the tree
-computed over the leaves of that polynomial's code and returning inputs with that root is
-accepted on an input that is the node's for some claims, while the node has no valid execution
-on what it states that gives the chains, with probability at most
-`N (ε + 4N/256^30 + T/256^30)`. -/
+/-- Building the fixed polynomial from the programs makes both claims evaluations of
+their actual bytecode tables. The bound counts accepted node inputs lacking this evidence. -/
 theorem terminal_chain_tables {ε : ℚ} (hε0 : 0 ≤ ε) (hε1 : ε < 1)
     (whirConfig : (logInvRate numVariables : ℕ) → Option WhirConfig) (profile : Profile)
     (bytecodeLog : ℕ)
@@ -207,8 +202,7 @@ theorem terminal_chain_tables {ε : ℚ} (hε0 : 0 ≤ ε) (hε1 : ε < 1)
           >>= fun D => A (encode240 D))
           (tVerify whirConfig profile bytecodeLog)))
         (fun o => o.2.2 = true ∧ (∃ spark lift, NodeInput N bytecodeLog cap o.1.1 spark lift)
-          ∧ ¬ ∃ e, Execution.Valid Poseidon.permute C.node o.1.1.publicInput e
-            ∧ Chained C e o.1.1.publicInput)
+          ∧ ¬ ∃ e, NodeWitness C N bytecodeLog cap o.1.1 e)
       ≤ ((Q + QV : ℕ) : ℚ) * (kfsDelta ε (Q + QV) + T / 256 ^ 30) := by
   have hlen := length_fixedTable hp hl hn hN
   refine terminal_chain_committed hε0 hε1 whirConfig profile bytecodeLog p hL hagr hlh hε₁ hε₂ hε₃

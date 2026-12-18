@@ -71,12 +71,6 @@ def recursion(inner_public_memory, initial_fiat_shamir_cap):
     proof_transcript = Array(proof_transcript_size_buf[0])
     hint_witness("proof_transcript", proof_transcript)
     fs: Mut = fs_new(proof_transcript, initial_fiat_shamir_cap)
-    if ZK_WHIR == 1:
-        # compiled for one child dimension only (the compiler refuses otherwise)
-        zk_mode = Array(DIGEST_LEN)
-        for i in unroll(0, DIGEST_LEN):
-            zk_mode[i] = ZK_WHIR_MODE[i]
-        fs = fs_observe_chunks(fs, zk_mode, 1)
 
     fs = fs_observe(fs, inner_public_memory, PUB_INPUT_SIZE)  # observe public input (the data digest)
 
@@ -163,8 +157,6 @@ def recursion(inner_public_memory, initial_fiat_shamir_cap):
         )
         assert stacked_n_vars <= max_stacked_n_vars
         assert stacked_n_vars < 31  # checked_decompose_bits_small_value has no arm past 30 bits
-        if ZK_WHIR == 1:
-            assert stacked_n_vars == ZK_VARS[0]  # the hiding opening is compiled for one dimension
 
         n_vars_logup_gkr = compute_total_gkr_n_vars(log_memory, log_bytecode_padded, table_heights)
 
@@ -186,8 +178,9 @@ def recursion(inner_public_memory, initial_fiat_shamir_cap):
             gkr_cumul += n_rows * n_buses_per_table[ti]
             stacked_cumul += n_rows * n_cols_per_table[ti]
 
-    # The plain commitment (a root and out-of-domain answers), or the hiding one (a root).
-    WHIR_COMMITMENT_PLACEHOLDER
+    num_oods = get_num_oods(whir_log_inv_rate, stacked_n_vars)
+    num_ood_at_commitment = num_oods[0]
+    fs, whir_base_root, whir_base_ood_points, whir_base_ood_evals = parse_commitment(fs, num_ood_at_commitment)
 
     fs, logup_gamma = fs_sample_ef(fs)
 
@@ -440,11 +433,7 @@ def recursion(inner_public_memory, initial_fiat_shamir_cap):
         combination_randomness_gen, num_ood_at_commitment + TOTAL_WHIR_STATEMENTS
     )
     whir_sum: Mut = Array(DIM)
-    if ZK_WHIR == 1:
-        for i in unroll(0, DIM):
-            whir_sum[i] = 0
-    else:
-        dot_product_ee_dynamic(whir_base_ood_evals, combination_randomness_powers, whir_sum, num_ood_at_commitment)
+    dot_product_ee_dynamic(whir_base_ood_evals, combination_randomness_powers, whir_sum, num_ood_at_commitment)
     curr_randomness: Mut = combination_randomness_powers + num_ood_at_commitment * DIM
 
     whir_sum = add_extension_ret(mul_extension_ret(value_memory, curr_randomness), whir_sum)
@@ -490,9 +479,9 @@ def recursion(inner_public_memory, initial_fiat_shamir_cap):
     eval_weights: Mut
     final_value: Mut
     end_sum: Mut
-    # whir_open or zk_whir_open: the compiler includes every function a program names, so the
-    # one that is not used must not be named.
-    fs, folding_randomness_global, eval_weights, final_value, end_sum = WHIR_OPEN_PLACEHOLDER
+    fs, folding_randomness_global, eval_weights, final_value, end_sum = whir_open(
+        fs, stacked_n_vars, whir_log_inv_rate, whir_base_root, whir_base_ood_points, combination_randomness_powers, whir_sum
+    )
 
     curr_randomness = combination_randomness_powers + num_ood_at_commitment * DIM
 

@@ -52,7 +52,7 @@ set_option maxRecDepth 8000 in
 theorem closes_plainBodyP (whirConfigs : WhirConfigs) (profile : Option Profile)
     (bytecode publicInput : List F) (CW : ℕ)
     (hW : ∀ a b cfg, whirConfigs a b = some cfg → openCalls cfg ≤ CW) :
-    Closes (plainBodyP whirConfigs profile bytecode publicInput) (plainCalls + 2 * CW) := by
+    Closes (plainBodyP whirConfigs profile bytecode publicInput) (plainCalls + CW) := by
   unfold plainBodyP
   dsimp only
   apply (newGoals := .nonDependentOnly) Closes.le
@@ -96,40 +96,46 @@ theorem closes_plainBodyP (whirConfigs : WhirConfigs) (profile : Option Profile)
         have : max (((Vm.wh3 a.val b.val c.val).map (·.2)).foldl max 0)
             (Nat.log2 bytecode.length - 4) ≤ d1.val := of_decide_eq_true hmax
         omega
-      -- the commitment
-      apply (newGoals := .nonDependentOnly) closes_bind (B₁ := CW) ((spends_parseP _ _).le (by
-        have h0 : oodCalls 0 = 0 := rfl
-        split <;> omega))
-      intro commitment _
-      cstep; intro gamma _
-      cstep; intro _ _
-      cstep; intro beta _
-      -- the buses
-      apply (newGoals := .nonDependentOnly) closes_bind (B₁ := gkrCalls 30 + busReadsAll)
-        ((spends_verifyLogupP _ _ _ _ _ _).le
-          (Nat.add_le_add (gkrCalls_mono hcn) (show logupReads (Vm.wh3 a.val b.val c.val) ≤ busReadsAll
-            from Nat.add_le_add_left (logupReads_zip tables [a.val, b.val, c.val]) 3)))
-      intro claims _
-      cstep; intro alpha _
-      -- the constraints
-      apply (newGoals := .nonDependentOnly) closes_bind
-        (B₁ := 26 * ((5 * (airDeg + 1) + 7) / 8 + 2))
-        ((spends_verifySumcheckP _ _ _ _).le (Nat.mul_le_mul_right _ htall))
-      intro sc _
-      refine closes_bind_le (B₂ := 1 + CW) (spends_forIn (n := VP) _
-        (fun t : Table => (5 * (t.nColumns + t.nShift) + 7) / 8) (fun _ => True) _ _ trivial
-        fun t _ r _ => by costed; exact (Nat.add_zero _).le) (fun colEvals _ => ?_) (Nat.le_refl _)
-      refine closes_bind_le (B₁ := 0) (B₂ := 1 + CW) (spends_requireP _) (fun _ _ => ?_)
-        (Nat.le_of_eq (Nat.zero_add _))
-      refine closes_bind_le (B₂ := CW) (spends_sampleEFsP 3) (fun pm _ => ?_) (by omega)
-      -- the opening
-      split
-      · exact closes_bind_le (B₂ := 0)
-          ((spends_verifyZkWhirP _ _ _ _).le (show zkWhirCalls cfg ≤ CW by omega))
-          (fun _ _ => closes_fullyConsumedP) (Nat.le_refl _)
-      · exact closes_bind_le (B₂ := 0)
-          ((spends_verifyWhirP _ _ _).le (show whirCalls cfg ≤ CW by omega))
-          (fun _ _ => closes_fullyConsumedP) (Nat.le_refl _)
+      -- The same row pays for parsing the commitment and opening it.
+      let opening := max (whirCalls cfg) (zkWhirCalls cfg)
+      apply (newGoals := .nonDependentOnly) Closes.le (B := plainCalls - 1 + CW)
+      · -- the commitment
+        apply (newGoals := .nonDependentOnly) closes_bind
+          (B₁ := 1 + oodCalls cfg.commitmentOodSamples) ((spends_parseP _ _).le (by
+            have h0 : oodCalls 0 = 0 := rfl
+            split <;> omega))
+        intro commitment _
+        cstep; intro gamma _
+        cstep; intro _ _
+        cstep; intro beta _
+        -- the buses
+        apply (newGoals := .nonDependentOnly) closes_bind (B₁ := gkrCalls 30 + busReadsAll)
+          ((spends_verifyLogupP _ _ _ _ _ _).le
+            (Nat.add_le_add (gkrCalls_mono hcn) (show logupReads (Vm.wh3 a.val b.val c.val) ≤ busReadsAll
+              from Nat.add_le_add_left (logupReads_zip tables [a.val, b.val, c.val]) 3)))
+        intro claims _
+        cstep; intro alpha _
+        -- the constraints
+        apply (newGoals := .nonDependentOnly) closes_bind
+          (B₁ := 26 * ((5 * (airDeg + 1) + 7) / 8 + 2))
+          ((spends_verifySumcheckP _ _ _ _).le (Nat.mul_le_mul_right _ htall))
+        intro sc _
+        refine closes_bind_le (B₂ := 1 + opening) (spends_forIn (n := VP) _
+          (fun t : Table => (5 * (t.nColumns + t.nShift) + 7) / 8) (fun _ => True) _ _ trivial
+          fun t _ r _ => by costed; exact (Nat.add_zero _).le) (fun colEvals _ => ?_) (Nat.le_refl _)
+        refine closes_bind_le (B₁ := 0) (B₂ := 1 + opening) (spends_requireP _) (fun _ _ => ?_)
+          (Nat.le_of_eq (Nat.zero_add _))
+        refine closes_bind_le (B₂ := opening) (spends_sampleEFsP 3) (fun pm _ => ?_) (by omega)
+        -- the opening
+        split
+        · exact closes_bind_le (B₂ := 0)
+            ((spends_verifyZkWhirP _ _ _ _).le (show zkWhirCalls cfg ≤ opening from le_max_right _ _))
+            (fun _ _ => closes_fullyConsumedP) (Nat.le_refl _)
+        · exact closes_bind_le (B₂ := 0)
+            ((spends_verifyWhirP _ _ _).le (show whirCalls cfg ≤ opening from le_max_left _ _))
+            (fun _ _ => closes_fullyConsumedP) (Nat.le_refl _)
+      · simp only [plainCalls, opening, ← Nat.add_assoc, Nat.zero_add]
+        omega
     · exact closes_failure _
   · have : tables.length = 3 := rfl
     unfold plainCalls
@@ -160,7 +166,7 @@ set_option maxRecDepth 8000 in
 theorem closes_zkBodyP (whirConfigs : WhirConfigs) (profile : Option Profile)
     (bytecode publicInput : List F) (CW : ℕ)
     (hW : ∀ a b cfg, whirConfigs a b = some cfg → openCalls cfg ≤ CW) :
-    Closes (zkBodyP whirConfigs profile bytecode publicInput) (zkCalls + 2 * CW) := by
+    Closes (zkBodyP whirConfigs profile bytecode publicInput) (zkCalls + CW) := by
   unfold zkBodyP
   dsimp only
   apply (newGoals := .nonDependentOnly) Closes.le
@@ -204,30 +210,36 @@ theorem closes_zkBodyP (whirConfigs : WhirConfigs) (profile : Option Profile)
         have : max (((Vm.wh3 a.val b.val c.val).map (·.2)).foldl max 0)
             (Nat.log2 bytecode.length - 4) ≤ d1.val := of_decide_eq_true hmax
         omega
-      -- the commitment
-      apply (newGoals := .nonDependentOnly) closes_bind (B₁ := CW) ((spends_parseP _ _).le (by
-        have h0 : oodCalls 0 = 0 := rfl
-        split <;> omega))
-      intro commitment _
-      cstep; intro padZeta _
-      cstep; intro _ _
-      cstep; intro gamma _
-      cstep; intro _ _
-      cstep; intro beta _
-      -- the argument
-      apply (newGoals := .nonDependentOnly) closes_bind (B₁ := zkArgCalls)
-        ((spends_run (spends_zkArgumentP _ _ _ _ _ _ _ _) _).le
-          (zkArgumentCalls_le hcn htall [a.val, b.val, c.val]))
-      intro arg _
-      -- the opening
-      exact closes_bind_le (B₂ := 0)
-        ((spends_verifyZkWhirP _ _ _ _).le (show zkWhirCalls cfg ≤ CW by omega))
-        (fun _ _ => closes_fullyConsumedP) (Nat.le_refl _)
+      -- The same row pays for parsing the commitment and opening it.
+      let opening := max (whirCalls cfg) (zkWhirCalls cfg)
+      apply (newGoals := .nonDependentOnly) Closes.le (B := zkCalls - 1 + CW)
+      · -- the commitment
+        apply (newGoals := .nonDependentOnly) closes_bind
+          (B₁ := 1 + oodCalls cfg.commitmentOodSamples) ((spends_parseP _ _).le (by
+            have h0 : oodCalls 0 = 0 := rfl
+            split <;> omega))
+        intro commitment _
+        cstep; intro padZeta _
+        cstep; intro _ _
+        cstep; intro gamma _
+        cstep; intro _ _
+        cstep; intro beta _
+        -- the argument
+        apply (newGoals := .nonDependentOnly) closes_bind (B₁ := zkArgCalls)
+          ((spends_run (spends_zkArgumentP _ _ _ _ _ _ _ _) _).le
+            (zkArgumentCalls_le hcn htall [a.val, b.val, c.val]))
+        intro arg _
+        -- the opening
+        exact closes_bind_le (B₂ := 0)
+          ((spends_verifyZkWhirP _ _ _ _).le (show zkWhirCalls cfg ≤ opening from le_max_right _ _))
+          (fun _ _ => closes_fullyConsumedP) (Nat.le_refl _)
+      · have : zkPadVars = 3 := rfl
+        simp only [zkCalls, opening, ← Nat.add_assoc, Nat.zero_add, Nat.add_zero]
+        omega
     · exact closes_failure _
   · have : tables.length = 3 := rfl
-    have : zkPadVars = 3 := rfl
     unfold zkCalls
-    simp only [← Nat.add_assoc, Nat.zero_add, Nat.add_zero]
+    simp only [← Nat.add_assoc, Nat.zero_add]
     omega
 /-! ## The seed -/
 
@@ -426,21 +438,23 @@ theorem size_of_closes {body : VP Unit} {B : ℕ} (hB : Closes body B) {σ s' : 
     (by rw [hσ]; omega) hb
   omega
 
+def verifierCallsFor (codeChunks CW : ℕ) : ℕ :=
+  codeChunks + 6 + (max plainCalls zkCalls + CW)
+
 /-- Calls of the permutation an accepting verifier makes, at most: `CW` bounds an opening's. -/
-def verifierCalls (CW : ℕ) : ℕ := 2 ^ 23 + 6 + (max plainCalls zkCalls + 2 * CW)
+def verifierCalls (CW : ℕ) : ℕ := verifierCallsFor (2 ^ 23) CW
 
 /-- Chunks of 8 elements of a proof a verifier accepts, at most. -/
-def proofChunks (CW : ℕ) : ℕ := max plainCalls zkCalls + 2 * CW + 1
+def proofChunks (CW : ℕ) : ℕ := max plainCalls zkCalls + CW + 1
 
-/-- **What an accepting verifier spends**: at most `verifierCalls CW` new calls of the
-permutation, on a proof of at most `8 (proofChunks CW)` elements, if every opening of the
-parameters' table makes at most `CW` calls. -/
-theorem verifier_size (whirConfigs : WhirConfigs) (profile : Option Profile) (CW : ℕ)
+/-- Charge the actual number of eight-cell chunks in the bytecode when known. -/
+theorem verifier_size_for (whirConfigs : WhirConfigs) (profile : Option Profile) (CW : ℕ)
     (hW : ∀ a b cfg, whirConfigs a b = some cfg → openCalls cfg ≤ CW)
     {program : Program} {publicInput : List F} {proof : Proof} {E₁ E : Edges}
     (h : Runs (verifier oraclePermutation whirConfigs profile program publicInput proof) E₁ true
       E) :
-    E.length ≤ E₁.length + verifierCalls CW ∧ proof.transcript.size ≤ 8 * proofChunks CW := by
+    E.length ≤ E₁.length + verifierCallsFor (min (program.bytecode.length / 8) (2 ^ 23)) CW ∧
+      proof.transcript.size ≤ 8 * proofChunks CW := by
   unfold verifier verifyExecution at h
   obtain ⟨r, E', hr, hpure⟩ := (runs_bind _ _ _ _ _).mp h
   obtain ⟨hsome, rfl⟩ := (runs_pure _ _ _ _).mp hpure
@@ -449,7 +463,7 @@ theorem verifier_size (whirConfigs : WhirConfigs) (profile : Option Profile) (CW
     intro n hn hl
     have : 2 ^ Nat.log2 n ≤ 2 ^ 26 := Nat.pow_le_pow_right (by norm_num) (by omega)
     omega
-  unfold verifierCalls proofChunks
+  unfold verifierCallsFor proofChunks
   cases hzk : profile.any (·.zkPiop) with
   | false =>
     obtain ⟨σ, E₂, hlen, hbc, ht, ho, hb⟩ := runsV_seed_plain hzk hr
@@ -465,6 +479,20 @@ theorem verifier_size (whirConfigs : WhirConfigs) (profile : Option Profile) (CW
     obtain ⟨hE, hT⟩ := size_of_closes (closes_zkBodyP whirConfigs profile _ _ CW hW) hb ho
     rw [ht] at hT
     omega
+
+/-- **What an accepting verifier spends**: at most `verifierCalls CW` new calls of the
+permutation, on a proof of at most `8 (proofChunks CW)` elements, if every opening of the
+parameters' table makes at most `CW` calls. -/
+theorem verifier_size (whirConfigs : WhirConfigs) (profile : Option Profile) (CW : ℕ)
+    (hW : ∀ a b cfg, whirConfigs a b = some cfg → openCalls cfg ≤ CW)
+    {program : Program} {publicInput : List F} {proof : Proof} {E₁ E : Edges}
+    (h : Runs (verifier oraclePermutation whirConfigs profile program publicInput proof) E₁ true
+      E) :
+    E.length ≤ E₁.length + verifierCalls CW ∧ proof.transcript.size ≤ 8 * proofChunks CW := by
+  obtain ⟨bound, proofSize⟩ := verifier_size_for whirConfigs profile CW hW h
+  refine ⟨?_, proofSize⟩
+  unfold verifierCalls verifierCallsFor at *
+  omega
 
 /-- **Knowledge soundness of a proof, under any profile**, in the random-permutation model, for
 the extractor that reads the adversary's log: a valid execution read off a word one of the

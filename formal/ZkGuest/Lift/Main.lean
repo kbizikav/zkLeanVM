@@ -1,7 +1,7 @@
 module
 
 public import ZkGuest.Lift.Code
-public import ZkGuest.Chain
+public import ZkGuest.Records
 
 @[expose] public section
 
@@ -30,12 +30,12 @@ theorem size_le : program.code.size ≤ P := by
   decide
 
 /-- The run read a proof (`zk_recursion`). -/
-def Verified (e : Execution) (cap x : List F) (c : BClaim) : Prop :=
-  VerifiedAt permute program 41421 e cap x c
+def Verified (e : Execution) : List F → List F → BClaim → Prop :=
+  ReaderFrame permute program 41421 e (reader e)
 
 /-- The run reduced claims (`reduce_bytecode_claims`). -/
-def Reduced (e : Execution) (cs : List BClaim) (out : BClaim) : Prop :=
-  ReducedAt permute program 40862 21 e cs out
+def Reduced (e : Execution) : List BClaim → BClaim → Prop :=
+  ReductionFrame permute program 40862 21 e (cell e.memory (e.fp + 455)) (leaf e).cap
 
 /-- **`main`'s first frame**: the constants, of which zero and one as extension elements at `8`
 and `32`, and thirty-two ones from `37`. -/
@@ -65,6 +65,7 @@ theorem seg1 (h8 : ef m 8 = 0) (h32 : ef m 32 = 1) {n d : ℕ} {fp : F}
     After permute program m n (d + 63) ⟨41421, cell m (fp + 452)⟩
       ∧ cells m (fp + 7) 8 = leafHead ∧ cell m (fp + 125) = 0 ∧ cell m (fp + 126) = 0
       ∧ cells m (fp + 267) 8 = cells m (fp + 127) 8
+      ∧ InN m (fp + 147) 136
       ∧ cells m (fp + 285) 8 = hashStep permute (infoAt m (fp + 147))
       ∧ cell m (fp + 6) = fp + 7 ∧ cell m (fp + 145) = fp + 127 ∧ cell m (fp + 429) = fp + 275
       ∧ cell m (fp + 449) = fp + 450 ∧ cell m (fp + 450) = fp + 155
@@ -105,18 +106,20 @@ theorem seg1 (h8 : ef m 8 = 0) (h32 : ef m 32 = 1) {n d : ℕ} {fp : F}
       hiv hpos hl)
   rw [e24] at e60
   rw [e9] at e61
-  exact ⟨s, hhead, e7.symm, e8.symm, hcap, hhash, e0, e9, e49, e56, e57, e58, e59, e60, e61⟩
+  exact ⟨s, hhead, e7.symm, e8.symm, hcap, info_in_memory permute m hpos hl, hhash,
+    e0, e9, e49, e56, e57, e58, e59, e60, e61⟩
 
 theorem seg2 {n d : ℕ} {fp : F} (h : After permute program m n d ⟨48879, fp⟩) :
     After permute program m n (d + 10) ⟨40862, cell m (fp + 455)⟩
       ∧ cell m (fp + 451) = cell m (cell m (fp + 452) + 4)
       ∧ cell m (cell m (fp + 455)) = 48889 ∧ cell m (cell m (fp + 455) + 1) = fp
       ∧ cell m (cell m (fp + 455) + 2) = cell m (fp + 449) ∧ cell m (cell m (fp + 455) + 3) = 2
-      ∧ cell m (cell m (fp + 455) + 4) = cell m (fp + 6) + 8 := by
+      ∧ cell m (cell m (fp + 455) + 4) = cell m (fp + 6) + 8
+      ∧ cell m (cell m (fp + 455) + 5) = cell m (fp + 145) := by
   have s := sem_of_after' permute program m size_le h 10
   sem_simp at s
   sem_split s
-  exact ⟨s, e1.trans e0.symm, e3, e4, e5, e6, e7.trans e2⟩
+  exact ⟨s, e1.trans e0.symm, e3, e4, e5, e6, e7.trans e2, e8⟩
 
 set_option maxRecDepth 8192 in
 /-- What the step states is taken, and the lift's info is hashed into the public input. -/
@@ -124,7 +127,7 @@ theorem seg3 (h32 : ef m 32 = 1) {n d : ℕ} {fp : F} (hhead : cells m (fp + 7) 
     (z125 : cell m (fp + 125) = 0) (z126 : cell m (fp + 126) = 0)
     (h429 : cell m (fp + 429) = fp + 275) (h : After permute program m n d ⟨48889, fp⟩) :
     cells m (fp + 135) 8 = cells m (fp + 275) 8
-      ∧ cells m 0 8 = hashLeaf permute (infoAt m (fp + 7)) := by
+      ∧ InN m (fp + 7) 136 ∧ cells m 0 8 = hashLeaf permute (infoAt m (fp + 7)) := by
   have s := sem_of_after' permute program m size_le h 35
   sem_simp at s
   sem_split s
@@ -142,7 +145,7 @@ theorem seg3 (h32 : ef m 32 = 1) {n d : ℕ} {fp : F} (hhead : cells m (fp + 7) 
   simp only [e27, e29, e32, ← e30, ← e33, h32, mul_one, guest_code] at e31 e34
   have hcopy := cells_eight_of_ef m (by simp only [guest_code]) (by simp only [guest_code])
     e31 e34
-  exact ⟨hst, hcopy.trans (by
+  exact ⟨hst, info_in_memory permute m hpos hl, hcopy.trans (by
     simpa only [guest_code, hashLeaf] using hashInfo_infoAt permute m hhead
       (by simpa only [guest_code] using z125) (by simpa only [guest_code] using z126)
       hiv hpos hl)⟩
@@ -161,32 +164,35 @@ theorem lift_spec {x : List F} {e : Execution}
       (∃ K, 2 ≤ K ∧ K ≤ 4 ∧ cell e.memory (fp + 3) = natToF K) →
       ∃ d', After permute program e.memory e.steps d' ⟨cell e.memory fp, cell e.memory (fp + 1)⟩)
     (h : e.Valid permute program x) :
-    ∃ (leaf step : StepInfo BClaim) (c : BClaim), hashLeaf permute leaf = x
+    let leaf := Lift.leaf e
+    let step := child e
+    let c := childClaim e
+    hashLeaf permute leaf = x
       ∧ ReadsInfo e leaf ∧ ReadsInfo e step ∧ step.cap = leaf.cap ∧ step.statement = leaf.statement
       ∧ Verified permute e leaf.cap (hashStep permute step) c
       ∧ Reduced permute e [step.claim, c] leaf.claim := by
   obtain ⟨s, h8, h32, -⟩ := start permute h
-  obtain ⟨s1, hhead, z125, z126, hcap, hhash, h6, h145, h429, h449, h450, a0, a1, a2, a3⟩ :=
+  obtain ⟨s1, hhead, z125, z126, hcap, hstep, hhash, h6, h145, h429, h449, h450, a0, a1, a2, a3⟩ :=
     seg1 permute e.memory h8 h32 s
   obtain ⟨d1, s⟩ := hrec _ _ s1
   rw [a0, a1] at s
-  obtain ⟨s2, h451, b0, b1, b2, b3, b4⟩ := seg2 permute e.memory s
+  obtain ⟨s2, h451, b0, b1, b2, b3, b4, b5⟩ := seg2 permute e.memory s
   obtain ⟨d2, s⟩ := hred _ _ s2 ⟨2, le_rfl, by decide, b3⟩
   rw [b0, b1] at s
-  obtain ⟨hst, hpub⟩ := seg3 permute e.memory h32 hhead z125 z126 h429 s
-  refine ⟨infoAt e.memory (e.fp + 7), infoAt e.memory (e.fp + 147),
-    claimAt e.memory (cell e.memory (cell e.memory (e.fp + 452) + 4)) 21,
-    hpub.symm.trans (cells_publicInput permute _ h), ⟨_, rfl⟩, ⟨_, rfl⟩, ?_, ?_,
-    ⟨_, _, s1, ?_, ?_, rfl⟩,
-    ⟨_, _, s2, ?_, ?_⟩⟩
+  obtain ⟨hst, hleaf, hpub⟩ := seg3 permute e.memory h32 hhead z125 z126 h429 s
+  dsimp only [leaf, child, childClaim, Verified, ReaderFrame, reader, readerClaim]
+  refine ⟨hpub.symm.trans (cells_publicInput permute _ h), ⟨_, hleaf, rfl⟩, ⟨_, hstep, rfl⟩, ?_, ?_,
+    ⟨_, s1, ?_, ?_, rfl⟩,
+    ⟨_, s2, ?_, ?_, ?_⟩⟩
   · simpa only [infoAt, guest_code] using hcap
   · simpa only [infoAt, guest_code] using hst.symm
   · rw [a2]
     exact hhash
   · rw [a3]
     simp only [infoAt, guest_code]
-  · simp only [b2, b3, h449, guest_code, List.range_succ, List.range_zero, List.nil_append,
-      List.cons_append, List.map_cons, List.map_nil, h450, h451, infoAt]
+  · simp only [ClaimReduction.inputs, b2, b3, h449, guest_code, List.range_succ, List.range_zero,
+      List.nil_append, List.cons_append, List.map_cons, List.map_nil, h450, h451, infoAt]
   · simp only [b4, h6, infoAt, guest_code]
+  · simp only [b5, h145, leaf, infoAt, guest_code]
 
 end ZkGuest.Lift

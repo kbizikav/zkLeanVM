@@ -120,12 +120,8 @@ theorem pr_mono_may (c : ZkStatement.Rpm.Coins α) {p q : α → Prop}
   · rw [ite_eq_right hp]
     split_ifs <;> norm_num
 
-/-- **The terminal verifier's acceptance gives the chains, the fixed commitment computed.** As
-`terminal_chain_sound`, of an adversary given the root of the tree computed over the fixed
-polynomial's leaves and returning inputs with that root: the verifier accepts an input that is
-the node's for some claims, while the node has no valid execution on what it states that gives
-the chains, with probability at most `N (ε + 4N/256^30 + T/256^30)`, the tree's hashes counted
-in `Q`. -/
+/-- Computing the fixed commitment in the experiment binds the node evidence to the
+polynomial whose root the adversary receives. The query cost includes that computation. -/
 theorem terminal_chain_committed {ε : ℚ} (hε0 : 0 ≤ ε) (hε1 : ε < 1)
     (whirConfig : (logInvRate numVariables : ℕ) → Option WhirConfig) (profile : Profile)
     (bytecodeLog : ℕ)
@@ -171,8 +167,7 @@ theorem terminal_chain_committed {ε : ℚ} (hε0 : 0 ≤ ε) (hε1 : ε < 1)
     Pr (hrun (kexperiment (treeDigest leaf (lh cfg 0) 0 >>= fun D => A (encode240 D))
           (tVerify whirConfig profile bytecodeLog)))
         (fun o => o.2.2 = true ∧ (∃ spark lift, NodeInput N bytecodeLog cap o.1.1 spark lift)
-          ∧ ¬ ∃ e, Execution.Valid Poseidon.permute C.node o.1.1.publicInput e
-            ∧ Chained C e o.1.1.publicInput)
+          ∧ ¬ ∃ e, NodeWitness C N bytecodeLog cap o.1.1 e)
       ≤ ((Q + QV : ℕ) : ℚ) * (kfsDelta ε (Q + QV) + T / 256 ^ 30) := by
   refine le_trans (pr_mono_may _ fun o ho hev => ?_)
     (terminal_chain_sound hε0 hε1 whirConfig profile bytecodeLog p hL hagr hlh hε₁ hε₂ hε₃ hε₄
