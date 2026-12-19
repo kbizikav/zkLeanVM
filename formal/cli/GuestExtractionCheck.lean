@@ -130,6 +130,15 @@ private def testClaims (b : TInput) (root : Execution) : IO Unit := do
   let c := nodeLift root
   if claimHolds Lift.program (c.1, c.2 + 1) then throw (IO.userError "Accepted a false Lift claim")
 
+private def testMissingLogs (b : TInput) (root : Execution) : IO Unit := do
+  if (extractParent b []).isSome then
+    throw (IO.userError "Decoded the Node without its terminal commitment")
+  for j in List.finRange 2 do
+    if (extractChild (indexEdges []) root j).isSome then
+      throw (IO.userError s!"Decoded Lift {j.val} without its commitment")
+  unless fixedLocalTest (some root, []) do
+    throw (IO.userError "The joint test missed two accepted proofs without their local log")
+
 private def testGuest (dir : System.FilePath) : IO Unit := do
   unless (fieldOf (Lean.toJson (P - 1))).toOption == some (natToF (P - 1)) &&
       (fieldOf (Lean.toJson P)).toOption.isNone do
@@ -151,6 +160,7 @@ private def testGuest (dir : System.FilePath) : IO Unit := do
         throw (IO.userError s!"Mismatch in Lift {j.val} opening {i}")
   testClaims b root
   testReductions root
+  testMissingLogs b root
 
 def main (args : List String) : IO Unit := do
   let [dir] := args | throw (IO.userError "Expected the node vector directory")

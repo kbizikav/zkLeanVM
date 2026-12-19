@@ -1,5 +1,6 @@
 module
 
+public import ZkLeanVM.Fs.Budget
 public import ZkGuest.Node.Readers
 public import ZkGuest.Node.Batch
 public import ZkGuest.Node.Collision
@@ -99,10 +100,34 @@ theorem joint_soundness (A : Comp α) (cost : A.QueryCostAtMost permutationCallC
     simp only [pre, bind_assoc] at after
     exact after
 
+/-- Include auxiliary calls even when the prover makes no permutation queries. -/
+theorem joint_rate (hq : q ≤ 2 ^ 100) :
+    jointError q ≤ ((q + 558678 : ℕ) : ℚ) * ((1 + 1 / 2 ^ 32) / 2 ^ 100) := by
+  let n := q + 558678
+  let N := 2 ^ 100 + 558678
+  have small : N < stateCount := by unfold N; decide +kernel
+  have le : n ≤ N := Nat.add_le_add_right hq _
+  have b : q + 146 ≤ n := Nat.add_le_add_left (by decide) q
+  have br : fsDelta Reduction.error (q + 146) ≤ 1 / 2 ^ 136 := by
+    refine (fsDelta_mono small (b.trans le)).trans ?_
+    rw [Reduction.error, card_EF]
+    unfold N
+    decide +kernel
+  have rr : fsDelta Reader.error n + moveDelta 2 n ≤ (1 + 1 / 2 ^ 33) / 2 ^ 100 := by
+    refine (overhead_mono small le 2).trans ?_
+    unfold N
+    decide +kernel
+  have total := lt_of_le_of_lt le small
+  rw [jointError, preReaderCalls, batchError, fsBound, batch_size, lift_size]
+  change (if q + 146 < stateCount then _ else _) + (if n < stateCount then _ else _) ≤ _
+  rw [ite_eq_left (lt_of_le_of_lt b total), ite_eq_left total]
+  refine (add_le_add (mul_le_mul_of_nonneg_left (mul_le_mul_of_nonneg_left br
+    (Nat.cast_nonneg _)) (by norm_num)) (mul_le_mul_of_nonneg_left rr (Nat.cast_nonneg _))).trans ?_
+  have base : ((q + 146 : ℕ) : ℚ) ≤ n := Nat.cast_le.mpr b
+  change 2 * (_ * _) + (n : ℚ) * _ ≤ (n : ℚ) * _
+  linarith only [base, Nat.cast_nonneg (α := ℚ) n]
+
 theorem joint_error_40 : jointError (2 ^ 40) < (1001 / 1000) / 2 ^ 60 := by
-  unfold jointError preReaderCalls
-  refine lt_of_lt_of_le (add_lt_add_left batch_error_40 _) ?_
-  rw [batch_size, lift_size]
-  decide +kernel
+  exact lt_of_le_of_lt (joint_rate (by decide +kernel)) (by decide +kernel)
 
 end ZkGuest.Node

@@ -188,6 +188,21 @@ info: 'ZkGuest.Node.extractOneLevel_source' depends on axioms: [propext, Classic
 #guard_msgs in #print axioms ZkGuest.Node.extractOneLevel_source
 
 /--
+info: 'ZkGuest.Node.OneLevel.FromLogs.coverage' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.OneLevel.FromLogs.coverage
+
+/--
+info: 'ZkGuest.Node.decodeParent_eq' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.decodeParent_eq
+
+/--
+info: 'ZkGuest.Node.decodeLift_eq' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.decodeLift_eq
+
+/--
 info: 'ZkGuest.Node.OneLevel.Valid.endpoints' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs in #print axioms ZkGuest.Node.OneLevel.Valid.endpoints
@@ -391,6 +406,11 @@ info: 'ZkGuest.Node.reduction_cost' depends on axioms: [propext, Classical.choic
 info: 'ZkGuest.Node.one_level_reduction' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs in #print axioms ZkGuest.Node.one_level_reduction
+
+/--
+info: 'ZkGuest.Node.one_level_budget' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.one_level_budget
 
 /--
 info: 'ZkGuest.Node.one_level_fixed' depends on axioms: [propext, Classical.choice, Quot.sound]

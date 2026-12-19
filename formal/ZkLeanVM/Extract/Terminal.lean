@@ -55,8 +55,7 @@ theorem checkRegion_iff (p : Program) (b : TInput) (e : Execution) :
   exact ⟨fun ⟨⟨bound, valid⟩, got⟩ => ⟨bound, valid, fun i hi => got ⟨i, hi⟩⟩,
     fun ⟨bound, valid, got⟩ => ⟨⟨bound, valid⟩, fun i => got i.val i.isLt⟩⟩
 
-def terminalCandidates (cfg : WhirConfig) (mult lb : ℕ) (b : TInput) (log : HLog) :=
-  let m := HashLog.index log
+def terminalCandidates (cfg : WhirConfig) (mult lb : ℕ) (b : TInput) (m : HashLog.Index) :=
   plainExecutions backend cfg (certA (nodeCert cfg) 0) mult lb b.proof.transcript
     (HashLog.wordAtWidth (2 ^ cfg.factorAt 0) m)
 
@@ -71,15 +70,15 @@ private theorem table_at_width (m : HashLog.Index) (root : List F) (h k : ℕ) :
   | some xs =>
     by_cases size : xs.length = 2 ^ k <;> simp [size, Option.filter]
 
-theorem terminalCandidates_eq (cfg : WhirConfig) (mult lb : ℕ) (b : TInput) (log : HLog) :
-    terminalCandidates backend cfg mult lb b log =
+theorem terminalCandidates_eq (cfg : WhirConfig) (mult lb : ℕ) (b : TInput) (m : HashLog.Index) :
+    terminalCandidates backend cfg mult lb b m =
       plainExecutions backend cfg (certA (nodeCert cfg) 0) mult lb b.proof.transcript
-        (HashLog.word (HashLog.index log)) := by
+        (HashLog.word m) := by
   simp only [terminalCandidates, plainExecutions, Plain.decode, table_at_width]
 
 def terminalExecution (cfg : WhirConfig) (mult lb : ℕ) (p : Program) (b : TInput) (log : HLog) :
     Option Execution :=
-  (terminalCandidates backend cfg mult lb b log).find? (checkRegion p b)
+  (terminalCandidates backend cfg mult lb b (HashLog.index log)).find? (checkRegion p b)
 
 variable {cfg : WhirConfig} {mult lb : ℕ} {p : Program} {b : TInput} {log : HLog} {e : Execution}
 
@@ -100,7 +99,7 @@ theorem terminalExecution_complete {profile : Profile}
   have words : HashLog.word (HashLog.index log) = Terminal.wordIn log :=
     funext (HashLog.word_eq safe sub)
   obtain ⟨mem, cost⟩ := plainExecutions_mem backend ok src
-  have inside : e ∈ terminalCandidates backend cfg mult lb b log := by
+  have inside : e ∈ terminalCandidates backend cfg mult lb b (HashLog.index log) := by
     rw [terminalCandidates_eq, words]
     exact mem
   obtain ⟨out, hit⟩ := Option.isSome_iff_exists.mp (List.find?_isSome.mpr

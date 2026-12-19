@@ -1,6 +1,6 @@
 module
 
-public import ZkGuest.LiftExtraction
+public import ZkGuest.Node.Coverage
 public import ZkGuest.ReaderEvidence
 
 @[expose] public section
@@ -34,7 +34,7 @@ def verifyBoth {m : Type → Type} [Monad m] (π : List F → m (List F)) (r : R
 def LiftRequest.prefix (r : LiftRequest) := r.proof.transcript.extract 0 16
 
 def LiftRequest.decode (idx : IndexData) (r : LiftRequest) : Option Execution :=
-  Reader.extractLift idx Lift.program r.input r.prefix
+  decodeLift idx r.input r.prefix
 
 def missingChild (r : Requests) (idx : IndexData) : Bool :=
   ((r 0).decode idx).isNone || ((r 1).decode idx).isNone
@@ -83,6 +83,7 @@ private theorem both_found {r : Requests} {log : Log} {prior E : Edges}
     (x := (r j).input) (proof := (r j).proof) good (reader_target_wellFormed (.inl rfl))
     lift_width (checked j)
   obtain ⟨_, hit⟩ := Reader.lift_found (idx := index log) ok (by rw [index_eq, save]) same valid src
+  rw [LiftRequest.decode, decodeLift_eq] at missing
   exact Option.some_ne_none _ (hit.symm.trans missing)
 
 /-- An extra check may run between submission and the readers. Its calls

@@ -99,6 +99,29 @@ of the execution for a given side. The conclusion uses the actual
 executions and true claims directly, without any hypothesis on an
 ideal family of descendants.
 
+## Evidence in the recorded prefix
+
+A failed lookup or a leaf of the wrong width contributes a zero row.
+Both compiled programs require a field unit at address 32. Thus the
+recovered table cannot be identically zero, even for zero public input.
+[committed_coverage](ZkLeanVM/Extract/Coverage.lean) bounds how much of the
+required agreement can come from zero rows. A nonzero column of degree
+below k vanishes at most k − 1 times on the verifier's distinct points.
+
+[OneLevel.FromLogs.coverage](ZkGuest/Node/Extract.lean) gives these
+minimum numbers of nonzero rows at the three submitted roots.
+
+| Execution | Row positions | Required agreement | k | Nonzero rows |
+| --- | ---: | ---: | ---: | ---: |
+| Node | 16,777,216 | 2,106,477 | 262,144 | ≥ 1,844,334 |
+| Each Lift | 8,388,608 | 2,164,082 | 524,288 | ≥ 1,639,795 |
+
+Different positions can share a path. These numbers count positions,
+so they give no lower bound of that size on the number of distinct calls.
+[decodeParent_eq and decodeLift_eq](ZkGuest/Node/Coverage.lean) justify
+returning immediately when the corresponding first root is absent. This
+skips interpolation and preserves the exact result on arbitrary logs.
+
 ## Fixed Poseidon
 
 `localError` measures a separate experiment. It selects the parent using
@@ -141,7 +164,18 @@ Pr[accepted and extractor returned none] < δ
 Pr[accepted and S] < Pr[returned a sound triple and S] + δ
 ```
 
-The numerical part is the sum of two bounds.
+For any two budgets `Q, q ≤ 2^100`, [one_level_budget](ZkGuest/Node/Reduction.lean)
+also proves the following upper bound on `oneLevelError`.
+
+```text
+(1 + 2^-32) × ((Q + 97,748,862,547) / 2^102 + (q + 558,678) / 2^100) + localGap
+```
+
+The first overhead is the terminal verifier's byte charge. The second
+allows the local checks, including repeated calls. Q already includes setup.
+The two budgets have different units and can be chosen independently.
+
+The numerical part at `Q = q = 2^40` is bounded using two estimates.
 
 | Event | Model | Bound |
 | --- | --- | ---: |
@@ -253,5 +287,7 @@ the standalone verifiers. It checks both reductions, the 180 calls before the re
 changed coefficient in each reduction. It rejects a missing statement value, reversed statements,
 a changed statement mode, program prefix, region address or Lift evaluation.
 It also exercises repeated calls, the hash budget, all five batches of paths, swapped records and empty transcripts.
+The same valid proofs are tested with an empty log. Both decoders return
+nothing and the joint test detects the missing executions.
 This regression starts from the parent memory. Public proofs alone do
 not contain the query logs required to extract the three executions.

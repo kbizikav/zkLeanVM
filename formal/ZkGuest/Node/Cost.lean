@@ -126,7 +126,7 @@ private theorem pool_work {p : Program} (charge : ChargeBound p)
 /-- Budget every candidate, including rejected ones. The compiled instructions
 request at most 512 extension terms in addition to the fetch. -/
 theorem replay_budget (b : TInput) (hashes : HLog) (prior : Rpm.Edges) (parent : Execution) :
-    let ps := terminalCandidates Decoder.reference vectorConfig nodeMultiplicity 17 b hashes
+    let ps := terminalCandidates Decoder.reference vectorConfig nodeMultiplicity 17 b (HashLog.index hashes)
     let children := fun j => plainExecutions Decoder.reference Reader.liftConfig
       Reader.liftAgreement Reader.liftMultiplicity 17 (Recursion.liftPrefix parent j)
       (Reader.liftWord (indexEdges prior.reverse))

@@ -221,6 +221,32 @@ theorem one_level_reduction (cap : LiftCapacity) :
   rw [oneLevelError, add_assoc]
   exact add_le_add le_rfl ((Terminal.pr_mono _ (local_failure cap)).trans (fixed_local_bound A))
 
+private theorem terminal_rate (hQ : Q ≤ 2 ^ 100) :
+    nodeError 23 17 8 Q ≤ ((Q + 97748862547 : ℕ) : ℚ) * ((1 + 1 / 2 ^ 32) / 2 ^ 102) := by
+  let v := nodeQV 23 17 8 nodeCW
+  let t := nodeT 23 17 8 nodeCW
+  have cost : v = 97748862547 := by unfold v; decide +kernel
+  have upper : kfsDelta (1 / 2 ^ nodeBits) (Q + v) ≤
+      kfsDelta (1 / 2 ^ nodeBits) (2 ^ 100 + v) := by
+    unfold kfsDelta
+    gcongr
+  have rate : kfsDelta (1 / 2 ^ nodeBits) (Q + v) + (t : ℚ) / 256 ^ 30 ≤
+      (1 + 1 / 2 ^ 32) / 2 ^ 102 := by
+    refine (add_le_add upper le_rfl).trans ?_
+    unfold t v
+    decide +kernel
+  rw [← cost]
+  exact mul_le_mul_of_nonneg_left rate (Nat.cast_nonneg _)
+
+/-- Q charges terminal bytes and q charges local permutation calls. The two
+budgets can differ. The last term still compares fixed and ideal checks. -/
+theorem one_level_budget (cap : LiftCapacity) (hQ : Q ≤ 2 ^ 100) (hq : q ≤ 2 ^ 100) :
+    oneLevelError A ≤ ((1 + 1 / 2 ^ 32) *
+      (((Q + 97748862547 : ℕ) : ℚ) / 2 ^ 102 + ((q + 558678 : ℕ) : ℚ) / 2 ^ 100)) +
+      localGap A := by
+  refine (one_level_reduction A cap).trans (add_le_add ?_ le_rfl)
+  exact (add_le_add (terminal_rate hQ) (joint_rate hq)).trans_eq (by ring)
+
 /-- Both failure and loss for any event on the submission use the same
 comparison, with one shared permutation for all checks. -/
 theorem one_level_reduction_40 (B : TracedProver (2 ^ 40) (2 ^ 40)) (cap : LiftCapacity) :

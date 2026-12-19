@@ -1,8 +1,6 @@
 module
 
-public import ZkGuest.Node.Game
-public import ZkGuest.LiftExtraction
-public import ZkLeanVM.Extract.Source
+public import ZkGuest.Node.Coverage
 
 @[expose] public section
 
@@ -18,21 +16,15 @@ namespace ZkGuest.Node
 open ZkStatement ZkStatement.Verifier ZkStatement.Rpm ZkLeanVM ZkLeanVM.Chain
 open ZkLeanVM.Extract ZkLeanVM.Terminal ZkGuest.Recursion
 
-def nodeMultiplicity : ℕ := 99
-
-theorem node_checks :
-    Plain.checks vectorConfig (certA (nodeCert vectorConfig) 0) nodeMultiplicity = true := by
-  decide +kernel
-
 def extractParent (b : TInput) (hashes : HLog) : Option Execution :=
   if b.publicInput.length == publicInputLen && (readClaims b).isSome then
-    terminalExecution Decoder.reference vectorConfig nodeMultiplicity 17 program b hashes
+    decodeParent b hashes
   else none
 
 private theorem parent_hit {b : TInput} {hashes : HLog} {e : Execution}
     (hit : extractParent b hashes = some e) :
     terminalExecution Decoder.reference vectorConfig nodeMultiplicity 17 program b hashes = some e := by
-  unfold extractParent at hit
+  simp only [extractParent, decodeParent_eq] at hit
   split at hit
   · exact hit
   · contradiction
@@ -42,7 +34,7 @@ theorem extractParent_valid {b : TInput} {hashes : HLog} {e : Execution}
   terminalExecution_valid Decoder.reference (parent_hit hit)
 
 def extractChild (idx : IndexData) (parent : Execution) (j : Fin 2) : Option Execution :=
-  Reader.extractLift idx Lift.program (liftInput parent j) (liftPrefix parent j)
+  decodeLift idx (liftInput parent j) (liftPrefix parent j)
 
 structure OneLevel where
   parent : Execution
@@ -76,7 +68,7 @@ variable {b : TInput} {hashes : HLog} {prior : Edges} {parent child : Execution}
 
 theorem extractChild_valid {idx : IndexData} (hit : extractChild idx parent j = some child) :
     child.Valid Poseidon.permute Lift.program (liftInput parent j) :=
-  Reader.extractLift_valid hit
+  Reader.extractLift_valid (by simpa only [extractChild, decodeLift_eq] using hit)
 
 theorem extractOneLevel_valid {w : OneLevel} (hit : extractOneLevel b hashes prior = some w) :
     w.Valid b ∧ extractParent b hashes = some w.parent ∧
@@ -115,7 +107,16 @@ theorem extractOneLevel_source {w : OneLevel} (hit : extractOneLevel b hashes pr
   · have mem := List.mem_of_find?_eq_some (parent_hit root)
     rw [terminalCandidates_eq] at mem
     exact mem
-  · exact List.mem_of_find?_eq_some (children j)
+  · have child := children j
+    rw [extractChild, decodeLift_eq] at child
+    exact List.mem_of_find?_eq_some child
+
+theorem OneLevel.FromLogs.coverage {w : OneLevel} (src : w.FromLogs b hashes prior) (v : w.Valid b) :
+    1844334 ≤ (Plain.nonzeroRows (HashLog.word (HashLog.index hashes)
+      (firstRoot b.proof.transcript)) 24 5).card ∧
+    ∀ j, 1639795 ≤ (Plain.nonzeroRows (Reader.liftWord (indexEdges prior.reverse)
+      (firstRoot (liftPrefix w.parent j))) 23 5).card :=
+  ⟨parent_rows v.1.1 src.1, fun j => child_rows (v.2 j).1 (src.2 j)⟩
 
 theorem extractOneLevel_of_children (hr : extractParent b hashes = some parent)
     (hc : ∀ j, ∃ e, extractChild (indexEdges prior.reverse) parent j = some e ∧

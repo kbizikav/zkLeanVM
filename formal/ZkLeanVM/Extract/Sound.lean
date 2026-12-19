@@ -1,5 +1,6 @@
 module
 
+public import ZkLeanVM.Fs.Budget
 public import ZkLeanVM.Extract.Direct
 public import ZkLeanVM.Extract.Execution
 
@@ -71,17 +72,6 @@ theorem knowledge_soundness_of_rows (hc : checkRows rows ε cw = true) (lo : eps
 theorem direct_knowledge_soundness : KnowledgeSoundness (configTable directRows) directMode
     (knowledgeError directRoundError directOpeningCalls) (extract backend directRows) :=
   knowledge_soundness_of_rows backend direct_rows_checked (by decide +kernel) direct_decoder_checked
-
-private theorem overhead_mono {n N : ℕ} (hN : N < stateCount) (le : n ≤ N) (T : ℕ) :
-    fsDelta ε n + moveDelta T n ≤ fsDelta ε N + moveDelta T N := by
-  have lt : (N : ℚ) < stateCount := Nat.cast_lt.mpr hN
-  have h : (n : ℚ) ≤ N := Nat.cast_le.mpr le
-  have pos := sub_pos.mpr lt
-  have sub := sub_le_sub_left h (stateCount : ℚ)
-  have fi := failI_mono hN le
-  exact add_le_add (add_le_add (add_le_add (add_le_add le_rfl (failF_mono hN le)) fi)
-    (Fs.div_mono h (by positivity) pos sub))
-    (add_le_add (Fs.div_mono le_rfl (by positivity) pos sub) fi)
 
 /-- Include verifier overhead even when the adversary makes no permutation queries. -/
 theorem error_with_verifier {Q : ℕ} (hi : Q ≤ 2^100) :

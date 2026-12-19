@@ -39,6 +39,7 @@ theorem ChildCalls.recover (calls : ChildCalls prior root j log)
     ∃ e, extractChild (indexEdges prior.reverse) root j = some e ∧
       Lift.leaf e = leaves root j := by
   obtain ⟨e, found⟩ := Reader.lift_complete ok wf len pinned calls.1
+  rw [← decodeLift_eq] at found
   obtain ⟨a, b⟩ := calls.2 e found
   exact ⟨e, found, (InfoHash.inj ok.1 a b).2⟩
 

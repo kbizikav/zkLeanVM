@@ -16,7 +16,7 @@ import ZkLeanVM.Fs.Zk
 import ZkLeanVM.Fs.Size
 import ZkLeanVM.Extract.Reduction
 import ZkLeanVM.Extract.Reference
-import ZkLeanVM.Extract.Source
+import ZkLeanVM.Extract.Coverage
 import ZkLeanVM.Extract.Observe
 import ZkLeanVM.Weights
 import ZkLeanVM.Whir.Open
@@ -1072,6 +1072,11 @@ info: 'ZkLeanVM.Extract.HashLog.read_eq' depends on axioms: [propext, Classical.
 info: 'ZkLeanVM.Extract.terminalCandidates_eq' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs in #print axioms ZkLeanVM.Extract.terminalCandidates_eq
+
+/--
+info: 'ZkLeanVM.Extract.Plain.committed_coverage' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkLeanVM.Extract.Plain.committed_coverage
 
 /--
 info: 'ZkLeanVM.Extract.Plain.complete' depends on axioms: [propext, Classical.choice, Quot.sound]

@@ -30,7 +30,7 @@ theorem select_parent (w : Witness 23 b root)
     (p := program) ⟨w.valid, w.region⟩ src
   have hdr := (readClaims_iff _ _ _).mpr w.input
   have selected : extractParent b hashes = some e := by
-    simpa only [extractParent, w.valid.2.1, beq_self_eq_true, hdr, Option.isSome_some,
+    simpa only [extractParent, decodeParent_eq, w.valid.2.1, beq_self_eq_true, hdr, Option.isSome_some,
       Bool.and_self, ↓reduceIte] using hit
   obtain ⟨_, hs, hl, _, _, hr⟩ := w.input
   obtain ⟨h₁, h₂⟩ := Node.region (e := e) rfl hl hs (hr ▸ cells)
