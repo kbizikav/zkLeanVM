@@ -9,6 +9,39 @@ namespace ZkSolidity.Calldata
 
 open ZkStatement ZkStatement.Verifier ZkLeanVM.Terminal
 
+private theorem decoded_size {α β : Type} {xs : List α} {ys : List β} {f : α → Option β}
+    (ok : xs.mapM f = some ys) : ys.length = xs.length := by
+  induction xs generalizing ys with
+  | nil => cases ok; rfl
+  | cons x xs ih =>
+    rw [List.mapM_cons] at ok
+    obtain ⟨_, _, more⟩ := Option.bind_eq_some_iff.mp ok
+    obtain ⟨_, read, eq⟩ := Option.bind_eq_some_iff.mp more
+    cases eq
+    exact congrArg Nat.succ (ih read)
+
+private theorem array_size {d : ByteArray} {p i n : Nat} {xs : List Nat} {ys : List F}
+    (read : words d p i n = some xs) (ok : xs.mapM Codec.field = some ys) : ys.length = n := by
+  unfold words at read
+  obtain ⟨_, _, loaded⟩ := Option.bind_eq_some_iff.mp read
+  rw [decoded_size ok, decoded_size loaded, List.length_range]
+
+theorem program_lengths {data : ByteArray} {p : Abi.Program} (h : program data = some p) :
+    p.root.capacity.length = 8 ∧ p.liftedCapacity.length = 8 ∧
+      p.fixedPrograms.expectedSecondaryRoot.length = 8 := by
+  simp only [program, programAt, Option.bind_eq_bind, Option.bind_eq_some_iff,
+    Option.pure_def, Option.some.injEq] at h
+  obtain ⟨_, _, _, ⟨_, _, _, hr, _, _, _, hf, _, words, _, fields, rfl⟩, rfl⟩ := h
+  refine ⟨?_, array_size words fields, ?_⟩
+  · simp only [rootAt, Option.bind_eq_bind, Option.bind_eq_some_iff,
+      Option.pure_def, Option.some.injEq] at hr
+    grind only [array_size, Abi.Program.normalized]
+  · simp only [fixedProgramsAt, Option.bind_eq_bind, Option.bind_eq_some_iff,
+      Option.pure_def, Option.some.injEq] at hf
+    grind only [array_size, Abi.Program.normalized]
+
+
+
 /-- A successful call supplies only a boolean. Both the proof and its opening
 paths are computed from this call, with no existential matching condition
 on the reference verifier in either premise. -/

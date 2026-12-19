@@ -1,22 +1,33 @@
 #!/usr/bin/env bash
 # Run targets in argument order. With no arguments, run lean and vectors.
 #
-#   ./check-all.sh lean vectors guest evm
+#   ./check-all.sh lean vectors guest solidity evm
 #
 # lean     Scan the core proofs, check statement imports and build both packages.
 # vectors  Generate Rust fixtures, run Lean replay and mutation checks, and
 #          compare the direct profile and terminal parameters with the fixtures.
 # guest    Generate Lean from the four compiled programs, build the guest proofs
 #          and replay the Node, its two Lift proofs and both reductions.
+# solidity Check the source translation, the acceptance theorem and raw calldata replay.
 # evm      Generate Lean from optimized Yul, build the contract proofs and run
 #          the model on the Node calldata when that fixture is present.
 #
-# Run vectors before guest and evm on a fresh checkout. Both vectors and evm need Forge.
+# Run vectors before guest or for the extra Node replay. All but lean and guest need Forge.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")"
 [ $# -gt 0 ] || set -- lean vectors
 step() { printf '\n==> %s\n' "$*"; }
 target_dir=../leanvm/target
+deploy_built=false
+
+build_deploy() {
+  if [ "$deploy_built" = false ]; then
+    # The AST reader requires one current build-info file per optimizer configuration.
+    (cd ../verifier && FOUNDRY_PROFILE=deploy forge build --force --ast --build-info \
+      --extra-output-files irOptimized)
+    deploy_built=true
+  fi
+}
 
 for target in "$@"; do
   case $target in
@@ -84,10 +95,28 @@ for target in "$@"; do
     step "the compiled node's reader capacities"
     lake env lean --load-dynlib="$statement_lib" --run cli/CapacityCheck.lean
     ;;
+  solidity)
+    step "the Solidity entry points and pinned source translation"
+    build_deploy
+    python3 -IB tools/gen_solidity.py --check
+    python3 -I tools/escape-scan.py ZkSolidity cli
+    step "from Solidity acceptance to the Lean terminal verifier"
+    lake build ZkSolidity solidity-check
+    python3 -IB tools/test_solidity.py -v
+    step "the source model and Lean verifier on raw calldata"
+    for path in leanvm_terminal/GroupedLogupKeccakPow28T6 xmss_terminal; do
+      .lake/build/bin/solidity-check "../verifier/testdata/$path/calldata.bin"
+    done
+    if [ -f ../verifier/testdata/lean_node/calldata.bin ] &&
+       [ -f "$target_dir"/lean_node_vectors/0/proof.json ]; then
+      .lake/build/bin/solidity-check ../verifier/testdata/lean_node/calldata.bin \
+        "$target_dir"/lean_node_vectors/0/proof.json
+    fi
+    ;;
   evm)
     step "the terminal verifier's contracts, as the Solidity compiler wrote them"
     # The claims profile also emits a verifier. Select the deploy profile's verifier artifact.
-    (cd ../verifier && FOUNDRY_PROFILE=deploy forge build --extra-output-files irOptimized)
+    build_deploy
     yul=()
     for pair in Verifier:LeanVmGroupedTerminalVerifier \
         Claims:LeanVmExecutionClaims Constraints:LeanVmConstraints Rounds:LeanVmWhirRounds; do
@@ -105,7 +134,7 @@ for target in "$@"; do
     fi
     ;;
   *)
-    echo "usage: ./check-all.sh [lean] [vectors] [guest] [evm]" >&2
+    echo "usage: ./check-all.sh [lean] [vectors] [guest] [solidity] [evm]" >&2
     exit 2
     ;;
   esac
