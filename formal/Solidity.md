@@ -25,7 +25,7 @@ The connection from a deployment to the source model has a
 The theorem derives the remaining fixed-program layout, including the
 22- and 21-coordinate claims, from the validation code and the 256-cell
 public memory. It checks the WHIR row against [`Chain.nodeTable`](ZkLeanVM/Chain/Table.lean).
-For another supported key, [`Calldata.returned_implies_verifyTerminal`](ZkSolidity/Boundary.lean)
+For another supported key, [`Calldata.returned_implies_verifyTerminal`](ZkSolidity/CalldataProof.lean)
 takes equality of the decoded program with `k.program` and [`Key.Pinned`](ZkSolidity/Program.lean).
 The latter checks the profile, table row, schedule and array widths.
 Decoding normalizes two unused final-round fields, `ood` and `foldingPow`.
@@ -54,10 +54,11 @@ the probability of accepting a false claim.
 | Step | Checked relationship |
 | --- | --- |
 | [ABI](ZkSolidity/Forward.lean) | The 68-byte forwarding header relocates the two tuple offsets. Successful child decoding recovers the parent's fields, including with reordered tails. [Codecs](ZkSolidity/Codec.lean) preserve the little-endian transcript and high 160 bits of packed extension elements. |
-| [Claim computation](ZkSolidity/Verify.lean) | The public memory and observation orders, five claim slots, section order, [AIR equations](ZkSolidity/AirProof.lean), [lookup fractions](ZkSolidity/LookupProof.lean) and [running evaluation](ZkSolidity/Evaluation.lean) agree with the grouped verifier. The [packed matrix proof](ZkSolidity/MdsProof.lean) handles the two eight-row halves and the five coefficient lanes. |
-| [WHIR](ZkSolidity/WhirProof.lean) | The three groups and six off-diagonal terms, round schedule, sumchecks, [shared weights](ZkSolidity/WeightProof.lean) and [paired evaluations](ZkSolidity/BaseEqProof.lean) yield the joint opening check. |
+| [Claim computation](ZkSolidity/ExecutionProof.lean) | The public memory and observation orders, [five claim slots](ZkSolidity/ClaimInputs.lean), section order, [AIR equations](ZkSolidity/AirProof.lean), [lookup fractions](ZkSolidity/LookupProof.lean) and [running evaluation](ZkSolidity/GroupedProof.lean) agree with the grouped verifier. The [packed matrix proof](ZkSolidity/MdsProof.lean) handles the two eight-row halves and the five coefficient lanes. |
+| [WHIR](ZkSolidity/WhirProof.lean) | The [three groups and six off-diagonal terms](ZkSolidity/WhirAlgebra.lean), [round schedule](ZkSolidity/WhirRounds.lean), sumchecks, [shared weights](ZkSolidity/WeightsProof.lean) and [paired evaluations](ZkSolidity/BaseEqProof.lean) yield the joint opening check. |
 | [Compressed openings](ZkSolidity/Opening.lean) | Each batch yields individual paths in the sampled order, including duplicates. [Recording](ZkSolidity/BatchSize.lean) cannot add a failure after a successful root check. [Three batches](ZkSolidity/ThreeBatches.lean) with shared offsets can be replayed serially. |
-| [Composition](ZkSolidity/Replay.lean) | Each successful source step appends the paths consumed by the corresponding Lean step for an arbitrary remaining suffix. [Finalization](ZkSolidity/Finish.lean) uses the empty suffix and both end cursors. |
+| [Transcript](ZkSolidity/TranscriptProof.lean) | Each read and draw returns the same value and updates the challenger as in the [Lean transcript](ZkLeanVM/Terminal/Transcript.lean). The Solidity and Yul proofs share [`runK`](ZkLeanVM/Terminal/Pure.lean) to run these steps. |
+| Composition | [`Replays`](ZkSolidity/Replay.lean) permits any suffix after the paths consumed by a step. [`ReplaysToEnd`](ZkSolidity/ExecutionProof.lean) uses the empty suffix once the transcript and compressed openings are exhausted. |
 
 The [sampler](../verifier/src/transcript/KeccakChallenger.sol) in this
 revision caps each coefficient at `2^20` draws, as the Lean verifier does.

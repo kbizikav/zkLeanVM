@@ -46,9 +46,8 @@ private theorem OnTranscript.bind {p : ZkSolidity.Action α} {q : KM Id α}
     {f : α → ZkSolidity.Action β} {g : α → KM Id β} (h : OnTranscript p q)
     (next : ∀ x, OnTranscript (f x) (g x)) : OnTranscript (p >>= f) (q >>= g) := by
   intro s x t run bytes
-  rw [runK_bind] at run
-  obtain ⟨⟨a, u⟩, hit, rest⟩ := Option.bind_eq_some_iff.mp run
-  exact ZkSolidity.run_bind.mpr ⟨a, _, h hit bytes, next a rest bytes⟩
+  obtain ⟨a, u, hit, rest⟩ := runK_bind_some run
+  exact ZkSolidity.run_bind_iff.mpr ⟨a, _, h hit bytes, next a rest bytes⟩
 
 private theorem OnTranscript.pure (x : α) : OnTranscript (pure x) (pure x) := by
   intro s a t run bytes
@@ -58,20 +57,8 @@ private theorem OnTranscript.pure (x : α) : OnTranscript (pure x) (pure x) := b
 
 private theorem byte_step : OnTranscript (nextByte keccak256) (drawByte khash) := by
   intro s a t run bytes
-  simp only [drawByte, runK_bind] at run
-  have getS : runK get s = some (s, s) := rfl
-  rw [getS, Option.bind_some] at run
-  by_cases h : s.remaining = 0
-  · rw [ite_eq_left h] at run
-    change some ((keccak256 s.input).getD 31 0,
-      {s with input := keccak256 s.input, output := keccak256 s.input, remaining := 31}) = some (a, t) at run
-    cases run
-    simp only [StateT.run, nextByte, h, ↓reduceIte]
-  · rw [ite_eq_right h] at run
-    change some (s.output.getD (s.remaining-1) 0,
-      {s with remaining := s.remaining-1}) = some (a, t) at run
-    cases run
-    simp only [StateT.run, nextByte, h, ↓reduceIte]
+  rw [runK_drawByte] at run
+  split at run <;> rename_i h <;> cases run <;> simp only [StateT.run, nextByte, h, ↓reduceIte]
 
 private theorem word_step : OnTranscript (sampleWord keccak256) (drawU32 khash) :=
   byte_step.bind fun _ => byte_step.bind fun _ =>
@@ -111,20 +98,20 @@ theorem sample_of_five {s t : KState} {x : EF}
   apply sample_step _ bytes
   change runK (drawBases (2^20) (0+1+1+1+1+1)) s = _ at h
   simp only [drawBases, bind_assoc, pure_bind] at h
-  simp only [drawBase, runK_bind] at h ⊢
-  obtain ⟨⟨a, s₁⟩, ha, h⟩ := Option.bind_eq_some_iff.mp h
-  obtain ⟨⟨b, s₂⟩, hb, h⟩ := Option.bind_eq_some_iff.mp h
-  obtain ⟨⟨c, s₃⟩, hc, h⟩ := Option.bind_eq_some_iff.mp h
-  obtain ⟨⟨d, s₄⟩, hd, h⟩ := Option.bind_eq_some_iff.mp h
-  obtain ⟨⟨e, s₅⟩, he, h⟩ := Option.bind_eq_some_iff.mp h
+  simp only [drawBase]
+  obtain ⟨a, s₁, ha, h⟩ := runK_bind_some h
+  obtain ⟨b, s₂, hb, h⟩ := runK_bind_some h
+  obtain ⟨c, s₃, hc, h⟩ := runK_bind_some h
+  obtain ⟨d, s₄, hd, h⟩ := runK_bind_some h
+  obtain ⟨e, s₅, he, h⟩ := runK_bind_some h
   change some ([a,b,c,d,e], s₅) = some (x.toList, t) at h
   cases x
   simp only [EF.toList, Option.some.injEq, Prod.mk.injEq, List.cons.injEq] at h
   rcases h with ⟨⟨rfl, rfl, rfl, rfl, rfl, _⟩, rfl⟩
-  simp only [ha, hb, hc, hd, he, Option.bind_some]
+  simp only [runK_bind, ha, hb, hc, hd, he, Option.bind_some]
   rfl
 
-/-- All three optimizer profiles return the model's exact packed element and
+/-- All three sampler variants return the model's exact packed element and
 transcript state. Their reads cannot depend on the Merkle byte stream. -/
 theorem sampler_matches_source {R : Array UInt8 → Prop} {env : Env} {m : Machine}
     {ch : Word} {s : KState} {g : Fun} (hr : KRel m ch s)

@@ -43,7 +43,7 @@ theorem runK_readRaw {s : KState} {n k : Nat} (hk : (n + 7) / 8 * 8 = k)
   have hp : (n + Verifier.rate - 1) / Verifier.rate * Verifier.rate = k := hk
   rw [chunk] at hz
   simp only [readRaw, runK_bind, runK_get, Option.bind_some, hp, hz, decide_eq_true hfit,
-    runK_need, runK_set, runK_pure, chunk]
+    runK_need, ↓reduceIte, runK_set, runK_pure, chunk]
 
 /-- The Lean verifier's `readBase`, of one element at least. -/
 theorem runK_readBase {s : KState} {n k : Nat} (hn1 : 1 ≤ n) (hk : (n + 7) / 8 * 8 = k)
@@ -744,15 +744,6 @@ theorem checkPow_readBase_spec (henv : env.self.funs = funs) (hcd : env.calldata
 
 /-! ## What the challenger leaves of the state -/
 
-/-- A run of two: the first gave a value, and the second ran on it. -/
-theorem bind_some {α β : Type} {x : KM Id α} {f : α → KM Id β} {s : KState} {r : β × KState}
-    (h : runK (x >>= f) s = some r) :
-    ∃ a s1, runK x s = some (a, s1) ∧ runK (f a) s1 = some r := by
-  rw [runK_bind] at h
-  cases hx : runK x s with
-  | none => rw [hx] at h; exact absurd h (by simp)
-  | some p => rw [hx] at h; exact ⟨p.1, p.2, rfl, h⟩
-
 /-- The parts of the state the challenger does not touch: the proof, how far it is read, and
 the openings left. -/
 def Same (s s' : KState) : Prop :=
@@ -785,10 +776,10 @@ theorem drawByte_same {s s' : KState} {b : UInt8} (h : runK (drawByte khash) s =
 theorem drawU32_same {s s' : KState} {v : Nat} (h : runK (drawU32 khash) s = some (v, s')) :
     Same s s' := by
   rw [drawU32] at h
-  obtain ⟨b0, s1, h0, h⟩ := bind_some h
-  obtain ⟨b1, s2, h1, h⟩ := bind_some h
-  obtain ⟨b2, s3, h2, h⟩ := bind_some h
-  obtain ⟨b3, s4, h3, h⟩ := bind_some h
+  obtain ⟨b0, s1, h0, h⟩ := runK_bind_some h
+  obtain ⟨b1, s2, h1, h⟩ := runK_bind_some h
+  obtain ⟨b2, s3, h2, h⟩ := runK_bind_some h
+  obtain ⟨b3, s4, h3, h⟩ := runK_bind_some h
   rw [runK_pure] at h
   injection h with h
   injection h with _ hs
@@ -923,8 +914,8 @@ theorem runK_checkPow {bits : Nat} (hb : bits ≠ 0) {s s1 s2 : KState} {xs : Li
     (h1 : runK (readBase 1) s = some (xs, s1)) (h2 : runK (drawU32 khash) s1 = some (v, s2))
     (hz : v % 2 ^ bits = 0) : runK (checkPow khash bits) s = some ((), s2) := by
   rw [readBase] at h1
-  obtain ⟨w, s0, hr, h⟩ := bind_some h1
-  obtain ⟨u, s1', ha, h⟩ := bind_some h
+  obtain ⟨w, s0, hr, h⟩ := runK_bind_some h1
+  obtain ⟨u, s1', ha, h⟩ := runK_bind_some h
   rw [runK_pure] at h
   injection h with h
   injection h with hx hs

@@ -1,6 +1,6 @@
 module
 
-public import ZkSolidity.Input
+public import ZkSolidity.Program
 
 @[expose] public section
 

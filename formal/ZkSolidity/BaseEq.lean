@@ -1,6 +1,6 @@
 module
 
-public import ZkSolidity.Program
+public import ZkStatement.Field
 
 @[expose] public section
 
@@ -13,7 +13,7 @@ except for a possible unpaired last coordinate.
 
 namespace ZkSolidity.BaseEq
 
-open ZkStatement ZkStatement.Verifier
+open ZkStatement
 
 inductive Block
   | pair (a b c d : EF)

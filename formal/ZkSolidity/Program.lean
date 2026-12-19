@@ -105,7 +105,7 @@ def Key.liftPrefix (k : Key) : List EF := List.replicate k.padding 0 ++ [1, 0]
 
 namespace Whir
 
-def variables (cfg : WhirConfig) (i : Nat) : Nat :=
+def remainingVariables (cfg : WhirConfig) (i : Nat) : Nat :=
   cfg.numVariables - cfg.firstFoldingFactor - i * cfg.subsequentFoldingFactor
 
 def logDomain (cfg : WhirConfig) (i : Nat) : Nat :=
@@ -128,7 +128,7 @@ structure Round where
   foldingPow : Nat
 
 def roundAt (cfg : WhirConfig) (i : Nat) : Round where
-  variables := variables cfg i
+  variables := remainingVariables cfg i
   fold := cfg.factorAt i
   height := height cfg i
   generator := twoAdicGenerator (height cfg i)
@@ -148,7 +148,7 @@ def encodeSchedule (cfg : WhirConfig) : Abi.Schedule where
   nextFold := cfg.subsequentFoldingFactor
   commitmentOod := cfg.commitmentOodSamples
   firstPow := cfg.rounds[0]!.foldingPowBits
-  finalRounds := variables cfg cfg.nRounds
+  finalRounds := remainingVariables cfg cfg.nRounds
   rounds := (List.range cfg.nRounds).map (encodeRound cfg)
   finalRound := {encodeRound cfg cfg.nRounds with ood := 0, foldingPow := 0}
   openingsCodec := 1

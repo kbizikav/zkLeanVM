@@ -85,11 +85,4 @@ theorem Fresh.arr {m m' : Machine} {n : Word} (hF : Fresh m m' n)
   have tj := elem_toNat (p := m.load 64#256) (j := j) (by omega)
   exact load_zero fun i hi => hF.zero _ (by omega) (by omega)
 
-/-- An element of a list given by its index. -/
-theorem getD_range_map (g : ℕ → EF) {n k : ℕ} (hk : k < n) :
-    (((List.range n).map g).map packed).getD k 0 = packed (g k) := by
-  rw [getD_map_packed (by rw [List.length_map, List.length_range]; exact hk),
-    List.getD_eq_getElem _ _ (by rw [List.length_map, List.length_range]; exact hk),
-    List.getElem_map, List.getElem_range]
-
 end ZkEvm

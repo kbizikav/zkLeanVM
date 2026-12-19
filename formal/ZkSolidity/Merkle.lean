@@ -7,7 +7,7 @@ public import ZkSolidity.SortedKeys
 @[expose] public section
 
 /-!
-# Opening codec 1
+# Compressed Merkle openings (codec 1)
 
 `LeanVmMerkle` hashes each distinct row once. A pair of adjacent siblings needs
 no proof bytes. For an unpaired entry the next 30 bytes give the sibling.

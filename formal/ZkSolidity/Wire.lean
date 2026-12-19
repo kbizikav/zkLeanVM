@@ -23,7 +23,7 @@ inductive Segment
   | block (field : Nat)
   | offset (words : Nat)
   | rel (base target : Nat)
-  deriving DecidableEq, Repr
+  deriving DecidableEq
 
 abbrev Layout := List Segment
 
@@ -46,7 +46,7 @@ inductive Kind where
   | scalar
   | array
   | bytes
-  deriving Repr, DecidableEq
+  deriving DecidableEq
 
 def Kind.words (kind : Kind) (head : Nat) : Nat :=
   match kind with
@@ -60,7 +60,6 @@ structure Path where
   through : List Nat
   slot : Nat
   kind : Kind
-  deriving Repr
 
 def follow (buf : List Nat) (base : Nat) : List Nat → Option Nat
   | [] => some base

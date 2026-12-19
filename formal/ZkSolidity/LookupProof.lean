@@ -1,6 +1,5 @@
 module
 
-public import ZkSolidity.Lookup
 public import ZkSolidity.AirProof
 public import ZkSolidity.Grouped
 import ZkLeanVM.Air

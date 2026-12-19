@@ -48,35 +48,6 @@ def encodeProof (b : Submission) : RawProof where
   liftValue := Codec.pack b.lift.2
   rootValue := Codec.pack b.rootValue
 
-private theorem map_decode {α β : Type} {f : α → Option β} {g : β → α}
-    (exactField : ∀ {x y}, f x = some y → g y = x)
-    {xs : List α} {ys : List β} (ok : xs.mapM f = some ys) : ys.map g = xs := by
-  induction xs generalizing ys with
-  | nil => cases ok; rfl
-  | cons x xs ih =>
-    rw [List.mapM_cons] at ok
-    obtain ⟨y, hy, ok⟩ := Option.bind_eq_some_iff.mp ok
-    obtain ⟨tail, ht, eq⟩ := Option.bind_eq_some_iff.mp ok
-    cases eq
-    rw [List.map_cons, exactField hy, ih ht]
-
-/-- Re-encoding a decoded submission recovers all eight fields of the same
-proof, including the packed points, the transcript and the compressed bytes. -/
-theorem RawProof.exact {r : RawProof} {b : Submission} (ok : r.decode = some b) :
-    encodeProof b = r := by
-  unfold decode at ok
-  obtain ⟨_, ha, ok⟩ := Option.bind_eq_some_iff.mp ok
-  obtain ⟨_, hs, ok⟩ := Option.bind_eq_some_iff.mp ok
-  obtain ⟨_, hsv, ok⟩ := Option.bind_eq_some_iff.mp ok
-  obtain ⟨_, hl, ok⟩ := Option.bind_eq_some_iff.mp ok
-  obtain ⟨_, hlv, ok⟩ := Option.bind_eq_some_iff.mp ok
-  obtain ⟨_, hv, ok⟩ := Option.bind_eq_some_iff.mp ok
-  obtain ⟨_, ht, eq⟩ := Option.bind_eq_some_iff.mp ok
-  cases eq
-  simp only [encodeProof, Codec.transcript_bytes ht,
-    map_decode Codec.field_val ha, map_decode Codec.unpack_exact hs, Codec.unpack_exact hsv,
-    map_decode Codec.unpack_exact hl, Codec.unpack_exact hlv, Codec.unpack_exact hv]
-
 def bytes (data : ByteArray) (start count : Nat) : Option (List UInt8) := do
   guard (start + count ≤ data.size)
   pure (data.extract start (start + count)).data.toList

@@ -1,6 +1,6 @@
 module
 
-public import ZkSolidity.Input
+public import ZkStatement.Verifier.Tables
 
 @[expose] public section
 
@@ -14,7 +14,7 @@ ones before the reference expands a bytecode row into thirteen columns.
 
 namespace ZkSolidity.Lookup
 
-open ZkStatement ZkStatement.Verifier ZkLeanVM.Terminal
+open ZkStatement ZkStatement.Verifier
 
 def fractionCount (kind : BitVec 256) : Nat :=
   if kind < 2#256 then 8 else if kind = 2#256 then 5 else if kind = 3#256 then 16 else 33

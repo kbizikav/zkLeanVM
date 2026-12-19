@@ -1,7 +1,5 @@
 module
 
-public import ZkSolidity.Input
-
 @[expose] public section
 
 /-!

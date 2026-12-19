@@ -1,6 +1,6 @@
 module
 
-public import ZkSolidity.Input
+public import ZkLeanVM.Terminal.Transcript
 
 @[expose] public section
 

@@ -77,13 +77,13 @@ theorem serialize {hash : Hash} {a b c : List F} {height factor : Nat}
     simp only [↓reduceIte, Nat.one_mul, ok]
     rfl
   unfold serial
-  apply run_bind.mpr
+  apply run_bind_iff.mpr
   refine ⟨_, _, replay a s.tr _ _ _ hx, ?_⟩
   rw [hu]
-  apply run_bind.mpr
+  apply run_bind_iff.mpr
   refine ⟨_, _, replay b _ _ _ _ hy, ?_⟩
   rw [hw]
-  apply run_bind.mpr
+  apply run_bind_iff.mpr
   refine ⟨_, _, replay c _ _ _ _ hz, ?_⟩
   rw [hr]
   rfl

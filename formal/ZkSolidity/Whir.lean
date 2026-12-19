@@ -1,6 +1,6 @@
 module
 
-public import ZkSolidity.Schedule
+public import ZkSolidity.Program
 public import ZkSolidity.BaseEq
 public import ZkSolidity.Weights
 public import ZkSolidity.ThreeBatches

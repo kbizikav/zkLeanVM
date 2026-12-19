@@ -1,6 +1,6 @@
 module
 
-public import ZkSolidity.Input
+public import ZkSolidity.Program
 
 @[expose] public section
 
@@ -15,13 +15,13 @@ namespace ZkSolidity.Whir
 
 open ZkStatement ZkStatement.Verifier ZkLeanVM.Terminal
 
-theorem variables_zero (cfg : WhirConfig) :
-    variables cfg 0 = cfg.numVariables - cfg.factorAt 0 := by
-  simp [variables, WhirConfig.factorAt]
+theorem remainingVariables_zero (cfg : WhirConfig) :
+    remainingVariables cfg 0 = cfg.numVariables - cfg.factorAt 0 := by
+  simp [remainingVariables, WhirConfig.factorAt]
 
-theorem variables_succ (cfg : WhirConfig) (i : Nat) :
-    variables cfg (i + 1) = variables cfg i - cfg.factorAt (i + 1) := by
-  simp [variables, Nat.succ_mul, WhirConfig.factorAt, Nat.sub_sub, Nat.add_assoc]
+theorem remainingVariables_succ (cfg : WhirConfig) (i : Nat) :
+    remainingVariables cfg (i + 1) = remainingVariables cfg i - cfg.factorAt (i + 1) := by
+  simp [remainingVariables, Nat.succ_mul, WhirConfig.factorAt, Nat.sub_sub, Nat.add_assoc]
 
 theorem domain_zero (cfg : WhirConfig) :
     logDomain cfg 0 = cfg.numVariables + cfg.logInvRate := by simp [logDomain]
@@ -75,10 +75,10 @@ theorem fold_bound {i : Nat} (hi : i ≤ cfg.nRounds) :
   omega
 
 theorem next_le {i : Nat} (hi : i < cfg.nRounds) :
-    cfg.factorAt (i+1) ≤ variables cfg i := by
+    cfg.factorAt (i+1) ≤ remainingVariables cfg i := by
   have e := h.fold_bound hi
   simp only [Nat.succ_mul] at e
-  simp only [WhirConfig.factorAt, Nat.succ_ne_zero, ↓reduceIte, variables]
+  simp only [WhirConfig.factorAt, Nat.succ_ne_zero, ↓reduceIte, remainingVariables]
   omega
 
 theorem factor_lt {i : Nat} (hi : i ≤ cfg.nRounds) : cfg.factorAt i < logDomain cfg i := by

@@ -1,6 +1,8 @@
 module
 
 public import ZkSolidity.Sumcheck
+public import ZkLeanVM.Terminal.Whir
+import ZkSolidity.TranscriptProof
 import ZkLeanVM.Poly
 
 @[expose] public section
@@ -58,23 +60,23 @@ theorem coefficients_eq (values point : List EF) (len : values.length = 2 ^ poin
       ← ih _ (by rw [List.length_zipWith, lo, hi, Nat.min_self])]
     rfl
 
-theorem sumcheck_sim (hash : Hash) (target : EF) (n degree bits : Nat) :
-    Sim (sumcheck hash target n degree bits)
+theorem sumcheck_replays (hash : Hash) (target : EF) (n degree bits : Nat) :
+    Replays (sumcheck hash target n degree bits)
       (ZkLeanVM.Terminal.sumcheck (hashK hash) target n degree bits) := by
   unfold sumcheck ZkLeanVM.Terminal.sumcheck
-  apply Sim.bind _ (fun _ => Sim.pure _)
-  apply Sim.range
+  apply Replays.bind _ (fun _ => Replays.pure _)
+  apply Replays.range
   intro _ _ acc
-  apply (readExtension_sim (degree + 1)).bind
+  apply (readExtension_replays (degree + 1)).bind
   intro cs
   rw [sum_eq]
-  apply (Sim.check _).bind
+  apply (Replays.check _).bind
   intro _
-  apply (grinding_sim _ _).bind
+  apply (grinding_replays _ _).bind
   intro _
-  apply (sample_sim _).bind
+  apply (sample_replays _).bind
   intro x
   rw [horner_eq]
-  exact Sim.pure _
+  exact Replays.pure _
 
 end ZkSolidity.Polynomial

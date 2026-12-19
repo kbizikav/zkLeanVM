@@ -1,6 +1,7 @@
 module
 
 public import ZkSolidity.BaseEq
+public import ZkStatement.Verifier.Poly
 import ZkLeanVM.Poly
 
 @[expose] public section

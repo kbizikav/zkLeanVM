@@ -1,6 +1,7 @@
 module
 
 public import ZkSolidity.MerkleProof
+import Batteries.Data.List.Lemmas
 
 @[expose] public section
 
@@ -61,8 +62,8 @@ private theorem field_bytes {ks : List Nat} {s t : Bytes} {xs : List F}
     exact consumed_zero _
   | cons k ks ih =>
     rw [List.mapM_cons] at run
-    obtain ⟨_, u, step, run⟩ := read_bind run
-    obtain ⟨_, _, rest, ret⟩ := read_bind run
+    obtain ⟨_, u, step, run⟩ := run_bind_iff.mp run
+    obtain ⟨_, _, rest, ret⟩ := run_bind_iff.mp run
     rw [StateT.run_pure] at ret
     cases ret
     rw [List.length_cons, Nat.succ_mul, Nat.add_comm]
@@ -83,12 +84,12 @@ theorem row_bytes {ks : List Nat} (run : (ks.mapM (readRow hash w)).run s = some
     exact ⟨consumed_zero _, rfl, rfl⟩
   | cons k ks ih =>
     rw [List.mapM_cons] at run
-    obtain ⟨_, u, row, run⟩ := read_bind run
-    obtain ⟨_, _, rest, ret⟩ := read_bind run
+    obtain ⟨_, u, row, run⟩ := run_bind_iff.mp run
+    obtain ⟨_, _, rest, ret⟩ := run_bind_iff.mp run
     rw [StateT.run_pure] at ret
     cases ret
     rw [readRow] at row
-    obtain ⟨_, _, fields, ret⟩ := read_bind row
+    obtain ⟨_, _, fields, ret⟩ := run_bind_iff.mp row
     rw [StateT.run_pure] at ret
     cases ret
     have rd := field_bytes fields
@@ -124,14 +125,14 @@ theorem level_bytes (run : (level hash ns).run s = some (ms,t)) :
     exact ⟨consumed_zero _, rfl, rfl⟩
   | case2 a =>
     rw [level] at run
-    obtain ⟨sib, _, rd, ret⟩ := read_bind run
+    obtain ⟨sib, _, rd, ret⟩ := run_bind_iff.mp run
     rw [StateT.run_pure] at ret
     cases ret
     refine ⟨read_thirty rd, rfl, ?_⟩
     simp [descendants, alone, List.map_map, Function.comp_def, extend]
   | case3 a b ns together ih =>
     rw [level, ite_eq_left together] at run
-    obtain ⟨_, _, rest, ret⟩ := read_bind run
+    obtain ⟨_, _, rest, ret⟩ := run_bind_iff.mp run
     rw [StateT.run_pure] at ret
     cases ret
     obtain ⟨used, keys, ids⟩ := ih rest
@@ -143,8 +144,8 @@ theorem level_bytes (run : (level hash ns).run s = some (ms,t)) :
     rw [ids]
   | case4 a b ns separate ih =>
     rw [level, ite_eq_right separate] at run
-    obtain ⟨_, _, rd, run⟩ := read_bind run
-    obtain ⟨_, _, rest, ret⟩ := read_bind run
+    obtain ⟨_, _, rd, run⟩ := run_bind_iff.mp run
+    obtain ⟨_, _, rest, ret⟩ := run_bind_iff.mp run
     rw [StateT.run_pure] at ret
     cases ret
     obtain ⟨used, keys, ids⟩ := ih rest
@@ -164,7 +165,7 @@ theorem walk_bytes (run : (walk hash h ns).run s = some (ms,t)) :
     exact ⟨consumed_zero _, rfl⟩
   | succ h ih =>
     rw [walk] at run
-    obtain ⟨_, _, levelRun, walkRun⟩ := read_bind run
+    obtain ⟨_, _, levelRun, walkRun⟩ := run_bind_iff.mp run
     obtain ⟨used, keys, ids⟩ := level_bytes levelRun
     obtain ⟨rest, after⟩ := ih walkRun
     rw [keys] at rest
@@ -181,14 +182,14 @@ theorem rooted_bytes {rows : List Row}
     Consumed s t (cost w h queries) ∧ rows.map Row.index = distinct queries ∧
       queries.length < 65536 := by
   unfold rooted at run
-  obtain ⟨pre, run⟩ := read_guard run
-  obtain ⟨_, _, rd, run⟩ := read_bind run
-  obtain ⟨tops, _, hw, run⟩ := read_bind run
+  obtain ⟨pre, run⟩ := run_guard run
+  obtain ⟨_, _, rd, run⟩ := run_bind_iff.mp run
+  obtain ⟨tops, _, hw, run⟩ := run_bind_iff.mp run
   obtain ⟨used, keys, ids⟩ := row_bytes rd
   obtain ⟨rest, keep⟩ := walk_bytes hw
   rw [keys] at rest
   split at run
-  · obtain ⟨_, run⟩ := read_guard run
+  · obtain ⟨_, run⟩ := run_guard run
     rw [StateT.run_pure] at run
     cases run
     have count := (Bool.and_eq_true _ _ |>.mp (Bool.and_eq_true _ _ |>.mp pre).1).2
@@ -198,7 +199,7 @@ theorem rooted_bytes {rows : List Row}
 
 /-- Any row number chosen by the contract that holds the requested
 index gives the same opening. There is only one row for that index. -/
-theorem ordinal {rows : List Row} (run : (rooted hash root w h queries).run s = some (rows,t))
+theorem atIndex_of_mem {rows : List Row} (run : (rooted hash root w h queries).run s = some (rows,t))
     {r : Row} (hr : r ∈ rows) : atIndex rows r.index = some r.opening := by
   have sorted : (rows.map Row.index).Pairwise (· < ·) := by
     rw [(rooted_bytes run).2.1]
@@ -215,29 +216,19 @@ theorem ordinal {rows : List Row} (run : (rooted hash root w h queries).run s = 
     have neq : a.index ≠ r.index := Nat.ne_of_lt (head _ hr)
     simpa [List.find?_cons, neq] using ih hr tail
 
-private theorem allFound (rows : List Row) (qs : List Nat)
-    (haveRow : ∀ i ∈ qs, i ∈ rows.map Row.index) :
-    ∃ paths, qs.mapM (atIndex rows) = some paths := by
-  induction qs with
-  | nil => exact ⟨[], rfl⟩
-  | cons i qs ih =>
-    obtain ⟨r, hr, eq⟩ := List.mem_map.mp (haveRow i List.mem_cons_self)
-    have located : (rows.find? (fun x => x.index == i)).isSome :=
-      List.find?_isSome.mpr ⟨r, hr, beq_iff_eq.mpr eq⟩
-    obtain ⟨rest, ok⟩ := ih fun x hx => haveRow x (List.mem_cons_of_mem _ hx)
-    obtain ⟨r', found⟩ := Option.isSome_iff_exists.mp located
-    refine ⟨r'.opening :: rest, ?_⟩
-    rw [List.mapM_cons, show atIndex rows i = some r'.opening by rw [atIndex, found]; rfl, ok]
-    rfl
-
 /-- Recording paths never adds a rejection after the root checks, even
 when a leaf is queried more than once. -/
 theorem record_total {rows : List Row}
     (run : (rooted hash root w h queries).run s = some (rows,t)) :
     ∃ paths, (batch hash root w h queries).run s = some (paths,t) := by
   obtain ⟨ids, bound⟩ := (rooted_bytes run).2
-  obtain ⟨paths, found⟩ := allFound rows queries fun i hi => by
-    rwa [ids, mem_distinct bound i]
+  have allFound : ∃ paths, queries.mapM (atIndex rows) = some paths := by
+    apply List.exists_mapM_eq_some_iff.mpr
+    intro i hi
+    obtain ⟨row, mem, rfl⟩ := List.mem_map.mp (ids.symm ▸ (mem_distinct bound i).mpr hi :
+      i ∈ rows.map Row.index)
+    exact ⟨_, atIndex_of_mem run mem⟩
+  obtain ⟨paths, found⟩ := allFound
   refine ⟨paths, ?_⟩
   simp only [batch, StateT.run_bind, run, Option.bind_eq_bind, Option.bind_some, found]
   rfl
@@ -246,7 +237,7 @@ theorem batch_bytes {paths : List MerkleOpening}
     (run : (batch hash root w h queries).run s = some (paths,t)) :
     Consumed s t (cost w h queries) := by
   unfold batch at run
-  obtain ⟨_, _, verified, finish⟩ := read_bind run
+  obtain ⟨_, _, verified, finish⟩ := run_bind_iff.mp run
   split at finish
   · rw [StateT.run_pure] at finish
     cases finish

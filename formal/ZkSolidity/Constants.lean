@@ -1,6 +1,6 @@
 module
 
-public import ZkSolidity.Input
+public import ZkStatement.Verifier.Tables
 
 @[expose] public section
 

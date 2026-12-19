@@ -7,13 +7,9 @@ public import ZkEvm.Alloc
 /-!
 # Decoding the calldata
 
-What solc's decoders of the call's arguments leave in the memory: a `uint256[]` of the calldata
-as a new array of its words (`cdArr`), a fixed-size one as its words in a row, a `Round` as its
-eight words, and five arrays as five new arrays and their places. Each gives where the new
-memory is (from the old free pointer on) and that the memory below it is kept.
-
-The bounds the decoders check against the calldata's size are not all carried to the
-conclusions: only that what was read ends within the size given.
+The decoders copy dynamic arrays, fixed arrays of two or eight words and
+the eight fields of a `Round` into fresh memory. The postconditions track
+the end of each read and preserve the caller's memory below the free pointer.
 -/
 
 namespace ZkEvm
@@ -311,84 +307,6 @@ theorem abi_decode_array_uint256_spec (henv : env.self.funs = funs)
   all_goals yul_vars
   · rename_i w hex hw
     subst hw
-    rw [bool_eq_zero, decide_eq_false_iff_not, BitVec.lt_def, ts, t7] at hex
-    have hkn : k = 8 := by omega
-    subst hkn
-    have hfree1 : free m1 = nf.toNat :=
-      congrArg BitVec.toNat ((load_kept fun b b1 b2 => hfr b (by omega)).trans h0free)
-    refine h m1 (by omega) hel (by omega) (by omega) fun b b1 b2 => ?_
-    rw [hfr b (by omega)]
-    exact h0kept b b1 b2
-  rename_i w6 w8 hlt _ h6 h8
-  subst h6 h8
-  rw [bool_ne_zero, decide_eq_true_iff, BitVec.lt_def, ts, t7] at hlt
-  refine fun _ => ⟨k + 1, _, _, rfl, ?_, ?_, by omega, fun b b1 => ?_, fun j hj => ?_⟩
-  · rw [BitVec.add_assoc, ← BitVec.ofNat_add, show 32 * k + 32 = 32 * (k + 1) by omega]
-  · rw [BitVec.add_assoc, ← BitVec.ofNat_add, show 32 * k + 32 = 32 * (k + 1) by omega]
-  · rw [Machine.byte_store_ne _ _ (by omega)]
-    exact hfr b b1
-  · by_cases hjk : j = k
-    · subst hjk
-      rw [Machine.load_store, ts]
-      rfl
-    · have tj : (m.load 64#256 + BitVec.ofNat 256 (32 * j)).toNat = free m + 32 * j :=
-        toNat_addLit (by omega)
-      rw [Machine.load_store_ne _ _ (by omega)]
-      exact hel j (by omega)
-
-set_option maxHeartbeats 2000000 in
-/-- Eight calldata words copied into a fresh fixed-size array. -/
-theorem abi_decode_available_length_array_uint256_spec (henv : env.self.funs = funs)
-    {off e : Word} {Q : List Word → Machine → Prop} (hf : 128 ≤ free m)
-    (ho : off.toNat < 2 ^ 128)
-    (h : ∀ m', off.toNat + 256 ≤ e.toNat →
-      (∀ j, j < 8 → m'.load (m.load 64#256 + BitVec.ofNat 256 (32 * j)) =
-        cdw env (off.toNat + 32 * j)) →
-      free m' = free m + 256 → free m' < 2 ^ 64 →
-      (∀ i, i < free m → ¬(64 ≤ i ∧ i < 96) → m'.byte i = m.byte i) → Q [m.load 64#256] m') :
-    SCall R env abi_decode_available_length_array_uint256 [off, e] m Q := by
-  refine SCall.intro ?_
-  simp only [abi_decode_available_length_array_uint256, Nat.reduceSub, List.reduceReplicate,
-    List.cons_append, List.nil_append]
-  yul_run using henv
-  refine allocate_memory_d_spec fun ha2 => ?_
-  have hfm : free m = (m.load 64#256).toNat := rfl
-  have n64 : (64#256 : Word).toNat = 64 := rfl
-  have hnf : (m.load 64#256 + 256#256).toNat = free m + 256 := toNat_addLit (by omega)
-  generalize hnfe : m.load 64#256 + 256#256 = nf at *
-  have t7 : (off + 256#256).toNat = off.toNat + 256 := toNat_addLit (by omega)
-  rw [one_one]
-  intro w2 hw2
-  subst hw2
-  yul_run using henv
-  yul_vars
-  rename_i w4 w5 w6 h4 h5 hchk h6
-  subst w4 w5 w6
-  rw [bool_eq_zero, decide_eq_false_iff_not, BitVec.lt_def, t7] at hchk
-  have h0free : (m.store 64#256 nf).load 64#256 = nf := Machine.load_store _ _ _
-  have h0kept : ∀ b, b < free m → ¬(64 ≤ b ∧ b < 96) →
-      (m.store 64#256 nf).byte b = m.byte b := fun b b1 b2 => by
-    rw [Machine.byte_store_ne _ _ (by omega)]
-  generalize m.store 64#256 nf = m0 at *
-  refine SExecs.loop ?_
-  refine STurns.inv (fun l m' => ∃ (k : ℕ) (d s : Word),
-    l = [off, e, m.load 64#256, d, off + 256#256, s] ∧
-    d = m.load 64#256 + BitVec.ofNat 256 (32 * k) ∧ s = off + BitVec.ofNat 256 (32 * k) ∧
-    k ≤ 8 ∧
-    (∀ b, ¬(free m ≤ b ∧ b < free m + 256) → m'.byte b = m0.byte b) ∧
-    ∀ j, j < k → m'.load (m.load 64#256 + BitVec.ofNat 256 (32 * j)) =
-      cdw env (off.toNat + 32 * j)) ?_ ?_
-  · exact ⟨0, _, _, rfl, (BitVec.add_zero _).symm, (BitVec.add_zero off).symm, Nat.zero_le _,
-      fun _ _ => rfl, fun j hj => absurd hj (by omega)⟩
-  rintro l m1 ⟨k, d, s, rfl, hd, hs', hk, hfr, hel⟩
-  subst hd hs'
-  have ts : (off + BitVec.ofNat 256 (32 * k)).toNat = off.toNat + 32 * k :=
-    toNat_addLit (by omega)
-  have td : (m.load 64#256 + BitVec.ofNat 256 (32 * k)).toNat = free m + 32 * k :=
-    toNat_addLit (by omega)
-  yul_run using henv
-  all_goals yul_vars
-  · rename_i hex
     rw [bool_eq_zero, decide_eq_false_iff_not, BitVec.lt_def, ts, t7] at hex
     have hkn : k = 8 := by omega
     subst hkn

@@ -22,7 +22,6 @@ inductive EqSide where
 def EqSide.locals : EqSide → ℕ | .prefix => 26 | .suffix => 56
 def EqSide.base : EqSide → ℕ | .prefix => 0 | .suffix => 10
 def EqSide.dest : EqSide → ℕ | .prefix => 2 | .suffix => 13
-def EqSide.source : EqSide → ℕ | .prefix => 0 | .suffix => 1
 def EqSide.count : EqSide → ℕ | .prefix => 1 | .suffix => 10
 def EqSide.outer : EqSide → List Stmt
   | .prefix => loopAt fun_eqTable.body 7

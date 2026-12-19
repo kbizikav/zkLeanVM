@@ -61,24 +61,6 @@ theorem shl5 (i : ℕ) : (BitVec.ofNat 256 i <<< 5 : Word) = BitVec.ofNat 256 (3
   rw [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, BitVec.toNat_ofNat, BitVec.toNat_ofNat]
   omega
 
-/-- The weights from the four-coordinate table have the order used by
-the verifier. The three words at each index feed the three accumulators. -/
-theorem rowW_of {m1 m2 : Machine} {src ptr : Word} {p0 p1 p2 p3 : EF}
-    (hsrc : ∀ i, i < 16 → m1.load (src + BitVec.ofNat 256 (32 * i)) =
-      (dim4W (packed p0) (packed p1) (packed p2) (packed p3)).getD i 0)
-    (hrow : ∀ i, i < 16 →
-      m2.load (ptr + BitVec.ofNat 256 (96 * i)) = rowLo (m1.load (src + BitVec.ofNat 256 i <<< 5)) ∧
-      m2.load (ptr + BitVec.ofNat 256 (96 * i) + 32#256) =
-        rowHi (m1.load (src + BitVec.ofNat 256 i <<< 5)) ∧
-      m2.load (ptr + BitVec.ofNat 256 (96 * i) + 64#256) =
-        rowLo (m1.load (src + BitVec.ofNat 256 i <<< 5)) +
-          rowHi (m1.load (src + BitVec.ofNat 256 i <<< 5))) :
-    RowW m2 ptr (eqWeight [p0, p1, p2, p3]) := by
-  intro j hj
-  have h := hrow j hj
-  rw [shl5, hsrc j hj, dim4_weight] at h
-  interval_cases j <;> simpa only [wLoAt, wHiAt, wMixAt, Nat.reduceMul, BitVec.add_zero] using h
-
 theorem extDot_eq {cd : Array UInt8} {m : Machine} {src ptr : Word} {w : ℕ → EF}
     (hw : RowW m ptr w) (hs : src.toNat + 320 ≤ 2 ^ 256) :
     extDot cd m src ptr = packed (∑ j ∈ Finset.range 16, extAtBE cd (src.toNat + 20 * j) * w j) := by

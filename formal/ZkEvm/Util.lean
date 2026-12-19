@@ -7,7 +7,7 @@ public import ZkEvm.Array
 /-!
 # The contracts' small helpers
 
-The numbered names identify compiler specializations of allocation and array
+The suffixes identify compiler specializations of allocation and array
 access. The arithmetic rules relate the overflow checks to operations on natural
 numbers. The inlined checks in the constraint verifier are covered in `Air`.
 -/
@@ -151,21 +151,6 @@ theorem allocate_memory_e_spec {Q : List Word → Machine → Prop}
   exact h e (by omega)
 
 /-! ## Array indices and bounds -/
-
-/-- The place of an element of an array of 3, its index below 3. -/
-theorem memory_array_index_access_array_struct_Statement_dyn_spec {p i : Word} {Q : List Word → Machine → Prop}
-    (h : i.toNat < 3 → Q [p + i <<< 5] m) :
-    SCall R env memory_array_index_access_array_struct_Statement_dyn [p, i] m Q := by
-  refine SCall.intro ?_
-  simp only [memory_array_index_access_array_struct_Statement_dyn, Nat.reduceSub, List.reduceReplicate,
-    List.cons_append, List.nil_append]
-  yul_run
-  yul_vars
-  subst_vars
-  rename_i hz
-  rw [bool_eq_zero, decide_eq_false_iff_not, bool_eq_zero, decide_eq_false_iff_not, not_not,
-    BitVec.lt_def] at hz
-  exact h hz
 
 /-- The place of an element of an array of 5, its index below 5. -/
 theorem memory_array_index_access_uint256_spec {p i : Word} {Q : List Word → Machine → Prop}
@@ -318,36 +303,6 @@ theorem checked_sub_spec {a b : Word} {Q : List Word → Machine → Prop}
   by_contra hlt
   rw [Nat.mod_eq_of_lt (by omega)] at hz
   omega
-
-/-- A number raised by one, not past the last word. -/
-theorem increment_spec {x : Word} {Q : List Word → Machine → Prop}
-    (h : (x + 1#256).toNat = x.toNat + 1 → Q [x + 1#256] m) :
-    SCall R env increment_uint256 [x] m Q := by
-  refine SCall.intro ?_
-  simp only [increment_uint256, Nat.reduceSub, List.reduceReplicate,
-    List.cons_append, List.nil_append]
-  yul_run
-  yul_vars
-  subst_vars
-  rename_i hz
-  rw [bool_eq_zero, decide_eq_false_iff_not] at hz
-  have hx := x.isLt
-  have e : (~~~0#256 : Word).toNat = 2 ^ 256 - 1 := by decide
-  have hne : x.toNat ≠ 2 ^ 256 - 1 := fun c => hz (BitVec.eq_of_toNat_eq (by rw [c, e]))
-  exact h (by rw [BitVec.toNat_add, show (1#256 : Word).toNat = 1 from rfl]; omega)
-
-/-- A number that is not zero, lowered by one. -/
-theorem decrement_spec {x : Word} {Q : List Word → Machine → Prop}
-    (h : x ≠ 0 → Q [x + ~~~0#256] m) : SCall R env decrement_uint256 [x] m Q := by
-  refine SCall.intro ?_
-  simp only [decrement_uint256, Nat.reduceSub, List.reduceReplicate,
-    List.cons_append, List.nil_append]
-  yul_run
-  yul_vars
-  subst_vars
-  rename_i hz
-  rw [bool_eq_zero, decide_eq_false_iff_not] at hz
-  exact h hz
 
 /-- A product that does not overflow. -/
 theorem checked_mul_spec {a b : Word} {Q : List Word → Machine → Prop}

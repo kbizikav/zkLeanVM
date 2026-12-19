@@ -120,31 +120,31 @@ theorem fixedClaims_eq (k : Key) (b : Submission) :
   simp only [fixedClaims, s, l, bits, List.take_left, List.drop_left, List.take_length]
   rfl
 
-structure Checked (k : Key) (b : Submission) : Prop where
+structure InputShape (k : Key) (b : Submission) : Prop where
   spark : b.spark.1.length = k.bytecodeLog + 5
   lift : b.lift.1.length = k.bytecodeLog + 4
   application : b.applicationRoot.length = 8
   region : (b.region k).values.length = 256
   size : k.bytecodeLog + 6 ≤ k.cfg.numVariables
 
-namespace Checked
+namespace InputShape
 
 variable {k : Key} {b : Submission}
 
-theorem spark_size (h : Checked k b) :
+theorem spark_size (h : InputShape k b) :
     (k.sparkPrefix ++ b.spark.1).length = k.cfg.numVariables := by
   have := h.size
   simp only [Key.sparkPrefix, Key.padding, List.length_append, List.length_replicate, h.spark]
   omega
 
-theorem lift_size (h : Checked k b) :
+theorem lift_size (h : InputShape k b) :
     (k.liftPrefix ++ b.lift.1).length = k.cfg.numVariables := by
   have := h.size
   simp only [Key.liftPrefix, Key.padding, List.length_append, List.length_replicate, h.lift,
     List.length_cons, List.length_nil]
   omega
 
-theorem statements (h : Checked k b) :
+theorem statements (h : InputShape k b) :
     (b.fixed k).statements = fixedClaims k.program b := by
   have e₀ : k.cfg.numVariables - b.spark.1.length - 1 = k.padding := by
     unfold Key.padding
@@ -163,11 +163,11 @@ theorem statements (h : Checked k b) :
     k.liftPrefix ++ b.lift.1 by rw [Key.liftPrefix, List.append_assoc]; rfl,
     h.spark_size, h.lift_size]
 
-theorem region_valid (h : Checked k b) : (b.region k).valid = true := by
+theorem region_valid (h : InputShape k b) : (b.region k).valid = true := by
   rw [Region.valid, h.region, show (b.region k).start = 4096 from rfl]
   decide +kernel
 
-theorem fixed_valid (h : Checked k b) : (b.fixed k).valid = true := by
+theorem fixed_valid (h : InputShape k b) : (b.fixed k).valid = true := by
   have hp : (b.fixed k).programPrefix.length = k.padding + 2 := by
     simp [Submission.fixed]
   have hn : k.padding + 2 ≤ k.cfg.numVariables := by
@@ -188,7 +188,7 @@ private theorem slice_claim (c : BClaim) (after : List F) :
       (c.1 ++ [c.2]).flatMap EF.toList := by
   rw [flatClaim, List.append_assoc, List.take_left]
 
-theorem bound (cap : k.liftedCapacity.length = 8) (h : Checked k b) :
+theorem bound (cap : k.liftedCapacity.length = 8) (h : InputShape k b) :
     (b.fixed k).bound (b.region k).values = true := by
   let tag := [0x4e4f4431, 2, 0, 0, 0, 0, 0, 0].map natToF
   have hs : (b.region k).values.drop (16 + (flatClaim b.lift).length) =
@@ -212,7 +212,7 @@ theorem bound (cap : k.liftedCapacity.length = 8) (h : Checked k b) :
     Bool.and_eq_true, List.isPrefixOf_iff_prefix, beq_iff_eq]
   simp
 
-theorem observation (h : Checked k b) :
+theorem observation (h : InputShape k b) :
     statementObservation (b.fixed k).statements = observeClaims k.program b := by
   rw [h.statements]
   simp only [statementObservation, fixedClaims_eq, List.flatMap_cons, List.flatMap_nil,
@@ -231,6 +231,6 @@ theorem observation (h : Checked k b) :
   congr 4
   omega
 
-end Checked
+end InputShape
 
 end ZkSolidity

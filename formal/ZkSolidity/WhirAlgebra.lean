@@ -2,10 +2,9 @@ module
 
 public import ZkSolidity.Whir
 public import ZkSolidity.BaseEqProof
+public import ZkSolidity.WeightsProof
 import ZkLeanVM.Whir.Uni
-public import ZkSolidity.WeightProof
 import ZkLeanVM.Terminal.Batch
-import ZkLeanVM.Run
 
 @[expose] public section
 
@@ -17,19 +16,9 @@ only the other six. Its rounds contract has the continuation weights but never
 sees the diagonals or the initial statements.
 -/
 
-namespace ZkSolidity
+namespace ZkSolidity.Whir
 
 open ZkStatement ZkStatement.Verifier ZkLeanVM.Terminal
-
-theorem Transcript.readExtension_length {s t : State} {xs : List EF} {n : Nat}
-    (run : (Transcript.readExtension n).run s = some (xs, t)) : xs.length = n := by
-  obtain ⟨ys, _, h, eq⟩ := run_bind.mp run
-  cases eq
-  rw [ZkLeanVM.length_embedEF, Transcript.read_length h]
-  omega
-
-namespace Whir
-
 open ZkLeanVM (sum_eq dotProduct_powers)
 open ZkLeanVM.Whir (dotProduct_comm dotProduct_powers_drop)
 open ZkLeanVM.Air (dotProduct_append)
@@ -219,6 +208,4 @@ theorem accumulate_all (cfg : WhirConfig) (n : Nat) (groups : Groups) (initial :
   simp only [accumulate, Nat.lt_irrefl, ↓reduceIte, pure_bind, zero_add]
   exact accumulate_tail cfg rows point _ 0 finish
 
-end Whir
-
-end ZkSolidity
+end ZkSolidity.Whir

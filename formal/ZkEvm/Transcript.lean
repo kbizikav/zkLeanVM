@@ -1,7 +1,7 @@
 module
 
 public import ZkEvm.Challenger
-public import ZkLeanVM.Terminal.Transcript
+public import ZkLeanVM.Terminal.Pure
 
 @[expose] public section
 
@@ -14,9 +14,8 @@ The arbitrary-width result is proved in `fun_sampleBitsUnchecked_spec`.
 `ZkEvm.Sampling` proves scalar and packed draws, while `ZkEvm.Observe` proves
 that field elements are absorbed in little-endian byte order.
 
-The contract retries a rejected element until it succeeds. Its gas bound is
-outside this model, so successful runs give a witness for the draw fuel. The
-proof does not fix that witness to the verifier's default of `2^20`.
+Each coefficient has a budget of `2^20` draws. The optimized loops track
+rejections in `ZkEvm.SampleLanes` and reset the counter on success.
 -/
 
 namespace ZkEvm
@@ -25,33 +24,6 @@ open ZkLeanVM.Evm ZkStatement ZkLeanVM ZkLeanVM.Terminal
 
 /-- The transcript's hash. -/
 def khash : List UInt8 → Id (List UInt8) := fun bytes => pure (keccak256 bytes)
-
-/-- A computation of the Lean verifier run from a state: its value and the state it leaves, or
-a rejection. -/
-def runK {α : Type} (x : KM Id α) (s : KState) : Option (α × KState) := (x.run s).run
-
-theorem runK_pure {α : Type} (a : α) (s : KState) : runK (pure a) s = some (a, s) := rfl
-
-theorem runK_get (s : KState) : runK (get : KM Id KState) s = some (s, s) := rfl
-
-theorem runK_set (s' s : KState) : runK (set s' : KM Id PUnit) s = some (⟨⟩, s') := rfl
-
-theorem runK_modify (f : KState → KState) (s : KState) :
-    runK (modify f : KM Id PUnit) s = some (⟨⟩, f s) := rfl
-
-theorem runK_need (s : KState) : runK (need true : KM Id Unit) s = some ((), s) := rfl
-
-theorem runK_bind {α β : Type} (x : KM Id α) (f : α → KM Id β) (s : KState) :
-    runK (x >>= f) s = (runK x s).bind fun p => runK (f p.1) p.2 := by
-  show (Id.run (OptionT.run ((x >>= f).run s))) = _
-  rw [StateT.run_bind, OptionT.run_bind]
-  simp only [runK, Option.elimM, Id.run]
-  cases (x.run s).run <;> rfl
-
-theorem runK_map {α β : Type} (f : α → β) (x : KM Id α) (s : KState) :
-    runK (f <$> x) s = (runK x s).map fun p => (f p.1, p.2) := by
-  rw [← bind_pure_comp, runK_bind]
-  cases runK x s <;> rfl
 
 theorem runK_drawByte (s : KState) :
     runK (drawByte khash) s = some (if s.remaining = 0 then

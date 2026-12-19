@@ -1,6 +1,7 @@
 module
 
 public import ZkSolidity.Layout
+public import ZkSolidity.Input
 
 @[expose] public section
 
@@ -71,7 +72,7 @@ private theorem prefix_fold (n : Nat) :
     rw [List.replicate_succ, List.foldl_cons]
     exact ih
 
-theorem Checked.programOffset {k : Key} {b : Submission} (h : Checked k b) :
+theorem InputShape.programOffset {k : Key} {b : Submission} (h : InputShape k b) :
     fixedProgramOffset k.cfg.numVariables k.bytecodeLog (b.fixed k).programPrefix =
       some (3 <<< (k.bytecodeLog + 4)) := by
   have len : k.bytecodeLog + 4 + (b.fixed k).programPrefix.length = k.cfg.numVariables := by

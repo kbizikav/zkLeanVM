@@ -83,13 +83,6 @@ theorem readSibling_canonical {s t : Bytes} {sib : List F}
     exact canonical_encode _
   · cases h
 
-theorem read_bind {α β : Type} {x : Reader α} {f : α → Reader β}
-    {s t : Bytes} {y : β} (h : (x >>= f).run s = some (y, t)) :
-    ∃ v u, x.run s = some (v, u) ∧ (f v).run u = some (y, t) := by
-  rw [StateT.run_bind] at h
-  obtain ⟨⟨v, u⟩, hx, hf⟩ := Option.bind_eq_some_iff.mp h
-  exact ⟨v, u, hx, hf⟩
-
 theorem read_map {α β : Type} {x : α → Reader β} {xs : List α} {ys : List β} {s t : Bytes}
     (h : (xs.mapM x).run s = some (ys, t)) :
     ys.length = xs.length ∧ ∀ y ∈ ys, ∃ a ∈ xs, ∃ r r', (x a).run r = some (y, r') := by
@@ -100,8 +93,8 @@ theorem read_map {α β : Type} {x : α → Reader β} {xs : List α} {ys : List
     simp
   | cons a l ih =>
     rw [List.mapM_cons] at h
-    obtain ⟨v, u, hv, h⟩ := read_bind h
-    obtain ⟨vs, u', hvs, h⟩ := read_bind h
+    obtain ⟨v, u, hv, h⟩ := run_bind_iff.mp h
+    obtain ⟨vs, u', hvs, h⟩ := run_bind_iff.mp h
     rw [StateT.run_pure] at h
     cases h
     obtain ⟨len, mem⟩ := ih hvs
@@ -117,7 +110,7 @@ theorem validRows {ks : List Nat} {ns : List Node} {s t : Bytes}
   intro n hn
   obtain ⟨i, _, x, y, h⟩ := (read_map run).2 n hn
   unfold readRow at h
-  obtain ⟨xs, z, rd, ret⟩ := read_bind h
+  obtain ⟨xs, z, rd, ret⟩ := run_bind_iff.mp h
   rw [StateT.run_pure] at ret
   cases ret
   refine ⟨canonical_encode _, fun r hr => ?_⟩
@@ -136,7 +129,7 @@ theorem validLevel {ns ms : List Node} {s t : Bytes}
     simp
   | case2 a =>
     rw [level] at run
-    obtain ⟨sib, r, rd, ret⟩ := read_bind run
+    obtain ⟨sib, r, rd, ret⟩ := run_bind_iff.mp run
     rw [StateT.run_pure] at ret
     cases ret
     intro n hn
@@ -144,7 +137,7 @@ theorem validLevel {ns ms : List Node} {s t : Bytes}
     exact (all a (by simp)).alone (readSibling_canonical rd)
   | case3 a b ns together ih =>
     rw [level, ite_eq_left together] at run
-    obtain ⟨rest, r, rd, ret⟩ := read_bind run
+    obtain ⟨rest, r, rd, ret⟩ := run_bind_iff.mp run
     rw [StateT.run_pure] at ret
     cases ret
     intro n hn
@@ -153,8 +146,8 @@ theorem validLevel {ns ms : List Node} {s t : Bytes}
     exact ih (fun n h => all n (by simp [h])) rd n hn
   | case4 a b ns separate ih =>
     rw [level, ite_eq_right separate] at run
-    obtain ⟨sib, u, hs, run⟩ := read_bind run
-    obtain ⟨rest, r, rd, ret⟩ := read_bind run
+    obtain ⟨sib, u, hs, run⟩ := run_bind_iff.mp run
+    obtain ⟨rest, r, rd, ret⟩ := run_bind_iff.mp run
     rw [StateT.run_pure] at ret
     cases ret
     intro n hn
@@ -173,17 +166,9 @@ theorem validWalk {ns ms : List Node} {height : Nat} {s t : Bytes}
     exact all
   | succ h ih =>
     rw [walk] at run
-    obtain ⟨mid, u, rd, run⟩ := read_bind run
+    obtain ⟨mid, u, rd, run⟩ := run_bind_iff.mp run
     rw [show d + (h + 1) = d + 1 + h by omega]
     exact ih (validLevel all rd) run
-
-theorem read_guard {c : Bool} {α : Type} {p : Reader α} {s t : Bytes} {v : α}
-    (h : (do guard c; p).run s = some (v,t)) : c = true ∧ p.run s = some (v,t) := by
-  cases c
-  · obtain ⟨_, _, bad, _⟩ := read_bind h
-    simp only [guard, Bool.false_eq_true, ↓reduceIte, StateT.run_failure] at bad
-    cases bad
-  · exact ⟨rfl, h⟩
 
 /-- A successful call gives every requested path, in request order. -/
 theorem batch_paths {root : List F} {queries : List Nat} {paths : List MerkleOpening}
@@ -192,15 +177,15 @@ theorem batch_paths {root : List F} {queries : List Nat} {paths : List MerkleOpe
       ∀ i ∈ queries, ∀ p, atIndex rows i = some p →
         i < 2 ^ height ∧ Reaches hash w height ⟨i, p⟩ (root, 0) ∧ canonical root := by
   unfold batch at run
-  obtain ⟨rows, _, verified, last⟩ := read_bind run
+  obtain ⟨rows, _, verified, last⟩ := run_bind_iff.mp run
   unfold rooted at verified
-  obtain ⟨pre, run⟩ := read_guard verified
-  obtain ⟨ns, r, rd, run⟩ := read_bind run
-  obtain ⟨tops, u, hw, run⟩ := read_bind run
+  obtain ⟨pre, run⟩ := run_guard verified
+  obtain ⟨ns, r, rd, run⟩ := run_bind_iff.mp run
+  obtain ⟨tops, u, hw, run⟩ := run_bind_iff.mp run
   have valid := validWalk (validRows rd) hw
   split at run
   · next top =>
-    obtain ⟨ok, run⟩ := read_guard run
+    obtain ⟨ok, run⟩ := run_guard run
     have ht := valid top (by simp)
     simp only [Nat.zero_add] at ht
     rw [StateT.run_pure] at run

@@ -1,6 +1,7 @@
 module
 
 public import ZkSolidity.Order
+public import ZkLeanVM.Terminal.Grouped
 
 @[expose] public section
 

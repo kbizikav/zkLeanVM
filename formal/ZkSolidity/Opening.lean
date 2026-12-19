@@ -1,6 +1,7 @@
 module
 
 public import ZkSolidity.MerkleProof
+public import ZkLeanVM.Terminal.Whir
 
 @[expose] public section
 
@@ -66,7 +67,7 @@ theorem Reaches.verify {hash : Hash} {w h i : Nat} {p : MerkleOpening} {root : L
   rw [top] at walk
   unfold climbStep at walk
   simp only [verifyPath, runK_bind, len, hi, c, ds, beq_self_eq_true, decide_true,
-    Bool.and_true, runK_check, ↓reduceIte, Option.bind_some, leaf, walk]
+    Bool.and_true, runK_need, ↓reduceIte, Option.bind_some, leaf, walk]
 
 def foldLeaf (base : Bool) (point : List EF) (p : MerkleOpening) : EF :=
   let leaf := if base then p.leafData.map EF.ofBase else embedEF p.leafData
@@ -107,12 +108,12 @@ private theorem replay {hash : Hash} {root : List F} {height factor : Nat} {base
     unfold openLeaves at other ⊢
     rw [List.mapM_cons]
     simp only [List.cons_append, runK_bind, next_path, Option.bind_some, size,
-      beq_self_eq_true, runK_check, ↓reduceIte, hit.verify hi hr, runK_pure, other,
+      beq_self_eq_true, runK_need, ↓reduceIte, hit.verify hi hr, runK_pure, other,
       List.map_cons, foldLeaf]
 
-theorem openBatch_sim (hash : Hash) (root : List F) (height : Nat) (indices : List Nat)
+theorem openBatch_replays (hash : Hash) (root : List F) (height : Nat) (indices : List Nat)
     (base : Bool) (factor : Nat) (point : List EF) :
-    Sim (openBatch hash root height indices base factor point)
+    Replays (openBatch hash root height indices base factor point)
       (openLeaves (hashK hash) root height indices base factor point) := by
   intro s values t run
   change Option.bind _ _ = _ at run

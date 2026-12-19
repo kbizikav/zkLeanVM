@@ -98,14 +98,6 @@ theorem Keeps.of_step {m m' : Machine} {st : Word} (a b : ℕ) (hs : Step m m' (
     (hst : Held m (m.load st) st.toNat (st.toNat + 32)) : Keeps m m' st a b :=
   ⟨Held.load hst hs, fun _ _ hh _ _ => hh.step hs⟩
 
-theorem Keeps.store {m : Machine} {st q : Word} {s : KState} (v : Word)
-    (hr : KRel m (m.load st) s) (hq : Held m (m.load st) q.toNat (q.toNat + 32))
-    (hd : q.toNat + 32 ≤ st.toNat ∨ st.toNat + 32 ≤ q.toNat) :
-    Keeps m (m.store q v) st q.toNat (q.toNat + 32) := by
-  obtain ⟨_, hfree, hI⟩ := hr.store_held v hq (Nat.le_refl _) (Nat.le_refl _)
-  exact ⟨Machine.load_store_ne _ _ (by omega), fun lo hi hh _ ha =>
-    ⟨hh.same hfree hI, fun i h1 h2 => Machine.byte_store_ne _ _ (by omega)⟩⟩
-
 /-- A held word stored leaves the transcript as it was. -/
 theorem TRel.store {cd : Array UInt8} {m : Machine} {st off len q : Word} {s : KState} (v : Word)
     (ht : TRel cd m st off len s) (hq : Held m (m.load st) q.toNat (q.toNat + 32))

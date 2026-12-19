@@ -184,7 +184,7 @@ theorem runK_verifyPath {root idx : Word} {leaf : List F} {path : List Word} {h 
     obtain ⟨x, hx, rfl⟩ := List.mem_map.mp hy
     rw [decode240_limbs (hpath x hx)]
     rfl
-  simp only [verifyPath, runK_bind, c1, c2, runK_need, Option.bind_some, runK_leafDigest,
+  simp only [verifyPath, runK_bind, c1, c2, runK_need, ↓reduceIte, Option.bind_some, runK_leafDigest,
     runK_climb path (leafW (leaf.flatMap beBytes)) idx s (low0_dmask _) hpath, hc, beq_self_eq_true]
 
 /-- Four bytes that are a number below the prime are the bytes of an element. -/

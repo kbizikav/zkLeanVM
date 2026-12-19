@@ -1,7 +1,6 @@
 module
 
 public import ZkEvm.Transcript
-public import Batteries.Control.Lemmas
 
 @[expose] public section
 
@@ -45,10 +44,6 @@ theorem Held.step {m m' : Machine} {ch : Word} {lo hi : Nat} (hh : Held m ch lo 
 theorem Held.load {m m' : Machine} {ch p : Word} (hh : Held m ch p.toNat (p.toNat + 32))
     (hs : Step m m' ch) : m'.load p = m.load p :=
   load_kept fun i h1 h2 => (hh.step hs).2 i h1 h2
-
-theorem runK_failure {α : Type} (s : KState) : runK (failure : KM Id α) s = none := by
-  simp only [runK, StateT.run_failure, OptionT.run_failure]
-  rfl
 
 theorem drawBaseFuel_mono : ∀ (fuel : Nat) (s : KState) (r : F × KState),
     runK (drawBaseFuel khash fuel) s = some r → runK (drawBaseFuel khash (fuel + 1)) s = some r
