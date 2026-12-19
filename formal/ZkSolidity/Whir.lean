@@ -1,0 +1,191 @@
+module
+
+public import ZkSolidity.Schedule
+public import ZkSolidity.Sumcheck
+public import ZkSolidity.Opening
+
+@[expose] public section
+
+/-!
+# The three-commitment opening
+
+The fixed-size arrays use the order execution, fixed programs, inverse helpers.
+A call to the rounds contract has no access to the statement groups. It returns
+the contribution of its own constraints, leaving the first batch to the caller.
+-/
+
+namespace ZkSolidity.Whir
+
+open ZkStatement ZkStatement.Verifier Transcript
+
+structure Three (α : Type) where
+  execution : α
+  fixed : α
+  helpers : α
+
+def Three.list {α : Type} (t : Three α) : List α := [t.execution, t.fixed, t.helpers]
+
+abbrev Roots := Three (List F)
+abbrev Groups := Three (List SparseStatement)
+
+def validInitial (n : Nat) (group : List SparseStatement) : Bool :=
+  !group.isEmpty && group.all fun s =>
+    s.totalNumVariables == n && s.point.length ≤ n && !s.values.isEmpty &&
+    n - s.point.length < 256 && s.values.all fun v => v.1 < 2 ^ (n - s.point.length)
+
+def values (group : List SparseStatement) : List EF :=
+  group.flatMap fun s => s.values.map (·.2)
+
+def weights (point : List EF) (group : List SparseStatement) : List EF :=
+  group.flatMap fun s =>
+    let suffix := point.drop (point.length - s.point.length)
+    let common := if s.isNext then nextMle s.point suffix else eqPoly s.point suffix
+    s.values.map fun v => eqAtIndex point v.1 (s.totalNumVariables - s.point.length) * common
+
+def mix (x a b c : EF) : EF := (x * x) * c + (a + x * b)
+
+/-- The six off-diagonal entries are transmitted consecutively in row order. -/
+def claims (groups : Groups) (gamma lambda : EF) (cross : List EF) : List EF :=
+  let diagonal := fun group => Polynomial.horner (values group) gamma
+  [mix lambda (diagonal groups.execution) (cross.getD 0 0) (cross.getD 1 0),
+   mix lambda (cross.getD 2 0) (diagonal groups.fixed) (cross.getD 3 0),
+   mix lambda (cross.getD 4 0) (cross.getD 5 0) (diagonal groups.helpers)]
+
+structure Initial where
+  gamma : EF
+  lambda : EF
+  theta : EF
+  ood : List SparseStatement
+  target : EF
+
+def beginThree (hash : Hash) (cfg : WhirConfig) (work : Nat) (groups : Groups) :
+    Action Initial := do
+  expect (cfg.nRounds != 0 && cfg.commitmentOodSamples != 0)
+  expect (groups.list.all (validInitial cfg.numVariables))
+  duplex
+  let gamma ← sample hash
+  let cross ← readExtension 6
+  grinding hash work
+  duplex
+  let lambda ← sample hash
+  duplex
+  let points ← sampleMany hash cfg.commitmentOodSamples
+  let answers ← readExtension cfg.commitmentOodSamples
+  let ood := WhirCommitment.oodsConstraints ⟨cfg.numVariables, [], points, answers⟩
+  duplex
+  let theta ← sample hash
+  let target := Polynomial.horner (answers ++ claims groups gamma lambda cross) theta
+  pure { gamma, lambda, theta, ood, target }
+
+def parse (hash : Hash) (params : Round) : Action WhirCommitment := do
+  let root ← readDigest
+  let points ← sampleMany hash params.ood
+  let answers ← readExtension params.ood
+  pure ⟨params.variables, root, points, answers⟩
+
+def indices (hash : Hash) (params : Round) : Action (List Nat) := do
+  grinding hash params.queryPow
+  (List.range params.queries).mapM fun _ => sampleBits hash params.height
+
+def openThree (hash : Hash) (params : Round) (roots : Roots) (lambda : EF)
+    (point : List EF) (rows : List Nat) : Action (List EF) := do
+  let openTree := fun root => Merkle.openBatch hash root params.height rows true params.fold point
+  let execution ← openTree roots.execution
+  let fixed ← openTree roots.fixed
+  let helpers ← openTree roots.helpers
+  pure ((List.range rows.length).map fun i =>
+    mix lambda (execution.getD i 0) (fixed.getD i 0) (helpers.getD i 0))
+
+def openOne (hash : Hash) (params : Round) (root : List F) (point : List EF)
+    (rows : List Nat) : Action (List EF) :=
+  Merkle.openBatch hash root params.height rows false params.fold point
+
+def basePoint (params : Round) (i : Nat) : EF := EF.ofBase (params.generator.pow i)
+
+def queries (params : Round) (rows : List Nat) (folds : List EF) : List SparseStatement :=
+  List.zipWith (fun i value =>
+    { totalNumVariables := params.variables,
+      point := expandFromUnivariate (basePoint params i) params.variables,
+      values := [(0, value)] }) rows folds
+
+structure Constraints where
+  gamma : EF
+  statements : List SparseStatement
+
+def Constraints.combine (c : Constraints) (target : EF) : EF :=
+  c.gamma * Polynomial.horner (values c.statements) c.gamma + target
+
+structure Progress where
+  constraints : List Constraints
+  last : List EF
+  target : EF
+  point : List EF
+  root : List F
+
+def advance (hash : Hash) (cfg : WhirConfig) (roots : Roots) (lambda : EF)
+    (s : Progress) (i : Nat) : Action Progress := do
+  let params := roundAt cfg i
+  let next ← parse hash params
+  expect (params.fold == s.last.length)
+  let rows ← indices hash params
+  let folds ← if i = 0 then openThree hash params roots lambda s.last rows
+    else openOne hash params s.root s.last rows
+  duplex
+  let gamma ← sample hash
+  let c : Constraints := ⟨gamma, next.oodsConstraints ++ queries params rows folds⟩
+  let (point, target) ← Polynomial.sumcheck hash (c.combine s.target)
+    cfg.subsequentFoldingFactor 2 params.foldingPow
+  pure ⟨s.constraints ++ [c], point, target, s.point ++ point, next.root⟩
+
+/-- Each term uses the suffix starting just after its own folding. -/
+def continuation (cfg : WhirConfig) (i : Nat) (point : List EF) : List Constraints → EF
+  | [] => 0
+  | c :: rest =>
+    let suffix := point.drop (cfg.factorAt i)
+    c.gamma * Polynomial.horner (weights suffix c.statements) c.gamma +
+      continuation cfg (i+1) suffix rest
+
+structure Reduced where
+  point : List EF
+  target : EF
+  continuationWeights : EF
+  finalValue : EF
+
+def reduce (hash : Hash) (cfg : WhirConfig) (s : Progress) : Action Reduced := do
+  let params := roundAt cfg cfg.nRounds
+  let coefficients ← readExtension (2 ^ params.variables)
+  expect (params.fold == s.last.length)
+  let rows ← indices hash params
+  let folds ← openOne hash params s.root s.last rows
+  expect ((List.zip rows folds).all fun (i, value) =>
+    Polynomial.horner coefficients (basePoint params i) == value)
+  let (last, target) ← Polynomial.sumcheck hash s.target params.variables 2 0
+  let point := s.point ++ last
+  expect (point.length == cfg.numVariables)
+  pure { point, target,
+         continuationWeights := continuation cfg 0 point s.constraints,
+         finalValue := evalMultilinearByCoeffs coefficients last.reverse }
+
+def threeCommitmentRounds (hash : Hash) (cfg : WhirConfig) (roots : Roots)
+    (target lambda : EF) : Action Reduced := do
+  let (first, claim) ← Polynomial.sumcheck hash target cfg.firstFoldingFactor 2
+    cfg.rounds[0]!.foldingPowBits
+  let s ← (List.range cfg.nRounds).foldlM (advance hash cfg roots lambda)
+    ⟨[], first, claim, first, []⟩
+  reduce hash cfg s
+
+def initialWeights (initial : Initial) (groups : Groups) (point : List EF) : EF :=
+  let combined := groups.list.map fun group => Polynomial.horner (weights point group) initial.gamma
+  Polynomial.horner (weights point initial.ood ++ combined) initial.theta
+
+def finishThree (initial : Initial) (groups : Groups) (r : Reduced) : Action Unit :=
+  let evaluated := r.continuationWeights + initialWeights initial groups r.point
+  expect (r.target == evaluated * r.finalValue)
+
+def verify (hash : Hash) (cfg : WhirConfig) (work : Nat) (roots : Roots) (groups : Groups) :
+    Action Unit := do
+  let initial ← beginThree hash cfg work groups
+  let reduced ← threeCommitmentRounds hash cfg roots initial.target initial.lambda
+  finishThree initial groups reduced
+
+end ZkSolidity.Whir
