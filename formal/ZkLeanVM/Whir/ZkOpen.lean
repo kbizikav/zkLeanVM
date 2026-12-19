@@ -7,13 +7,12 @@ public import ZkLeanVM.Fs.Size
 @[expose] public section
 
 /-!
-# H2 from the configurations' parameters
+# Hiding WHIR and the generic knowledge soundness theorem
 
-`zkWhirSound`: the assumption the soundness theorem makes of the hiding opening (`ZkWhirSound`),
-from parameters for each configuration of the table (`ZkParams`). The polynomials a word is close
-to are the tables of the columns close to its tree at the first oracle; they are of the base
-field (`base_of_cclose`). `knowledge_soundness_params` is the soundness theorem under every
-profile with H1 and H2 so proved.
+`zkWhirSound` derives `ZkWhirSound` from `ZkParams` for each configuration.
+Agreement on the first oracle forces base-field coefficients. The list
+of nearby columns here is chosen classically. The direct masked profile
+has an executable decoder in `ZkLeanVM/Extract`.
 -/
 
 namespace ZkLeanVM.Whir
@@ -62,15 +61,15 @@ theorem zkTable_base (w : Word) (lh width j : ℕ) :
 
 /-! ## The polynomials a word is close to -/
 
-/-- Columns close to a committed word: to its tree, at the first oracle. -/
+/-- Agreement counts whole rows across the columns of the first oracle. -/
 def ZClose0 (cfg : WhirConfig) (a : ℕ) (w : Word) (cols : List EF[X]) : Prop :=
   CClose (2 ^ (cfg.oracle 0).logHeight) (zD cfg 0) (2 ^ (cfg.oracle 0).fold)
     (domPt (cfg.oracle 0).logHeight) a
     (zkTable w (cfg.oracle 0).logHeight (2 ^ (cfg.oracle 0).fold) true) cols
 
 open Classical in
-/-- The polynomials a word is close to, for a configuration of the table: the tables of the
-columns close to its tree. -/
+/-- Recover the candidate tables from columns meeting this configuration's
+agreement threshold. An absent configuration has no candidates. -/
 noncomputable def zkNearOf (whirConfigs : WhirConfigs)
     (p : ∀ cfg, (∃ a b, whirConfigs a b = some cfg) → ZkParams cfg ε) (cfg : WhirConfig)
     (w : Word) : List (List EF) :=
@@ -105,10 +104,9 @@ theorem mem_zkNearOf {whirConfigs : WhirConfigs}
       rfl⟩
   · next hne => exact absurd hex hne
 
-/-- **H2, from the configurations' parameters.** Each configuration of the table has parameters;
-the first oracle's list is at most `L`, its tree has at most `2^24` leaves, its agreement is at
-least the columns' degree bound, and the first oracle's list times the values, over the field,
-is at most `κ`. -/
+/-- The first list has at most `L` entries and the tree has at most
+`2^24` leaves. Agreement must reach the degree bound. `κ` accounts for
+batching over the list of candidate columns. -/
 noncomputable def zkWhirSound (whirConfigs : WhirConfigs)
     (p : ∀ cfg, (∃ a b, whirConfigs a b = some cfg) → ZkParams cfg ε) {κ : ℚ} {L : ℕ}
     (hL : ∀ cfg h, (p cfg h).ℓ 0 ≤ L)
@@ -152,9 +150,9 @@ noncomputable def zkWhirSound (whirConfigs : WhirConfigs)
       ((length_valuesOf _).le.trans ((length_rhsVals _).le.trans hM))
       fun P hP => hno _ (mem_zkNearOf hex hP)) (hκ cfg hex)
 
-/-- **Knowledge soundness of a proof, under any profile, from the configurations' parameters**:
-`knowledge_soundness`, with the openings' soundness round by round (H1, H2) proved from each
-configuration's parameters, hidden (`pz`) or not (`p`). -/
+/-- Combine plain and hiding WHIR with the challenge and cost bounds.
+The generic result uses `logExtractor`. The direct executable instance
+is `Extract.nonrecursive_knowledge_soundness`. -/
 theorem knowledge_soundness_params (hε0 : 0 ≤ ε) {κ : ℚ} (hκ0 : 0 ≤ κ) {L : ℕ}
     (whirConfigs : WhirConfigs)
     (p : ∀ cfg, (∃ a b, whirConfigs a b = some cfg) → Params cfg ε)

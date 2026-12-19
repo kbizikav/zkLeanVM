@@ -5,9 +5,16 @@ public import ZkGuest.Node.Simulation
 
 @[expose] public section
 
-/-! Reduction to three tests on the fixed primitive. Only two batches of claims
-and coefficients, two 136-cell messages, or standalone Lift proofs are
-passed to a test. The tests never inspect the parent VM. -/
+/-!
+# One Node and its two Lift executions
+
+`one_level_fixed` separates three tests on fixed Poseidon. Each uses only
+the selected data from the parent run. `one_level_reduction` instead
+charges one joint ideal-permutation bound and the difference `localGap`.
+
+`localGap_without_trace` explains why the local call budget alone cannot
+make this difference small for all provers.
+-/
 
 namespace ZkGuest.Node
 
@@ -238,8 +245,8 @@ private theorem terminal_rate (hQ : Q ≤ 2 ^ 100) :
   rw [← cost]
   exact mul_le_mul_of_nonneg_left rate (Nat.cast_nonneg _)
 
-/-- Q charges terminal bytes and q charges local permutation calls. The two
-budgets can differ. The last term still compares fixed and ideal checks. -/
+/-- `Q` charges the input length plus one per terminal hash. `q` counts
+explicit local permutation calls. The comparison term depends on the prover. -/
 theorem one_level_budget (cap : LiftCapacity) (hQ : Q ≤ 2 ^ 100) (hq : q ≤ 2 ^ 100) :
     oneLevelError A ≤ ((1 + 1 / 2 ^ 32) *
       (((Q + 97748862547 : ℕ) : ℚ) / 2 ^ 102 + ((q + 558678 : ℕ) : ℚ) / 2 ^ 100)) +

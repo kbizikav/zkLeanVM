@@ -5,10 +5,10 @@ public import ZkLeanVM.Extract.Terminal
 @[expose] public section
 
 /-!
-# The first commitment behind the returned execution
+# Provenance of the returned execution
 
-A successful replay may select any valid list element. Every selected
-element must still come from the first word of the submitted proof.
+Several candidates may pass replay. The agreement theorem ties the
+selected candidate to the first commitment even without uniqueness.
 -/
 
 namespace ZkLeanVM.Extract

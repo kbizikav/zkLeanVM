@@ -26,6 +26,7 @@ Application / Recursive Step        Lift                Terminal Node           
 | `terminal/` | Lift and terminal node over a proof, the calldata of the Solidity verifier, and the WebAssembly allocator and thread pool |
 | `prover/` | Native and WebAssembly prover, XMSS signature aggregation demo, browser UI (`web/`), and WHIR profiles |
 | `verifier/` | Foundry project for the split Solidity terminal verifier and differential/end-to-end tests |
+| [`formal/`](formal/README.md) | Lean 4 statements, proofs, executable extractors, and checks against Rust and optimized Yul |
 | `tools/verifier-gas/` | Scripts for measuring and profiling verifier transaction gas |
 
 ## Quick Start
@@ -86,13 +87,25 @@ Check runtime sizes after any compiler or source change. With solc 0.8.28 the de
 
 Projects compiling the Solidity sources directly should carry over the optimizer settings in [foundry.toml](verifier/foundry.toml). In the zERC20 v3 integration, solc 0.8.39 needed the custom Yul optimizer steps to avoid a stack-too-deep error.
 
-Run `./formal/check-all.sh vectors evm` to generate a node proof, check the [function-level proofs](formal/README.md) against the optimized Yul from the deploy profile, and run that Yul on the node proof and twelve mutations. The proofs cover individual functions and inlined blocks. Equivalence of the complete Solidity verifier to the Lean terminal verifier remains open.
+## Formal Verification
+
+Start with the [Lean 4 proof guide](formal/README.md) for the assumptions and reproduction steps. From the repository root, run all four checks with Lean, Python 3, Cargo, and Foundry installed.
+
+```sh
+./formal/check-all.sh lean vectors guest evm
+```
+
+- [One masked execution](formal/Extraction.md) has an executable extractor that runs the prover once in the random-permutation model.
+- [One-level extraction](formal/OneLevel.md) uses two query logs. A successful return certifies one Node and both Lift executions. The failure bound includes a gap between fixed and ideal permutations. [Deeper recursion](formal/Recursion.md) requires evidence for the selected execution and its descendants.
+- [Solidity verifier proofs](formal/Evm.md) cover selected functions and blocks of optimized Yul. The model also runs on a Node proof and twelve mutations. Equivalence of the full verifier to the Lean specification remains open.
 
 ## Prover Profiles
 
-Profiles (`prover/profiles/*.json`) set the WHIR parameters and padded table sizes (`min_table_logs`). Browser proving is constrained by wasm32's 4 GiB memory limit, and on-chain submission by the 128 KB transaction size cap.
+Profiles (`prover/profiles/*.json`) set the WHIR parameters and padded table sizes (`min_table_logs`). The WHIR target is the profile's `security_bits` setting. An end-to-end bound also depends on the model, query budget, and recursive composition.
 
-| Profile | Security | Calldata | Tx Gas | Browser-ready | Notes |
+Browser proving is constrained by wasm32's 4 GiB memory limit, and on-chain submission by the 128 KB transaction size cap.
+
+| Profile | WHIR target | Calldata | Tx Gas | Browser-ready | Notes |
 |---|---|---|---|---|---|
 | `upstream_100` | 100-bit | ~102 KB | ~5.9M | No (~9 GiB) | Native proving |
 | `upstream_100_zk` | 100-bit | ~102 KB | ~5.9M | App layer only (~0.6 GiB) | ZK app proof in tab, server wraps lift + terminal |
@@ -113,7 +126,7 @@ Each PCD parent uses a fresh private nonce in the existing claim-count block bef
 **Known limitations:**
 - Multi-threaded WASM PCD runs at 8 threads intermittently hit an out-of-bounds memory error (2 threads is stable).
 - The lift of a recursive step is not yet enforced to pad to a single fixed shape.
-- Soundness for unbounded-depth recursive chains has not been analyzed.
+- For arbitrary-depth chains, the [recursive argument](formal/Recursion.md) still needs a bound on the probability that evidence for a descendant is missing.
 
 ## Upstream & License
 

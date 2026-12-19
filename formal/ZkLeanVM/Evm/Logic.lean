@@ -5,19 +5,16 @@ public import ZkLeanVM.Evm.Yul
 @[expose] public section
 
 /-!
-# What a run of Yul gives, when it gives something
+# Partial correctness for optimized Yul
 
-Rules to read a contract's code by: of a run that has a result, the result is what the rules
-say; of a run that returns data, the data is. Nothing is said of a run that reverts or that
-lacks fuel, so that what is proved of a contract is of the calls it accepts. The rules are the
-model's (`Yul.lean`) one step at a time, the fuel gone from them: an expression, an instruction,
-a statement and the ones after it, a call of a function, a loop by what its turns keep. The
-variables are a list, so that a rule's reading or setting of one computes.
+The rules follow the interpreter in `Yul.lean`. They constrain normal
+results and returned data. A revert or an exhausted fuel budget carries
+no postcondition in `Spec`.
 
-`yul_run` applies them as far as they go without a choice; `yul_run using h` also enters a call
-of a function (`h`: the functions the code calls are the contract's), up to the call's values,
-where the rule is the theorem proved of that function. Both stop at a loop, which asks what its
-turns keep.
+`yul_run` applies deterministic rules for expressions and statements.
+`yul_run using h` also resolves calls against the contract's function
+table. A function call needs its specification, and a loop needs an
+invariant for the successive iterations.
 -/
 
 namespace ZkLeanVM.Evm

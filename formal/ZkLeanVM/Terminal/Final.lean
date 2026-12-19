@@ -8,17 +8,17 @@ public import ZkLeanVM.Terminal.Reify
 @[expose] public section
 
 /-!
-# The terminal verifier's soundness in the random-oracle model
+# Terminal soundness in the random-oracle model
 
-The sessions of the terminal verifier as a family (`terminalFamily`): a session is the capacity,
-the public input, the region and the fixed commitment; its seed is what the transcript absorbs
-before the proof is read, which, with what the verifier reads up to its first challenge, is one
-session's (`tSeed_inj`, `feed_head`). The verifier's first group is doomed (`terminal_root_of`),
-so an adversary is accepted on a session whose fixed commitment's polynomials give nothing with
-probability at most `N (ε + 4N/256^30 + T/256^30)` (`terminal_sound`).
+A session fixes the capacity, public input, memory region and fixed
+commitment, omitting unabsorbed bindings. `tSeed_inj` and `feed_head`
+recover the session from the prefix before the first challenge.
+`TInput.Small` ensures the absorbed lengths fit the field encoding.
 
-The statement's sizes are the adversary's to choose, and the transcript absorbs them as field
-elements: the theorem is for inputs whose sizes are below `2^30` (`TSmall`).
+`terminal_sound` charges acceptance without `TGood` on the prover's log.
+Given the leaves of a specific fixed polynomial, `terminal_extract_fixed`
+retains the execution tied to the first commitment. `terminal_sound_fixed`
+projects that result to the fixed statements and program executions.
 -/
 
 namespace ZkLeanVM.Terminal
@@ -528,14 +528,13 @@ structure TInput where
   fixed : Fixed
   proof : Proof
 
-/-- **The inputs the theorem is about**: the capacity has 8 elements, the fixed polynomial at
-most 30 variables, and fewer than `2^30` statements of fewer than `2^30` values each. Past these
-the elements the transcript absorbs for the sizes are not the sizes'. -/
+/-- The transcript absorbs statement counts and lengths as field elements.
+These bounds keep their encoding injective. -/
 def TInput.Small (b : TInput) : Prop :=
   b.capacity.length = 8 ∧ b.fixed.numVariables ≤ 30 ∧ b.fixed.statements.length < 2 ^ 30
     ∧ ∀ st ∈ b.fixed.statements, st.values.length < 2 ^ 30
 
-/-- An input's session: the bindings, which the transcript does not absorb, are left out. -/
+/-- Bindings are omitted because the transcript never absorbs them. -/
 def tSess (b : {b : TInput // b.Small}) : KSession :=
   (b.1.capacity, b.1.publicInput, b.1.region, { b.1.fixed with bindings := [] })
 
@@ -637,10 +636,9 @@ private theorem committed_of_events {cfg : WhirConfig} {a lb : ℕ} {t : Array F
     r = (t.extract 8 16).toList ∧ OnTranscript t 16 tail at tape
   exact ⟨d, P, bounds, tape.2.1, tape.1, by rw [← tape.2.2.1, ← eq]; exact close, rfl⟩
 
-/-- **What an accepted input should give**: the fixed commitment's statements have more than
-`Mf` values, or some polynomial close to the word the log holds under the fixed root satisfies
-the fixed commitment's statements and gives, for each well-formed program whose instructions it
-holds, a valid execution on the public input with the region in its memory. -/
+/-- For at most `Mf` fixed statement values, the log supports a close
+fixed polynomial and one committed execution satisfying `TraceConcl`.
+Larger statement lists satisfy this predicate without any witness. -/
 def TGood {ε : ℚ} (whirConfig : (logInvRate numVariables : ℕ) → Option WhirConfig)
     (profile : Profile) (bytecodeLog : ℕ)
     (p : ∀ cfg, (∃ a b, whirConfig a b = some cfg) → MParams cfg ε 3 batchingPowBits) (Mf : ℕ)
@@ -654,8 +652,8 @@ def TGood {ε : ℚ} (whirConfig : (logInvRate numVariables : ℕ) → Option Wh
           ∧ ∃ e, Committed cfg ((p cfg ⟨_, _, hc⟩).a 0) bytecodeLog b.proof.transcript W e ∧
             TraceConcl b.publicInput b.region b.fixed.statements bytecodeLog fixedOffset Q e
 
-/-- **The terminal verifier is sound in the random-oracle model**, for what an input good on
-the words of a log gives of the log (`hgood`), the log part of one without accidents. -/
+/-- Transfer the terminal bound to any conclusion `hgood` derives from
+`TGood` on a sublog of an accident-free oracle table. -/
 theorem terminal_sound_of {ε : ℚ} (hε0 : 0 ≤ ε) (hε1 : ε < 1)
     (whirConfig : (logInvRate numVariables : ℕ) → Option WhirConfig) (profile : Profile)
     (bytecodeLog : ℕ)
@@ -699,12 +697,10 @@ theorem terminal_sound_of {ε : ℚ} (hε0 : 0 ≤ ε) (hε1 : ε < 1)
   obtain rfl : w = W b.1.fixed.root := hW _ _ hw
   exact hng (Or.inr ⟨cfg, fo, hc, hfo, Q', hQ', _,
     committed_of_events tape hW bounds pre close, hcl⟩)
-/-- **The terminal verifier is sound in the random-oracle model.** An adversary hashing at most
-`Q` gives an input of sizes below `2^30` and a proof; the verifier, which hashes at most `QV`
-more and reads at most `8 T` elements when it accepts (`hsize`), accepts while the input is not
-good on the words the adversary's log holds with probability at most
-`N (ε + 4N/256^30 + T/256^30)`, `N = Q + QV`. Each configuration has parameters of its rounds'
-codes (`p`), and each group's bad challenges are few against `ε` (`hε₁` to `hε₄`). -/
+/-- Acceptance and failure of `TGood` on the prover's recorded words have
+joint probability at most `N (ε + 4N/256^30 + T/256^30)` for `N = Q + QV`.
+Each hash costs one plus the input length. `hsize` bounds the verifier's
+additional cost and the accepted transcript length on the relevant inputs. -/
 theorem terminal_sound {ε : ℚ} (hε0 : 0 ≤ ε) (hε1 : ε < 1)
     (whirConfig : (logInvRate numVariables : ℕ) → Option WhirConfig) (profile : Profile)
     (bytecodeLog : ℕ)
@@ -730,7 +726,9 @@ theorem terminal_sound {ε : ℚ} (hε0 : 0 ≤ ε) (hε1 : ε < 1)
     (fun b log => TGood whirConfig profile bytecodeLog p Mf b (wordIn log)) hsize
     (fun _ _ _ _ _ h => h) A Q hQ
 
-/-! ## The fixed polynomial given -/
+/-!
+## Specialization to a fixed polynomial
+-/
 
 theorem pr_mono {α : Type} (c : ZkStatement.Rpm.Coins α) {p q : α → Prop} (h : ∀ a, p a → q a) :
     Pr c p ≤ Pr c q := by
@@ -756,8 +754,8 @@ theorem eq_of_close_codeword {N m s a : ℕ} {xs : ℕ → EF} {u : ℕ → List
   have h3 : 0 < 2 ^ m := by positivity
   omega
 
-/-- **The fixed commitment is a given polynomial's**: the log opens, under the fixed root, the
-polynomial's leaves. -/
+/-- For the selected configuration, the log opens every encoded leaf
+of `Q₀` under the submitted fixed root. -/
 def FixedIn (whirConfig : (logInvRate numVariables : ℕ) → Option WhirConfig) (profile : Profile)
     (b : TInput) (log : HLog) (Q₀ : List EF) : Prop :=
   ∀ cfg, whirConfig profile.logInvRate b.fixed.numVariables = some cfg →
@@ -846,14 +844,10 @@ theorem terminal_extract_fixed {ε : ℚ} (hε0 : 0 ≤ ε) (hε1 : ε < 1)
           simp [tableOf, leafOf, wordIn_of_opens hE hsub hop, hlen, hd]) hQ'
     exact ⟨fo, hfo, e, ⟨⟨E, hE, hsub⟩, cfg, hc, src⟩, hcl⟩
 
-/-- **The terminal verifier is sound for a given fixed polynomial.** With the hypotheses of
-`terminal_sound` and trees of height at most 24: the verifier accepts an input whose fixed
-commitment the adversary's log opens as the polynomial's, with at most `Mf` values in its
-statements, while the polynomial does not give what it should (`TConcl`: the fixed commitment's
-statements hold of it, and each well-formed program it holds where the verifier looks has a
-valid execution on the public input, with the region in its memory), with probability at most
-`N (ε + 4N/256^30 + T/256^30)`. The verifier's cost is asked on the inputs `ok` alone, and the
-bound is of the acceptances of such inputs. -/
+/-- On inputs satisfying `ok`, `FixedIn` and the limit of `Mf` fixed
+statement values, charge acceptance without `TConcl` to the terminal
+error. This projection allows a different witness for each matching
+program. `terminal_extract_fixed` retains one shared execution. -/
 theorem terminal_sound_fixed {ε : ℚ} (hε0 : 0 ≤ ε) (hε1 : ε < 1)
     (whirConfig : (logInvRate numVariables : ℕ) → Option WhirConfig) (profile : Profile)
     (bytecodeLog : ℕ)

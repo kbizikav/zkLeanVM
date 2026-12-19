@@ -7,17 +7,13 @@ public import ZkStatement.Verifier.Execution
 @[expose] public section
 
 /-!
-# The verifier against the Rust prover's proofs
+# Execution verifier checks against Rust proofs
 
-  lake exe verify-check WHIR_CONFIGS.json DIR...
-
-Each directory holds a proof the Rust wrote (`dump_vector`, `dump_profile_vectors_for_lean`,
-`leanvm/crates/lean_prover/src/test_zkvm.rs`): `proof.json` (public input, transcript, Merkle
-openings; of a proof under a profile, the profile and the WHIR parameters it derives, used in
-place of WHIR_CONFIGS.json) and the bytecode's multilinear table. Checks that `verifyExecution`,
-run with Poseidon, accepts it, and rejects it with one element changed (transcript elements at
-positions spread over the whole transcript, cells of a Merkle opening's leaf and of its path) and
-under another mode.
+`lake exe verify-check WHIR_CONFIGS.json DIR...` uses the default table
+unless the fixture supplies its own profile and derived WHIR parameters.
+Each proof must verify with Poseidon and fail the selected transcript,
+opening, bytecode and public input mutations. Profiled proofs must also
+fail under the alternative settings below.
 -/
 
 open Lean ZkStatement ZkStatement.Verifier
@@ -108,12 +104,12 @@ def check (configs : Array WhirConfig) (dir : System.FilePath) : IO Bool := do
     | first :: rest => accepts bytecode publicInput { proof with openings :=
         { first with path := first.path.modifyHead fun d => d.modifyHead (· + 1) } :: rest }
     | [] => true
-  -- the last cell of the last leaf: of a hiding opening, a cell of its salt
+  -- For a hiding opening, the final leaf cell belongs to the salt.
   let saltChanged := match proof.openings.reverse with
     | last :: rest => accepts bytecode publicInput { proof with openings :=
         ({ last with leafData := (last.leafData.reverse.modifyHead (· + 1)).reverse } :: rest).reverse }
     | [] => true
-  -- another mode: no profile, and the profile with one parameter or one flag changed
+  -- A profiled proof must bind the profile, including its security target and masking flags.
   let otherModes : List (Option Profile) := match profile with
     | none => []
     | some p => [none, some { p with securityBits := p.securityBits - 1 },

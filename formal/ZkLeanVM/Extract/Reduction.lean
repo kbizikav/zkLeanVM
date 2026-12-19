@@ -5,11 +5,12 @@ public import ZkLeanVM.Extract.Sound
 @[expose] public section
 
 /-!
-# Extracting without running the verifier
+# Straight-line extraction for the direct masked profile
 
-Run the prover once, store only its forward and inverse queries and return
-the public statement, proof and recovered execution together. A predicate
-on the public submission can single out any event of interest.
+`produceWitness` runs the prover once, records forward and inverse queries,
+then replays candidate VM executions locally. Erasing the output witness
+recovers the original prover's query tree. Only the comparison experiment
+runs the verifier.
 -/
 
 namespace ZkLeanVM.Extract
@@ -183,8 +184,9 @@ theorem witness_reduction (A : RandomPermutationAdversary) {Q : ℕ}
       norm_num
   · split <;> split <;> norm_num
 
-/-- Closed instance for the direct masked profile. The prover selects its program,
-input and proof. The witness-producing computation calls no verification oracle. -/
+/-- For a prover-chosen program, input and proof, the probability of
+accepting a well-formed program and failing to recover a valid execution
+is below `Q / 2^100`. The same loss applies to every submission event. -/
 theorem nonrecursive_knowledge_soundness (A : RandomPermutationAdversary) {Q : ℕ}
     (cost : A.QueryCostAtMost permutationCallCost Q) (lo : 2^30 ≤ Q) (hi : Q ≤ 2^100) :
     (produceWitness Decoder.reference A).QueryCostAtMost permutationCallCost Q ∧

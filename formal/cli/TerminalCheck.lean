@@ -7,18 +7,16 @@ public import ZkLeanVM.Chain.Input
 @[expose] public section
 
 /-!
-# The terminal verifier against the Rust prover's proof
+# Terminal verifier checks against Rust vectors
 
-  lake exe terminal-check DIR...
+`lake exe terminal-check DIR...` reads `proof.json` from each directory.
+The grouped fixtures come from `dump_grouped_vectors_for_lean` in
+`leanvm/crates/lean_prover/src/test_zkvm.rs`. The Node fixture comes from
+`dump_node_vector_for_lean` in `terminal/src/lean_vector.rs`.
 
-Each directory holds `proof.json`, a proof in the terminal form with what its verifier is given
-(`dump_grouped_vector_for_lean`, `leanvm/crates/lean_prover/src/test_zkvm.rs`). Checks that
-`verifyTerminal`, run with Keccak-256, accepts it, and rejects it with one element changed: of
-the transcript, of a Merkle opening, of the public input, the region, the capacity, the fixed
-commitment's root and statement. A proof of a terminal node (`dump_node_vector_for_lean`,
-`leanvm/crates/rec_aggregation/tests/lean_node_vector.rs`) comes with the two claims and the
-capacity its input is built from: the statements, the region and the program's place are
-compared with `Chain.nodeStatements` and `Chain.nodeRegion`.
+`verifyTerminal` runs with Keccak-256 on the proof and selected mutations.
+For a Node, the test also checks the statement and region layout against
+`Chain.nodeStatements` and `Chain.nodeRegion`.
 -/
 
 open Lean ZkStatement ZkStatement.Verifier ZkLeanVM.Terminal ZkLeanVM.Chain

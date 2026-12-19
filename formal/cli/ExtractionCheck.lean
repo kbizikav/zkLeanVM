@@ -3,7 +3,12 @@ import ZkLeanVM.Extract.Terminal
 import ZkLeanVM.Terminal.Keccak
 import Lean.Data.Json
 
-/-! Check the Rust direct profile, both commitment encodings and executable extraction. -/
+/-!
+# Direct profile and extraction checks
+
+The Rust fixture supplies the profile and WHIR rows. Synthetic transcripts
+exercise the decoder, both commitment encodings and witness replay.
+-/
 
 open ZkStatement ZkStatement.Verifier ZkStatement.Rpm ZkLeanVM.Whir ZkLeanVM.Extract
 open Lean (Json toJson)

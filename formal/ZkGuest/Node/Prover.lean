@@ -8,11 +8,12 @@ public import ZkLeanVM.Extract.Observe
 @[expose] public section
 
 /-!
-# One-pass production of the three witnesses
+# One pass over a Node prover
 
-A local observation can depend on every coin and every hash answer.
-The public verifier only sees the submission. No coverage of the
-verification calls or existence of an execution is required of the log.
+`trials` pairs a submission and its recorded calls with the terminal
+verdict. `produceOneLevel` only needs the submission and the two logs.
+It checks the recovered claims locally, including the two Lift proofs.
+The public verifier never sees the local log.
 -/
 
 namespace ZkGuest.Node

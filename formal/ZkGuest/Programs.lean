@@ -20,24 +20,18 @@ public import ZkLeanVM.Sound
 @[expose] public section
 
 /-!
-# The four programs, as the chain's
+# The four compiled programs and the terminal witness
 
-The node, the lift and the two step programs of the vectors are a chain's programs
-(`programs`): a proof is read, claims are reduced and a rule is asked where a run of one of them
-calls the function that does it. What `Chain.Programs.Spec` asks of them is what their `main`s
-do (`spec`): the functions they call are read to their returns, the readers of a proof
-(`node_reader`, `lift_reader`, `step0_reader`, `step1_reader`) and the reductions.
-For each reader we retain its frame and transcript header. For each reduction we retain
-the state, seed and sumcheck equations of the call (`ClaimReduction.Computed`).
-Each valid execution fixes the relevant records and call arguments by its frame
-addresses. The node's two claims are the ones its region has (`Node.region`),
-its instructions are well formed (`node_wellFormed`), and the tables are of the sizes
-the fixed polynomial has.
+`spec` establishes `Programs.Spec` for Node, Lift and the two sample Step
+programs. The reader lemmas identify each frame and transcript header.
+The reduction lemmas retain the initial state, seed and sumcheck equations
+in `ClaimReduction.Computed`. Together they justify the return assumptions
+used by the proofs of the four `main` functions.
 
-The terminal theorem gives a valid execution of the node with the submitted
-region and both submitted table claims true in the random-oracle model.
-The abstract chain argument needs an ideal family
-containing that execution. The sample rules accept any eight-field statement.
+`terminal_chain_programs` concerns a Node execution with the submitted region
+and both table claims true. An application of `chain_sound` still needs an
+ideal family containing that execution. The sample Step rules accept any
+eight-field statement.
 -/
 
 namespace ZkGuest
@@ -45,8 +39,8 @@ namespace ZkGuest
 open ZkStatement ZkStatement.Verifier ZkLeanVM ZkLeanVM.Guest ZkLeanVM.Chain ZkLeanVM.Whir
 open ZkLeanVM.Terminal ZkLeanVM.Fs ZkStatement.Rpm
 
-/-- **The node's reader of a proof returns to its caller**, in a valid execution: `recursion`,
-read from its first instruction to its return, on the memory `main` laid its constants in. -/
+/-- The Node's initialization supplies the constants needed by the plain
+reader at either Lift call. -/
 theorem node_reader {x : List F} {e : Execution}
     (h : e.Valid Poseidon.permute Node.program x) :
     Reader.Runs Poseidon.permute Node.program 40198 false e := by
@@ -62,9 +56,8 @@ theorem node_recursion_returns {x : List F} {e : Execution}
     Returns Poseidon.permute Node.program e.memory e.steps 40198 :=
   (node_reader h).returns
 
-/-- **The node's reductions return to their caller on two claims**, in a valid execution:
-`reduce_bytecode_claims` and `reduce_original_bytecode_claims`, read to their returns (on
-another count they jump by it: it is two where the node's `main` calls them). -/
+/-- Both compiled reductions dispatch on the number of claims. The Node
+always supplies two, including for the paired table. -/
 theorem node_reductions_return {x : List F} {e : Execution}
     (h : e.Valid Poseidon.permute Node.program x) :
     ∀ pc, pc = 40216 ∨ pc = 40254 → ∀ d fp,
@@ -83,8 +76,7 @@ theorem node_reductions_return {x : List F} {e : Execution}
         (by decide) harg s
     exact ⟨d', s'⟩
 
-/-- **The lift's reduction returns to its caller on two to four claims**, in a valid
-execution: `reduce_bytecode_claims`, read to its return. -/
+/-- The compiled reduction handles two to four claims. A Lift supplies two. -/
 theorem lift_reduction_returns {x : List F} {e : Execution}
     (h : e.Valid Poseidon.permute Lift.program x) : ∀ d fp,
       After Poseidon.permute Lift.program e.memory e.steps d ⟨40862, fp⟩ →
@@ -97,8 +89,6 @@ theorem lift_reduction_returns {x : List F} {e : Execution}
     Lift.Reduce.reduce_bytecode_claims Poseidon.permute e.memory hones h32 K hlo hhi harg s
   exact ⟨d', s'⟩
 
-/-- **A step's reduction returns to its caller on two to four claims**, in a valid
-execution: `reduce_bytecode_claims`, read to its return. -/
 theorem step0_reduction_returns {x : List F} {e : Execution}
     (h : e.Valid Poseidon.permute Step0.program x) : ∀ d fp,
       After Poseidon.permute Step0.program e.memory e.steps d ⟨40819, fp⟩ →
@@ -111,8 +101,6 @@ theorem step0_reduction_returns {x : List F} {e : Execution}
     Step0.Reduce.reduce_bytecode_claims Poseidon.permute e.memory hones h32 K hlo hhi harg s
   exact ⟨d', s'⟩
 
-/-- **A step's reduction returns to its caller on two to four claims**, in a valid
-execution: `reduce_bytecode_claims`, read to its return. -/
 theorem step1_reduction_returns {x : List F} {e : Execution}
     (h : e.Valid Poseidon.permute Step1.program x) : ∀ d fp,
       After Poseidon.permute Step1.program e.memory e.steps d ⟨40819, fp⟩ →
@@ -125,9 +113,7 @@ theorem step1_reduction_returns {x : List F} {e : Execution}
     Step1.Reduce.reduce_bytecode_claims Poseidon.permute e.memory hones h32 K hlo hhi harg s
   exact ⟨d', s'⟩
 
-/-- **The lift's reader of a masked proof returns to its caller**, in a valid execution:
-`zk_recursion`, read from its first instruction to its return with the functions it calls, on
-the memory `main` laid its constants in. -/
+/-- The Lift's own proof is plain, but its reader runs `zk_recursion` for a masked Step. -/
 theorem lift_reader {x : List F} {e : Execution}
     (h : e.Valid Poseidon.permute Lift.program x) :
     Reader.Runs Poseidon.permute Lift.program 41421 true e := by
@@ -143,9 +129,6 @@ theorem lift_recursion_returns {x : List F} {e : Execution}
     Returns Poseidon.permute Lift.program e.memory e.steps 41421 :=
   (lift_reader h).returns
 
-/-- **A step's reader of a masked proof returns to its caller**, in a valid execution:
-`zk_recursion`, read from its first instruction to its return with the functions it calls, on
-the memory `main` laid its constants in. -/
 theorem step0_reader {x : List F} {e : Execution}
     (h : e.Valid Poseidon.permute Step0.program x) :
     Reader.Runs Poseidon.permute Step0.program 41375 true e := by
@@ -161,9 +144,6 @@ theorem step0_recursion_returns {x : List F} {e : Execution}
     Returns Poseidon.permute Step0.program e.memory e.steps 41375 :=
   (step0_reader h).returns
 
-/-- **A step's reader of a masked proof returns to its caller**, in a valid execution:
-`zk_recursion`, read from its first instruction to its return with the functions it calls, on
-the memory `main` laid its constants in. -/
 theorem step1_reader {x : List F} {e : Execution}
     (h : e.Valid Poseidon.permute Step1.program x) :
     Reader.Runs Poseidon.permute Step1.program 41375 true e := by
@@ -179,7 +159,9 @@ theorem step1_recursion_returns {x : List F} {e : Execution}
     Returns Poseidon.permute Step1.program e.memory e.steps 41375 :=
   (step1_reader h).returns
 
-/-! ## The programs differ -/
+/-!
+## Distinguishing compiled programs
+-/
 
 theorem step0_ne_lift : Step0.program ≠ Lift.program := fun h => by
   have h66 : Step0.program.code[66]? = Lift.program.code[66]? := by rw [h]
@@ -196,7 +178,9 @@ theorem step1_ne_step0 : Step1.program ≠ Step0.program := fun h => by
   simp only [guest_code] at h'
   exact absurd h' (by decide)
 
-/-! ## The chain's programs -/
+/-!
+## Identifying calls in valid executions
+-/
 
 theorem ReductionFrame.computed {e : Execution} {p : Program} {pc fp offset : F} {width : ℕ} {masked : Bool}
     {cap : List F} {cs : List BClaim} {out : BClaim}
@@ -314,8 +298,8 @@ theorem ReductionSite.computed {e fs cap cs out} (s : ReductionSite e fs cap cs 
       exact ReductionFrame.computed (call hne) (Step.reduction_count hl hne) ones one (Step1.Reduce.reduce_bytecode_claims _ _)
 
 open Classical in
-/-- **The chain's programs.** A step's rule is its rule's function being asked in a run; the
-capacities are the ones the node holds. -/
+/-- The Node fixes the expected capacities. Each Step rule is represented
+by a `StatedAt` frame in its program. -/
 noncomputable def programs : Programs BClaim where
   node := Node.program
   lift := Lift.program
@@ -472,7 +456,8 @@ theorem node_calls {e : Execution} {st : List F} (h : e.Valid Poseidon.permute p
     exact ⟨Node.program, 40198, false, Node.reader e i, .node run i,
       (node_reader h).started (h1 i).2.2.2⟩
 
-/-- **The programs do what the chain asks of them.** -/
+/-- The four entry-point proofs and their return conditions give the local
+requirements for recursive composition. -/
 theorem spec : programs.Spec where
   step i e _ h := by
     obtain ⟨hx, hr, hn, hc, hs, run⟩ := step_calls i h
@@ -490,9 +475,11 @@ theorem spec : programs.Spec where
     · exact h'
     · exact h'
 
-/-! ## The node -/
+/-!
+## Public region and bytecode checks
+-/
 
-/-- **The node's two claims are the ones its region has**, if they are of the tables' sizes. -/
+/-- The 21- and 22-coordinate claims decode at fixed offsets in the public region. -/
 theorem Node.region {e : Execution} {st cap : List F} {lift spark : BClaim}
     (hcap : cap.length = 8) (hl : lift.1.length = 21) (hs : spark.1.length = 22)
     (h : ∀ i, (hi : i < (nodeRegion lift spark cap st).values.length) →
@@ -547,7 +534,9 @@ theorem reader_target_wellFormed {p : Program}
   · change Step1.program.WellFormed
     exact Step1.program_eq ▸ ofChunks_wellFormed (by decide +kernel)
 
-/-! ## The chain -/
+/-!
+## Terminal witness
+-/
 
 abbrev Node.Witness (N : ℕ) (b : TInput) (e : Execution) : Prop :=
   NodeWitness programs N 17 Node.liftCap b e
@@ -585,8 +574,8 @@ theorem Node.Witness.read_region {N b e} (w : Witness N b e) :
     rw [start, List.drop_zero, List.take_of_length_le len.le] at c
     exact c
 
-/-- An accepted node input has a valid execution with its region and both its
-claims true, up to the terminal error. This does not account for recursion. -/
+/-- Bound the joint event of Node acceptance and absence of a matching
+terminal witness. The witness leaves recursive coverage conditional. -/
 theorem terminal_chain_programs (profile : Profile) {N : ℕ} (hN : 23 ≤ N)
     {cfg : WhirConfig} (hcfg : nodeTable profile.logInvRate N = some cfg)
     (hnv : cfg.factorAt 0 + nv cfg 1 = N)

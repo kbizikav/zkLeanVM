@@ -1,19 +1,21 @@
 #!/usr/bin/env python3
-"""The statements of the lemmas that `gen_guest.py`'s `fn` and `loop` end with, from Lean itself.
+"""Recover guest lemma signatures from Lean's traced proof states.
 
-A lemma written by hand is given every fact a run leaves, in order. To write one:
+Run the probe in a scratch directory. Missing hand-written lemmas are
+expected to stop elaboration. Implement the first missing lemma and probe
+again to reach later call sites.
 
-  PROBE=1 python3 -I tools/gen_guest.py <program.json> ZkGuest.Node <scratch dir> <Family>
-  lake env lean <scratch dir>/Gen<Family>.lean > out.txt     (it fails: the lemmas are not there)
-  python3 tools/lemma_skel.py <scratch dir>/Gen<Family>.lean out.txt [part of a lemma's name]
+  PROBE=1 python3 -I tools/gen_guest.py <program.json> ZkGuest.Node <dir> <Family>
+  lake env lean <dir>/Gen<Family>.lean > out.txt
+  python3 tools/lemma_skel.py <dir>/Gen<Family>.lean out.txt [name filter]
 
-prints each lemma's arguments with their types, as Lean states them where the lemma is used
-(a probe traces the state there). A lemma after one that is missing is not reached: write the
-first, and probe again.
+Two other modes use the generated skeleton or Lean's warnings.
 
+  python3 tools/lemma_skel.py --post <skeleton> <lemma> <hypothesis count> [old=new ...]
   python3 tools/lemma_skel.py --unused <file.lean> out.txt
 
-replaces by `_` the arguments that Lean's check of the file (`out.txt`) says are not used.
+`--post` prints a segment postcondition. `--unused` edits the Lean file
+in place, replacing unused argument names with `_`.
 """
 import re
 import sys
@@ -23,7 +25,7 @@ def states(out):
     """The traced states in order, each the types of its hypotheses by name."""
     found, cur, skip = [], [], False
     for line in out.splitlines():
-        if skip:  # (the goal an error prints is not a traced state)
+        if skip:  # Error diagnostics can include a second copy of the goal.
             skip = not line.startswith("⊢")
             continue
         if line.startswith("case ") or re.match(r"^\S+: (error|warning)", line):
@@ -53,7 +55,7 @@ def skeletons(probe, out, only):
     for use, types in zip(uses, states(open(out).read())):
         m = re.search(r"([A-Z][\w.]*\.(?:of\w*|exit_\w+|body_\w+|met\d*_\w+|index\w*|asks\w*))\s"
                       r"((?:\s*(?:[\w'.]+|\([^()]*\)))+)", use)
-        if m is None or only not in m.group(1):  # (not a lemma's use: a table's own index)
+        if m is None or only not in m.group(1):  # A trace can also come from a table index check.
             continue
         print(f"theorem {m.group(1)}")
         for a in re.findall(r"[\w'.]+|\([^()]*\)", m.group(2)):
@@ -77,10 +79,11 @@ def unused(path, out):
 
 
 def post(skel, lemma, nhyps, *subs):
-    """What a part of a function leaves, from the skeleton of what is known where it ends (as
-    `skeletons` prints it, by the name `{lemma}.of`): `{lemma}.Post`, that, as it is. The
-    first `nhyps` are the theorem's own. `subs`: `old=new`, for what the generated file names
-    that this one cannot."""
+    """Build `{lemma}.Post` from the facts after the first `nhyps` binders.
+
+    The leading binders are input assumptions. Substitutions adapt names
+    that only exist in the generated proof.
+    """
     block = open(skel).read().split(f"theorem {lemma}.of\n")[1].split("\ntheorem ")[0]
     block = block.replace("↑(", "EF.ofBase (")  # (a base element, where one of the extension is)
     for sub in subs:
@@ -91,13 +94,12 @@ def post(skel, lemma, nhyps, *subs):
     said = "".join(f"∃ {n},\n    " if t == "ℕ" else f"{t}\n    ∧ " for n, t in facts)
     said = said[:-len("\n    ∧ ")]
     perm = "permute" if "permute" in said else "_"
-    deep = "set_option maxRecDepth 8192 in\n" if len(facts) > 150 else ""  # (a long one)
-    # (what an opening leaves is the program's to say, by its parameters: `opened`)
+    deep = "set_option maxRecDepth 8192 in\n" if len(facts) > 150 else ""
+    # Each program supplies the opening predicate for its own parameters.
     more = " (opened : F → Prop)" if re.search(r"\bopened\b", said) else ""
     print(f"""namespace {lemma}
 
-{deep}/-- What the run knows where the part ends. -/
-def Post ({perm} : List F → List F) (m : Memory){more} (fp : F) : Prop :=
+{deep}def Post ({perm} : List F → List F) (m : Memory){more} (fp : F) : Prop :=
     {said}
 
 end {lemma}""")

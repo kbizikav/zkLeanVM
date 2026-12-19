@@ -147,8 +147,10 @@ def fixedLocalTest (v : Option Execution × Edges) : Bool :=
   let idx := indexEdges v.2.reverse
   localTest (m := Id) Poseidon.permute idx (localInputs v.1 idx)
 
-/-- The VM runs fixed Poseidon in both experiments. Only the explicit calls
-and three public checks switch together. A small gap is a separate assumption. -/
+/-- Excess probability of a positive local test under fixed Poseidon.
+The explicit calls and all three checks switch together. The VM keeps
+fixed Poseidon in both experiments. See `localGap_without_trace` for
+the effect of unobserved calls. -/
 noncomputable def localGap (A : TracedProver Q q) : ℚ :=
   max 0 (Pr (fixedOutputs A) (fun v => fixedLocalTest v = true) -
     Pr (Rpm.run (localExperiment (idealOutputs A) localInputs)) (· = true))

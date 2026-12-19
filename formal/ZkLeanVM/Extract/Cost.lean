@@ -7,9 +7,10 @@ public import ZkLeanVM.Extract.Sound
 /-!
 # Work of the direct extractor
 
-Counts are for arbitrary input, including rejected proofs. One read of the raw
-log is necessary even for free coin queries. Only permutation entries are indexed.
-The costs of field operations and the scalar decoder are separate.
+The bounds include rejected inputs. Reading a full transcript visits coin
+queries too. The one-pass collector in `Reduction.lean` discards them as
+they arrive, so only permutation entries reach the index. Field operations
+and scalar decoding are accounted for separately.
 -/
 
 namespace ZkLeanVM.Extract

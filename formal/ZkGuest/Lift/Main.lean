@@ -6,17 +6,14 @@ public import ZkGuest.Records
 @[expose] public section
 
 /-!
-# The lift's program: `main`
+# Lift entry point
 
-What the lift's `main` does (`rec_aggregation/zkdsl_implem/lift_step.py`), read off its
-instructions: it hashes a step's info with its own capacity, reads a proof of the step
-(`zk_recursion`) under that capacity, reduces the claim the step passes on and the one its
-proof leaves into its own info, takes what the step states, and hashes its info into its public
-input (`lift_spec`). This is what `Chain.Programs.Spec.lift` asks, of a run's calls
-(`ZkGuest/Chain.lean`).
+`lift_spec` follows the compiled `lift_step.py` instructions. The leaf and
+the Step record share a statement and a capacity. The Lift reads a masked
+Step proof under that capacity and combines the two deferred claims.
 
-Of the two functions `main` calls only that they return to their caller in the run is used,
-and it is a hypothesis (`Guest.Returns`): it is not proved here.
+`ZkGuest/Programs.lean` proves the return conditions for the reader and
+the reduction used here.
 -/
 
 namespace ZkGuest.Lift
@@ -29,16 +26,15 @@ theorem size_le : program.code.size ≤ P := by
   rw [size_eq]
   decide
 
-/-- The run read a proof (`zk_recursion`). -/
+/-- The reader uses the frame reserved for the masked Step proof. -/
 def Verified (e : Execution) : List F → List F → BClaim → Prop :=
   ReaderFrame permute program 41421 e (reader e)
 
-/-- The run reduced claims (`reduce_bytecode_claims`). -/
+/-- The leaf supplies the reduction capacity for both Step claims. -/
 def Reduced (e : Execution) : List BClaim → BClaim → Prop :=
   ReductionFrame permute program 40862 21 e (cell e.memory (e.fp + 455)) (leaf e).cap
 
-/-- **`main`'s first frame**: the constants, of which zero and one as extension elements at `8`
-and `32`, and thirty-two ones from `37`. -/
+/-- The verifier uses the extension constants at 8 and 32 and the run of ones at 37. -/
 theorem start {publicInput : List F} {e : Execution} (h : e.Valid permute program publicInput) :
     After permute program e.memory e.steps 66 ⟨66, e.fp⟩ ∧ ef e.memory 8 = 0
       ∧ ef e.memory 32 = 1 ∧ ∀ i < 32, cell e.memory (37 + natToF i) = 1 := by
@@ -59,7 +55,8 @@ theorem start {publicInput : List F} {e : Execution} (h : e.Valid permute progra
     exacts [e34, e35, e36, e37, e38, e39, e40, e41, e42, e43, e44, e45, e46, e47, e48, e49, e50, e51, e52, e53, e54, e55, e56, e57, e58, e59, e60, e61, e62, e63, e64, e65]
 
 set_option maxRecDepth 8192 in
-/-- The two infos, the step's hash, and the call that reads the step's proof. -/
+/-- The Step digest is the reader's public input. Its record and the leaf
+share the same capacity. -/
 theorem seg1 (h8 : ef m 8 = 0) (h32 : ef m 32 = 1) {n d : ℕ} {fp : F}
     (h : After permute program m n d ⟨66, fp⟩) :
     After permute program m n (d + 63) ⟨41421, cell m (fp + 452)⟩
@@ -122,7 +119,7 @@ theorem seg2 {n d : ℕ} {fp : F} (h : After permute program m n d ⟨48879, fp�
   exact ⟨s, e1.trans e0.symm, e3, e4, e5, e6, e7.trans e2, e8⟩
 
 set_option maxRecDepth 8192 in
-/-- What the step states is taken, and the lift's info is hashed into the public input. -/
+/-- The leaf contains the Step statement before the Lift publishes its digest. -/
 theorem seg3 (h32 : ef m 32 = 1) {n d : ℕ} {fp : F} (hhead : cells m (fp + 7) 8 = leafHead)
     (z125 : cell m (fp + 125) = 0) (z126 : cell m (fp + 126) = 0)
     (h429 : cell m (fp + 429) = fp + 275) (h : After permute program m n d ⟨48889, fp⟩) :
@@ -152,12 +149,8 @@ theorem seg3 (h32 : ef m 32 = 1) {n d : ℕ} {fp : F} (hhead : cells m (fp + 7) 
 
 /-! ## `main` -/
 
-/-- **What the lift's `main` does**, as `Chain.Programs.Spec.lift` asks it, of a run's calls:
-its public input is the hash of its info; it reads a proof of a step under its info's capacity,
-the step's info having that capacity and stating what the lift's states; and it reduces the
-claim the step passes on and the one the proof leaves to the one its info has. The two
-functions that are not read here return to their caller in the run (`hrec`; `hred`: the
-reduction, on the two claims it is given here). -/
+/-- The public input hashes the leaf. Its claim combines the one carried
+by the Step record with the one returned by the reader. -/
 theorem lift_spec {x : List F} {e : Execution}
     (hrec : Returns permute program e.memory e.steps 41421)
     (hred : ∀ d fp, After permute program e.memory e.steps d ⟨40862, fp⟩ →

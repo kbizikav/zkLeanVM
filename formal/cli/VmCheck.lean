@@ -7,16 +7,16 @@ public import ZkStatement.Poseidon
 @[expose] public section
 
 /-!
-# The VM semantics against the Rust interpreter
+# VM replay against Rust interpreter vectors
 
-  lake exe vm-check DIR...
+`lake exe vm-check DIR...` reads `exec.json`, `memory.bin` and
+`bytecode_mle.bin` from `dump_execution_vectors_for_lean`. Success requires
+a matching public prefix, a run ending at the expected program counter
+and the same bytecode encoding as Rust.
 
-Each directory holds an execution the Rust wrote (`dump_execution_for_lean`,
-`leanvm/crates/lean_prover/src/test_zkvm.rs`): `exec.json` (instructions, public input, first frame
-pointer, number of cycles) and `memory.bin` (the proved memory). Checks that `ZkStatement.run`
-accepts it and ends at the ending program counter, that it rejects the memory with one cell
-changed (for those of the sampled cells that an instruction reads), and that the instructions
-encode to the table the Rust verifier reads (`bytecode_mle.bin`).
+The mutation count is diagnostic. A sampled cell can be unread. These
+small interpreter fixtures exercise `run` without the memory size
+requirements of `Execution.Valid`.
 -/
 
 open Lean ZkStatement
@@ -93,10 +93,10 @@ def check (dir : System.FilePath) : IO Bool := do
       ← (← json.getObjVal? "cycles").getNat?))
   let cells := cellsOf (← IO.FS.readBinFile (dir / "memory.bin"))
   let starts := (List.range publicInput.size).all fun i => cells.getD i 0 == publicInput[i]!
-  -- The instructions' encoding, against the table the Rust verifier reads.
+  -- Compare the verifier's bytecode table with the encoding of the replayed instructions.
   let encoded := program.bytecode == (cellsOf (← IO.FS.readBinFile (dir / "bytecode_mle.bin"))).toList
   let ok := accepts program cells fp cycles
-  -- One cell changed: the cells written before the frame's are the hints' and the precompiles'.
+  -- The region before the first frame includes hints and precompile data.
   let top := fp.val
   let samples := (List.range 64).map fun k => (k * top) / 64
   let rejected := samples.filter fun i => !accepts program (cells.modify i (· + 1)) fp cycles

@@ -6,21 +6,14 @@ public import ZkGuest.Records
 @[expose] public section
 
 /-!
-# The node's program: `main`
+# Terminal Node entry point
 
-What the terminal node's `main` does (`rec_aggregation/zkdsl_implem/binary_node.py`), read off
-its instructions: it hashes the info of two lifts, checks each against a step program's capacity
-(`claim_of_half`), reads a proof of each (`recursion`) under the lift's capacity, reduces the
-two claims the proofs leave, and the two the lifts pass on as claims of the two step programs as
-one, into its region, and states what both lifts state (`node_spec`). This is what
-`Chain.Programs.Spec.node` asks, of a run's calls (`ZkGuest/Chain.lean`).
+`node_spec` follows the compiled `binary_node.py` instructions. The Node
+reads two Lift proofs under one Lift capacity. Each leaf also carries the
+capacity of the Step program on its own side.
 
-Of the functions `main` calls, those that are straight lines are read too
-(`info_address_spec`, `claim_of_half0_spec`, `claim_of_half1_spec`, `lifted_statement_spec`). Of
-the three others (`recursion` and the two reductions) only that they return to their caller in
-the run is used, and it is a hypothesis (`Guest.Returns`): it is not proved here.
-
-The capacities are the ones this node was compiled with.
+This proof locates both reader calls and the two reductions. The return
+conditions used here are proved in `ZkGuest/Programs.lean` for these calls.
 -/
 
 namespace ZkGuest.Node
@@ -29,7 +22,7 @@ open ZkStatement ZkLeanVM ZkLeanVM.Guest ZkLeanVM.Chain
 
 variable (permute : List F → List F) (m : Memory)
 
-/-- The capacity the lifts' proofs are read under (`EXPECTED_CHILD_CAP`). -/
+/-- Both Lift readers start with `EXPECTED_CHILD_CAP`. -/
 def liftCap : List F :=
   [142211736, 770525730, 253392737, 96253948, 1797626550, 1665390201, 1402530115, 1582385335]
 
@@ -37,14 +30,14 @@ def liftCap : List F :=
 def pairCap : List F :=
   [749380744, 1057841844, 2061075237, 1021840872, 1049527486, 591433748, 1922406866, 239929748]
 
-/-- The capacities of the two step programs (`HALF_CAPACITIES`). -/
+/-- `HALF_CAPACITIES` selects the Step program for each side. -/
 def halfCap : Fin 2 → List F :=
   ![[1882770463, 1712365521, 119039751, 1185549891, 122373873, 1620894999, 110637013,
       2044605028],
     [1817458293, 705164513, 1248520788, 792022418, 1268436743, 1622881951, 169383600,
       680108521]]
 
-/-- The run read a proof (`recursion`). -/
+/-- The reader frame associates this call with a specific side of the Node. -/
 def Verified (e : Execution) (i : Fin 2) : List F → List F → BClaim → Prop :=
   ReaderFrame permute program 40198 e (reader e i)
 
@@ -54,16 +47,17 @@ def ReducedLift (e : Execution) : List BClaim → BClaim → Prop :=
 def ReducedPair (e : Execution) : List BClaim → BClaim → Prop :=
   ReductionFrame permute program 40254 22 e (cell e.memory (e.fp + 647)) pairCap
 
-/-- The node's two claims, in its region at `4096`: of the lift, and of the two step programs
-as one. -/
+/-- The public region starts at 4096 and carries the Lift and paired Step claims. -/
 def nodeLift (e : Execution) : BClaim := claimAt e.memory 4104 21
 
 def nodePair (e : Execution) : BClaim := claimAt e.memory 4224 22
 
-/-! ## The straight functions -/
+/-!
+## Embedding claims and checking statements
+-/
 
-/-- What `claim_of_half(lifted_info, i)` leaves: the info has the `i`-th step program's
-capacity, and the claim it returns is the info's at the `i`-th half. -/
+/-- `claim_of_half` checks the Step capacity before embedding the claim in
+the selected half of the paired table. -/
 def HalfSpec (fp : F) (i : Fin 2) : Prop :=
   cells m (cell m (fp + 2) + 120) 8 = halfCap i
     ∧ cell m (cell m (fp + 2) + 118) = 0 ∧ cell m (cell m (fp + 2) + 119) = 0
@@ -108,7 +102,7 @@ theorem claim_of_half1_spec (h32 : ef m 32 = 1) {n d : ℕ} {fp : F}
   · interval_cases j <;> simp only [guest_code, Nat.reduceMul, Nat.reduceAdd, add_zero] <;>
       with_reducible assumption
 
-/-- `lifted_statement(a, b)`: what two lifts state is the same, and it is returned. -/
+/-- Both Lift statements must agree before the Node can publish either one. -/
 theorem lifted_statement_spec (h32 : ef m 32 = 1) {n d : ℕ} {fp : F}
     (h : After permute program m n d ⟨30754, fp⟩) :
     After permute program m n (d + 8) ⟨cell m fp, cell m (fp + 1)⟩
@@ -261,7 +255,7 @@ theorem seg7 {n d : ℕ} {fp : F} (h : After permute program m n d ⟨45445, fp�
   sem_split s
   exact ⟨s, e15, e16, e17.trans e7, e18.trans e11⟩
 
-/-- What both lifts state goes to the public input. -/
+/-- The eight public cells contain the statement shared by the two Lifts. -/
 theorem seg8 (h32 : ef m 32 = 1) {n d : ℕ} {fp : F}
     (h : After permute program m n d ⟨45465, fp⟩) :
     cells m 0 8 = cells m (cell m (cell m (fp + 679) + 4)) 8 := by
@@ -273,12 +267,9 @@ theorem seg8 (h32 : ef m 32 = 1) {n d : ℕ} {fp : F}
 
 /-! ## `main` -/
 
-/-- **What the node's `main` does**, as `Chain.Programs.Spec.node` asks it, of a run's calls:
-it reads proofs of two lifts under the lift's capacity, the `i`-th of a chain read under the
-`i`-th step program's, both stating the node's public input; and it reduces the claims the
-proofs leave, and the claims the lifts pass on at their halves, to the two in its region. The
-three functions that are not read here return to their caller in the run (`hrec`; `hred`,
-`hredo`: the reductions, on the two claims they are given here). -/
+/-- The two Lift proofs leave claims about the Lift program. The leaves
+carry claims about the individual Step programs. Separate reductions bind
+these two pairs to the public region of the same execution. -/
 theorem node_spec {st : List F} {e : Execution}
     (hrec : Returns permute program e.memory e.steps 40198)
     (hred : ∀ d fp, After permute program e.memory e.steps d ⟨40216, fp⟩ →

@@ -87,7 +87,8 @@ theorem error_with_verifier {Q : ℕ} (hi : Q ≤ 2^100) :
   rw [knowledgeError, fsBound, ite_eq_left (lt_of_le_of_lt le good)]
   exact mul_le_mul_of_nonneg_left cost (Nat.cast_nonneg _)
 
-/-- Above this budget the advertised per-query bound absorbs all verifier calls. -/
+/-- The lower limit on `Q` absorbs verifier overhead. The upper limit
+keeps the per-query estimate within the range of `error_with_verifier`. -/
 theorem error_lt_per_query {Q : ℕ} (lo : 2^30 ≤ Q) (hi : Q ≤ 2^100) :
     knowledgeError directRoundError directOpeningCalls Q < (Q : ℚ) / 2 ^ 100 := by
   let n := Q + verifierCalls directOpeningCalls

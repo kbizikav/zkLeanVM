@@ -4,8 +4,13 @@ public import ZkGuest.Node.Sponge
 
 @[expose] public section
 
-/-! The record hash binds arbitrary 136-cell strings. The two final hashes
-use the same permutation as the prover's adaptive queries. -/
+/-!
+# Collisions between two 136-cell records
+
+`collisionTest_fixed` identifies the check on fixed Poseidon.
+`record_collision_bound` is an ideal-permutation estimate. Both final
+hashes use the same permutation as the preceding adaptive queries.
+-/
 
 namespace ZkGuest.Node
 

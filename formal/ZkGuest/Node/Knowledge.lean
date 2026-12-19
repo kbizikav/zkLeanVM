@@ -6,11 +6,12 @@ public import ZkLeanVM.Chain.Drift
 @[expose] public section
 
 /-!
-# Knowledge error for one compiled node
+# Knowledge error for one compiled Node
 
-The public verifier runs in the terminal hash model. The two readers call
-the deterministic VM permutation. The estimate for their actual log keeps
-the difference from resampling one answer at a time.
+An accepted submission can fail extraction at the terminal verifier
+or during recovery of the two Lift executions. `one_level_failure`
+charges the second event on the actual fixed-Poseidon log. The ideal
+permutation estimates below use a separate experiment.
 -/
 
 namespace ZkGuest.Node

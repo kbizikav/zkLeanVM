@@ -1,22 +1,17 @@
 #!/usr/bin/env bash
-# Builds and checks the Lean, then compares it with this repository's Rust.
+# Run targets in argument order. With no arguments, run lean and vectors.
 #
-#   ./check-all.sh [lean] [vectors] [guest] [evm]      (default: lean vectors)
+#   ./check-all.sh lean vectors guest evm
 #
-# lean:    no proof escape (tools/escape-scan.py), the statement imports nothing but itself, and
-#          every package builds with warnings as errors.
-# vectors: the Rust writes executions and proofs (needs cargo), and the compiled Lean checks them:
-#          the VM semantics accepts each execution and rejects it with a cell changed, the
-#          verifiers (the statement's, and the terminal form's) accept each proof and reject it
-#          with an element changed; the node's parameter table is the one the Lean has checked.
-# guest:   the node's, the lift's and the two steps' programs as the Rust compiled them
-#          (`vectors` writes them) become Lean code (ZkGuest/*/Code*.lean, not in the
-#          repository), with the proofs of their families of functions (ZkGuest/*/Gen*.lean,
-#          tools/gen_guest.py). Replay the node, both Lift proofs and both reductions.
-# evm:     the terminal verifier's four contracts as the Solidity compiler wrote them (needs
-#          forge: the optimized Yul of the deployable build) become Lean code (ZkEvm/Code.lean,
-#          not in the repository, tools/gen_yul.py), and the model of Yul runs them on the
-#          node's proof (`vectors` writes the call): it accepts it, and not with a bit changed.
+# lean     Scan the core proofs, check statement imports and build both packages.
+# vectors  Generate Rust fixtures, run Lean replay and mutation checks, and
+#          compare the direct profile and terminal parameters with the fixtures.
+# guest    Generate Lean from the four compiled programs, build the guest proofs
+#          and replay the Node, its two Lift proofs and both reductions.
+# evm      Generate Lean from optimized Yul, build the contract proofs and run
+#          the model on the Node calldata when that fixture is present.
+#
+# Run vectors before guest and evm on a fresh checkout. Both vectors and evm need Forge.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")"
 [ $# -gt 0 ] || set -- lean vectors

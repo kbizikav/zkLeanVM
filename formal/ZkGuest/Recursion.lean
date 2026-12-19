@@ -9,14 +9,12 @@ public import ZkGuest.Receipt
 @[expose] public section
 
 /-!
-# `recursion`, in parts
+# Postconditions for the compiled `recursion` function
 
-The terminal node's verifier of the proof system (recursion.py) is one long run in one frame.
-It is read in parts (`tools/gen_guest.py`, `recursion`), each from where the last ends, and
-what a part leaves is what the run knows there, as it is: the facts of its instructions and
-what its calls say, of the frame's cells (`Post`, written from the run by
-`tools/lemma_skel.py --post`). The memory is written once, so the parts' facts all hold where
-the function returns.
+The verifier runs in a single frame. `tools/gen_guest.py` splits the run
+into segments, and `tools/lemma_skel.py --post` collects the instruction
+and call facts at each boundary. Write-once memory keeps those facts valid
+at return, so `Rec.Spec` combines all 21 postconditions.
 -/
 
 namespace ZkGuest
@@ -27,7 +25,6 @@ variable (permute : List F → List F) (m : Memory)
 
 namespace Rec1
 
-/-- What the run knows where the part ends. -/
 def Post (permute : List F → List F) (m : Memory) (fp : F) : Prop :=
     cell m (fp + 7) = fp + 8
     ∧ ef m (cell m (fp + 3)) = ef m (cell m (fp + 7)) * ef m 32
@@ -205,7 +202,6 @@ end Rec1
 
 namespace Rec2
 
-/-- What the run knows where the part ends. -/
 def Post (permute : List F → List F) (m : Memory) (fp : F) : Prop :=
     cell m (cell m (fp + 256) + 3) = cell m (fp + 257)
     ∧ cell m (cell m (fp + 256) + 4) = cell m (fp + 258)
@@ -357,7 +353,6 @@ end Rec2
 
 namespace Rec3
 
-/-- What the run knows where the part ends. -/
 def Post (permute : List F → List F) (m : Memory) (fp : F) : Prop :=
     cell m (cell m (fp + 1542) + 3) = cell m (fp + 1543)
     ∧ cell m (cell m (fp + 1542) + 4) = cell m (fp + 1544)
@@ -500,7 +495,6 @@ end Rec3
 
 namespace Rec4
 
-/-- What the run knows where the part ends. -/
 def Post (permute : List F → List F) (m : Memory) (fp : F) : Prop :=
     cell m (cell m (fp + 1757) + 5) = cell m (fp + 1758)
     ∧ cell m (fp + 1759) = fp + 1760
@@ -645,7 +639,6 @@ end Rec4
 
 namespace Rec5
 
-/-- What the run knows where the part ends. -/
 def Post (permute : List F → List F) (m : Memory) (fp : F) : Prop :=
     cell m (cell m (fp + 2042) + 3) = cell m (fp + 2043)
     ∧ cell m (cell m (fp + 2042) + 4) = cell m (fp + 2044)
@@ -793,7 +786,6 @@ end Rec5
 
 namespace Rec6
 
-/-- What the run knows where the part ends. -/
 def Post (permute : List F → List F) (m : Memory) (fp : F) : Prop :=
     cell m (cell m (fp + 2308) + 5) = cell m (fp + 2309)
     ∧ cell m (fp + 2310) = fp + 2311
@@ -941,7 +933,6 @@ end Rec6
 
 namespace Rec7
 
-/-- What the run knows where the part ends. -/
 def Post (permute : List F → List F) (m : Memory) (fp : F) : Prop :=
     cell m (cell m (fp + 2601) + 5) = cell m (fp + 2602)
     ∧ cell m (cell m (fp + 2603) + 2) = cell m (fp + 2539)
@@ -1082,7 +1073,6 @@ end Rec7
 
 namespace Rec8
 
-/-- What the run knows where the part ends. -/
 def Post (permute : List F → List F) (m : Memory) (fp : F) : Prop :=
     cell m (cell m (fp + 2833) + 5) = cell m (fp + 2834)
     ∧ cell m (fp + 2835) = fp + 2836
@@ -1227,7 +1217,6 @@ end Rec8
 
 namespace Rec9
 
-/-- What the run knows where the part ends. -/
 def Post (permute : List F → List F) (m : Memory) (fp : F) : Prop :=
     cell m (cell m (fp + 3118) + 3) = cell m (fp + 3119)
     ∧ cell m (cell m (fp + 3118) + 4) = cell m (fp + 3120)
@@ -1375,7 +1364,6 @@ end Rec9
 
 namespace Rec10
 
-/-- What the run knows where the part ends. -/
 def Post (permute : List F → List F) (m : Memory) (fp : F) : Prop :=
     cell m (cell m (fp + 3384) + 5) = cell m (fp + 3385)
     ∧ cell m (fp + 3386) = fp + 3387
@@ -1520,7 +1508,6 @@ end Rec10
 
 namespace Rec11
 
-/-- What the run knows where the part ends. -/
 def Post (permute : List F → List F) (m : Memory) (fp : F) : Prop :=
     cell m (cell m (fp + 3669) + 3) = cell m (fp + 3670)
     ∧ cell m (cell m (fp + 3669) + 4) = cell m (fp + 3671)
@@ -1668,7 +1655,6 @@ end Rec11
 
 namespace Rec12
 
-/-- What the run knows where the part ends. -/
 def Post (permute : List F → List F) (m : Memory) (fp : F) : Prop :=
     cell m (cell m (fp + 3943) + 5) = cell m (fp + 3944)
     ∧ cell m (fp + 3945) = fp + 3946
@@ -1813,7 +1799,6 @@ end Rec12
 
 namespace Rec13
 
-/-- What the run knows where the part ends. -/
 def Post (permute : List F → List F) (m : Memory) (fp : F) : Prop :=
     cell m (cell m (fp + 4236) + 3) = cell m (fp + 4237)
     ∧ cell m (cell m (fp + 4236) + 4) = cell m (fp + 4238)
@@ -1961,7 +1946,6 @@ end Rec13
 
 namespace Rec14
 
-/-- What the run knows where the part ends. -/
 def Post (permute : List F → List F) (m : Memory) (fp : F) : Prop :=
     cell m (cell m (fp + 4510) + 5) = cell m (fp + 4511)
     ∧ cell m (fp + 4512) = fp + 4513
@@ -2115,7 +2099,6 @@ end Rec14
 
 namespace Rec15
 
-/-- What the run knows where the part ends. -/
 def Post (permute : List F → List F) (m : Memory) (fp : F) : Prop :=
     cell m (cell m (fp + 4757) + 3) = cell m (fp + 4758)
     ∧ cell m (cell m (fp + 4757) + 4) = cell m (fp + 4759)
@@ -2333,7 +2316,6 @@ end Rec15
 
 namespace Rec16
 
-/-- What the run knows where the part ends. -/
 def Post (_ : List F → List F) (m : Memory) (fp : F) : Prop :=
     cell m (cell m (fp + 4811) + 3) = cell m (fp + 4812)
     ∧ cell m (cell m (fp + 4811) + 4) = cell m (fp + 4813)
@@ -2344,7 +2326,6 @@ end Rec16
 
 namespace Rec17
 
-/-- What the run knows where the part ends. -/
 def Post (permute : List F → List F) (m : Memory) (fp : F) : Prop :=
     cell m (cell m (fp + 4814) + 3) = cell m (fp + 4815)
     ∧ cell m (fp + 4816) = fp + 4817
@@ -2404,7 +2385,6 @@ end Rec17
 namespace Rec18
 
 set_option maxRecDepth 8192 in
-/-- What the run knows where the part ends. -/
 def Post (_ : List F → List F) (m : Memory) (opened : F → Prop) (fp : F) : Prop :=
     cell m (fp + 4855) = fp + 4856
     ∧ cell m (cell m (fp + 4861) + 2) = cell m (fp + 44)
@@ -3198,7 +3178,6 @@ end Rec18
 
 namespace Rec19
 
-/-- What the run knows where the part ends. -/
 def Post (_ : List F → List F) (m : Memory) (fp : F) : Prop :=
     cell m (cell m (fp + 7663) + 9) = cell m (fp + 7664)
     ∧ cell m (cell m (fp + 7663) + 10) = cell m (fp + 7659)
@@ -3358,7 +3337,6 @@ end Rec19
 namespace Rec20
 
 set_option maxRecDepth 8192 in
-/-- What the run knows where the part ends. -/
 def Post (_ : List F → List F) (m : Memory) (fp : F) : Prop :=
     cell m (cell m (fp + 8016) + 5) = cell m (fp + 8017)
     ∧ cell m (fp + 8018) = fp + 8019
@@ -3650,7 +3628,6 @@ end Rec20
 
 namespace Rec21
 
-/-- What the run knows where the part ends. -/
 def Post (_ : List F → List F) (m : Memory) (fp : F) : Prop :=
     cell m (cell m (fp + 8773) + 5) = cell m (fp + 8774)
     ∧ cell m (fp + 8775) = fp + 8776
@@ -3666,9 +3643,7 @@ end Rec21
 
 namespace Rec
 
-/-- **What `recursion` leaves**: what its parts do, one after the other, in the one frame (the
-memory is written once: what a part knows where it ends holds where the function returns).
-`opened` is what the opening leaves, by the program's parameters. -/
+/-- `opened` supplies the opening postcondition for this program's parameters. -/
 def Spec (permute : List F → List F) (m : Memory) (opened : F → Prop) (fp : F) : Prop :=
     Rec1.Post permute m fp
     ∧ Rec2.Post permute m fp

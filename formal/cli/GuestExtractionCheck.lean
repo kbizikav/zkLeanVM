@@ -1,6 +1,14 @@
 import ZkGuest.Node.Reduction
 import TerminalInput
 
+/-!
+# One-level extraction checks
+
+The Rust fixture supplies parent memory and both Lift proofs. The replay
+checks use those values directly. Separate synthetic cases exercise call
+recording and frame handling without a full prover log.
+-/
+
 open TerminalInput
 
 open ZkStatement ZkStatement.Rpm ZkLeanVM.Chain ZkLeanVM.Terminal ZkLeanVM.Extract ZkGuest ZkGuest.Node
