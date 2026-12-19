@@ -17,6 +17,7 @@ from pathlib import Path
 BASE = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(BASE / 'tools'))
 from solidity_air import arithmetic, constants
+from solidity_wire import codecs
 from solidity_ast import Deployment, Function, Node, check, nodes
 
 TARGET = BASE / "ZkSolidity"
@@ -385,6 +386,7 @@ def main() -> int:
     check(not changed, "review the Lean models before updating source pins: " + ", ".join(changed))
     ok = update("Air", arithmetic(d), args.check)
     ok &= update("Constants", constants(d), args.check)
+    ok &= update("Interchange", codecs(d), args.check)
     ok &= update("Execution", execution(d), args.check)
     ok &= update("Calldata", abi(d), args.check)
     print(f"solc 0.8.28: {len(d.selectors)} entry points, {len(d.functions)} reachable functions, "
