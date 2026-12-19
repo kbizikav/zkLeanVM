@@ -91,7 +91,12 @@ theorem mix_eq (s : List EF) : mix s = PoseidonAir.mds s := by
       (bounded i (fun j => (x j).c4)), sum_eq]
   exact reduced x i (List.range 16)
 
-theorem round_eq (s : List EF) (r : Nat) : round s r = PoseidonAir.fullRound s r :=
-  mix_eq _
+theorem round_eq (s : List EF) (r : Fin 8) :
+    round s r = PoseidonAir.fullRound s (Air.Constants.roundNumber r) := by
+  rw [round, mix_eq, PoseidonAir.fullRound]
+  apply congrArg PoseidonAir.mds
+  apply List.map_congr_left
+  intro i h
+  rw [Air.Constants.round_eq r ⟨i, List.mem_range.mp h⟩]
 
 end ZkSolidity.Mds

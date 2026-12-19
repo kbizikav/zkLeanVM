@@ -140,30 +140,29 @@ def poseidonHeader (flat betaEq : List EF) : List EF :=
    (((1 - flat.getD 9 0) * (1 - flat.getD 4 0)) * (1 - flat.getD 3 0)),
    (flat.getD 5 0 * (flat.getD 6 0 - flat.getD 7 0)),
    (notLeft * (nuA - flat.getD 7 0))]
--- END solc
 
 def poseidon (flat betaEq : List EF) : List EF := Id.run do
   let slice := fun base n => (List.range n).map fun i => flat.getD (base + i) 0
   let mut out := poseidonHeader flat betaEq
   let mut state := slice 10 16
   for r in [0:2] do
-    state := Mds.round (Mds.round state (2*r)) (2*r+1)
+    state := Mds.round (Mds.round state (Fin.ofNat 8 (2*r))) (Fin.ofNat 8 (2*r+1))
     let post := slice (26 + 16*r) 16
     out := out ++ List.zipWith (· - ·) state post
     state := post
-  state := List.zipWith (· + ·) state (row sparseFirstRoundConstants)
-  state := sparseMI.map fun m => dotProduct state (row m)
+  state := List.zipWith (· + ·) state (row Constants.sparseFirst)
+  state := Constants.matrix.map fun m => dotProduct state (row m)
   for r in [0:20] do
     let cell := flat.getD (58+r) 0
     out := out ++ [cube (state.headD 0) - cell]
-    let first := if r < 19 then cell + const (sparseScalarRoundConstants.getD r 0) else cell
+    let first := if r < 19 then cell + const (Constants.scalars.getD r 0) else cell
     let rest := state.drop 1
-    state := dotProduct (first :: rest) (row (sparseFirstRow.getD r [])) ::
-      List.zipWith (fun x v => x + first*v) rest (row (sparseV.getD r []))
-  state := Mds.round (Mds.round state 24) 25
+    state := dotProduct (first :: rest) (row (Constants.firstRow.getD r [])) ::
+      List.zipWith (fun x v => x + first*v) rest (row (Constants.tail.getD r []))
+  state := Mds.round (Mds.round state 4) 5
   let post := slice 78 16
   out := out ++ List.zipWith (· - ·) state post
-  state := Mds.round (Mds.round post 26) 27
+  state := Mds.round (Mds.round post 6) 7
   let feedforward := 1 - flat.getD 9 0
   let gateLo := 1 - flat.getD 3 0
   let gateHi := 1 - flat.getD 4 0 - flat.getD 3 0
@@ -172,6 +171,7 @@ def poseidon (flat betaEq : List EF) : List EF := Id.run do
     out := out ++ [if i < 4 then diff else gateLo * diff,
       gateHi * (state.getD (i+8) 0 - (slice 102 8).getD i 0)]
   pure out
+-- END solc
 
 def evaluate (kind : Nat) (flat shift betaEq : List EF) : List EF :=
   if kind < 2 then []

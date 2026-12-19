@@ -1,6 +1,6 @@
 module
 
-public import ZkSolidity.Input
+public import ZkSolidity.Constants
 
 @[expose] public section
 
@@ -44,8 +44,8 @@ def raw (x : Nat → Word) (i : Nat) : Word :=
 def mix (s : List EF) : List EF :=
   (List.range 16).map fun i => gather (raw (fun j => scatter (s.getD j 0)) i)
 
-def round (s : List EF) (r : Nat) : List EF :=
+def round (s : List EF) (r : Fin 8) : List EF :=
   mix ((List.range 16).map fun i =>
-    PoseidonAir.cube (s.getD i 0 + const (Poseidon.roundConstants[16 * r + i]!)))
+    PoseidonAir.cube (s.getD i 0 + const (Air.Constants.rounds[16 * r.val + i]!)))
 
 end ZkSolidity.Mds

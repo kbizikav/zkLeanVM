@@ -190,22 +190,28 @@ def constants(d: Deployment) -> str:
     words = f.body[0]["expression"]["hexValue"]
     values = [int(words[i:i+8], 16) for i in range(0, len(words), 8)]
     sections = [
-        ("INITIAL", "Poseidon.roundConstants.toList.take 64"),
-        ("FINAL", "Poseidon.roundConstants.toList.drop (24 * 16)"),
-        ("SPARSE_FIRST_RC", "sparseFirstRoundConstants"),
-        ("SPARSE_M_I", "sparseMI.flatten"),
-        ("SPARSE_SCALAR_RC", "sparseScalarRoundConstants"),
-        ("SPARSE_FIRST_ROW", "sparseFirstRow.flatten"),
-        ("SPARSE_V", "sparseV.flatten"),
+        ("INITIAL", "initial", 64, 1),
+        ("FINAL", "final", 64, 1),
+        ("SPARSE_FIRST_RC", "sparseFirst", 16, 1),
+        ("SPARSE_M_I", "matrix", 16, 16),
+        ("SPARSE_SCALAR_RC", "scalars", 19, 1),
+        ("SPARSE_FIRST_ROW", "firstRow", 16, 20),
+        ("SPARSE_V", "tail", 16, 20),
     ]
-    offsets = [d.constants["LeanVmPoseidonAirConstants." + k] for k, _ in sections]
-    check(offsets[0] == 0 and len(words) % 8 == 0, "expected four-byte AIR constants")
-    offsets.append(len(values))
-    lemmas = []
-    for i, (key, name) in enumerate(sections):
-        chunk = values[offsets[i]:offsets[i+1]]
-        check(chunk, "empty constants section " + key)
-        lines = [", ".join(map(str, chunk[j:j+8])) for j in range(0, len(chunk), 8)]
-        literal = ",\n      ".join(lines)
-        lemmas.append(f"theorem {key.lower()} : {name} =\n    [{literal}] := by rfl")
-    return "\n\n".join(lemmas)
+    check(len(words) % 8 == 0, "expected four-byte AIR constants")
+    result = []
+    for key, name, width, rows in sections:
+        offset = d.constants["LeanVmPoseidonAirConstants." + key]
+        chunk = values[offset:offset + width * rows]
+        check(len(chunk) == width * rows, f"truncated AIR constants: {key}")
+        table = []
+        for i in range(0, len(chunk), width):
+            row = chunk[i:i+width]
+            parts = [", ".join(map(str, row[j:j+8])) for j in range(0, width, 8)]
+            table.append("[" + ",\n    ".join(parts) + "]")
+        if rows == 1:
+            result.append(f"def {name} : List Nat :=\n  {table[0]}")
+        else:
+            body = ",\n   ".join(table)
+            result.append(f"def {name} : List (List Nat) :=\n  [{body}]")
+    return "\n\n".join(result)

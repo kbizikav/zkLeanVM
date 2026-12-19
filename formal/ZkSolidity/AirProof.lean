@@ -68,11 +68,17 @@ theorem poseidon_header_eq (size : b.length = 16) (f : List EF) :
   simp only [poseidonHeader, bus_eq size, domain, four]
   rfl
 
+private theorem two_round_pairs {β : Type} (init : β) (f : Nat → β → β) :
+    (forIn (m := Id) [0:2] init fun r s => pure (ForInStep.yield (f r s))) = f 1 (f 0 init) := by
+  exact (ZkLeanVM.forIn_range_eq [0:2] init f).trans (by rfl)
+
 theorem poseidon_eq (size : b.length = 16) (f s : List EF) :
     poseidon f b = poseidonConstraints f s b := by
   unfold poseidon
   rw [poseidon_header_eq size]
-  simp only [Mds.round_eq]
+  unfold poseidonConstraints
+  simp only [two_round_pairs, Mds.round_eq, Constants.first_eq, Constants.matrix_eq,
+    Constants.scalars_eq, Constants.row_eq, Constants.tail_eq]
   rfl
 
 end ZkSolidity.Air
