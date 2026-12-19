@@ -139,6 +139,10 @@ theorem run_final (hash : Hash) (key : k.Pinned table profile) (b : Submission) 
   apply Final.left
   intro length
   apply Final.left
+  intro _
+  apply Final.left
+  intro _
+  apply Final.left
   intro size
   simp only [Bool.and_eq_true, beq_iff_eq] at dims
   have checked : Checked k b :=

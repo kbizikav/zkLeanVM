@@ -277,6 +277,8 @@ def claimProof (hash : Hash) (p : Abi.Program) (b : Submission) : Action Claimed
   expect (b.spark.1.length == dimensions.getD 0 0 && b.lift.1.length == dimensions.getD 1 0)
   expect (b.applicationRoot.length == 8)
   expect ((publicNodeInfo p b).length == {size})
+  expect (p.fixedPrograms.valid p.root.whir.variables)
+  expect (checkMemory p b)
   expect (p.root.bytecodeLog + 6 ≤ p.root.whir.variables)
   observeInput p b
   claim hash p b

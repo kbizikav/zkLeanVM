@@ -53,6 +53,32 @@ def fixedClaims (p : Abi.Program) (b : Submission) : List SparseStatement :=
   let lift := (bits.drop (lengths.getD 0 0)).take (lengths.getD 1 0) ++ b.lift.1
   [{ totalNumVariables := n, point := spark, values := [(0, b.spark.2)] },
    { totalNumVariables := n, point := lift, values := [(0, b.lift.2)] }]
+
+def Abi.FixedPrograms.valid (f : Abi.FixedPrograms) (n : Nat) : Bool :=
+  match f.programDimensions with
+  | [spark, lift, code] =>
+    f.modeTag == 0x32570001 &&
+    f.batchingPowBits == 2 &&
+    n != 0 && n < 256 && spark + 1 ≤ n && lift + 1 == spark && code == lift &&
+    let total := (1 <<< spark) + (1 <<< lift) + (1 <<< code)
+    let pad := n - spark - 1
+    let a := pad + 1
+    let b := pad + 2
+    let cells := ((lift + 1) * 5 + 7) / 8 * 8
+    f.secondaryActualDataLength == total && total ≤ 1 <<< n &&
+    f.secondaryStatementPublicMemoryOffsets == [16 + cells, 8] &&
+    f.secondaryStatementPointPrefixLengths == [a, b] &&
+    f.secondaryStatementPointPrefixes == ((List.range (a+b)).map fun i =>
+      if i == a + pad then 1 else 0) &&
+    f.executionBytecodePointPrefix == ((List.range b).map fun i => if i < pad then 0 else 1)
+  | _ => false
+
+def checkMemory (p : Abi.Program) (b : Submission) : Bool :=
+  let info := publicNodeInfo p b
+  let offsets := p.fixedPrograms.secondaryStatementPublicMemoryOffsets
+  let check := fun (i : Nat) (c : BClaim) =>
+    ((c.1 ++ [c.2]).flatMap EF.toList).isPrefixOf (info.drop (offsets.getD i 0))
+  check 0 b.spark && check 1 b.lift
 -- END solc
 
 /-- The input handed to the existing Lean verifier. -/

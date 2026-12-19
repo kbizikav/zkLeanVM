@@ -134,5 +134,76 @@ def fixed(d: Deployment) -> str:
    { totalNumVariables := n, point := lift, values := [(0, b.lift.2)] }]"""
 
 
+def validation(d: Deployment) -> str:
+    f = d.functions[CORE + "validateTwoCommitmentConfig"]
+    vals, dims, mode, layout, full, total, length, padding, a, b, count, padded, memory, point, code = f.body
+    matches(f, vals, "uint256variables=config.whir.variables")
+    matches(f, dims, "uint256[3]memorydimensions=twoCommitment.programDimensions")
+    tests = [f.arg(s, "require", 0).replace("twoCommitment.", "") for s in (mode, layout, length, memory)]
+    check(tests == [
+        "modeTag==TWO_COMMITMENT_MODE_TAG&&batchingPowBits==TWO_COMMITMENT_BATCHING_POW_BITS",
+        "variables!=0&&variables<256&&dimensions[0]+1<=variables&&"
+        "dimensions[1]+1==dimensions[0]&&dimensions[2]==dimensions[1]",
+        "secondaryActualDataLength==programLength&&programLength<=fullLength",
+        "secondaryStatementPublicMemoryOffsets[0]==16+liftClaimPaddedLength&&"
+        "secondaryStatementPublicMemoryOffsets[1]==8&&"
+        "secondaryStatementPointPrefixLengths[0]==sparkPrefixLength&&"
+        "secondaryStatementPointPrefixLengths[1]==liftPrefixLength&&"
+        "secondaryStatementPointPrefixes.length==sparkPrefixLength+liftPrefixLength&&"
+        "executionBytecodePointPrefix.length==liftPrefixLength"], "unexpected fixed program checks")
+    matches(f, full, "uint256fullLength=uint256(1)<<variables")
+    matches(f, total, "uint256programLength=(uint256(1)<<dimensions[0])+(uint256(1)<<dimensions[1])"
+            "+(uint256(1)<<dimensions[2])")
+    matches(f, padding, "uint256padding=variables-dimensions[0]-1")
+    matches(f, a, "uint256sparkPrefixLength=padding+1")
+    matches(f, b, "uint256liftPrefixLength=padding+2")
+    matches(f, count, "uint256liftClaimLength=(dimensions[1]+1)*5")
+    matches(f, padded, "uint256liftClaimPaddedLength=(liftClaimLength+7)&~uint256(7)")
+    matches(f, point, "for(uint256i;i<twoCommitment.secondaryStatementPointPrefixes.length;++i){"
+            "uint256expected=i==sparkPrefixLength+padding?ONE:0;"
+            'require(twoCommitment.secondaryStatementPointPrefixes[i]==expected,"TWO_COMMITMENT_MEMORY");}')
+    matches(f, code, "for(uint256i;i<liftPrefixLength;++i){require("
+            'twoCommitment.executionBytecodePointPrefix[i]==(i<padding?0:ONE),"TWO_COMMITMENT_MEMORY");}')
+    f = d.functions[CORE + "validateFixedProgramPublicMemory"]
+    for i, name in enumerate(("spark", "lift")):
+        start, fields, each, value = f.body[4*i:4*i+4]
+        matches(f, start, ("uint256" if i == 0 else "") +
+                f"at=twoCommitment.secondaryStatementPublicMemoryOffsets[{i}]")
+        matches(f, fields, f"uint256[]memory{name}Point=claims.{name}Point")
+        matches(f, each, f"for(uint256i;i<{name}Point.length;++i){{"
+                f"at=matchPublicMemoryExtension(publicMemory,at,U.at({name}Point,i));}}")
+        matches(f, value, f"matchPublicMemoryExtension(publicMemory,at,claims.{name}Value)")
+    f = d.functions[CORE + "matchPublicMemoryExtension"]
+    matches(f, f.body[0], 'unchecked{require(at<=publicMemory.length&&5<=publicMemory.length-at,'
+            '"FIXED_PROGRAM_MEMORY");for(uint256i;i<5;++i){uint256coefficient=(value>>(224-32*i))&0xffffffff;'
+            'require(U.at(publicMemory,at++)==coefficient,"FIXED_PROGRAM_MEMORY");}}')
+    matches(f, f.body[1], "returnat")
+    return f"""def Abi.FixedPrograms.valid (f : Abi.FixedPrograms) (n : Nat) : Bool :=
+  match f.programDimensions with
+  | [spark, lift, code] =>
+    f.modeTag == {d.constants[CORE + "TWO_COMMITMENT_MODE_TAG"]:#x} &&
+    f.batchingPowBits == {d.constants[CORE + "TWO_COMMITMENT_BATCHING_POW_BITS"]} &&
+    n != 0 && n < 256 && spark + 1 ≤ n && lift + 1 == spark && code == lift &&
+    let total := (1 <<< spark) + (1 <<< lift) + (1 <<< code)
+    let pad := n - spark - 1
+    let a := pad + 1
+    let b := pad + 2
+    let cells := ((lift + 1) * 5 + 7) / 8 * 8
+    f.secondaryActualDataLength == total && total ≤ 1 <<< n &&
+    f.secondaryStatementPublicMemoryOffsets == [16 + cells, 8] &&
+    f.secondaryStatementPointPrefixLengths == [a, b] &&
+    f.secondaryStatementPointPrefixes == ((List.range (a+b)).map fun i =>
+      if i == a + pad then 1 else 0) &&
+    f.executionBytecodePointPrefix == ((List.range b).map fun i => if i < pad then 0 else 1)
+  | _ => false
+
+def checkMemory (p : Abi.Program) (b : Submission) : Bool :=
+  let info := publicNodeInfo p b
+  let offsets := p.fixedPrograms.secondaryStatementPublicMemoryOffsets
+  let check := fun (i : Nat) (c : BClaim) =>
+    ((c.1 ++ [c.2]).flatMap EF.toList).isPrefixOf (info.drop (offsets.getD i 0))
+  check 0 b.spark && check 1 b.lift"""
+
+
 def inputs(d: Deployment) -> str:
-    return "\n\n".join([public_memory(d), observation(d), fixed(d)])
+    return "\n\n".join([public_memory(d), observation(d), fixed(d), validation(d)])

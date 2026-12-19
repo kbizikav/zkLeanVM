@@ -58,6 +58,11 @@ def checkCalldata (k : Key) (data : ByteArray) : IO Unit := do
   let swapped := head.toByteArray ++ proofTail ++ programTail ++ (beOfNat 32 0xdead).toByteArray
   unless (Calldata.matchesKey swapped k).isSome && Calldata.returned swapped do
     throw (IO.userError "reordered ABI tails were rejected")
+  let some fixed := Calldata.offset data p 1 | throw (IO.userError "missing layout offset")
+  let mode := fixed + 31
+  let changed := data.set! mode (data[mode]! ^^^ 1)
+  unless (Calldata.program changed).isSome && !Calldata.returned changed do
+    throw (IO.userError "wrong two-commitment mode was not rejected after ABI decoding")
   let badKey := {k with bytecodeLog := k.bytecodeLog + 1}
   if (Calldata.matchesKey data badKey).isSome then
     throw (IO.userError "different program matched the fixture key")
@@ -67,7 +72,7 @@ def checkCalldata (k : Key) (data : ByteArray) : IO Unit := do
   let badLane := data.set! pos 1
   if Calldata.returned badLane then
     throw (IO.userError "nonzero unused bits in rootValue accepted")
-  IO.println "  ABI tail permutation accepted, wrong key, truncated head and bad packing rejected"
+  IO.println "  ABI tail permutation accepted, wrong mode, key, truncated head and bad packing rejected"
 
 def check (path : System.FilePath) (vector : Option System.FilePath) : IO Unit := do
   let data ← IO.FS.readBinFile path
