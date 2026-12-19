@@ -7,7 +7,10 @@
 //! `guest.json` contains the synthetic node memory and both Lift proofs for the Lean reader test.
 //!   cargo test --release --manifest-path terminal/Cargo.toml -- --ignored --nocapture
 use backend::{BasedVectorSpace, PrimeField32, WhirConfig};
-use lean_prover::{TWO_COMMITMENT_WHIR_BATCHING_POW_BITS, WhirExecutionProfile, two_commitment_fiat_shamir_domain_sep};
+use lean_prover::{
+    TWO_COMMITMENT_WHIR_BATCHING_POW_BITS, WhirExecutionProfile,
+    two_commitment_fiat_shamir_domain_sep,
+};
 use lean_vm::{EF, F};
 use rec_aggregation::*;
 
@@ -23,7 +26,10 @@ def step_statement(n_children, child_statements, max_children: Const, statement)
 ";
 
 fn list<T>(items: impl IntoIterator<Item = T>, f: impl Fn(T) -> String) -> String {
-    format!("[{}]", items.into_iter().map(f).collect::<Vec<_>>().join(","))
+    format!(
+        "[{}]",
+        items.into_iter().map(f).collect::<Vec<_>>().join(",")
+    )
 }
 
 fn fe(xs: &[F]) -> String {
@@ -32,9 +38,16 @@ fn fe(xs: &[F]) -> String {
 
 fn proof_json(proof: &backend::RawProof<F>) -> String {
     let openings = list(&proof.merkle_openings, |o| {
-        format!("{{\"leaf_data\":{},\"path\":{}}}", fe(&o.leaf_data), list(&o.path, |d| fe(d)))
+        format!(
+            "{{\"leaf_data\":{},\"path\":{}}}",
+            fe(&o.leaf_data),
+            list(&o.path, |d| fe(d))
+        )
     });
-    format!("{{\"transcript\":{},\"merkle_openings\":{openings}}}", fe(&proof.transcript))
+    format!(
+        "{{\"transcript\":{},\"merkle_openings\":{openings}}}",
+        fe(&proof.transcript)
+    )
 }
 
 fn ef(x: &EF) -> String {
@@ -73,7 +86,10 @@ fn whir_config(config: &WhirConfig<EF>, max_send: usize) -> String {
 /// A program's instructions and labels, as `formal/tools/gen_program.py` reads them (the form of
 /// lean_prover's `dump_program_for_lean`).
 fn program_json(bytecode: &lean_vm::Bytecode) -> String {
-    use lean_vm::{ExtensionOp, Hint, Instruction, MemOrConstant, MemOrFpOrConstant, Operation, PrecompileCompTimeArgs};
+    use lean_vm::{
+        ExtensionOp, Hint, Instruction, MemOrConstant, MemOrFpOrConstant, Operation,
+        PrecompileCompTimeArgs,
+    };
     let moc = |o: &MemOrConstant| match o {
         MemOrConstant::MemoryAfterFp { offset } => format!("{{\"m\":{offset}}}"),
         MemOrConstant::Constant(c) => format!("{{\"c\":{}}}", c.as_canonical_u32()),
@@ -99,8 +115,15 @@ fn program_json(bytecode: &lean_vm::Bytecode) -> String {
             op(arg_c),
             moc(res)
         ),
-        Instruction::Deref { shift_0, shift_1, res } => {
-            format!("{{\"op\":\"deref\",\"s0\":{shift_0},\"s1\":{shift_1},\"res\":{}}}", op(res))
+        Instruction::Deref {
+            shift_0,
+            shift_1,
+            res,
+        } => {
+            format!(
+                "{{\"op\":\"deref\",\"s0\":{shift_0},\"s1\":{shift_1},\"res\":{}}}",
+                op(res)
+            )
         }
         Instruction::Jump {
             condition,
@@ -133,7 +156,12 @@ fn program_json(bytecode: &lean_vm::Bytecode) -> String {
                     }
                 ),
             };
-            format!("{{{head},\"a\":{},\"b\":{},\"res\":{}}}", op(&p.arg_0), op(&p.arg_1), op(&p.res))
+            format!(
+                "{{{head},\"a\":{},\"b\":{},\"res\":{}}}",
+                op(&p.arg_0),
+                op(&p.arg_1),
+                op(&p.res)
+            )
         }
     });
     let labels = list(

@@ -625,7 +625,17 @@ def fixed_address():
     };
     let region = PublicMemoryRegion {
         start: 4096,
-        values: (0..32).map(|i| F::from_usize(if i == 0 { 7 } else if i < 5 { 0 } else { i })).collect(),
+        values: (0..32)
+            .map(|i| {
+                F::from_usize(if i == 0 {
+                    7
+                } else if i < 5 {
+                    0
+                } else {
+                    i
+                })
+            })
+            .collect(),
     };
     let n_vars = bytecode.cumulated_n_vars() + 2;
     let mut fixed_values = vec![F::ZERO; 1 << n_vars];
@@ -641,7 +651,11 @@ def fixed_address():
         log_inv_rate: 1,
         zk: false,
     };
-    let grinding = WhirExecutionProfile { security_bits: 60, grinding_bits: 12, ..no_grinding };
+    let grinding = WhirExecutionProfile {
+        security_bits: 60,
+        grinding_bits: 12,
+        ..no_grinding
+    };
     let out_dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../..")
         .join(std::env::var("CARGO_TARGET_DIR").unwrap_or_else(|_| "target".into()))
@@ -650,7 +664,8 @@ def fixed_address():
     for (index, profile) in [no_grinding, grinding].into_iter().enumerate() {
         let fixed = MleOwned::<EF>::Base(ArenaVec::from_iter(fixed_values.clone()));
         let preprocessed =
-            preprocess_two_commitment_whir_secondary(&fixed, 1 << n_vars, &profile, ProofHashProfile::Keccak240).unwrap();
+            preprocess_two_commitment_whir_secondary(&fixed, 1 << n_vars, &profile, ProofHashProfile::Keccak240)
+                .unwrap();
         let statements = vec![SparseStatement::unique_value(n_vars, 0, EF::from_usize(7))];
         let bindings = vec![TwoCommitmentWhirStatementBinding {
             public_memory_offset: 0,
