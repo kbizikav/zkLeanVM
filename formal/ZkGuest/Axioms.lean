@@ -323,9 +323,9 @@ info: 'ZkGuest.Node.fixed_outputs_eq' depends on axioms: [propext, Classical.cho
 #guard_msgs in #print axioms ZkGuest.Node.fixed_outputs_eq
 
 /--
-info: 'ZkGuest.Node.fixed_reader_bound' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: 'ZkGuest.Node.joint_soundness' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
-#guard_msgs in #print axioms ZkGuest.Node.fixed_reader_bound
+#guard_msgs in #print axioms ZkGuest.Node.joint_soundness
 
 /--
 info: 'ZkGuest.Node.Proposal.simulate_cost' depends on axioms: [propext, Classical.choice, Quot.sound]
@@ -363,14 +363,14 @@ info: 'ZkGuest.Node.collision_error_40' depends on axioms: [propext, Classical.c
 #guard_msgs in #print axioms ZkGuest.Node.collision_error_40
 
 /--
-info: 'ZkGuest.Node.fixed_batch_bound' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: 'ZkGuest.Node.joint_error_40' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
-#guard_msgs in #print axioms ZkGuest.Node.fixed_batch_bound
+#guard_msgs in #print axioms ZkGuest.Node.joint_error_40
 
 /--
-info: 'ZkGuest.Node.reduction_bound' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: 'ZkGuest.Node.fixed_local_bound' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
-#guard_msgs in #print axioms ZkGuest.Node.reduction_bound
+#guard_msgs in #print axioms ZkGuest.Node.fixed_local_bound
 
 /--
 info: 'ZkGuest.Node.ReductionProof.verify_read' depends on axioms: [propext, Classical.choice, Quot.sound]

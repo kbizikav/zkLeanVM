@@ -130,57 +130,56 @@ queries or assumes the extraction of another Node. The tests require
 separate bounds. In particular, an assumption about one Lift must account
 for how a prover obtains earlier proofs and which of their calls are visible.
 
-### Reduction to two comparisons and a collision
+### Comparing the same three checks with one random permutation
 
-[one_level_reduction](ZkGuest/Node/Reduction.lean) bounds those three events
-using tests which take no terminal verdict. For `Q = q = 2^40`, Lean proves
+[one_level_reduction](ZkGuest/Node/Reduction.lean) offers a second bound
+for the same extractor. For `Q = q = 2^40`, Lean proves
 
 ```text
-δ = 2^-59 + batchGap + collisionError + readerGap
+δ = 2^-59 + localGap
 Pr[accepted and extractor returned none] < δ
 Pr[accepted and S] < Pr[returned a sound triple and S] + δ
 ```
 
-The three numerical contributions inside `2^-59` come from separate bounds.
+The numerical part is the sum of two bounds.
 
 | Event | Model | Bound |
 | --- | --- | ---: |
-| [Accepted Node without an extracted parent witness](ZkGuest/Node/Sound.lean) | Terminal random oracle | < 2^-61 |
-| [An accepted bytecode reduction with a false input claim](ZkGuest/Node/Batch.lean) | Random permutation | < 2^-112 |
-| [Both Lift proofs verify and at least one execution is missing](ZkGuest/Node/Readers.lean) | Random permutation | < 1.001 × 2^-60 |
+| [Accepted Node without a selected parent witness](ZkGuest/Node/Sound.lean) | Terminal random oracle | < 2^-61 |
+| [Any of the three local checks detects a failure](ZkGuest/Node/Joint.lean) | One random permutation | < 1.001 × 2^-60 |
 
-In each permutation experiment, one prover can query in both directions,
-then choose both submissions. The two checks in each experiment continue on the same permutation.
-The first experiment recomputes the challenges from two batches of claims
-and 21 or 22 coefficient triples. It spends at most 146 additional calls.
-The second verifies both proofs with at most 558,498 additional edges in
-the permutation log on success. Both decoders use only the prover's prefix. Neither bound assumes
-that the prover followed the compiler or supplied a valid history.
+In [joint_soundness](ZkGuest/Node/Joint.lean), the prover can make adaptive
+queries in both directions. All inputs to the checks may be selected from
+its output and its log. Each check uses the same permutation, including
+the entries revealed by earlier checks.
 
-[Simulation](ZkGuest/Node/Simulation.lean) runs the node prover as a prover
-in either experiment. Setup and proposal share one terminal hash table.
-The budget Q is enforced even on branches reached only after switching the
-permutation. For fixed answers, `fixed_outputs_eq` proves equality with the
-original run projected to the test's inputs and the recorded calls.
-For each test, `batchGap` or `readerGap` is the positive part of the fixed
-success probability minus the ideal one. The switch covers the explicit
-permutation calls and the test's public checks. The VM still runs fixed
-Poseidon. A separate reduction, `submitCollision`, outputs two distinct
-136-cell inputs with the same record hash on a binding failure.
-`collisionError` is its success probability.
+1. The [batch test](ZkGuest/Node/Batch.lean) recomputes the challenges for
+   the two reductions from the claims and 21 or 22 coefficient triples.
+   It spends at most 146 calls. Its error at this budget is below `2^-112`.
+2. The [collision test](ZkGuest/Node/Collision.lean) hashes two distinct
+   136-cell messages with 34 more calls. The reduction picks the first
+   unequal pair of records before hashing them. A collision is already
+   included in the permutation failure term. In isolation, the ideal bound
+   on this test is below `2^-163` (`record_collision_bound` and `collision_error_40`).
+3. The [reader test](ZkGuest/Node/Readers.lean) checks both Lift proofs and
+   reports failure if both verify but a decoder finds no execution. The
+   accepting verifiers spend at most 558,498 more calls, including repeats.
+   Both decoders only use the prover's prefix. The bound accounts for all
+   558,678 additional calls that could change a first commitment after submission.
 
-For the record hash alone, [record_collision_bound](ZkGuest/Node/Collision.lean)
-allows arbitrary 136-cell messages chosen after forward and inverse queries.
-With `2^40` adaptive queries and 34 more to check the two digests, the
-random-permutation bound is below `2^-163`. `collisionTest_fixed` identifies
-the check at fixed Poseidon with the record hash test in `submitCollision`.
-The fixed term `collisionError` remains in the bound above.
+[Simulation](ZkGuest/Node/Simulation.lean) uses the same setup, proposal,
+and terminal hash table in the two experiments. It enforces Q even on
+branches reached only after switching the permutation. For fixed answers,
+`fixed_outputs_eq` proves equality with the selected parent and local log
+in the original run. Neither experiment has access to the terminal verdict.
 
-**None of the three remaining terms has a proved small bound for fixed
-Poseidon.** In particular a public implementation can be evaluated without
-using the recorded interface. Ordinary collision resistance alone only
-addresses the record collision. A security level for the compiled Node
-does not follow from the ideal bounds alone.
+`localGap` is the positive part of the fixed success probability of this
+combined test minus the ideal one. The switch covers the explicit local
+calls and the three public checks. The VM still runs fixed Poseidon.
+**There is no proved small bound on this gap for fixed Poseidon.** A prover
+can evaluate the public implementation outside the recorded interface.
+Ordinary collision resistance addresses only the record collision.
+The ideal bound alone gives no security level for a deployed Node.
 
 ### Alternative bound on the fixed log
 
@@ -250,9 +249,9 @@ interoperability on examples. The Rust test writes the synthetic Node memory
 and both raw Lift proofs to `guest.json` under the ignored vector directory.
 [GuestExtractionCheck](cli/GuestExtractionCheck.lean) replays the parent,
 compares both recovered transcripts and all openings against Rust and runs
-the standalone verifiers. It checks both reductions and rejects a changed
-coefficient in each. It rejects a missing statement value, reversed statements,
-a changed statement mode, program prefix, region address or Lift evaluation. It also exercises repeated calls, the hash budget,
-all five batches of paths, swapped records and empty transcripts.
+the standalone verifiers. It checks both reductions, the 180 calls before the reader test and a
+changed coefficient in each reduction. It rejects a missing statement value, reversed statements,
+a changed statement mode, program prefix, region address or Lift evaluation.
+It also exercises repeated calls, the hash budget, all five batches of paths, swapped records and empty transcripts.
 This regression starts from the parent memory. Public proofs alone do
 not contain the query logs required to extract the three executions.

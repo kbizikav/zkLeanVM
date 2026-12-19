@@ -176,7 +176,7 @@ def batchCalls : ℕ := ReductionProof.calls liftKey + ReductionProof.calls pair
 
 theorem batch_size : batchCalls = 146 := by decide +kernel
 
-private theorem check_cost (v : Option Batches) :
+theorem batchTest_cost (v : Option Batches) :
     (batchTest oraclePermutation v).QueryCostAtMost permutationCallCost batchCalls := by
   rcases v with _ | ⟨l,r⟩
   · trivial
@@ -215,7 +215,7 @@ theorem batch_soundness {q : ℕ} (A : Comp (Option Batches))
   · exact pr_le_one _ _
   rename_i small
   let game := A >>= batchTest oraclePermutation
-  have bound := Protocol.pr_bad_keys game small (qc_bind A _ cost check_cost) [liftKey, pairKey]
+  have bound := Protocol.pr_bad_keys game small (qc_bind A _ cost batchTest_cost) [liftKey, pairKey]
   have eq : Pr (Rpm.run game) (· = true) =
       Pr ((game.interp lazyPermutation).run []) (fun o => o.1 = true) := by
     change Pr (Prod.fst <$> (game.interp lazyPermutation).run []) _ = _

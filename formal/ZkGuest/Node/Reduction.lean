@@ -1,6 +1,5 @@
 module
 
-public import ZkGuest.Node.Collision
 public import ZkGuest.Node.Knowledge
 public import ZkGuest.Node.Simulation
 
@@ -18,17 +17,17 @@ open ZkGuest.Fixture.Base
 
 variable {α : Type} {Q q : ℕ}
 
+def selected (f : Execution → α) (b : Submission) (hashes : HLog) : Option α :=
+  (extractParent b.1 hashes).map f
+
 def submitReductions (a : Observation q) (hashes : HLog) : Option Batches :=
   selected reductions a.1 hashes
 
-def recordMessages (idx : IndexData) (e : Execution) (j : Fin 2) : Option Messages := do
-  let child ← extractChild idx e j
-  return (infoCells leafHead (Lift.leaf child), infoCells leafHead (leaves e j))
+def submitCollision (a : Observation q) (hashes : HLog) : Option Messages :=
+  (extractParent a.1.1 hashes).bind (recordPair (indexEdges a.2.edges.reverse))
 
-def submitCollision (a : Observation q) (hashes : HLog) : Option Messages := do
-  let e ← extractParent a.1.1 hashes
-  let idx := indexEdges a.2.edges.reverse
-  ((List.finRange 2).filterMap (recordMessages idx e)).find? recordCollision
+def fixedReaderTest (v : Option Execution × Edges) : Bool :=
+  readerTest (m := Id) Poseidon.permute (indexEdges v.2.reverse) (v.1.map requests)
 
 /-- Both proofs have to verify in a reader failure. The first decoder's
 result alone selects a failing side before the standalone verification. -/
@@ -41,11 +40,11 @@ def liftTest (v : Option LiftRequest × Observed q) : Bool :=
     (r.decode (indexEdges v.2.edges.reverse)).isNone
 
 private theorem single_of_pair (o : Observation q × HLog)
-    (h : fixedReaderTest (projected requests o) = true) :
+    (h : fixedReaderTest (projected o) = true) :
     liftTest (submitLift o.1 o.2) = true := by
   rw [fixedReaderTest, projected] at h
-  unfold submitLift
-  cases hit : selected requests o.1.1 o.2 with
+  unfold submitLift selected
+  cases hit : (extractParent o.1.1.1 o.2).map requests with
   | none => rw [hit] at h; contradiction
   | some r =>
     rw [hit] at h
@@ -67,10 +66,22 @@ private theorem record_size {a : Record} (h : Sized a) :
     flatClaim_length h.1, h.2.1, h.2.2]
   rfl
 
+private theorem record_collision {b : TInput} {hashes : HLog} {e : Execution}
+    {idx : IndexData} {i : Fin 2} {v : Messages} (hit : extractParent b hashes = some e)
+    (get : recordMessages idx e i = some v) (ne : v.1 ≠ v.2) : recordCollision v = true := by
+  unfold recordMessages at get
+  obtain ⟨c, childHit, eq⟩ := Option.bind_eq_some_iff.mp get
+  obtain rfl := Option.some.inj eq
+  have facts := lift_calls (extractChild_valid childHit)
+  have node := node_calls (extractParent_valid hit).1 i
+  change recordCollision
+    (infoCells leafHead (Lift.leaf c), infoCells leafHead (leaves e i)) = true
+  exact decide_eq_true ⟨record_size (sized_of_read facts.2.1.1),
+    record_size (sized_of_read node.2.2.1.1), ne, facts.1⟩
+
 private theorem collision_of_mismatch {a : Observation q} {hashes : HLog}
     {e child : Execution} {j : Fin 2} (hit : extractParent a.1.1 hashes = some e)
     (found : extractChild (indexEdges a.2.edges.reverse) e j = some child)
-    (equal : programs.hashLeaf (Lift.leaf child) = liftInput e j)
     (diff : Lift.leaf child ≠ leaves e j) :
     (submitCollision a hashes).any recordCollision = true := by
   let idx := indexEdges a.2.edges.reverse
@@ -84,21 +95,23 @@ private theorem collision_of_mismatch {a : Observation q} {hashes : HLog}
     simp only [l, r, infoCells, List.append_assoc, List.append_cancel_left_eq] at same
     exact diff (info_encoded_inj left.1 right.1 (left.2.1.trans right.2.1.symm)
       (by simpa only [List.append_assoc] using same))
-  have test : recordCollision (l, r) = true :=
-    decide_eq_true ⟨record_size left, record_size right, different, equal⟩
   have inside : (l, r) ∈ (List.finRange 2).filterMap (recordMessages idx e) := by
     exact List.mem_filterMap.mpr ⟨j, List.mem_finRange _, by
       unfold recordMessages idx
       rw [found]
       rfl⟩
   rw [submitCollision, hit]
-  change (((List.finRange 2).filterMap (recordMessages idx e)).find? recordCollision).any
+  let differentCells (v : Messages) := v.1 != v.2
+  change (((List.finRange 2).filterMap (recordMessages idx e)).find? differentCells).any
     recordCollision = true
-  have someHit := List.find?_isSome.mpr ⟨(l, r), inside, test⟩
+  have someHit := (List.find?_isSome (p := differentCells)).mpr
+    ⟨(l, r), inside, bne_iff_ne.mpr different⟩
   obtain ⟨v, h⟩ := Option.isSome_iff_exists.mp someHit
   rw [h]
-  change recordCollision v = true
-  exact List.find?_some h
+  have distinct := List.find?_some h
+  have ne : v.1 ≠ v.2 := bne_iff_ne.mp distinct
+  obtain ⟨i, _, get⟩ := List.mem_filterMap.mp (List.mem_of_find?_eq_some h)
+  exact record_collision hit get ne
 
 private theorem checked_of_consistent {b : TInput} {e : Execution} (cap : LiftCapacity)
     (w : ParentClaims b e) (valid : e.Valid Poseidon.permute program b.publicInput)
@@ -133,7 +146,7 @@ theorem parent_verifies_both (P : Prover vectorConfig 23 Q) (cap : LiftCapacity)
 private theorem local_cases (cap : LiftCapacity) (o : Observation q × HLog) (bad : failsLocally o) :
     (submitReductions o.1 o.2).any inconsistentReduction = true ∨
     (submitCollision o.1 o.2).any recordCollision = true ∨
-    fixedReaderTest (projected requests o) = true := by
+    fixedReaderTest (projected o) = true := by
   obtain ⟨e, hit, w, failure⟩ := bad
   by_cases wrong : inconsistentReduction (reductions e) = true
   · left
@@ -145,10 +158,10 @@ private theorem local_cases (cap : LiftCapacity) (o : Observation q × HLog) (ba
   cases failure with
   | liftClaim j h => exact (h (truth j).2.1).elim
   | stepClaim j h => exact (h (truth j).2.2).elim
-  | binding _ _ found same diff => exact .inl (collision_of_mismatch hit found same diff)
+  | binding _ _ found _ diff => exact .inl (collision_of_mismatch hit found diff)
   | missing j _ miss =>
     right
-    rw [fixedReaderTest, projected, selected, hit, Option.map_some]
+    rw [fixedReaderTest, projected, hit, Option.map_some]
     change ((requests e 0).verify (m := Id) Poseidon.permute &&
       (requests e 1).verify (m := Id) Poseidon.permute &&
       missingChild (requests e) (indexEdges o.1.2.edges.reverse)) = true
@@ -182,13 +195,9 @@ private theorem submit_probability (f : Observation q → HLog → α) (test : �
   rw [localTrials, ← withHashes_marginal A.submit (fun _ => pure true) f,
     ← withHashes_marginal A.submit (fun _ => pure true) Prod.mk]
 
-theorem reduction_bound : reductionError A ≤ batchError q + batchGap A := by
-  rw [reductionError, submit_probability]
-  simpa only [fixedBatchTest, batchTest_fixed, submitReductions, projected] using fixed_batch_bound A
-
 private theorem local_terms (cap : LiftCapacity) :
     localError A ≤ reductionError A + (collisionError A +
-      Pr (localTrials A) (fun o => fixedReaderTest (projected requests o) = true)) := by
+      Pr (localTrials A) (fun o => fixedReaderTest (projected o) = true)) := by
   rw [reductionError, collisionError, submit_probability, submit_probability]
   exact (Protocol.pr_cover _ (local_cases cap)).trans
     (add_le_add le_rfl (Protocol.pr_cover _ (fun _ h => h)))
@@ -202,17 +211,20 @@ theorem one_level_fixed (cap : LiftCapacity) :
   exact add_le_add le_rfl (h.trans (add_le_add le_rfl (add_le_add le_rfl
     (Terminal.pr_mono _ single_of_pair))))
 
-theorem one_level_reduction (cap : LiftCapacity) :
-    oneLevelError A ≤ nodeError 23 17 8 Q + fsBound Reader.error (2 * liftCalls) 2 q + batchError q +
-      (batchGap A + collisionError A + readerGap A) := by
-  have h := (local_terms A cap).trans
-    (add_le_add (reduction_bound A) (add_le_add le_rfl (fixed_reader_bound A)))
-  exact (add_le_add le_rfl h).trans_eq (by ring)
+private theorem local_failure (cap : LiftCapacity) (o : Observation q × HLog) (h : failsLocally o) :
+    fixedLocalTest (projected o) = true := by
+  simpa only [fixedLocalTest, localTest_fixed, projected, localInputs, Bool.or_eq_true,
+    submitReductions, selected, submitCollision, fixedReaderTest] using local_cases cap o h
 
-/-- The same error controls simultaneous failure and the loss for any event
-on the public submission. The three fixed-permutation terms remain explicit. -/
+theorem one_level_reduction (cap : LiftCapacity) :
+    oneLevelError A ≤ nodeError 23 17 8 Q + jointError q + localGap A := by
+  rw [oneLevelError, add_assoc]
+  exact add_le_add le_rfl ((Terminal.pr_mono _ (local_failure cap)).trans (fixed_local_bound A))
+
+/-- Both failure and loss for any event on the submission use the same
+comparison, with one shared permutation for all checks. -/
 theorem one_level_reduction_40 (B : TracedProver (2 ^ 40) (2 ^ 40)) (cap : LiftCapacity) :
-    let δ := 1 / 2 ^ 59 + (batchGap B + collisionError B + readerGap B)
+    let δ := 1 / 2 ^ 59 + localGap B
     (produceOneLevel B).QueryCostAtMost hashCost (2 ^ 40) ∧
     Pr (trials B) extractionFailure < δ ∧
     ∀ S : Submission → Prop,
@@ -221,7 +233,7 @@ theorem one_level_reduction_40 (B : TracedProver (2 ^ 40) (2 ^ 40)) (cap : LiftC
   intro δ
   have risk : oneLevelError B < δ := by
     refine lt_of_le_of_lt (one_level_reduction B cap) ?_
-    have bound := add_lt_add (add_lt_add nodeError_40.2 reader_pair_40) batch_error_40
+    have bound := add_lt_add nodeError_40.2 joint_error_40
     exact add_lt_add_left (bound.trans (by decide +kernel)) _
   exact ⟨produceOneLevel_cost B, lt_of_le_of_lt (one_level_failure B cap) risk,
     fun S => lt_of_le_of_lt (one_level_knowledge_soundness B cap S) (add_lt_add_right risk _)⟩

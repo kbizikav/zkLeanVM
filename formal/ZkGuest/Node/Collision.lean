@@ -60,7 +60,7 @@ private theorem feed_chain {E : Edges} {xs out : List F} (ok : NoFail E)
   rw [List.take_append_drop] at out
   exact ⟨e, c, congrArg (List.drop 8) (out.trans eq.symm)⟩
 
-private theorem collision_failure {E : Edges} {v : Option Messages}
+theorem collision_failure {E : Edges} {v : Option Messages}
     (run : MayIn E (collisionTest oraclePermutation v) true) (ok : NoFail E) : False := by
   rcases v with _ | ⟨x, y⟩
   · exact Bool.noConfusion (show true = false from run)
@@ -84,7 +84,7 @@ private theorem collision_failure {E : Edges} {v : Option Messages}
     rw [chunks8_flatten, chunks8_flatten] at tail
     exact ne (by rw [← List.take_append_drop 8 x, head, tail, List.take_append_drop])
 
-private theorem check_cost (v : Option Messages) :
+theorem collisionTest_cost (v : Option Messages) :
     (collisionTest oraclePermutation v).QueryCostAtMost permutationCallCost 34 := by
   rcases v with _ | ⟨x, y⟩
   · trivial
@@ -125,7 +125,7 @@ theorem record_collision_bound {q : ℕ} (A : Comp (Option Messages))
   rename_i small
   refine fs_bound noSessions _ small _ _ ?_
   rintro a E run rfl
-  have size := runs_length _ (qc_bind A _ cost check_cost) run
+  have size := runs_length _ (qc_bind A _ cost collisionTest_cost) run
   obtain ⟨v, M, _, test⟩ := (runs_bind _ _ _ _ _).mp run
   exact ⟨by simpa using size, fun ok =>
     (collision_failure (runs_mayIn _ test (fun _ h => h)) ok).elim⟩

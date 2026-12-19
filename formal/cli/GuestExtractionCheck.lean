@@ -12,6 +12,8 @@ private def answer : (x : HQuery) → Id x.Answer
 private def emptySubmission : Submission :=
   ⟨⟨List.replicate 8 0, [], ⟨0, []⟩, ⟨0, [], [], [], []⟩, ⟨#[], []⟩⟩, by simp [TInput.Small]⟩
 
+private def countedPoseidon (x : List F) : StateM ℕ (List F) := fun n => (Poseidon.permute x, n + 1)
+
 private def testRecording : IO Unit := do
   let x : PoseidonState := Vector.ofFn (fun i => natToF i.val)
   let y := permuteState x
@@ -30,7 +32,7 @@ private def testRecording : IO Unit := do
     throw (IO.userError "Unexpected query in the fixed verifier replay")
   let call (x : PoseidonState) : StateM ℕ PoseidonState := fun n => (permuteState x, n + 1)
   let simulate (budget : ℕ) :=
-    (p.simulate requests (fun _ => pure 0) call budget [] []).run 0
+    (p.simulate (fun _ => pure 0) call budget [] []).run 0
   unless (simulate 2).2 == 1 && (simulate 3).2 == 3 do
     throw (IO.userError "Incorrect hash charge while simulating the node prover")
   let single := submitLift a h
@@ -38,12 +40,11 @@ private def testRecording : IO Unit := do
     throw (IO.userError "The standalone Lift test changed the log or accepted a missing proof")
   unless (attach a h).2.isNone && (submitReductions a h).isNone &&
       (submitCollision a h).isNone && !fixedReaderTest (none, []) &&
-      (simulate 3).1.isNone && !fixedBatchTest (none, []) do
+      (simulate 3).1.isNone && !fixedLocalTest (none, []) do
     throw (IO.userError "Recovered data from an empty transcript")
   let msg := List.replicate 136 (0 : F)
   let changed := msg.set 135 (1 : F)
-  let hash (x : List F) : StateM ℕ (List F) := fun n => (Poseidon.permute x, n + 1)
-  let check (x y : List F) : Bool × ℕ := (collisionTest hash (some (x, y))).run 0
+  let check (x y : List F) : Bool × ℕ := (collisionTest countedPoseidon (some (x, y))).run 0
   unless check msg msg == (false, 0) && check msg [] == (false, 0) &&
       check msg changed == (false, 34) && !recordCollision (msg, changed) do
     throw (IO.userError "Incorrect record hash, length check or call count")
@@ -88,8 +89,13 @@ private def testFrames : IO Unit := do
 
 private def testReductions (root : Execution) : IO Unit := do
   let (lift, pair) := reductions root
+  let msg := List.replicate 136 (0 : F)
+  let input : LocalInput := ⟨some (lift, pair), some (msg, msg.set 0 1), none⟩
+  let result : Bool × ℕ := (localTest countedPoseidon (indexEdges []) input).run 0
+  unless result == (false, preReaderCalls) do
+    throw (IO.userError "Unexpected failure or call count in the joint test")
   for (key, p) in [(liftKey, lift), (pairKey, pair)] do
-    unless p.verify key && !p.inconsistent key do
+    unless p.verify key do
       throw (IO.userError s!"Incorrect reduction over {key.n} variables")
     let row :: rest := p.coeffs | throw (IO.userError "Missing first reduction round")
     let altered := {p with coeffs := row.modifyHead (· + 1) :: rest}
