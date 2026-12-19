@@ -314,6 +314,50 @@ noncomputable def fsBound (ε : ℚ) (QV T : ℕ) (Q : ℕ) : ℚ :=
     ((Q + QV : ℕ) : ℚ) * (fsDelta ε (Q + QV) + moveDelta T (Q + QV))
   else 1
 
+/-- Transfer a failure of an explicit extractor to the session bound. The adversary and
+verifier use the same permutation. A root in the proof still holds the word from the
+adversary's log, except on the event charged by `moveDelta`. -/
+theorem ks_of_run (whirConfigs : WhirConfigs) (profile : Option Profile)
+    (fam : Family Session) (extract : StraightLineExtractor) (QV T : ℕ)
+    (hsize : ∀ (program : Program) (publicInput : List F) (proof : Proof) (E₁ E : Edges),
+      program.WellFormed →
+      Runs (verifier oraclePermutation whirConfigs profile program publicInput proof) E₁ true E →
+      E.length ≤ E₁.length + QV ∧ proof.transcript.size ≤ 8 * T)
+    (bad : ∀ (A : RandomPermutationAdversary) (p : Program) (x : List F) (b : Proof)
+      (log : Log) (E₁ E : Edges),
+      Runs ((A.interp recordQuery).run []) [] (((p, x), b), log) E₁ →
+      Runs (verifier oraclePermutation whirConfigs profile p x b) E₁ true E →
+      p.WellFormed → (¬ ∃ e, extract p x log b = some e ∧ e.Valid Poseidon.permute p x) →
+      NoFail E → (∀ r, RootOf b.transcript r → wordIn E r = wordIn E₁ r) → Accepts fam E) :
+    KnowledgeSoundness whirConfigs profile (fsBound fam.ε QV T) extract := by
+  intro adversary Q hQ
+  unfold fsBound
+  split
+  swap
+  · exact pr_le_one _ _
+  next hN =>
+  unfold knowledgeSoundnessExperiment
+  refine fs_bound_two fam (Q + QV) T hN _ _ (fun b => rootsOf b.1.2.transcript T)
+    (fun b => by simp [rootsOf]) _ ?_
+  intro b E₁ outcome E hadv hrun hbreak
+  obtain ⟨⟨⟨program, publicInput⟩, proof⟩, transcript⟩ := b
+  simp only [] at hrun
+  rw [runs_bind] at hrun
+  obtain ⟨accepted, E₂, hver, hret⟩ := hrun
+  obtain ⟨rfl, rfl⟩ := (runs_pure _ _ _ _).mp hret
+  obtain ⟨hwf, hacc, hno⟩ := hbreak
+  simp only at hwf hacc hno
+  subst hacc
+  have hlen₁ := runs_length _ (cost_record adversary Q [] hQ) hadv
+  obtain ⟨hlen₂, hT⟩ := hsize program publicInput proof E₁ E hwf hver
+  refine ⟨by simp only [List.length_nil] at hlen₁; omega, fun hE hmv => ?_⟩
+  have hsub : ∀ e ∈ E₁, e ∈ E := runs_sub _ hver
+  refine bad adversary program publicInput proof transcript E₁ E hadv hver hwf hno hE ?_
+  intro r hroot
+  exact wordIn_congr fun lh idx leaf =>
+    ⟨fun hp => Classical.byContradiction fun hn => hmv ⟨r, hroot.mem hT, lh, idx, leaf, hp, hn⟩,
+      PathIn.mono hsub⟩
+
 /-- **Knowledge soundness from a family of sessions.** The sessions are the statements as the
 verifier reads them, a bytecode and a public input. An acceptance is bad when no word committed to gives a valid execution (`cand`). If the verifier,
 over any permutation whose calls are edges of a log, accepts only by running the session's program
@@ -342,28 +386,8 @@ theorem ks_of_family (whirConfigs : WhirConfigs) (profile : Option Profile)
       Runs (verifier oraclePermutation whirConfigs profile program publicInput proof) E₁ true E →
       E.length ≤ E₁.length + QV ∧ proof.transcript.size ≤ 8 * T) :
     KnowledgeSoundness whirConfigs profile (fsBound fam.ε QV T) (logExtractor cand) := by
-  intro adversary Q hQ
-  unfold fsBound
-  split
-  swap
-  · exact pr_le_one _ _
-  next hN =>
-  unfold knowledgeSoundnessExperiment
-  refine fs_bound_two fam (Q + QV) T hN _ _ (fun b => rootsOf b.1.2.transcript T)
-    (fun b => by simp [rootsOf]) _ ?_
-  intro b E₁ outcome E hadv hrun hbreak
-  obtain ⟨⟨⟨program, publicInput⟩, proof⟩, transcript⟩ := b
-  simp only [] at hrun
-  rw [runs_bind] at hrun
-  obtain ⟨accepted, E₂, hver, hret⟩ := hrun
-  obtain ⟨rfl, rfl⟩ := (runs_pure _ _ _ _).mp hret
-  obtain ⟨hwf, hacc, hno⟩ := hbreak
-  simp only at hwf hacc hno
-  subst hacc
-  have hlen₁ := runs_length _ (cost_record adversary Q [] hQ) hadv
-  obtain ⟨hlen₂, hT⟩ := hsize program publicInput proof E₁ E hwf hver
-  refine ⟨by simp only [List.length_nil] at hlen₁; omega, fun hE hmv => ?_⟩
-  have hsub : ∀ e ∈ E₁, e ∈ E := runs_sub _ hver
+  refine ks_of_run whirConfigs profile fam _ QV T hsize ?_
+  intro adversary program publicInput proof transcript E₁ E hadv hver hwf hno hE stable
   have hlog : ∀ e, e ∈ E₁ ↔ e ∈ edgesOf transcript := runs_record adversary hadv (by simp [edgesOf])
   -- no word of the adversary's log gives a valid execution
   have hnv : ∀ r (x : Execution), cand (program, publicInput) (wordIn E₁ r) x →
@@ -384,11 +408,7 @@ theorem ks_of_family (whirConfigs : WhirConfigs) (profile : Option Profile)
   refine accepts_of_run hE (permIn_oracle E) hch hs hf hat (fun h hh => ?_) hret
   refine hB program publicInput h hwf fun r w hrw x hc => ?_
   obtain ⟨rfl, hroot⟩ := hh r w hrw
-  -- the root holds after the verifier the word it held after the adversary
-  have hw : wordIn E r = wordIn E₁ r := wordIn_congr fun lh idx leaf =>
-    ⟨fun hp => Classical.byContradiction fun hn => hmv ⟨r, hroot.mem hT, lh, idx, leaf, hp, hn⟩,
-      PathIn.mono hsub⟩
-  rw [hw] at hc
+  rw [stable r hroot] at hc
   exact hnv r x hc
 
 end ZkLeanVM.Fs

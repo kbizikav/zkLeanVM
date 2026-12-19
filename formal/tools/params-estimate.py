@@ -27,8 +27,11 @@ def powfrac_bits(b):  # -log2 powFrac
     return -math.log2(math.ceil(P / 2**b) / P)
 
 
-def idx_log(bits, A):  # log2 idxFrac
-    return math.log2(A * ((P - 1) // 2**bits + 1) / P)
+def idx_log(bits: int, A: int) -> float:
+    """Only the low residues in the last block can have one extra representative."""
+    blocks, last = divmod(P - 1, 2**bits)
+    hits = A * blocks + min(A, last + 1)
+    return math.log2(hits / P) if hits else -math.inf
 
 
 def factor(cfg, i):

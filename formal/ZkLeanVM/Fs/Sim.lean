@@ -501,36 +501,116 @@ theorem sim_read (hπ : PermIn π E) {s : S} {h : List Ev} {n : ℕ} {k : List F
     rw [← hgot]
     exact hr₂
 
+/-- The position of each prover message in the corresponding proof. Rates are
+sampled locally, while a commitment occupies a full eight-element chunk. -/
+def OnTape (t : Array F) : ℕ → List Ev → Prop
+  | _, [] => True
+  | off, .rate _ :: rest => OnTape t off rest
+  | off, .read xs :: rest =>
+    xs = ((t.extract off (off + padded xs.length)).toList.take xs.length) ∧
+    OnTape t (off + padded xs.length) rest
+  | off, .commit r _ :: rest =>
+    off + 8 ≤ t.size ∧ r = (t.extract off (off + 8)).toList ∧ OnTape t (off + 8) rest
+
+/-- Preserve an arbitrary property of the history by appending the exact messages
+read from the transcript. This lets the extractor use the first commitment directly. -/
+private def Carries (t : Array F) (P : List Ev → Prop) (h : List Ev) (off : ℕ) : Prop :=
+  ∀ rest, OnTape t off rest → P (h ++ rest)
+
+private theorem Carries.look {t : Array F} {P : List Ev → Prop} {h : List Ev} {off : ℕ}
+    (keep : Carries t P h off) (v : View) : Carries t P (look h v) off := by
+  unfold ZkLeanVM.Fs.look
+  split
+  · exact keep
+  · intro rest ok
+    rw [List.append_assoc]
+    exact keep (.rate v.rate :: rest) ok
+
+private theorem Carries.read {t : Array F} {P : List Ev → Prop} {h : List Ev}
+    {σ σ₁ : State} {n : ℕ} {xs : List F} (keep : Carries t P h σ.offset)
+    (hat : ReadsAt t σ) (read : Ret (readPadded π n) σ xs σ₁) :
+    Carries t P (h ++ [.read xs]) σ₁.offset := by
+  obtain ⟨_, off, enough, values⟩ := ret_readPadded_src read
+  have len : xs.length = n := by
+    rw [values, List.length_take, Array.length_toList, Array.size_extract]
+    have := le_padded n
+    omega
+  intro rest ok
+  rw [List.append_assoc]
+  refine keep (.read xs :: rest) ?_
+  rw [OnTape, len]
+  rw [hat.1] at values
+  rw [off] at ok
+  exact ⟨values, ok⟩
+
+private theorem Carries.commit {t : Array F} {P : List Ev → Prop} {h : List Ev}
+    {σ σ₁ : State} {xs : List F} (keep : Carries t P h σ.offset)
+    (hat : ReadsAt t σ) (read : Ret (readPadded π 8) σ xs σ₁) (w : Word) :
+    Carries t P (h ++ [.commit xs w]) σ₁.offset := by
+  obtain ⟨_, off, enough, values⟩ := ret_readPadded_src read
+  rw [List.take_of_length_le (by
+    simp only [Array.length_toList, Array.size_extract, padded, rate]
+    omega)] at values
+  intro rest ok
+  rw [List.append_assoc]
+  refine keep (.commit xs w :: rest) ?_
+  rw [OnTape]
+  rw [hat.1] at values enough
+  rw [off] at ok
+  exact ⟨enough, values, ok⟩
+
+private theorem sample_offset {σ σ' : State} {r : List F}
+    (hs : Ret (sampleRate : VerifierM m (List F)) σ r σ') : σ'.offset = σ.offset := by
+  unfold sampleRate at hs
+  simp only [ret_bind, ret_get, ret_require, ret_set, ret_pure] at hs
+  obtain ⟨_, _, ⟨rfl, rfl⟩, _, _, ⟨-, rfl⟩, _, _, rfl, rfl, rfl⟩ := hs
+  rfl
+
+private theorem opening_offset {σ σ' : State} {o : MerkleOpening}
+    (ho : Ret (nextMerkleOpening : VerifierM m MerkleOpening) σ o σ') :
+    σ'.offset = σ.offset := by
+  unfold nextMerkleOpening at ho
+  simp only [ret_bind, ret_get] at ho
+  obtain ⟨_, _, ⟨rfl, rfl⟩, ho⟩ := ho
+  split at ho
+  · exact absurd ho (not_ret_failure _ _ _)
+  · simp only [ret_bind, ret_set, ret_pure] at ho
+    obtain ⟨_, _, rfl, -, rfl⟩ := ho
+    rfl
+
 /-- **The verifier's run follows the machine**: from an edge with a role, the program left to
 that edge's next permutation, a run that accepts ends at a role whose program accepts, on a
 history whose roots are chunks of the proof and whose words are those the roots hold in the
 log. -/
-theorem sim (hE : NoFail E) (hπ : PermIn π E) {s : S} (t : Array F) (p : VP Bool) :
+private theorem sim_preserves (P : List Ev → Prop) (hE : NoFail E) (hπ : PermIn π E) {s : S} (t : Array F) (p : VP Bool) :
     ∀ (h : List Ev) (v : View) (σ σ' : State) (e : Edge) (st : MState),
       Role fam E e s st → st.got = [] → settle h p v = settle st.h st.p st.v →
       Start (fam.prog s) ⟨h, p, v⟩ → σ.sponge = e.2.toList → v.rate = rateY e →
       σ.rateFresh = v.fresh → ReadsAt t σ →
       (∀ r w, Ev.commit r w ∈ h → w = wordIn E r ∧ RootOf t r) →
-      Ret (p.run π) σ true σ' →
+      Carries t P h σ.offset → Ret (p.run π) σ true σ' →
       ∃ e' st', Role fam E e' s st' ∧ (settle st'.h st'.p st'.v).2.1 = .ret true ∧
+        P (settle st'.h st'.p st'.v).1 ∧
         ∀ r w, Ev.commit r w ∈ (settle st'.h st'.p st'.v).1 → w = wordIn E r ∧ RootOf t r := by
   induction p with
   | ret a =>
-    intro h v σ σ' e st hr _ hset _ _ _ _ _ hw hrun
+    intro h v σ σ' e st hr _ hset _ _ _ _ _ hw keep hrun
     rw [VP.run, ret_pure] at hrun
     obtain ⟨rfl, -⟩ := hrun
-    refine ⟨e, st, hr, ?_, ?_⟩
+    refine ⟨e, st, hr, ?_, ?_, ?_⟩
     · rw [← hset]
       simp only [settle]
+    · rw [← hset]
+      simpa only [settle, List.append_nil] using keep [] (by trivial)
     · rw [← hset]
       simp only [settle]
       exact hw
   | fail =>
-    intro h v σ σ' e st _ _ _ _ _ _ _ _ _ hrun
+    intro h v σ σ' e st _ _ _ _ _ _ _ _ _ _ hrun
     rw [VP.run] at hrun
     exact absurd hrun (not_ret_failure _ _ _)
   | absorb c k ih =>
-    intro h v σ σ' e st hr _ hset _ hs _ _ hat hw hrun
+    intro h v σ σ' e st hr _ hset _ hs _ _ hat hw keep hrun
     rw [VP.run, ret_bind] at hrun
     obtain ⟨_, σ₁, hobs, hk⟩ := hrun
     obtain ⟨e₁, he₁, hx₁, rfl⟩ := ret_observe_edge hπ (pad8_length c) hs hobs
@@ -542,9 +622,9 @@ theorem sim (hE : NoFail E) (hπ : PermIn π E) {s : S} (t : Array F) (p : VP Bo
     rw [land_h, land_p, land_v _ _ rfl] at hreach
     exact ih h (View.permuted (rateY e₁)) { σ with sponge := e₁.2.toList, rateFresh := true } σ'
       e₁ _ hr₁ (by rw [land_got])
-      (by rw [land_h, land_p, land_v _ _ rfl]) hreach rfl rfl rfl hat hw hk
+      (by rw [land_h, land_p, land_v _ _ rfl]) hreach rfl rfl rfl hat hw keep hk
   | sample k ih =>
-    intro h v σ σ' e st hr hgot hset hstart hs hv hfv hat hw hrun
+    intro h v σ σ' e st hr hgot hset hstart hs hv hfv hat hw keep hrun
     rw [VP.run, ret_bind] at hrun
     obtain ⟨l, σ₁, hsamp, hk⟩ := hrun
     obtain ⟨hf, rfl, hsp, hfr⟩ := ret_sampleRate' hsamp
@@ -554,9 +634,10 @@ theorem sim (hE : NoFail E) (hπ : PermIn π E) {s : S} (t : Array F) (p : VP Bo
     obtain ⟨r, hreach⟩ := hstart
     exact ih v.rate (look h v) ⟨v.rate, true, false⟩ σ₁ σ' e st hr hgot
       (by rw [← hset]; simp only [settle, hfresh, ↓reduceIte]) ⟨r, Reach.sample hreach hfresh⟩
-      (hsp.trans hs) hv hfr (hat.sample hsamp) (fun r w hm => hw r w (look_commit hm)) hk
+      (hsp.trans hs) hv hfr (hat.sample hsamp) (fun r w hm => hw r w (look_commit hm))
+      (by rw [sample_offset hsamp]; exact keep.look v) hk
   | peek k ih =>
-    intro h v σ σ' e st hr hgot hset hstart hs hv hfv hat hw hrun
+    intro h v σ σ' e st hr hgot hset hstart hs hv hfv hat hw keep hrun
     rw [VP.run, ret_bind] at hrun
     obtain ⟨σa, σb, hget, hk⟩ := hrun
     rw [ret_get] at hget
@@ -568,11 +649,12 @@ theorem sim (hE : NoFail E) (hπ : PermIn π E) {s : S} (t : Array F) (p : VP Bo
     obtain ⟨r, hreach⟩ := hstart
     exact ih _ (look h v) ⟨v.rate, true, v.fresh⟩ σ σ' e st hr hgot
       (by rw [← hset]; simp only [settle]) ⟨r, Reach.peek hreach⟩ hs hv hfv hat
-      (fun r w hm => hw r w (look_commit hm)) hk
+      (fun r w hm => hw r w (look_commit hm)) (keep.look v) hk
   | read n k ih =>
-    intro h v σ σ' e st hr hgot hset hstart hs hv hfv hat hw hrun
+    intro h v σ σ' e st hr hgot hset hstart hs hv hfv hat hw keep hrun
     rw [VP.run, ret_bind] at hrun
     obtain ⟨l, σ₁, hread, hk⟩ := hrun
+    have more := keep.read hat hread
     have hat₁ := hat.read hread
     obtain ⟨chunk, σ₀, hlen, hzero, hsp, hfr, hobs, rfl⟩ := ret_readPadded_chunk hread
     cases n with
@@ -583,7 +665,8 @@ theorem sim (hE : NoFail E) (hπ : PermIn π E) {s : S} (t : Array F) (p : VP Bo
       subst this
       obtain ⟨r, hreach⟩ := hstart
       exact ih [] h v σ₁ σ' e st hr hgot (by rw [← hset]; simp only [settle])
-        ⟨r, Reach.readNone hreach⟩ (hsp.trans hs) hv (hfr.trans hfv) hat₁ hw hk
+        ⟨r, Reach.readNone hreach⟩ (hsp.trans hs) hv (hfr.trans hfv) hat₁ hw
+        (by rw [(ret_readPadded_src hread).2.1]; exact keep) hk
     | succ n =>
       obtain ⟨j, hj⟩ : ∃ j, chunk.length = 8 * (j + 1) :=
         ⟨(n + 1 + rate - 1) / rate - 1, by rw [hlen]; simp only [padded, rate]; omega⟩
@@ -594,15 +677,16 @@ theorem sim (hE : NoFail E) (hπ : PermIn π E) {s : S} (t : Array F) (p : VP Bo
         (hsp.trans hs) hobs
       rw [hgot, List.nil_append] at hr₁
       refine ih _ _ (View.permuted (rateY e₁)) σ₁ σ' e₁ _ hr₁ rfl rfl hr₁.reach hs₁ rfl hf₁ hat₁
-        (fun r w hm => ?_) hk
+        (fun r w hm => ?_) more hk
       rcases List.mem_append.mp hm with hm | hm
       · exact hw r w hm
       · simp at hm
   | commit k ih =>
-    intro h v σ σ' e st hr _ hset _ hs _ _ hat hw hrun
+    intro h v σ σ' e st hr _ hset _ hs _ _ hat hw keep hrun
     rw [VP.run, ret_bind] at hrun
     obtain ⟨l, σ₁, hread, hk⟩ := hrun
     have hat₁ := hat.read hread
+    have more := keep.commit hat hread
     have hsrc := ret_readPadded_src hread
     obtain ⟨chunk, σ₀, hlen, -, hsp, -, hobs, rfl⟩ := ret_readPadded_chunk hread
     have hc : chunk.length = 8 := by rw [hlen]; rfl
@@ -612,7 +696,7 @@ theorem sim (hE : NoFail E) (hπ : PermIn π E) {s : S} (t : Array F) (p : VP Bo
       rw [List.take_of_length_le hc.le, List.take_of_length_le (by
         simp only [Array.length_toList, Array.size_extract, padded, rate]; omega)] at h4
       exact h4
-    rw [List.take_of_length_le hc.le] at hk
+    rw [List.take_of_length_le hc.le] at hk more
     obtain ⟨e₁, he₁, hx₁, rfl⟩ :=
       ret_observe_edge hπ hc (hsp.trans hs) (ret_observeMany_eight hc hobs)
     have hset' : settle st.h st.p st.v = (h, .commit k, v) := by rw [← hset]; simp only [settle]
@@ -620,14 +704,14 @@ theorem sim (hE : NoFail E) (hπ : PermIn π E) {s : S} (t : Array F) (p : VP Bo
     have hreach := hr₁.reach
     rw [land_h, land_p, land_v _ _ rfl] at hreach
     refine ih chunk _ (View.permuted (rateY e₁)) _ σ' e₁ _ hr₁ (by rw [land_got])
-      (by rw [land_h, land_p, land_v _ _ rfl]) hreach rfl rfl rfl hat₁ (fun r w hm => ?_) hk
+      (by rw [land_h, land_p, land_v _ _ rfl]) hreach rfl rfl rfl hat₁ (fun r w hm => ?_) (more _) hk
     rcases List.mem_append.mp hm with hm | hm
     · exact hw r w hm
     · rw [List.mem_singleton] at hm
       cases hm
       exact ⟨rfl, hroot⟩
   | opening root lh i pre k ih =>
-    intro h v σ σ' e st hr hgot hset hstart hs hv hfv hat hw hrun
+    intro h v σ σ' e st hr hgot hset hstart hs hv hfv hat hw keep hrun
     rw [VP.run] at hrun
     simp only [ret_bind, ret_require] at hrun
     obtain ⟨o, σ₁, hopen, _, _, ⟨hpre, rfl⟩, _, σ₂, hpath, hk⟩ := hrun
@@ -642,16 +726,50 @@ theorem sim (hE : NoFail E) (hπ : PermIn π E) {s : S} (t : Array F) (p : VP Bo
     exact ih o.leafData h v _ σ' e st hr hgot
       (by rw [← hset]; simp only [settle, hans, hpre, ↓reduceIte])
       ⟨r, Reach.opening hreach hans hpre⟩ (hsp.trans hs) hv (hfr.trans hfv) (hat.opening hopen)
-      hw hk
+      hw (by rw [opening_offset hopen]; exact keep) hk
   | consumed k ih =>
-    intro h v σ σ' e st hr hgot hset hstart hs hv hfv hat hw hrun
+    intro h v σ σ' e st hr hgot hset hstart hs hv hfv hat hw keep hrun
     rw [VP.run, ret_bind] at hrun
     obtain ⟨_, σ₁, hc, hk⟩ := hrun
     have := ret_fullyConsumed hc
     subst this
     obtain ⟨r, hreach⟩ := hstart
     exact ih h v _ σ' e st hr hgot (by rw [← hset]; simp only [settle])
-      ⟨r, Reach.consumed hreach⟩ hs hv hfv hat hw hk
+      ⟨r, Reach.consumed hreach⟩ hs hv hfv hat hw keep hk
+
+/-- **The verifier's run follows the machine**: from an edge with a role, the program left to
+that edge's next permutation, a run that accepts ends at a role whose program accepts, on a
+history whose roots are chunks of the proof and whose words are those the roots hold in the
+log. -/
+theorem sim (hE : NoFail E) (hπ : PermIn π E) {s : S} (t : Array F) (p : VP Bool) :
+    ∀ (h : List Ev) (v : View) (σ σ' : State) (e : Edge) (st : MState),
+      Role fam E e s st → st.got = [] → settle h p v = settle st.h st.p st.v →
+      Start (fam.prog s) ⟨h, p, v⟩ → σ.sponge = e.2.toList → v.rate = rateY e →
+      σ.rateFresh = v.fresh → ReadsAt t σ →
+      (∀ r w, Ev.commit r w ∈ h → w = wordIn E r ∧ RootOf t r) →
+      Ret (p.run π) σ true σ' →
+      ∃ e' st', Role fam E e' s st' ∧ (settle st'.h st'.p st'.v).2.1 = .ret true ∧
+        ∀ r w, Ev.commit r w ∈ (settle st'.h st'.p st'.v).1 → w = wordIn E r ∧ RootOf t r := by
+  intro h v σ σ' e st hr hg he hi hs hv hf hat hw hrun
+  obtain ⟨a, b, role, stop, _, words⟩ := sim_preserves (fun _ => True) hE hπ t p
+    h v σ σ' e st hr hg he hi hs hv hf hat hw (fun _ _ => trivial) hrun
+  exact ⟨a, b, role, stop, words⟩
+
+/-- **A run of the verifier's program that accepts is an accepting run in the log**: from the
+sponge of the session's seed, if the histories whose roots are chunks of the proof and whose
+words are the log's are bad. -/
+theorem accepts_of_run_on_tape (hE : NoFail E) (hπ : PermIn π E) {s : S} {e : Edge} {σ σ' : State}
+    {t : Array F} (hseed : Chain E (fam.iv s) (fam.c₀ s) (fam.steps s) e)
+    (hs : σ.sponge = e.2.toList) (hf : σ.rateFresh = true) (hat : ReadsAt t σ)
+    (hB : ∀ h, OnTape t σ.offset h → (∀ r w, Ev.commit r w ∈ h → w = wordIn E r ∧ RootOf t r) → fam.B s h)
+    (hrun : Ret ((fam.prog s).run π) σ true σ') : Accepts fam E := by
+  have hr : Role fam E e s ((MState.init (fam.prog s)).land (rateY e)) := Role.seed hseed
+  have hreach := hr.reach
+  rw [land_h, land_p, land_v _ _ rfl] at hreach
+  obtain ⟨e', st', hr', hret, onTape, hw⟩ := sim_preserves (OnTape t σ.offset) hE hπ t (fam.prog s) [] (View.permuted (rateY e)) σ σ' e
+    _ hr (by rw [land_got]; rfl) (by rw [land_h, land_p, land_v _ _ rfl]; rfl) hreach hs rfl hf
+    hat (by simp) (fun _ ok => ok) hrun
+  exact ⟨s, e', st', hr', hret, hB _ onTape hw⟩
 
 /-- **A run of the verifier's program that accepts is an accepting run in the log**: from the
 sponge of the session's seed, if the histories whose roots are chunks of the proof and whose
@@ -661,13 +779,7 @@ theorem accepts_of_run (hE : NoFail E) (hπ : PermIn π E) {s : S} {e : Edge} {�
     (hs : σ.sponge = e.2.toList) (hf : σ.rateFresh = true) (hat : ReadsAt t σ)
     (hB : ∀ h, (∀ r w, Ev.commit r w ∈ h → w = wordIn E r ∧ RootOf t r) → fam.B s h)
     (hrun : Ret ((fam.prog s).run π) σ true σ') : Accepts fam E := by
-  have hr : Role fam E e s ((MState.init (fam.prog s)).land (rateY e)) := Role.seed hseed
-  have hreach := hr.reach
-  rw [land_h, land_p, land_v _ _ rfl] at hreach
-  obtain ⟨e', st', hr', hret, hw⟩ := sim hE hπ t (fam.prog s) [] (View.permuted (rateY e)) σ σ' e
-    _ hr (by rw [land_got]; rfl) (by rw [land_h, land_p, land_v _ _ rfl]; rfl) hreach hs rfl hf
-    hat (by simp) hrun
-  exact ⟨s, e', st', hr', hret, hB _ hw⟩
+  exact accepts_of_run_on_tape hE hπ hseed hs hf hat (fun h _ => hB h) hrun
 
 end
 

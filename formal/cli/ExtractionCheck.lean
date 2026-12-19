@@ -1,0 +1,201 @@
+import ZkLeanVM.Extract.Reduction
+import Lean.Data.Json
+
+/-! Cross-check the masked direct instance against the Rust prover and exercise the extractor. -/
+
+open ZkStatement ZkStatement.Verifier ZkStatement.Rpm ZkLeanVM.Whir ZkLeanVM.Extract
+open Lean (Json toJson)
+
+open ZkLeanVM.Fs
+
+namespace ZkLeanVM.Extract.Merkle
+
+private def testLeaf : Edge :=
+  (Vector.ofFn (fun i => if i.val = 0 then 8 else if i.val < 8 then 0 else 3),
+   Vector.replicate 16 2)
+
+private def testParent : Edge :=
+  (Vector.ofFn (fun i => if i.val < 8 then 4 else 2), Vector.replicate 16 9)
+
+private def testLog : Edges := [testParent, testLeaf]
+
+example : word (first testLog.reverse) (dig testParent) 0 1 1 = some (List.replicate 8 3) := by decide +kernel
+example : word (first testLog.reverse) (dig testParent) 0 1 0 = none := by decide +kernel
+example : word (first testLog.reverse) (rateY testLeaf) 0 0 0 = some (List.replicate 8 3) := by decide +kernel
+example : word (first []) [] 0 0 0 = none := by decide +kernel
+example : (read (first testLog.reverse) 2 (dig testParent) 10000000 1).2 = none := by decide +kernel
+
+example : (read (first testLog.reverse) 2 (dig testParent) 1 1).1 = 2 := by decide +kernel
+
+private def testSponge : Edges :=
+  [(Vector.ofFn (fun i => if i.val = 0 then 16 else if i.val < 8 then 0 else 5),
+    Vector.replicate 16 6),
+   (Vector.ofFn (fun i => if i.val < 8 then 6 else 9), Vector.replicate 16 7)]
+
+example : (read (first testSponge) 2 (List.replicate 8 7) 0 0).2 =
+    some (List.replicate 8 9 ++ List.replicate 8 5) := by decide +kernel
+example : (read (first testSponge) 2 (List.replicate 8 6) 0 0).2 = none := by decide +kernel
+
+end ZkLeanVM.Extract.Merkle
+
+namespace ZkLeanVM.Extract.Masked
+
+private def sample : Scalar := fun _ => [[0, 1], [0, 1], [1, 0], [0, 0], [1]]
+
+-- The first two columns agree at 1. They have different underlying constants.
+example : tables sample 1 2 0 0 (fun _ => 1) 1 (fun _ => [1]) = [[0], [1]] := by decide +kernel
+example : (tables sample 1 2 0 1 (fun _ => 1) 1 (fun _ => [1, 0])).length = 2 := by decide +kernel
+
+end ZkLeanVM.Extract.Masked
+
+private def testDecode : IO Unit := do
+  let want := ([1, 2, 3] : List F).map EF.ofBase
+  let word := (List.range 8).map fun j => evalUnivariate want (domPt 3 j)
+  let bad := word.modify 2 (· + 1)
+  let twoCols := fun (xs : List EF) j => [word.getD j 0, xs.getD j 0 + 1]
+  let expected := ([1, 3, 2, 4] : List F).map EF.ofBase
+  unless Transform.tryTable 3 3 1 1 (twoCols word) == some expected &&
+      (Transform.tryTable 3 3 1 1 (twoCols bad)).isNone &&
+      (Transform.tryTable 25 3 1 1 (twoCols word)).isNone do
+    throw (IO.userError "wrong low-degree interpolation or fallback")
+  let decode := Decoder.scalar Decoder.optimized 3 3 7 1
+  for input in [word, bad] do
+    let got := decode input
+    unless got == [want] && Decoder.scalar Decoder.reference 3 3 7 1 input == got do
+      throw (IO.userError s!"expected one quadratic, got {got.length} candidates")
+  let worse := bad.modify 0 (· + 1)
+  unless (decode worse).isEmpty && (Decoder.scalar Decoder.reference 3 3 7 1 worse).isEmpty do
+    throw (IO.userError "unexpected polynomial agreeing on seven rows")
+
+example :
+    let op : Instruction := .computation .add (.constant 2) (.constant 3) (.constant 5)
+    let p : Program := ⟨#[op, op]⟩
+    let e : Execution := ⟨⟨2 ^ 16, fun _ => 0⟩, 0, 1⟩
+    let input : List F := List.replicate 8 0
+    verify 1 p input e = true ∧ verify 0 p input e = false ∧
+      verify 1 p (input.set 7 1) e = false ∧ verify 1 p input.tail e = false ∧
+      verify 1 p input {e with memory.size := 2 ^ 15} = false := by decide +kernel
+
+private def testReplay : IO Unit := do
+  let ext := fun n => Instruction.extensionOp (.fpRelative 0 0) (.constant 0) n .dotProduct false
+  let memory : Memory := ⟨2^20, fun _ => 0⟩
+  let n := 2^16
+  let p : Program := ⟨#[ext n, ext 0]⟩
+  let (spent, result) := Replay.run p memory 1 ⟨0, 0⟩ 0
+  unless spent == n + 1 && result.any (fun r => r.pc == 1) &&
+      (Replay.run p memory 2 ⟨0, 0⟩ 0).2.isNone &&
+      (Replay.run p {memory with size := 5*n-1} 1 ⟨0, 0⟩ 0).2.isNone &&
+      programOK ⟨#[ext (2^24-1)]⟩ && !(programOK ⟨#[ext (2^24)]⟩) do
+    throw (IO.userError "incorrect extension replay, accounting or bounds")
+
+private def testLog : IO Unit := do
+  let x : PoseidonState := Vector.replicate 16 1
+  let y : PoseidonState := Vector.replicate 16 2
+  let z : PoseidonState := Vector.replicate 16 3
+  let log : Log := [⟨.permutation (.forward x), y⟩, ⟨.coin 1, 1⟩,
+    ⟨.permutation (.inverse y), x⟩, ⟨.permutation (.inverse z), y⟩,
+    ⟨.permutation (.forward y), z⟩]
+  let get := (index log).get
+  unless recorded log == [(y, z), (x, y)] && get .rateY (rateY (x, y)) == some (x, y) &&
+      get .capY (capY (y, z)) == some (y, z) && get .dig (dig (y, z)) == some (y, z) do
+    throw (IO.userError "wrong edge order, coin filtering, or duplicate handling")
+
+private def logQuery (cells : List F) : Edge :=
+  let output := Poseidon.permute cells
+  (Vector.ofFn fun i => cells.getD i.val 0, Vector.ofFn fun i => output.getD i.val 0)
+
+private def answer (edges : Edges) : (q : Query) → Option q.Answer
+  | .coin _ => some 0
+  | .permutation (.forward x) => (edges.find? fun e => e.1 == x).map Prod.snd
+  | .permutation (.inverse y) => (edges.find? fun e => e.2 == y).map Prod.fst
+
+/-- Exercise the whole extractor on a constant codeword. Only the header and root
+are needed for this test. The Rust proof is checked separately by verify-check. -/
+private def testExtract : IO Unit := do
+  let program : Program := ⟨Array.replicate 256
+    (.computation .add (.memoryAfterFp 0) (.constant 2) (.constant 3))⟩
+  let header : Array F := #[1, 16, 8, 8, 8, 0, 0, 0]
+  let some (_, r) := select directRows (logCode program) (header ++ Array.replicate 8 0)
+    | throw (IO.userError "no row for test program")
+  let mut edges : Edges := []
+  let mut cap := (72 : F) :: List.replicate 7 0
+  let mut root := []
+  for j in [:9] do
+    let e := logQuery (cap ++ List.replicate 8 (if j == 0 then 2 else 1))
+    cap := capY e
+    root := rateY e
+    edges := e :: edges
+  for _ in [:(r.cfg.oracle 0).logHeight] do
+    let e := logQuery (root ++ root)
+    root := dig e
+    edges := e :: edges
+  let proof : Proof := ⟨header ++ root.toArray, []⟩
+  let input := List.replicate 8 (1 : F)
+  let prover : RandomPermutationAdversary := do
+    let _ ← Free.ask (.coin 1)
+    for edge in edges.reverse do
+      let _ ← Free.ask (.permutation (.inverse edge.2))
+      let _ ← queryPermutation edge.1
+    return ((program, input), proof)
+  let some (some witness) := (produce Decoder.reference prover).interp (answer edges)
+    | throw (IO.userError "did not extract the constant codeword")
+  let execution := witness.execution
+  unless witness.input == input && witness.proof.transcript == proof.transcript &&
+      witness.program.bytecode == program.bytecode && execution.steps == 255 && execution.fp == 1 && execution.memory.size == 2 ^ 16 &&
+      (List.range execution.memory.size).all (fun i => execution.memory.cell i == 1) &&
+      verify maxSteps program input execution &&
+      (extract Decoder.reference directRows program input.tail [] proof).isNone do
+    throw (IO.userError "extracted the wrong execution or accepted a short public input")
+
+private def roundJson (r : WhirRound) : Json := Json.mkObj [
+  ("num_queries", toJson r.numQueries), ("ood_samples", toJson r.oodSamples),
+  ("query_pow_bits", toJson r.queryPowBits), ("folding_pow_bits", toJson r.foldingPowBits)]
+
+private def rowJson (r : Row) : Json :=
+  let c := r.cfg
+  Json.mkObj [
+    ("log_inv_rate", toJson c.logInvRate),
+    ("num_variables", toJson c.numVariables),
+    ("commitment_ood_samples", toJson c.commitmentOodSamples),
+    ("first_folding_factor", toJson c.firstFoldingFactor),
+    ("subsequent_folding_factor", toJson c.subsequentFoldingFactor),
+    ("max_num_variables_to_send_coeffs", toJson c.maxNumVariablesToSendCoeffs),
+    ("rs_domain_initial_reduction_factor", toJson c.rsDomainInitialReductionFactor),
+    ("mask_queries", toJson c.maskQueries), ("rounds", toJson (c.rounds.map roundJson))]
+
+private def profileJson (p : Profile) : Json := Json.mkObj [
+  ("security_bits", toJson p.securityBits), ("grinding_bits", toJson p.grindingBits),
+  ("first_folding_factor", toJson p.firstFoldingFactor),
+  ("subsequent_folding_factor", toJson p.subsequentFoldingFactor),
+  ("max_num_variables_to_send_coeffs", toJson p.maxNumVariablesToSendCoeffs),
+  ("rs_domain_initial_reduction_factor", toJson p.rsDomainInitialReductionFactor),
+  ("log_inv_rate", toJson p.logInvRate), ("zk", toJson (p.zkWhir && p.zkPiop))]
+
+
+private def testTable (dir : System.FilePath) : IO Unit := do
+  let file ← IO.ofExcept (Json.parse (← IO.FS.readFile (dir / "proof.json")))
+  let profile ← IO.ofExcept (file.getObjVal? "profile")
+  let configs ← IO.ofExcept (file.getObjVal? "whir_configs")
+  unless profile == profileJson directProfile && configs == toJson (directRows.map rowJson) do
+    throw (IO.userError "direct profile or WHIR table differs between Lean and Rust")
+  let t ← IO.ofExcept (do
+    let proof ← file.getObjVal? "proof"
+    let cells ← (← proof.getObjVal? "transcript").getArr?
+    cells.mapM fun j => return natToF (← j.getNat?))
+  let bytes ← IO.FS.readBinFile (dir / "proof.bytecode_mle.bin")
+  let lb := Nat.log2 (bytes.size / 4) - 4
+  let some (_, r) := select directRows lb t | throw (IO.userError "no direct row for Rust proof")
+  unless r.cfg.numVariables == 19 && firstRoot t == (t.toList.drop 8).take 8 &&
+      (List.range 16).all (fun n => (select directRows lb (t.extract 0 n)).isNone) &&
+      (select directRows lb (t.modify 1 fun _ => 1000000000)).isNone do
+    throw (IO.userError "invalid transcript framing or header validation")
+  IO.println s!"direct profile, {directRows.length} WHIR rows, selected n={r.cfg.numVariables}"
+
+def main (args : List String) : IO Unit := do
+  let [dir] := args | throw (IO.userError "usage: ExtractionCheck DIRECT_VECTOR_DIR")
+  testTable dir
+  testLog
+  testDecode
+  testReplay
+  testExtract
+  IO.println "permutation log, inverse NTT, both list decoders and execution extraction passed"

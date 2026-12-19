@@ -8,8 +8,8 @@ public import ZkLeanVM.Fs.Grind
 # Indices drawn from the sponge
 
 A query's index is the low bits of an element of the sponge. An index falls in a set of `A`
-indices with probability at most `A` times the largest class of the elements with given low bits
-(`idxFrac`, `card_index_le`), and `n` indices all fall in it with that to the power `n`
+indices with probability bounded by counting the full blocks and the last partial block
+(`idxFrac`, `card_index_count`), and `n` indices all fall in it with that to the power `n`
 (`avgList_all`): what the rest escapes with after the indices are drawn is at most this, plus what
 it does when an index falls outside (`Eavg_sampleInRangeP_le`).
 -/
@@ -104,9 +104,47 @@ theorem card_index_le (bits : ℕ) (G : Finset ℕ) :
   rw [← smul_eq_mul, ← Finset.sum_const]
   exact Finset.sum_le_sum fun i _ => card_lowBits_le bits i
 
+/-- A field element consists of full blocks of low bits and a final partial block.
+Only residues in that last block can gain an extra representative. -/
+def lastBlockHits (bits A : ℕ) : ℕ := min A ((P - 1) % 2 ^ bits + 1)
+
+theorem card_index_count (bits : ℕ) (G : Finset ℕ) {A : ℕ} (hG : G.card ≤ A) :
+    (Finset.univ.filter fun x : F => x.val % 2 ^ bits ∈ G).card ≤
+      A * ((P - 1) / 2 ^ bits) + lastBlockHits bits A := by
+  let w := 2 ^ bits
+  let q := (P - 1) / w
+  let r := (P - 1) % w + 1
+  let full := G ×ˢ Finset.range q
+  let last := (G ∩ Finset.range r) ×ˢ ({q} : Finset ℕ)
+  have hlast : (G ∩ Finset.range r).card ≤ min A r := by
+    apply le_min
+    · exact (Finset.card_le_card Finset.inter_subset_left).trans hG
+    · exact (Finset.card_le_card Finset.inter_subset_right).trans (Finset.card_range r).le
+  have hcard : (full ∪ last).card ≤ A * ((P - 1) / 2 ^ bits) + lastBlockHits bits A := by
+    apply (Finset.card_union_le full last).trans
+    simp only [full, last, Finset.card_product, Finset.card_range, Finset.card_singleton, mul_one]
+    exact Nat.add_le_add (Nat.mul_le_mul_right q hG) hlast
+  refine le_trans (Finset.card_le_card_of_injOn (fun x : F => (x.val % w, x.val / w)) ?_ ?_) hcard
+  · intro x hx
+    have hm : x.val % w ∈ G := (Finset.mem_filter.mp hx).2
+    have hval : x.val ≤ P - 1 := by have := x.isLt; omega
+    rcases (Nat.div_le_div_right (c := w) hval).lt_or_eq with h | h
+    · exact Finset.mem_union.mpr (.inl (Finset.mem_product.mpr ⟨hm, Finset.mem_range.mpr h⟩))
+    · have hmod : x.val % w < r := by
+        have hx' := Nat.mod_add_div x.val w
+        rw [h] at hx'
+        have hp := Nat.mod_add_div (P - 1) w
+        unfold r
+        omega
+      exact Finset.mem_union.mpr (.inr (Finset.mem_product.mpr
+        ⟨Finset.mem_inter.mpr ⟨hm, Finset.mem_range.mpr hmod⟩, Finset.mem_singleton.mpr h⟩))
+  · intro x _ y _ h
+    obtain ⟨hm, hd⟩ := Prod.mk.inj h
+    exact Fin.ext (by rw [← Nat.mod_add_div x.val w, hm, hd, Nat.mod_add_div])
+
 /-- **The probability that an index falls in a set of `A` indices**, at most. -/
 noncomputable def idxFrac (bits A : ℕ) : ℚ :=
-  ((A * ((P - 1) / 2 ^ bits + 1) : ℕ) : ℚ) / (Fintype.card F : ℚ)
+  ((A * ((P - 1) / 2 ^ bits) + lastBlockHits bits A : ℕ) : ℚ) / (Fintype.card F : ℚ)
 
 theorem idxFrac_nonneg (bits A : ℕ) : 0 ≤ idxFrac bits A :=
   div_nonneg (Nat.cast_nonneg _) (Nat.cast_nonneg _)
@@ -133,7 +171,7 @@ theorem Eavg_sampleInRangeP_le {n : ℕ} (hn : 0 < n) (bits : ℕ) (G : Finset �
         fun l _ hl => by simp only [g]; rw [ite_eq_left hl]).trans (add_le_add le_rfl ?_)
       refine pow_le_pow_left₀ (div_nonneg (Nat.cast_nonneg _) (Nat.cast_nonneg _)) ?_ n
       exact div_le_div_of_nonneg_right (by
-        exact_mod_cast (card_index_le bits G).trans (Nat.mul_le_mul_right _ hG)) (Nat.cast_nonneg _)
+        exact_mod_cast card_index_count bits G hG) (Nat.cast_nonneg _)
     · have h1 : avgList n g ≤ κ := (avgList_mono n fun l _ => by
         simp only [g]; split <;> linarith).trans (avgList_const n κ).le
       linarith [pow_nonneg (idxFrac_nonneg bits A) n]

@@ -52,6 +52,9 @@ for target in "$@"; do
     step "the verifier on the Rust's proofs"
     (cd ZkStatement && lake exe verify-check ../"$target_dir"/zkvm_test_vectors/whir_configs.json \
       ../"$target_dir"/zkvm_test_vectors/[0-9]*/ ../"$target_dir"/lean_profile_vectors/[0-9]*/)
+    step "the masked direct profile and the executable extractor"
+    lake build ZkLeanVM.Extract.Reduction
+    lake env lean -DwarningAsError=true --run cli/ExtractionCheck.lean "$target_dir/lean_profile_vectors/2"
     step "the terminal verifier on the Rust's proofs"
     lake exe terminal-check "$target_dir"/lean_grouped_vectors/[0-9]*/ \
       "$target_dir"/lean_node_vectors/[0-9]*/

@@ -5,7 +5,13 @@ Lean 4 work towards a proof that zkLeanVM is knowledge sound: the proof system o
 Solidity verifier of `verifier/`. The end goal is that the funds of a contract that trusts these
 proofs cannot be taken without a valid execution.
 
-**The soundness theorem is proved from assumptions**, under every profile (`knowledge_soundness`; `ks_plain`, `ks_plain_hiding` and `ks_zk` by profile): the opening's soundness round by round, hidden or not (`Assumptions`: `WhirSound`, `ZkWhirSound`). **Both are proved** (`whirSound`, `zkWhirSound`; `knowledge_soundness_params` is the theorem without them), from numeric conditions on each configuration of the parameters' table (`Params`, and `ZkParams` for the hidden opening) and the Reed–Solomon code's list size and mutual correlated agreement up to the Johnson radius, taken from ArkLib (`roundCode_domPt`, `colCode_domPt`). The calls an accepting verifier makes and the length of the proof it accepts are counted on the verifier's code (`verifier_size`), from a bound of an opening's calls over the parameters' table. What is here:
+**[Single masked execution](Extraction.md)** — `ZkLeanVM.Extract.nonrecursive` proves
+knowledge soundness for the direct 100-bit ZK profile with an executable extractor.
+It recovers a VM witness from the prover's permutation queries and checks it by replay.
+For a budget of `2^40` queries the joint probability of acceptance and failed extraction
+on a well-formed program is below `2^-60` in the random-permutation model.
+
+**The generic soundness theorem is proved from assumptions**, under every profile (`knowledge_soundness`; `ks_plain`, `ks_plain_hiding` and `ks_zk` by profile): the opening's soundness round by round, hidden or not (`Assumptions`: `WhirSound`, `ZkWhirSound`). **Both are proved** (`whirSound`, `zkWhirSound`; `knowledge_soundness_params` is the theorem without them), from numeric conditions on each configuration of the parameters' table (`Params`, and `ZkParams` for the hidden opening) and the Reed–Solomon code's list size and mutual correlated agreement up to the Johnson radius, taken from ArkLib (`roundCode_domPt`, `colCode_domPt`). The calls an accepting verifier makes and the length of the proof it accepts are counted on the verifier's code (`verifier_size`), from a bound of an opening's calls over the parameters' table. What is here:
 
 The statement's vocabulary (`ZkStatement/`, Lean's core only, so that a reader of the end
 statement reads no library), each part checked against the Rust by running both:
@@ -18,7 +24,7 @@ statement reads no library), each part checked against the Rust by running both:
 | `Encoding.lean` | the bytecode as the verifier reads it | `vm-check`: the same 3 programs |
 | `Verifier/*.lean` | the verifier: default parameters, a profile, the hiding opening (`ZkWhir.lean`), a masked proof (`Pads.lean`) | `verify-check`: 5 proofs with the default parameters and one each under a plain and a masked profile, each rejected with an element changed and under another mode |
 | `Probability.lean` | the random-permutation model | (ported from leanEthereum/leanVM) |
-| `Soundness.lean` | knowledge soundness, as a statement | not proved |
+| `Soundness.lean` | the knowledge soundness experiment and success criterion | instantiated in [Extract/Sound.lean](ZkLeanVM/Extract/Sound.lean) |
 
 The proofs (`ZkLeanVM/`, on Mathlib, ArkLib, CompPoly, VCVio and Clean at the revisions
 `leanEthereum/leanVM`'s `formal/lean_vm` pins; that formalization is of another protocol, on a
@@ -26,6 +32,7 @@ binary field, and its generic parts are what can be reused):
 
 | File | What it proves |
 | --- | --- |
+| `Extract/` | [A single masked proof](Extraction.md) with all 14 direct WHIR configurations checked, an executable extractor, work bounds and a witness-producing reduction |
 | `Field.lean` | the statement's field is CompPoly's KoalaBear, operations included |
 | `ExtField.lean` | the statement's extension, with its own operations, is a field of `P^5` elements, isomorphic to CompPoly's `KoalaBear[X]/(X^5 + X^2 - 1)`; `EF.pow` and `EF.inv` are the field's power and inverse |
 | `Poly.lean` | what the verifier's evaluations compute: a polynomial by its coefficients, a multilinear polynomial by its table (linear in the table, affine in each coordinate, the sum over the cube against `eq`); two different tables have different evaluations unless a coordinate of the point is one bad value |
@@ -133,8 +140,9 @@ proved (`holds_of_zkHoldsW`). `ZkWhirSound` is proved too (`zkWhirSound`), for a
 whose configurations has parameters (`ZkParams`): for each oracle and for the mask code an
 agreement, a list size and a number of exceptions for which the code is as `ColCode` says
 (`colCode_domPt`, from ArkLib), and for which each group's bad challenges are few against `ε`
-(`heps`, `hfold`, `hood`, `hquery`, `hgamma`, `hbase`, `hfinal`); like `Params`, these are not
-checked here against the table the Rust derives. A proof that is not masked whose opening hides is `ks_plain_hiding`,
+(`heps`, `hfold`, `hood`, `hquery`, `hgamma`, `hbase`, `hfinal`). For the masked direct profile,
+`Extract.direct_ok` checks the needed inequalities and `./check-all.sh vectors` compares the
+corresponding rows with Rust. A proof that is not masked whose opening hides is `ks_plain_hiding`,
 and `knowledge_soundness` is the three together, with the sizes `verifier_size` gives
 (`verifierCalls`, `proofChunks`, functions of a bound `CW` of the calls an opening of the
 parameters' table makes, `openCalls`); a profile that masks the proof but not the opening is one
