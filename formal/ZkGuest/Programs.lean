@@ -14,7 +14,7 @@ public import ZkGuest.Step1.GenZk
 public import ZkGuest.Lift.Main
 public import ZkGuest.Step0.Main
 public import ZkGuest.Step1.Main
-public import ZkLeanVM.Chain.Table
+public import ZkGuest.Node.Inputs
 public import ZkLeanVM.Sound
 
 @[expose] public section
@@ -246,16 +246,28 @@ inductive ProofSite (e : Execution) : Program → F → Bool → F → List F �
       {c frame} (hc : (c, frame) ∈ Step.calls e) :
       ProofSite e p 41375 true frame (Step.record e).cap (hashStep Poseidon.permute c.1) c.2
 
+structure Node.ReductionInput where
+  state : F
+  seed : ClaimReduction.Start
+  claims : List BClaim
+
+def Node.liftReduction (e : Execution) : Node.ReductionInput :=
+  let frame := cell e.memory (e.fp + 636)
+  ⟨frame + 542, ClaimReduction.startAt e.memory false frame Node.liftCap,
+    [Node.claims e 0, Node.claims e 1]⟩
+
+def Node.pairReduction (e : Execution) : Node.ReductionInput :=
+  let frame := cell e.memory (e.fp + 647)
+  ⟨frame + 568, ClaimReduction.startAt e.memory false frame Node.pairCap,
+    [halfClaim 0 (Node.leaves e 0).claim, halfClaim 1 (Node.leaves e 1).claim]⟩
+
 inductive ReductionSite (e : Execution) : F → ClaimReduction.Start → List BClaim → BClaim → Prop
   | nodeLift (h : RunsProgram e Node.program) :
-      ReductionSite e (cell e.memory (e.fp + 636) + 542)
-        (ClaimReduction.startAt e.memory false (cell e.memory (e.fp + 636)) Node.liftCap)
-        [Node.claims e 0, Node.claims e 1] (Node.nodeLift e)
+      ReductionSite e (Node.liftReduction e).state (Node.liftReduction e).seed
+        (Node.liftReduction e).claims (Node.nodeLift e)
   | nodePair (h : RunsProgram e Node.program) :
-      ReductionSite e (cell e.memory (e.fp + 647) + 568)
-        (ClaimReduction.startAt e.memory false (cell e.memory (e.fp + 647)) Node.pairCap)
-        [halfClaim 0 (Node.leaves e 0).claim, halfClaim 1 (Node.leaves e 1).claim]
-        (Node.nodePair e)
+      ReductionSite e (Node.pairReduction e).state (Node.pairReduction e).seed
+        (Node.pairReduction e).claims (Node.nodePair e)
   | lift (h : RunsProgram e Lift.program) :
       ReductionSite e (cell e.memory (e.fp + 455) + 542)
         (ClaimReduction.startAt e.memory false (cell e.memory (e.fp + 455)) (Lift.leaf e).cap)
@@ -275,13 +287,15 @@ theorem ReductionSite.computed {e fs cap cs out} (s : ReductionSite e fs cap cs 
     obtain ⟨_, _, _, one, ones⟩ := Node.start Poseidon.permute v
     obtain ⟨_, call, _⟩ := Node.node_spec Poseidon.permute (node_recursion_returns v)
       (node_reductions_return v _ (.inl rfl)) (node_reductions_return v _ (.inr rfl)) v
-    exact ReductionFrame.computed call (by simp) ones one (Node.Reduce.reduce_bytecode_claims _ _)
+    exact ReductionFrame.computed call (by simp [Node.liftReduction]) ones one
+      (Node.Reduce.reduce_bytecode_claims _ _)
   | nodePair h =>
     obtain ⟨_, v⟩ := h
     obtain ⟨_, _, _, one, ones⟩ := Node.start Poseidon.permute v
     obtain ⟨_, _, call⟩ := Node.node_spec Poseidon.permute (node_recursion_returns v)
       (node_reductions_return v _ (.inl rfl)) (node_reductions_return v _ (.inr rfl)) v
-    exact ReductionFrame.computed call (by simp) ones one (Node.Reduce.reduce_original_bytecode_claims _ _)
+    exact ReductionFrame.computed call (by simp [Node.pairReduction]) ones one
+      (Node.Reduce.reduce_original_bytecode_claims _ _)
   | lift h =>
     obtain ⟨_, v⟩ := h
     obtain ⟨_, _, one, ones⟩ := Lift.start Poseidon.permute v
@@ -586,7 +600,8 @@ theorem terminal_chain_programs (profile : Profile) {N : ℕ} (hN : 23 ≤ N)
           >>= fun D => A (encode240 D))
           (tVerify nodeTable profile 17)))
         (fun o => o.2.2 = true ∧ (∃ spark lift, NodeInput N 17 Node.liftCap o.1.1 spark lift)
-          ∧ ¬ ∃ e, Node.Witness N o.1.1 e)
+          ∧ ¬ ∃ e, Node.Witness N o.1.1 e ∧
+            TraceFrom nodeTable profile 17 nodeParams o.1.1 o.2.1 e)
       ≤ ((Q + nodeQV N 17 8 nodeCW : ℕ) : ℚ)
         * (kfsDelta (1 / 2 ^ nodeBits) (Q + nodeQV N 17 8 nodeCW)
           + nodeT N 17 8 nodeCW / 256 ^ 30) :=
@@ -600,13 +615,5 @@ theorem terminal_chain_programs (profile : Profile) {N : ℕ} (hN : 23 ≤ N)
     (by rw [length_bytecode]; exact congrArg (16 * ·) Lift.size_eq)
     (by rw [length_bytecode]; exact congrArg (16 * ·) Node.size_eq)
     (fun _ _ _ _ _ hl hs h => Node.region rfl hl hs h) hcfg hnv A hroot Q hQ
-
-/-- The table has the configuration of the vectors' node, whose fixed polynomial is of `2^23`
-cells at rate `1/2^6`: the theorem's `hcfg` and `hnv` hold of it. -/
-theorem node_config : ∃ cfg, nodeTable 6 23 = some cfg ∧ cfg.factorAt 0 + nv cfg 1 = 23 := by
-  have h : ((nodeTable 6 23).map fun cfg => decide (cfg.factorAt 0 + nv cfg 1 = 23))
-      = some true := by decide +kernel
-  obtain ⟨cfg, hcfg, hd⟩ := Option.map_eq_some_iff.mp h
-  exact ⟨cfg, hcfg, of_decide_eq_true hd⟩
 
 end ZkGuest

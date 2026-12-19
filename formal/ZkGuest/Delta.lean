@@ -168,7 +168,7 @@ theorem delta_recorded (u : Recording 23 liftCalls) (log : Outcome → Edges)
     intro o bad h
     obtain ⟨_, _, fault⟩ := u.display le_rfl bad h
     exact fault.breach
-  have h := Classical.choose_spec node_config
+  have h := Node.vectorConfig_spec
   exact ⟨d, lt_of_le_of_lt (fixed_bound vectorProfile le_rfl h.1 h.2 B)
     (by change nodeError 23 17 8 (2 ^ 40) + delta vectorProfile B < _; linarith only [d])⟩
 
@@ -178,7 +178,7 @@ private theorem vector_bound (u : Recording 23 q)
     (hd : auditError q + r < d) (hf : nodeError 23 17 8 (2 ^ 40) + d ≤ f) :
     delta vectorProfile B < d ∧
       Pr (experiment vectorProfile B) (fun o => accepted 23 o ∧ ¬ ExecutionTree 23 (input o)) < f := by
-  have h := Classical.choose_spec node_config
+  have h := Node.vectorConfig_spec
   have sub := lt_of_le_of_lt (delta_le vectorProfile B u lo hi)
     (lt_of_le_of_lt (add_le_add le_rfl rem) hd)
   exact ⟨sub, lt_of_le_of_lt (fixed_bound vectorProfile le_rfl h.1 h.2 B)

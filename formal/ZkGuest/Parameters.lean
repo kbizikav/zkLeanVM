@@ -29,7 +29,7 @@ def liftConfig : WhirConfig := ⟨4, 24, 1, 5, 4, 3, 1,
 def stepConfig : WhirConfig := ⟨1, 25, 1, 6, 4, 5, 2,
   [⟨160, 1, 22, 4⟩, ⟨32, 1, 22, 0⟩, ⟨21, 1, 22, 0⟩, ⟨16, 1, 21, 0⟩, ⟨13, 0, 21, 0⟩], 38⟩
 
-private def liftCert : List RoundCert :=
+def liftCert : List RoundCert :=
   [⟨2245865242656, 281474976710656, 2164082, 16, 66, 1452, 1928746718334⟩,
    ⟨2529064650752, 281474976710656, 599652, 4, 72, 1728, 481930333957⟩,
    ⟨300763819532, 281474976710656, 97141, 11, 520, 90326, 33913848611472⟩,
@@ -52,7 +52,7 @@ private theorem grind {b : ℕ} {x ε : ℚ} (hx : 0 ≤ x) (h : idxFrac b 1 * x
 def error : ℚ := 1 / 2 ^ 100
 
 set_option maxHeartbeats 1500000 in
-private def liftParams : Params liftConfig error where
+def liftParams : Params liftConfig error where
   a := certA liftCert
   ℓ := certL liftConfig liftCert
   e := certE liftCert
@@ -121,7 +121,7 @@ private def stepParams : ZkParams stepConfig error where
 def row (c : WhirConfig) : WhirConfigs := fun a b =>
   if a = c.logInvRate ∧ b = c.numVariables then some c else none
 
-private theorem row_eq {c cfg : WhirConfig} (h : ∃ a b, row c a b = some cfg) : c = cfg := by
+theorem row_eq {c cfg : WhirConfig} (h : ∃ a b, row c a b = some cfg) : c = cfg := by
   obtain ⟨a, b, e⟩ := h
   unfold row at e
   split at e
@@ -131,7 +131,7 @@ private theorem row_eq {c cfg : WhirConfig} (h : ∃ a b, row c a b = some cfg) 
 def κ : ℚ := 1 / 2 ^ 125
 def listBound : ℕ := 256
 
-noncomputable opaque liftOpening : WhirSound (row liftConfig) error κ listBound :=
+noncomputable def liftOpening : WhirSound (row liftConfig) error κ listBound :=
   whirSound _ (fun _ h => (row_eq h) ▸ liftParams)
     (fun _ h => by obtain rfl := row_eq h; change liftParams.ℓ 0 ≤ _; decide +kernel)
     (fun _ h => by obtain rfl := row_eq h; decide +kernel)
@@ -153,6 +153,33 @@ noncomputable opaque stepOpening : ZkWhirSound (row stepConfig) error κ listBou
       rw [card_EF]
       decide +kernel)
 
+def liftAgreement := certA liftCert 0
+
+theorem lift_close {w : Word} {p : List EF} (mem : p ∈ liftOpening.near liftConfig w) :
+    Close0 liftConfig liftAgreement w p := by
+  obtain ⟨_, close⟩ := close0_of_mem (whirConfigs := row liftConfig)
+    (p := fun _ h => (row_eq (c := liftConfig) h) ▸ liftParams) mem
+  exact close
+
+theorem lift_root {s : Session} (hs : SessionOk s) {B : List Ev → Prop}
+    (miss : ∀ h, B h → firstMiss ZkHeader.plainVars (row liftConfig) liftOpening.near s h) :
+    Doomed error B [] (plainProg (row liftConfig) (some liftProfile) s) := by
+  refine plain_root (ε := error) (κ := κ) (by decide +kernel) (by decide +kernel)
+    (row liftConfig) (some liftProfile) _
+    liftOpening.near_length liftOpening.near_base liftOpening.near_size
+    (fun _ a b cfg h => ⟨?_, liftOpening.opening a b cfg h⟩) (fun h => ?_)
+    hs.2 hs.1 ?_ ?_ ?_ ?_ ?_ miss
+  · obtain rfl := row_eq (c := liftConfig) ⟨a, b, h⟩
+    decide +kernel
+  · exact absurd h (by decide)
+  all_goals rw [card_EF]; decide +kernel
+
+/-- Keep the bytecode, dimensions, commitment and polynomial from the same transcript. -/
+noncomputable def liftFamily : Family Session :=
+  plainFamilyWith (ε := error) (by decide +kernel) (row liftConfig) (some liftProfile)
+    (firstMiss ZkHeader.plainVars (row liftConfig) liftOpening.near)
+    (fun _ hs => lift_root hs fun _ h => h)
+
 noncomputable def liftLayer : Layer where
   configs := row liftConfig
   profile := some liftProfile
@@ -160,16 +187,7 @@ noncomputable def liftLayer : Layer where
   near := liftOpening.near
   ε := error
   nonneg := by decide +kernel
-  root s hs := by
-    refine plain_root (ε := error) (κ := κ) (by decide +kernel) (by decide +kernel)
-      (row liftConfig) (some liftProfile) _
-      liftOpening.near_length liftOpening.near_base liftOpening.near_size
-      (fun _ a b cfg h => ⟨?_, liftOpening.opening a b cfg h⟩) (fun h => ?_)
-      hs.2 hs.1 ?_ ?_ ?_ ?_ ?_
-    · obtain rfl := row_eq (c := liftConfig) ⟨a, b, h⟩
-      decide +kernel
-    · exact absurd h (by decide)
-    all_goals rw [card_EF]; decide +kernel
+  root _ hs := lift_root hs fun _ => firstMiss_of_plainB
 
 noncomputable def stepLayer : Layer where
   configs := row stepConfig

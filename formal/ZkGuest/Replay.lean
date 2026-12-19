@@ -67,7 +67,7 @@ theorem Logged.seed (h : Logged π E (k + 1) iv (c ++ xs)) (hi : iv.length = 8)
   rw [absorb, List.take_of_length_le hi.le, List.take_left' hc, List.drop_left' hc, ← hin, ← ho]
   exact ⟨b, hb, hs⟩
 
-private theorem slice_absorb {st : List F} (hl : xs.length = 8 * (k + 1)) :
+theorem slice_absorb {st : List F} (hl : xs.length = 8 * (k + 1)) :
     (absorb π (k + 1) st xs).drop 8 = sliceHash π k (st.take 8) xs := by
   induction k generalizing st xs with
   | zero =>
@@ -91,7 +91,7 @@ theorem Logged.info {tag : List F} {a : StepInfo BClaim} (ht : tag.length = 8)
 
 variable {m : Memory} {e : Edge}
 
-private theorem Logged.two {x y rest : List F}
+theorem Logged.two {x y rest : List F}
     (h : Logged π E (k + 2) e.2.toList (x ++ y ++ rest)) (hx : x.length = 8) (hy : y.length = 8) :
     ∃ a b, Reduction.Absorbed E e x a ∧ Reduction.Absorbed E a y b ∧
       b.2.toList = absorb π 2 e.2.toList (x ++ y) ∧ Logged π E k b.2.toList rest := by
@@ -223,7 +223,7 @@ theorem Summed.claim {n fs target new target' ch : F}
     rw [hnext] at tail
     exact tail
 
-private theorem flat_aligned (cs : List BClaim) :
+theorem flatClaims_aligned (cs : List BClaim) :
     (cs.flatMap flatClaim).length = 8 * ((cs.flatMap flatClaim).length / 8) := by
   induction cs with
   | nil => rfl
@@ -245,7 +245,7 @@ theorem Summed.checked {key : Reduction.Key} (s : Reduction.Batch key.n)
     (hp : out.1 = efs m ch key.n)
     (ho : ef m target' = out.2 * claimsWeight (ef m (fs + 8)) s.points out.1) :
     key.Checked E s.claims out := by
-  obtain ⟨a, ha, hstate⟩ := seed.seed (by simp) rfl (flat_aligned _)
+  obtain ⟨a, ha, hstate⟩ := seed.seed (by simp) rfl (flatClaims_aligned _)
   have he := hstate.trans hs.symm
   refine ⟨s, a, rfl, by simp [hp, efs], ha, ?_⟩
   have hr := h.replay he (by rw [he, hn]; exact hl)

@@ -1,8 +1,7 @@
 module
 
-public import Lean.Data.Json
+public import TerminalInput
 public import ZkLeanVM.Terminal.Keccak
-public import ZkLeanVM.Terminal.Grouped
 public import ZkLeanVM.Chain.Input
 
 @[expose] public section
@@ -24,23 +23,7 @@ compared with `Chain.nodeStatements` and `Chain.nodeRegion`.
 
 open Lean ZkStatement ZkStatement.Verifier ZkLeanVM.Terminal ZkLeanVM.Chain
 
-def fieldOf (j : Json) : Except String F := do
-  pure (natToF (← j.getNat?))
-
-def fieldsOf (j : Json) : Except String (List F) := do
-  pure (← (← j.getArr?).mapM fieldOf).toList
-
-def natAt (j : Json) (key : String) : Except String Nat := do
-  (← j.getObjVal? key).getNat?
-
-def listAt {α : Type} (j : Json) (key : String) (f : Json → Except String α) :
-    Except String (List α) := do
-  pure (← (← (← j.getObjVal? key).getArr?).mapM f).toList
-
-def efOf (j : Json) : Except String EF := do
-  match ← fieldsOf j with
-  | [c0, c1, c2, c3, c4] => pure ⟨c0, c1, c2, c3, c4⟩
-  | _ => throw "an extension element has five coefficients"
+open TerminalInput
 
 def whirConfigOf (j : Json) : Except String WhirConfig := do
   let rounds ← listAt j "rounds" fun r => do
@@ -62,24 +45,6 @@ def profileOf (j : Json) : Except String Profile := do
          rsDomainInitialReductionFactor := ← natAt j "rs_domain_initial_reduction_factor",
          maxNumVariablesToSendCoeffs := ← natAt j "max_num_variables_to_send_coeffs",
          logInvRate := ← natAt j "log_inv_rate" }
-
-def openingOf (j : Json) : Except String MerkleOpening := do
-  pure { leafData := ← fieldsOf (← j.getObjVal? "leaf_data"), path := ← listAt j "path" fieldsOf }
-
-def statementOf (j : Json) : Except String SparseStatement := do
-  let values ← listAt j "values" fun v => do
-    match ← v.getArr? with
-    | #[selector, value] => pure (← selector.getNat?, ← efOf value)
-    | _ => throw "a value is a selector and an extension element"
-  pure { totalNumVariables := ← natAt j "total_num_variables", point := ← listAt j "point" efOf,
-         values, isNext := ← (← j.getObjVal? "is_next").getBool? }
-
-def fixedOf (j : Json) : Except String Fixed := do
-  pure { numVariables := ← natAt j "num_variables", root := ← fieldsOf (← j.getObjVal? "root"),
-         statements := ← listAt j "statements" statementOf,
-         bindings := ← listAt j "bindings" fun b => do
-           pure (← natAt b "offset", ← listAt b "prefix" efOf),
-         programPrefix := ← listAt j "program_prefix" efOf }
 
 /-- What the verifier is given, and a proof. -/
 structure Instance where
@@ -109,18 +74,14 @@ def Instance.nodeOk (i : Instance) (spark lift : BClaim) (cap : List F) : Bool :
     && i.region.values == (nodeRegion lift spark cap i.publicInput).values
 
 def instanceOf (json : Json) : Except String Instance := do
-  let proofJson ← json.getObjVal? "proof"
-  let regionJson ← json.getObjVal? "region"
   pure { configs := ← listAt json "whir_configs" whirConfigOf,
          profile := ← profileOf (← json.getObjVal? "profile"),
          capacity := ← fieldsOf (← json.getObjVal? "capacity"),
          bytecodeLog := ← natAt json "bytecode_log_size",
          publicInput := ← fieldsOf (← json.getObjVal? "public_input"),
-         region := { start := ← natAt regionJson "start",
-                     values := ← fieldsOf (← regionJson.getObjVal? "values") },
+         region := ← regionOf (← json.getObjVal? "region"),
          fixed := ← fixedOf (← json.getObjVal? "fixed"),
-         proof := { transcript := (← listAt proofJson "transcript" fieldOf).toArray,
-                    openings := ← listAt proofJson "merkle_openings" openingOf },
+         proof := ← proofOf (← json.getObjVal? "proof"),
          node := ← match json.getObjVal? "node" with
            | .ok n => do
              pure (some (← claimOf (← n.getObjVal? "spark"), ← claimOf (← n.getObjVal? "lift"),

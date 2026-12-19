@@ -40,14 +40,17 @@ theorem merkle_path {index : ℕ} {digest path : F} (positive : 0 < n)
   rw [pure_bind, ← up, beq_self_eq_true]
   rfl
 
+def readOpening (m : Memory) (leaf : F) (width height : ℕ) : MerkleOpening :=
+  ⟨cells m leaf width, siblings m (siblingStart leaf width) height⟩
+
 theorem opened_path (positive : 0 < n) (gen : w = twoAdicGenerator H)
     (h : Opened Poseidon.permute m H n w (natToF (8 * n) :: List.replicate 7 0)
       root a leaf point) :
     point = (twoAdicGenerator H).pow (a.val % 2 ^ H) ∧
-    ∃ path, merkleVerifyPath (m := Id) Poseidon.permute (cells m root 8) H (a.val % 2 ^ H)
-      ⟨cells m leaf (8 * n), path⟩ = pure () := by
-  obtain ⟨digest, path, hv, climb, val⟩ := h
-  refine ⟨by rw [val, gen, F_pow_eq], siblings m path H, ?_⟩
+    merkleVerifyPath (m := Id) Poseidon.permute (cells m root 8) H (a.val % 2 ^ H)
+      (readOpening m leaf (8 * n) H) = pure () := by
+  obtain ⟨digest, hv, climb, val⟩ := h
+  refine ⟨by rw [val, gen, F_pow_eq], ?_⟩
   exact merkle_path positive hv climb
 
 end ZkGuest.Reader

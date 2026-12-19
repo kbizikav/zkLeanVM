@@ -208,7 +208,7 @@ height the folded domain has, its point at 12; and its leaf, of base elements or
 by the table of `eq` at the folding randomness, at 13. -/
 def Spec (permute : List F → List F) (m : Memory) (heights : List (ℕ × ℕ × ℕ × F)) (fp : F) :
     Prop :=
-  ∃ (b nq kf H a c n : ℕ) (w fs sampled leaves eqs : F) (be : Bool),
+  ∃ (b nq kf H a c n : ℕ) (w fs sampled eqs : F) (be : Bool),
     b < 31 ∧ kf < 10 ∧ cell m (fp + 10) = natToF b ∧ Ground permute m b (cell m (fp + 2)) fs
     ∧ cell m (fp + 3) = natToF nq ∧ nq < 512
     ∧ Sampled permute m ((nq + 7) / 8) fs (cell m (fp + 11)) sampled
@@ -217,10 +217,10 @@ def Spec (permute : List F → List F) (m : Memory) (heights : List (ℕ × ℕ 
     ∧ cell m (fp + 7) = natToF H + cell m (fp + 5)
     ∧ 8 * natToF n = (if be then 1 else 5) * cell m (fp + 6)
     ∧ (∀ j < nq, Opened permute m H n w (natToF (8 * n) :: List.replicate 7 0) (cell m (fp + 8))
-      (cell m (sampled + natToF j)) (cell m (leaves + natToF j))
+      (cell m (sampled + natToF j)) (cell m (cell m (fp + 49) + natToF j))
       (cell m (cell m (fp + 12) + natToF j)))
     ∧ cell m (fp + 5) = natToF kf ∧ EqTable m kf (cell m (fp + 9)) eqs
-    ∧ ∀ j < nq, Fold.Folded m be (cell m (fp + 13)) leaves eqs (cell m (fp + 6)) (natToF j)
+    ∧ ∀ j < nq, Fold.Folded m be (cell m (fp + 13)) (cell m (fp + 49)) eqs (cell m (fp + 6)) (natToF j)
 
 variable (permute : List F → List F) (m : Memory) (heights : List (ℕ × ℕ × ℕ × F)) {fp : F}
 
@@ -648,7 +648,7 @@ theorem of {h0 : F}
   have le2 := le_of_natToF (Nat.lt_trans lt (by decide)) (hk2.symm.trans e3)
   rw [g2, g4] at gk
   rw [q2, q4] at eq
-  refine ⟨b, _, kf, H, a, c, n, w, _, _, _, _, be, hb, hkf, hbits, gk, e3, lt, sampled,
+  refine ⟨b, _, kf, H, a, c, n, w, _, _, _, be, hb, hkf, hbits, gk, e3, lt, sampled,
     hbe.trans (by rw [b4]; exact add_eq_right.symm), mem, hn, by rw [x0, h14], ?_,
     fun j hj => batch j (by omega), hf, eq, fun j hj => folds j (by omega)⟩
   rw [← h55, ← n8]

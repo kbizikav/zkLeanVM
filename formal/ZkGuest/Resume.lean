@@ -15,58 +15,26 @@ namespace ZkGuest.Reader
 
 open ZkStatement ZkStatement.Verifier ZkLeanVM.Guest
 
-def hashChunks (profile : Profile) (chunks : List (List F)) : VerifierM Id (List F) := do
-  let root ← spongeHash (m := Id) Poseidon.permute chunks
+def initialCapacity (profile : Profile) (code : List F) : VerifierM Id (List F) := do
+  let root ← spongeHash (m := Id) Poseidon.permute (chunks8 code)
   let cap ← compress (m := Id) Poseidon.permute root snarkDomainSep
   compress (m := Id) Poseidon.permute cap profile.encoding
-
-def initialCapacity (profile : Profile) (code : List F) : VerifierM Id (List F) :=
-  hashChunks profile (chunks8 code)
 
 private theorem pure_capacity (profile : Profile) {code : List F} (hc : code.length = 2 ^ 21) :
     ∃ v, initialCapacity profile code = pure v := by
   have size : ((2 ^ 21 : ℕ) % rate == 0 && (2 ^ 21 : ℕ) > 0) = true := rfl
-  simp only [initialCapacity, hashChunks, spongeHash, compress, ZkLeanVM.Fs.chunks8_total',
+  simp only [initialCapacity, spongeHash, compress, ZkLeanVM.Fs.chunks8_total',
     hc, require, size, ↓reduceIte, pure_bind]
   erw [List.foldlM_pure (m := VerifierM Id) (f := fun (full chunk : List F) =>
     Poseidon.permute (full.take capacity ++ chunk))]
   apply Exists.intro
   rfl
 
-theorem chunks_prepend {xs : List F} (hx : xs.length = 8) (ys : List F) :
-    chunks8 (xs ++ ys) = xs :: chunks8 ys := by
-  cases ys with
-  | nil =>
-    have hn : xs.isEmpty = false := List.isEmpty_eq_false_iff.mpr (by rintro rfl; contradiction)
-    rw [List.append_nil, chunks8, dite_eq_left (show xs.length ≤ rate from hx.le), hn, chunks8]
-    rfl
-  | cons y ys =>
-    rw [chunks8, dite_eq_right (by simp [hx, rate]), rate, List.take_left' hx, List.drop_left' hx]
-
-/-- Each instruction spans exactly two chunks. Splitting each row separately
-avoids recomputing the length of every suffix of the entire bytecode. -/
-def codeChunks (program : Program) : List (List F) :=
-  program.code.toList.flatMap fun i =>
-    let row := i.columns.toList ++ [0, 0, 0, 0]
-    [row.take 8, row.drop 8]
-
-theorem codeChunks_eq (program : Program) : chunks8 program.bytecode = codeChunks program := by
-  unfold Program.bytecode codeChunks
-  induction program.code.toList with
-  | nil => rw [List.flatMap_nil, List.flatMap_nil, chunks8]; rfl
-  | cons i is ih =>
-    let r := i.columns.toList ++ [0, 0, 0, 0]
-    rw [List.flatMap_cons, List.flatMap_cons]
-    conv => lhs; arg 1; lhs; change r; rw [← List.take_append_drop 8 r]
-    rw [List.append_assoc, chunks_prepend (xs := r.take 8) rfl,
-      chunks_prepend (xs := r.drop 8) rfl, ih]
-    rfl
-
 /-- Computing the capacity needs no proof data. `capacityFor_eq` justifies
 the empty transcript for any reader target of the compiled size. -/
 def capacityFor (p : Profile) (program : Program) : Option (List F) :=
   let s := State.start [] ⟨#[], []⟩
-  ((hashChunks p (codeChunks program)).run s).run.map Prod.fst
+  ((initialCapacity p program.bytecode).run s).run.map Prod.fst
 
 /-- The three fixed computations depend on the compiled programs, independently
 of the proof and of the frame that passes a capacity to a child reader. -/
@@ -79,7 +47,7 @@ theorem capacityFor_eq {profile : Profile} {program : Program} {cap : List F}
     (hc : program.bytecode.length = 2 ^ 21) :
     capacityFor profile program = some cap ↔ initialCapacity profile program.bytecode = pure cap := by
   obtain ⟨v, hv⟩ := pure_capacity profile hc
-  rw [capacityFor, ← codeChunks_eq, ← initialCapacity, hv]
+  rw [capacityFor, hv]
   change some v = some cap ↔ _
   constructor
   · rintro h
@@ -205,7 +173,7 @@ theorem continuation_staged (masked : Bool) {code x : List F}
     · intro proof
       simp only [verifyExecutionM, valid, size, hx, beq_self_eq_true,
         show (require true : VerifierM Id Unit) = pure () from rfl,
-        hw, hp, Bool.false_eq_true, ↓reduceIte, initialCapacity, hashChunks,
+        hw, hp, Bool.false_eq_true, ↓reduceIte, initialCapacity,
         readDimensions, bind_assoc, pure_bind]
       rfl
     · simp only [hc]

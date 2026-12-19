@@ -42,14 +42,15 @@ private theorem carry_next (addr : F) (i : ℕ) :
     addr + 4 * natToF (i + 1) = addr + 4 * natToF i + 4 := by
   rw [natToF_add, show natToF 1 = 1 from rfl, mul_add, mul_one, add_assoc]
 
-theorem AtRound.step (h : AtRound m a first i src s) (lt : i < 4)
+theorem AtRound.step {fp : F} (h : AtRound m a first i src s) (lt : i < 4)
     (zero : cells m 8 8 = List.replicate 8 0) (table : HeightsOk heights)
     (turn : WhirRounds.RoundAt Poseidon.permute m heights 1 liftShape
-      a.combs a.rands a.points a.stirs a.carry i) :
-    ∃ next t, WithPaths m src next false false (turnCells i) (whirTurn liftConfig i s)
+      a.combs a.rands a.points a.stirs a.carry i fp) :
+    ∃ next t, WithOpenings m src next false false (turnCells i) (turnOpenings m i fp)
+      (whirTurn liftConfig i s)
       (.yield t) ∧ AtRound m a first (i + 1) next t := by
   obtain ⟨dom, chs, weights, history, prep, hist, saved⟩ := h
-  obtain ⟨fp, args, post, start, root, target, domain, base, finish, root', target',
+  obtain ⟨args, post, start, root, target, domain, base, finish, root', target',
     log, ch, pt, qs, coeff⟩ := turn
   obtain ⟨f, q, b, w, o, _⟩ := turn_matches lt
   rw [w, o, b, f, q] at args
@@ -78,21 +79,27 @@ theorem AtRound.step (h : AtRound m a first i src s) (lt : i < 4)
 
 def turnTotal (i n : ℕ) := ((List.range' i n).map turnCells).sum
 
-theorem AtRound.run (h : AtRound m a first i src s)
+def roundOpenings (m : Memory) (loop : F) (i n : ℕ) : List MerkleOpening :=
+  (List.range' i n).flatMap fun j =>
+    turnOpenings m j (WhirRounds.roundFrame m WhirRounds.roundLink loop j)
+
+theorem AtRound.run {loop : F} (h : AtRound m a first i src s)
     (zero : cells m 8 8 = List.replicate 8 0) (table : HeightsOk heights)
     (turns : ∀ j < 4, WhirRounds.RoundAt Poseidon.permute m heights 1 liftShape
-      a.combs a.rands a.points a.stirs a.carry j) (n : ℕ) (limit : i + n ≤ 4) :
-    ∃ dst t, WithPaths m src dst false false (turnTotal i n)
+      a.combs a.rands a.points a.stirs a.carry j (WhirRounds.roundFrame m WhirRounds.roundLink loop j))
+    (n : ℕ) (limit : i + n ≤ 4) :
+    ∃ dst t, WithOpenings m src dst false false (turnTotal i n) (roundOpenings m loop i n)
       (forIn (List.range' i n) s (whirTurn liftConfig)) t ∧ AtRound m a first (i + n) dst t := by
   induction n generalizing src s i with
   | zero =>
     rw [List.range'_zero, List.forIn_nil]
-    exact ⟨src, s, (Span.result _).withPaths, h⟩
+    exact ⟨src, s, (Span.result _).noOpenings, h⟩
   | succ n ih =>
     have lt : i < 4 := by omega
     obtain ⟨next, t, read, after⟩ := h.step lt zero table (turns i lt)
     obtain ⟨last, u, tail, result⟩ := ih after (by omega)
-    rw [turnTotal, List.range'_succ, List.map_cons, List.sum_cons, List.forIn_cons]
+    rw [turnTotal, roundOpenings, List.range'_succ, List.map_cons, List.sum_cons,
+      List.flatMap_cons, List.forIn_cons]
     rw [show i + 1 + n = i + (n + 1) by omega] at result
     refine ⟨last, u, read.bind ?_, result⟩
     exact tail

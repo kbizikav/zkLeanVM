@@ -12,7 +12,7 @@
 # guest:   the node's, the lift's and the two steps' programs as the Rust compiled them
 #          (`vectors` writes them) become Lean code (ZkGuest/*/Code*.lean, not in the
 #          repository), with the proofs of their families of functions (ZkGuest/*/Gen*.lean,
-#          tools/gen_guest.py). Build the proofs and check the three fixed reader capacities.
+#          tools/gen_guest.py). Replay the node, both Lift proofs and both reductions.
 # evm:     the terminal verifier's four contracts as the Solidity compiler wrote them (needs
 #          forge: the optimized Yul of the deployable build) become Lean code (ZkEvm/Code.lean,
 #          not in the repository, tools/gen_yul.py), and the model of Yul runs them on the
@@ -52,8 +52,8 @@ for target in "$@"; do
     step "the verifier on the Rust's proofs"
     (cd ZkStatement && lake exe verify-check ../"$target_dir"/zkvm_test_vectors/whir_configs.json \
       ../"$target_dir"/zkvm_test_vectors/[0-9]*/ ../"$target_dir"/lean_profile_vectors/[0-9]*/)
-    step "the masked direct profile and the executable extractor"
-    lake build ZkLeanVM.Extract.Reduction
+    step "the masked direct profile and both first-commitment decoders"
+    lake build ZkLeanVM.Extract.Reduction ZkLeanVM.Extract.Terminal ZkLeanVM.Terminal.Keccak
     lake env lean -DwarningAsError=true --run cli/ExtractionCheck.lean "$target_dir/lean_profile_vectors/2"
     step "the terminal verifier on the Rust's proofs"
     lake exe terminal-check "$target_dir"/lean_grouped_vectors/[0-9]*/ \
@@ -81,9 +81,12 @@ for target in "$@"; do
     step "no proof escape"
     python3 -I tools/escape-scan.py ZkGuest
     step "what the guest programs' executions do"
-    lake build ZkGuest
-    step "the compiled node's reader capacities"
+    lake build ZkGuest TerminalInput
+    step "node replay, prover log, both Lift proofs and both reductions"
     statement_lib=$(lake query ZkStatement:shared)
+    lake env lean -s 65536 --load-dynlib="$statement_lib" -DwarningAsError=true \
+      --run cli/GuestExtractionCheck.lean "$target_dir"/lean_node_vectors/0
+    step "the compiled node's reader capacities"
     lake env lean --load-dynlib="$statement_lib" --run cli/CapacityCheck.lean
     ;;
   evm)

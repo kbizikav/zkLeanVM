@@ -17,26 +17,39 @@ namespace ZkGuest.Recursion
 
 open ZkStatement ZkStatement.Rpm ZkLeanVM ZkLeanVM.Guest ZkLeanVM.Chain ZkLeanVM.Fs
 
+def Captures (E : Edges) (q : ℕ) (test : Edges → Prop) : Prop :=
+  Fixed E ∧ E.length ≤ q ∧ ∀ H : Edges, E ⊆ H → test H
+
 def Evidence (q : ℕ) (test : Edges → Prop) : Prop :=
-  ∃ E, Fixed E ∧ E.length ≤ q ∧ ∀ H : Edges, E ⊆ H → test H
+  ∃ E, Captures E q test
 
-variable {q r : ℕ} {a b : Edges → Prop}
+variable {q r : ℕ} {a b : Edges → Prop} {E G : Edges}
 
-theorem Evidence.map (h : Evidence q a) (le : q ≤ r) (f : ∀ E, a E → b E) :
-    Evidence r b := by
-  obtain ⟨E, fixed, len, ha⟩ := h
-  exact ⟨E, fixed, len.trans le, fun H sub => f H (ha H sub)⟩
+theorem Captures.map (h : Captures E q a) (le : q ≤ r) (f : ∀ H, a H → b H) :
+    Captures E r b :=
+  ⟨h.1, h.2.1.trans le, fun H sub => f H (h.2.2 H sub)⟩
 
-/-- Store calls newest first, as in the permutation experiment. -/
-theorem Evidence.both (ha : Evidence q a) (hb : Evidence r b) :
-    Evidence (q + r) (fun E => a E ∧ b E) := by
-  obtain ⟨E, he, le, ta⟩ := ha
-  obtain ⟨G, hg, lg, tb⟩ := hb
-  refine ⟨G ++ E, ?_, by rw [List.length_append]; omega, fun H sub =>
+/-- Calls are stored newest first, with the second group prepended. -/
+theorem Captures.both (ha : Captures E q a) (hb : Captures G r b) :
+    Captures (G ++ E) (q + r) (fun H => a H ∧ b H) := by
+  obtain ⟨he, le, ta⟩ := ha
+  obtain ⟨hg, lg, tb⟩ := hb
+  refine ⟨?_, by rw [List.length_append]; omega, fun H sub =>
     ⟨ta H (List.Subset.trans (List.subset_append_right G E) sub),
      tb H (List.Subset.trans (List.subset_append_left G E) sub)⟩⟩
   intro e mem
   exact (List.mem_append.mp mem).elim (hg e) (he e)
+
+theorem Evidence.map (h : Evidence q a) (le : q ≤ r) (f : ∀ E, a E → b E) :
+    Evidence r b := by
+  obtain ⟨_, h⟩ := h
+  exact ⟨_, h.map le f⟩
+
+theorem Evidence.both (ha : Evidence q a) (hb : Evidence r b) :
+    Evidence (q + r) (fun E => a E ∧ b E) := by
+  obtain ⟨_, ha⟩ := ha
+  obtain ⟨_, hb⟩ := hb
+  exact ⟨_, ha.both hb⟩
 
 theorem Evidence.display (ev : Evidence q a) :
     ∃ E, Fixed E ∧ E.Nodup ∧ E.length ≤ q ∧ a E := by
@@ -44,34 +57,41 @@ theorem Evidence.display (ev : Evidence q a) :
   exact ⟨E.dedup, fun e h => fixed e (List.mem_dedup.mp h), List.nodup_dedup _,
     (List.dedup_sublist _).length_le.trans size, seen _ (fun _ h => List.mem_dedup.mpr h)⟩
 
-private theorem vector {xs : List F} (h : xs.length = 16) :
-    ∃ x : PoseidonState, x.toList = xs := by
-  exact ⟨⟨xs.toArray, by simpa⟩, by simp⟩
+def spongeLog : ℕ → List F → List F → Edges
+  | 0, _, _ => []
+  | k + 1, st, xs =>
+    let e := permuteEdge (st.take 8 ++ xs.take 8)
+    spongeLog k e.2.toList (xs.drop 8) ++ [e]
 
 private theorem logged {k : ℕ} {st xs : List F} (hs : 8 ≤ st.length) (hx : 8 * k ≤ xs.length) :
-    Evidence k (fun E => Logged Poseidon.permute E k st xs) := by
+    Captures (spongeLog k st xs) k (fun E => Logged Poseidon.permute E k st xs) := by
   induction k generalizing st xs with
-  | zero => exact ⟨[], by simp [Fixed], le_rfl, fun _ _ => trivial⟩
+  | zero => exact ⟨by simp [Fixed, spongeLog], le_rfl, fun _ _ => trivial⟩
   | succ k ih =>
-    obtain ⟨x, hi⟩ := vector (xs := st.take 8 ++ xs.take 8) (by
+    let e := permuteEdge (st.take 8 ++ xs.take 8)
+    have hi : e.1.toList = st.take 8 ++ xs.take 8 := permuteEdge_input (by
       simp only [List.length_append, List.length_take]; omega)
-    obtain ⟨y, ho⟩ := vector (Permutation.length x.toList)
-    have fy : y.toList = (Poseidon.permute x.toList).take 16 := by
+    have ho : e.2.toList = Poseidon.permute e.1.toList := permuteState_eq _
+    have fy : e.2.toList = (Poseidon.permute e.1.toList).take 16 := by
       rw [List.take_of_length_le (Permutation.length _).le, ho]
-    obtain ⟨E, fixed, len, h⟩ := ih (st := y.toList) (xs := xs.drop 8)
+    obtain ⟨fixed, len, h⟩ := ih (st := e.2.toList) (xs := xs.drop 8)
       (by simp) (by rw [List.length_drop]; omega)
-    refine ⟨E ++ [(x, y)], ?_, by simpa using len, fun H sub =>
-      ⟨(x, y), sub (by simp), hi, fy, h H (List.Subset.trans (List.subset_append_left _ _) sub)⟩⟩
-    intro e mem
+    change Captures (spongeLog k e.2.toList (xs.drop 8) ++ [e]) _ _
+    refine ⟨?_, by simpa using len, fun H sub =>
+      ⟨e, sub (by simp), hi, fy, h H (List.Subset.trans (List.subset_append_left _ _) sub)⟩⟩
+    intro z mem
     rcases List.mem_append.mp mem with he | he
     · exact fixed _ he
     · obtain rfl := List.mem_singleton.mp he
       exact ho
 
+def infoLog (tag : List F) (w : StepInfo BClaim) : Edges :=
+  spongeLog 17 [136, 0, 0, 0, 0, 0, 0, 0] (infoCells tag w)
+
 variable {root e : Execution} {tag : List F} {w : StepInfo BClaim}
 
-theorem info_evidence (ht : tag.length = 8) (read : ReadsInfo e w) :
-    Evidence 17 (fun E => InfoHash E tag w (hashInfo Poseidon.permute tag w)) := by
+theorem info_log (ht : tag.length = 8) (read : ReadsInfo e w) :
+    Captures (infoLog tag w) 17 (fun E => InfoHash E tag w (hashInfo Poseidon.permute tag w)) := by
   have len : (infoCells tag w).length = 136 := by
     obtain ⟨_, _, rfl⟩ := read
     simp [infoCells, infoAt, flatClaim_length (n := 21) (c := claimAt _ _ 21)
@@ -82,7 +102,7 @@ theorem info_evidence (ht : tag.length = 8) (read : ReadsInfo e w) :
 theorem RecordAt.evidence (h : RecordAt root tag w) :
     Evidence 17 (fun E => InfoHash E tag w (hashInfo Poseidon.permute tag w)) := by
   obtain ⟨ht, e, read⟩ := h.read
-  exact info_evidence ht read
+  exact ⟨_, info_log ht read⟩
 
 private theorem aligned {n : ℕ} (hn : n = 21 ∨ n = 22) (cs : List BClaim)
     (h : ∀ c ∈ cs, c.1.length = n) :
@@ -98,11 +118,17 @@ private theorem aligned {n : ℕ} (hn : n = 21 ∨ n = 22) (cs : List BClaim)
 claim, one count block and two blocks per round. -/
 def reductionCalls : ℕ := 4 * 14 + 1 + 2 * 21
 
-theorem computed_evidence {m fs} {cap : ClaimReduction.Start} {cs : List BClaim} {out : BClaim} {k : Reduction.Key}
+def reductionLog (m : Memory) (fs : F) (cap : ClaimReduction.Start) (cs : List BClaim)
+    (n : ℕ) : Edges :=
+  let values := cs.flatMap flatClaim
+  spongeLog (2 * n) (cells m fs 16) (cells m (cell m (fs + 16)) (16 * n)) ++
+    spongeLog (values.length / 8 + 1) cap.iv (cap.block cs.length ++ values)
+
+theorem computed_log {m fs} {cap : ClaimReduction.Start} {cs : List BClaim} {out : BClaim} {k : Reduction.Key}
     (hc : ClaimReduction.Computed m Poseidon.permute out.1.length fs cap cs out)
     (hi : cap.iv = List.ofFn k.iv) (hn : out.1.length = k.n)
     (size : k.n = 21 ∨ k.n = 22) (width : out.1.length = 21 ∨ cs.length = 2) :
-    Evidence reductionCalls (fun E => k.Checked E cs out) := by
+    Captures (reductionLog m fs cap cs k.n) reductionCalls (fun E => k.Checked E cs out) := by
   rw [hn] at hc
   have len := aligned size cs hc.2.2.1
   have start := logged (k := (cs.flatMap flatClaim).length / 8 + 1)
@@ -118,12 +144,18 @@ theorem computed_evidence {m fs} {cap : ClaimReduction.Start} {cs : List BClaim}
   unfold reductionCalls
   split at len <;> omega
 
+theorem reduction_log {fs cap cs out} {k : Reduction.Key} (s : ReductionSite e fs cap cs out)
+    (hi : cap.iv = List.ofFn k.iv) (hn : out.1.length = k.n)
+    (size : k.n = 21 ∨ k.n = 22) :
+    Captures (reductionLog e.memory fs cap cs k.n) reductionCalls (fun E => k.Checked E cs out) := by
+  refine computed_log s.computed hi hn size ?_
+  cases s <;> first | exact .inl rfl | exact .inr rfl
+
 theorem reduction_evidence {fs cap cs out} {k : Reduction.Key} (s : ReductionSite e fs cap cs out)
     (hi : cap.iv = List.ofFn k.iv) (hn : out.1.length = k.n)
     (size : k.n = 21 ∨ k.n = 22) :
-    Evidence reductionCalls (fun E => k.Checked E cs out) := by
-  refine computed_evidence s.computed hi hn size ?_
-  cases s <;> first | exact .inl rfl | exact .inr rfl
+    Evidence reductionCalls (fun E => k.Checked E cs out) :=
+  ⟨_, reduction_log s hi hn size⟩
 
 noncomputable def tables : List Program :=
   [programs.lift, programs.pair, programs.step 0, programs.step 1]

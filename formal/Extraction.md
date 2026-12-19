@@ -28,6 +28,11 @@ execution on that very submission and the prover's own query log. For
   well-formedness. The second game returns the submission and a valid witness.
   It can also recover an execution from a rejected submission.
 
+[`produceWitness_sound`](ZkLeanVM/Extract/Reduction.lean) certifies every successful
+return without any probability premise. The program is well formed, the execution
+is valid, and the very same prover run produced the submitted program, public
+input, proof and a log on which the extractor returns that execution.
+
 [Sound.lean](ZkLeanVM/Extract/Sound.lean) proves `direct_knowledge_soundness` for every budget
 with `knowledgeError directRoundError directOpeningCalls` and any certified decoding backend. For `Q ≤ 2^100`,
 `error_with_verifier` bounds this error by `0.991 (Q + 8,481,932) / 2^100`. This includes
@@ -64,6 +69,9 @@ uniqueness or the prover's actual history.
    The first execution passing VM replay is returned. `extract_valid` holds for
    **every** successful return, including on an arbitrary log. `Replay.run_eq`
    proves equivalence to the statement's VM, including failed reads.
+   [`extract_source`](ZkLeanVM/Extract/Source.lean) proves that the returned
+   execution itself is recovered from a table that meets the checked row
+   agreement threshold for the first word reconstructed from this log.
 
 The analytic proof can quantify over lists using classical mathematics.
 The returned witness is computed by these algorithms. No success assumption
@@ -105,7 +113,8 @@ interpolation and root bounds above are specific to `Decoder.reference`.
 The result concerns one Lean verifier in the random-permutation model.
 Instantiating that permutation with a fixed hash, zero-knowledge privacy,
 recursive composition, the behavior of a particular guest, and contract
-withdrawal rules each need separate arguments. Running Rust and Lean on
+withdrawal rules each need separate arguments. [OneLevel.md](OneLevel.md) treats the
+compiled Node and both immediate Lift children. Running Rust and Lean on
 common vectors checks interoperability for those examples only.
 
 ## Reproduction

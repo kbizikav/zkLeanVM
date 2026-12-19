@@ -1,6 +1,9 @@
 module
 
-public import ZkLeanVM.Chain.Tables
+public import ZkLeanVM.Chain.Input
+public import ZkLeanVM.Chain.Tree
+public import ZkLeanVM.ExtField
+public import Mathlib.Data.List.GetD
 public import ZkLeanVM.Guest.Precompile
 public import ZkLeanVM.Guest.Chunks
 

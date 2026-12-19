@@ -113,7 +113,7 @@ theorem tree_40 (B : Prover vectorConfig 23 (2 ^ 40)) (u : Ledger 23 liftCalls)
     extractionError vectorProfile B < 1 / 2 ^ 81 + 1 / 2 ^ 63 ∧
       Pr (experiment vectorProfile B) (fun o => accepted 23 o ∧ ¬ ExecutionTree 23 (input o)) <
         1 / 2 ^ 61 := by
-  have h := Classical.choose_spec node_config
+  have h := Node.vectorConfig_spec
   have ex := lt_of_le_of_lt (extraction_le vectorProfile B u (by decide +kernel))
     (add_lt_add_of_lt_of_le log_error small)
   refine ⟨ex, ?_⟩

@@ -45,16 +45,16 @@ structure Prepared (m : Memory) (s : Whir.St) (i : ℕ) (src fs root target : F)
   draw : ∃ gamma, Span m src fs false false 0 batchDraw gamma ∧
     combineWhirConstraints s.2.2.1 s.2.2.2.1 gamma (i > 0) = (ef m target, weights)
 
-theorem Prepared.turn {m : Memory} {s : Whir.St} {i : ℕ} {src fs root target new : F}
+theorem Prepared.turn {paths : List MerkleOpening} {m : Memory} {s : Whir.St} {i : ℕ} {src fs root target new : F}
     {weights : List EF} {k : ℕ} {s' : Whir.St}
     (h : Prepared m s i src fs root target weights)
-    (read : WithPaths m fs new false false k (continueWhir liftConfig i s (ef m target, weights))
+    (read : WithOpenings m fs new false false k paths (continueWhir liftConfig i s (ef m target, weights))
       (.yield s')) :
-    WithPaths m src new false false k (whirTurn liftConfig i s) (.yield s') := by
+    WithOpenings m src new false false k paths (whirTurn liftConfig i s) (.yield s') := by
   obtain ⟨gamma, draw, val⟩ := h.draw
   rw [whirTurn, ← bind_assoc]
   rw [← Nat.zero_add k]
-  refine draw.withPaths.bind ?_
+  refine draw.noOpenings.bind ?_
   rw [val]
   exact read
 

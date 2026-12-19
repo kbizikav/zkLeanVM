@@ -19,6 +19,12 @@ def answers (m : Memory) (points folds : F) (vars nq : ℕ) :=
   (List.range nq).map fun j =>
     queryStatement vars (cell m (points + natToF j)) (ef m (folds + natToF (5 * j)))
 
+def batchOpenings (m : Memory) (leaves : F) (height width count : ℕ) : List MerkleOpening :=
+  (List.range count).map fun j => readOpening m (cell m (leaves + natToF j)) width height
+
+def queryOpenings (m : Memory) (fp : F) (H k : ℕ) (be : Bool) (nq : ℕ) : List MerkleOpening :=
+  batchOpenings m (cell m (fp + 49)) H ((if be then 1 else 5) * 2 ^ k) nq
+
 theorem query_paths (positive : 0 < n) (gen : w = twoAdicGenerator H)
     (size : 8 * n = (if be then 1 else 5) * 2 ^ k) (small : k < 10)
     (eq : EqTable m k r eqs)
@@ -26,10 +32,10 @@ theorem query_paths (positive : 0 < n) (gen : w = twoAdicGenerator H)
       root (cell m (sampled + natToF j)) (cell m (leaves + natToF j)) (cell m (points + natToF j)))
     (rows : ∀ j < nq, Fold.Folded m be folds leaves eqs (natToF (2 ^ k)) (natToF j))
     (vars : ℕ) :
-    PathsOnly ((indices m sampled H nq).mapM
+    ReadsPaths (batchOpenings m leaves H (8 * n) nq) ((indices m sampled H nq).mapM
       (queryOne (cells m root 8) H be k vars (efs m r k))) (answers m points folds vars nq) := by
   rw [indices, List.mapM_map, answers]
-  apply PathsOnly.mapM
+  apply ReadsPaths.mapM
   intro j hj
   have bound := List.mem_range.mp hj
   obtain ⟨count, max, len, out⟩ := rows j bound
@@ -66,11 +72,12 @@ theorem queries_span {heights : List (ℕ × ℕ × ℕ × F)} {params : WhirRou
     (zero : cells m 8 8 = List.replicate 8 0) (table : HeightsOk heights)
     (args : QueryArgs m fp params H k be)
     (h : Stir.Spec Poseidon.permute m heights fp) (vars : ℕ) :
-    WithPaths m (cell m (fp + 2)) (cell m (fp + 11)) true false (workCells params.queryPowBits)
+    WithOpenings m (cell m (fp + 2)) (cell m (fp + 11)) true false (workCells params.queryPowBits)
+      (queryOpenings m fp H k be params.numQueries)
       (whirQueries Poseidon.permute (cells m (cell m (fp + 8)) 8) H params be k vars
         (efs m (cell m (fp + 9)) k))
       (answers m (cell m (fp + 12)) (cell m (fp + 13)) vars params.numQueries) := by
-  obtain ⟨bits, num, fact, height, a, c, count, gen, fs, sampled, leaves, eqs, base,
+  obtain ⟨bits, num, fact, height, a, c, count, gen, fs, sampled, eqs, base,
     hb, hf, bitsEq, work, numEq, hn, draw, baseEq, mem, width, domain, chunks,
     paths, factEq, eq, rows⟩ := h
   obtain ⟨hh, pa, la, pc, lc, root⟩ := table _ _ _ _ mem
@@ -92,11 +99,13 @@ theorem queries_span {heights : List (ℕ × ℕ × ℕ × F)} {params : WhirRou
     cases base <;> cases be <;> simp at baseEq ⊢
   have lengths : 0 < count ∧ count ≤ 512 := by omega
   rw [args.width] at chunks rows
-  have aux := query_paths lengths.1 root (leaf_size f lengths.2 chunks) f eq paths rows vars
+  have len := leaf_size f lengths.2 chunks
+  have aux := query_paths lengths.1 root len f eq paths rows vars
+  rw [len] at aux
   simp only [whirQueries, decide_eq_true ht, show (require true : VerifierM Id Unit) = pure () from rfl,
     pure_bind]
-  refine (work_span zero work).withPaths.bind (k := 0) ?_
-  refine (indices_span zero n.1 draw H).withPaths.bind (k := 0) ?_
-  exact aux.withPaths
+  refine (work_span zero work).noOpenings.bind (k := 0) ?_
+  refine (indices_span zero n.1 draw H).noOpenings.bind (k := 0) ?_
+  exact aux.withOpenings
 
 end ZkGuest.Reader

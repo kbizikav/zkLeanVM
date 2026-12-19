@@ -32,7 +32,7 @@ theorem Paths.at_point {h k n : ℕ} {root leaves sampled pts : F}
     (paths : Paths m h k n root sampled leaves pts) (j : ℕ) (hj : j < n) :
     (twoAdicGenerator h).pow ((cell m (sampled + natToF j)).val % 2 ^ h) =
       cell m (pts + natToF j) := by
-  obtain ⟨_, _, _, _, val⟩ := paths j hj
+  obtain ⟨_, _, _, val⟩ := paths j hj
   exact ((F_pow_eq _ _).trans val.symm)
 
 def afterFresh (p : Saved m fp) (r : Relation) :=
