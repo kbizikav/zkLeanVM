@@ -1079,6 +1079,16 @@ info: 'ZkLeanVM.Extract.Plain.committed_coverage' depends on axioms: [propext, C
 #guard_msgs in #print axioms ZkLeanVM.Extract.Plain.committed_coverage
 
 /--
+info: 'ZkLeanVM.Extract.executionCandidates_eq' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkLeanVM.Extract.executionCandidates_eq
+
+/--
+info: 'ZkLeanVM.Extract.direct_coverage' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkLeanVM.Extract.direct_coverage
+
+/--
 info: 'ZkLeanVM.Extract.Plain.complete' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs in #print axioms ZkLeanVM.Extract.Plain.complete

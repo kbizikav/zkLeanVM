@@ -87,7 +87,7 @@ theorem produceWitness_eq (A : RandomPermutationAdversary) :
   apply congrArg (Bind.bind _)
   funext v
   obtain ⟨⟨⟨p,x⟩,b⟩,l⟩ := v
-  simp only [List.reverse_reverse, attachWitness, extract, executionCandidates, index, (paid_edges l).1]
+  simp only [List.reverse_reverse, attachWitness, extract, executionCandidates_eq, index, (paid_edges l).1]
 
 /-- A return certifies both VM validity and recovery from the very log of
 the submitted program, input and proof, independently of acceptance. -/

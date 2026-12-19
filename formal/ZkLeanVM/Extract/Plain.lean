@@ -25,7 +25,7 @@ private theorem rebuild (p : List EF) (m B : ℕ) (size : B * 2 ^ m ≤ p.length
       ih (by rw [Nat.succ_mul] at size; exact (Nat.le_add_right _ _).trans size), Nat.succ_mul, List.take_add,
       take_drop_eq_blockAt size]
 
-private theorem columns {h m s a : ℕ} {p : List EF} {u : Masked.ColumnTable}
+theorem columns {h m s a : ℕ} {p : List EF} {u : Masked.ColumnTable}
     (close : Close (2 ^ h) m s (domPt h) a u p) :
     ∃ cols, CClose (2 ^ h) (2 ^ m) (2 ^ s) (domPt h) a u cols ∧ colTable m cols = p := by
   let cols := (List.range (2 ^ s)).map fun b => uni m (blockAt p m b)

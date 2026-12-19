@@ -64,9 +64,8 @@ private theorem child_root {idx : IndexData}
     (plainExecutions_source Decoder.reference Reader.lift_checks (List.mem_of_find?_eq_some hit))
   obtain ⟨j, read⟩ := Plain.read_of_positive (lt_of_lt_of_le (by decide) count)
   refine Option.isSome_iff_ne_none.mpr fun miss => ?_
-  change ((Merkle.walk idx.get 27 (Merkle.plan true j.val 23).reverse .dig
-    (firstRoot t)).2.bind Merkle.finish).isSome = true at read
-  rw [Merkle.walk, miss] at read
+  have noEdge : idx.get (Merkle.rootSelector 23) (firstRoot t) = none := miss
+  rw [Reader.liftWord, Merkle.wordAtWidth_missing noEdge] at read
   exact Bool.noConfusion (show false = true from read)
 
 /-- The same index serves the root check and all leaf lookups. -/

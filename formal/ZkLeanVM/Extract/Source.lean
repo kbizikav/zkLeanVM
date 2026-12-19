@@ -160,7 +160,7 @@ theorem extract_source {rows : List ProfileRow} (ok : rows.all decoderChecks = t
   split at hit
   case isFalse => contradiction
   have mem := List.mem_of_find?_eq_some hit
-  simp only [executionCandidates] at mem
+  simp only [executionCandidates_eq] at mem
   split at mem
   · contradiction
   next d r selected =>

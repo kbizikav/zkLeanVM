@@ -245,8 +245,9 @@ permutation need not reproduce a fixed VM execution. See also
 [index_bounds](ZkGuest/Node/Cost.lean) charges the full recorded hash log
 including repeats. Its byte cost and the number of digest keys are each
 at most Q. The two Lift decoders share at most 3q Poseidon index entries.
-[lookup_budget](ZkGuest/Node/Cost.lean) charges at most 25 lookups per
-Node row and 27 per Lift row. The terminal reader checks the expected
+After one root lookup per commitment, [lookup_budget](ZkGuest/Node/Cost.lean)
+charges at most 25 lookups per Node row and 27 per Lift row.
+The terminal reader checks the expected
 leaf size before converting bytes to field elements. This preserves the
 entire candidate list, including on malformed logs (`terminalCandidates_eq`).
 

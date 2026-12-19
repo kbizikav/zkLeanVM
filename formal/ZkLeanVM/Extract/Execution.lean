@@ -1,7 +1,6 @@
 module
 
-public import ZkLeanVM.Extract.Log
-public import ZkLeanVM.Extract.Opening
+public import ZkLeanVM.Extract.MissingRoot
 public import ZkLeanVM.Extract.Replay
 
 @[expose] public section
@@ -133,16 +132,47 @@ theorem unpack_eq (d : ZkHeader) (lb : ℕ) (pol : List EF) :
     split <;> cases pol[i]? <;> rfl
   · exact getFp.symm
 
+theorem unpack_zero (d : ZkHeader) (lb n : ℕ) :
+    unpack d lb (List.replicate n 0) = unpack d lb [] := by
+  simp only [unpack]
+  congr 1
+  · congr 1
+    funext i
+    simp only [List.getElem?_toArray, List.getElem?_map, List.getElem?_take,
+      List.getElem?_replicate, List.getElem?_nil]
+    split_ifs <;> rfl
+  · simp
+
 variable (backend : Decoder.Backend)
 
-/-- A single root and one shape, determined by the proof. -/
+/-- The default zero message can be replayed without constructing an empty
+tree. A zero execution may be valid for the submitted program. -/
 def executionCandidates (rows : List ProfileRow) (p : Program) (log : Log) (b : Proof) : List Execution :=
   let lb := logCode p
   match selectRow rows lb b.transcript with
   | none => []
   | some (d, r) =>
-    let w := Merkle.word (index log).get (firstRoot b.transcript) (2 ^ (r.cfg.oracle 0).fold)
-    (decodeRow backend r w).map (unpack d lb)
+    let root := firstRoot b.transcript
+    let idx := index log
+    let h := (r.cfg.oracle 0).logHeight
+    if h ≤ 24 ∧ idx.get (Merkle.rootSelector h) root = none then [unpack d lb []]
+    else
+      let w := Merkle.word idx.get root (2 ^ (r.cfg.oracle 0).fold)
+      (decodeRow backend r w).map (unpack d lb)
+
+theorem executionCandidates_eq (rows : List ProfileRow) (p : Program) (log : Log) (b : Proof) :
+    executionCandidates backend rows p log b =
+      match selectRow rows (logCode p) b.transcript with
+      | none => []
+      | some (d, r) =>
+        let w := Merkle.word (index log).get (firstRoot b.transcript) (2 ^ (r.cfg.oracle 0).fold)
+        (decodeRow backend r w).map (unpack d (logCode p)) := by
+  simp only [executionCandidates]
+  split
+  · rfl
+  split
+  · next h => rw [decodeRow_missing backend h.1 h.2, List.map_singleton, unpack_zero]
+  · rfl
 
 def maxSteps : ℕ := 2 ^ 26 - 1
 
@@ -188,7 +218,7 @@ theorem candidate_of_events (hc : checkRows rows ε cw = true) (hg : rows.all de
     simp [selectRow, head, size, selected]
   constructor
   · have word := words r w (pre.subset (by simp))
-    simp only [executionCandidates, found, root, index_eq, decodeRow, Merkle.table_eq ok, ← word]
+    simp only [executionCandidates_eq, found, root, index_eq, decodeRow, Merkle.table_eq ok, ← word]
     exact List.mem_map.mpr ⟨pol, member, unpack_eq _ _ _⟩
   · simp only [ZkHeader.bounded, decide_eq_true_eq] at size
     change 2 ^ d.execution.val - 1 ≤ 2 ^ 26 - 1

@@ -205,6 +205,22 @@ private def testExtract : IO Unit := do
       (extract Decoder.reference directRows program input.tail [] proof).isNone do
     throw (IO.userError "extracted the wrong execution or accepted a short public input")
 
+/-- A missing root may still describe an all-zero execution. Keep a small
+step count so this also checks a large memory without allocating its table. -/
+private def testMissingRoot : IO Unit := do
+  let program : Program := ⟨Array.replicate 256
+    (.computation .add (.memoryAfterFp 0) (.constant 2) (.constant 2))⟩
+  let input := List.replicate 8 (0 : F)
+  let proof : Proof := ⟨#[1, 26, 8, 8, 8, 0, 0, 0] ++ Array.replicate 8 0, []⟩
+  let prover : RandomPermutationAdversary := pure ((program, input), proof)
+  let some (some w) := (produceWitness Decoder.reference prover).interp (answer [])
+    | throw (IO.userError "Lost the valid zero execution")
+  let e := w.execution
+  unless e.memory.size == 2 ^ 26 && e.fp == 0 && e.steps == 255 &&
+      e.memory.cell (2 ^ 26 - 1) == 0 && verify maxSteps program input e &&
+      (extract Decoder.reference directRows program (input.set 0 1) [] proof).isNone do
+    throw (IO.userError "Incorrect replay for a missing commitment root")
+
 private def roundJson (r : WhirRound) : Json := Json.mkObj [
   ("num_queries", toJson r.numQueries), ("ood_samples", toJson r.oodSamples),
   ("query_pow_bits", toJson r.queryPowBits), ("folding_pow_bits", toJson r.foldingPowBits)]
@@ -257,4 +273,5 @@ def main (args : List String) : IO Unit := do
   testReplay
   testPlain
   testExtract
+  testMissingRoot
   IO.println "Poseidon and Keccak logs, NTT, list decoding, region and execution checks passed"

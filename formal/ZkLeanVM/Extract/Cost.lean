@@ -52,7 +52,7 @@ theorem decoding_cost {r : ProfileRow} (hr : r ∈ directRows) (u : Masked.Colum
 theorem candidate_bounds (p : Program) (log : Log) (b : Proof) :
     (executionCandidates backend directRows p log b).length ≤ 32 ∧
       ∀ e ∈ executionCandidates backend directRows p log b, e.steps ≤ maxSteps ∧ e.memory.size ≤ 2 ^ 26 := by
-  simp only [executionCandidates]
+  simp only [executionCandidates_eq]
   split
   · simp
   · next d r hit =>
@@ -128,7 +128,7 @@ theorem replay_size {p : Program} {b : Proof} {d : ZkHeader} {r : ProfileRow}
   refine le_trans (List.sum_le_length_nsmul _ (2 ^ r.cfg.numVariables) ?_) ?_
   · intro k hk
     obtain ⟨e, he, rfl⟩ := List.mem_map.mp hk
-    simp only [executionCandidates, hit] at he
+    simp only [executionCandidates_eq, hit] at he
     obtain ⟨tab, _, rfl⟩ := List.mem_map.mp he
     rw [eq]
     change 2 ^ d.memory.val + (2 ^ d.execution.val - 1) + 1 ≤ _

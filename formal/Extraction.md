@@ -58,6 +58,9 @@ uniqueness or the prover's actual history.
    padded chunk fixes the dimensions. The next eight cells give the root.
    The extractor selects a single row and opens the salted first commitment
    from the log. Missing openings use the same default as the soundness proof.
+   If the root is absent, every row defaults to zero. The inverse NTT would
+   return just the zero message. [`executionCandidates_eq`](ZkLeanVM/Extract/Execution.lean)
+   justifies replaying that candidate directly. Some programs accept it.
 3. A full inverse NTT interpolates all 64 columns. When all degree checks
    pass, any sufficiently close table has those polynomials (`Transform.tryTable_eq`).
    Otherwise the reference decoder uses Guruswami–Sudan with Lee–O’Sullivan
@@ -73,6 +76,13 @@ uniqueness or the prover's actual history.
    execution itself is recovered from a table that meets the checked row
    agreement threshold for the first word reconstructed from this log.
 
+If the recovered memory or initial frame pointer is nonzero,
+[`direct_coverage`](ZkLeanVM/Extract/Coverage.lean) proves that at least
+363/2048 of the first word's row positions have nonzero payloads in the log.
+In each of the 14 configurations, a nonzero column of degree below k can
+match at most k − 1 zero rows among the required agreements. Positions can
+share a path, so the bound does not count distinct queries.
+
 The analytic proof can quantify over lists using classical mathematics.
 The returned witness is computed by these algorithms. No success assumption
 on the extractor, honest-prover restriction, trusted hardware or initial hash
@@ -87,7 +97,7 @@ searches and malicious inputs. The program and public input are also scanned.
 | Quantity | Kernel-checked bound | Lemmas |
 | --- | --- | --- |
 | Paid log entries and total map entries | Q and 3Q | `paid_log_length_le`, `index_size_le` |
-| Merkle lookups for the cached word | 33N | `merkle_lookups` |
+| Merkle lookups for the cached word, after one root lookup | 33N | `merkle_lookups` |
 | List decoder calls, agreement tests including rejected pairs, candidate executions | 64, 66,560, 32 | `decoding_cost`, `candidate_bounds` |
 | Reference interpolation per column | at most 32 × 32 polynomials, each with ≤ 38N coefficients, ≤ 33² · 38N cancellation steps | `Reference.dimensions`, `Reference.workspace` |
 | Reference prefix search per column | ≤ 31N child visits, ≤ 31 raw candidates before deduplication | `Reference.search`, `Reference.candidate_count` |
@@ -125,5 +135,7 @@ profile and all 14 WHIR rows against the checked data in
 [Direct.lean](ZkLeanVM/Extract/Direct.lean), verifies Rust proofs, and runs
 [ExtractionCheck.lean](cli/ExtractionCheck.lean). That check includes
 a synthetic commitment and prover log, noisy codewords, repeated and inverse
-queries, rejected headers and a long VM extension instruction. The public
-proof alone does not contain the private prover query log.
+queries, rejected headers and a long VM extension instruction. With an
+empty log and a 2^26-cell memory, replay accepts the zero execution and
+rejects a changed public input. The public proof alone does not contain
+the private prover query log.
