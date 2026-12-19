@@ -1,37 +1,13 @@
 module
 
-public import ZkSolidity.Grouped
-public import ZkSolidity.AirProof
+public import ZkSolidity.LookupProof
 import ZkLeanVM.Terminal.Degree
-import ZkLeanVM.Layout
 
 @[expose] public section
 
 namespace ZkSolidity.Grouped
 
 open ZkStatement ZkStatement.Verifier ZkLeanVM.Terminal
-
-private theorem integer_aux (point : List EF) (acc : EF) :
-    point.foldl (fun v x => v + v + x) acc =
-      acc * EF.ofBase (natToF (2 ^ point.length)) + mleOfIndex point := by
-  induction point generalizing acc with
-  | nil =>
-    change acc = acc * 1 + 0
-    simp
-  | cons p ps ih =>
-    rw [List.foldl_cons, ih, ZkLeanVM.mleOfIndex_cons, List.length_cons, pow_succ,
-      Nat.mul_two, ZkLeanVM.ofBase_natToF_add]
-    ring
-
-theorem integer_eq (point : List EF) : integer point = mleOfIndex point := by
-  rw [integer, integer_aux, zero_mul, zero_add]
-
-theorem columns_eq (s : Section) (row point : List EF) :
-    columns s row point = s.expand row point := by
-  unfold columns Section.expand
-  cases s.table with
-  | none => simp only [integer_eq]
-  | some _ => rfl
 
 theorem aggregate_eq (fractions : List (EF × EF)) :
     aggregate fractions = combineFractions fractions := by
@@ -59,12 +35,25 @@ theorem helper_eq (flat : List EF) (start : Nat) :
   rw [helper, extension_fold, show basis = powers extensionGenerator 5 by decide +kernel,
     ZkLeanVM.dotProduct_powers _ _ _ (List.length_take_le _ _)]
 
-theorem inverse_eq (s : Section) (flat shift : List EF) (c : Challenges) :
-    inverseCheck s flat (s.fractions flat shift c.gamma c.betaEq) =
+theorem inverse_eq {d : Dimensions} {s : Section} (h : s ∈ d.helpers.1) (row point : List EF)
+    (len : row.length = Dimensions.claimCount s.kind) (c : Challenges) :
+    let flat := (s.expand row point).1
+    let shift := (s.expand row point).2
+    inverseCheck s (columns s row).1 (s.fractions flat shift c.gamma c.betaEq) =
       s.group flat shift c.gamma c.betaEq := by
   funext g
-  rw [inverseCheck, aggregate_eq, helper_eq]
+  rw [inverseCheck, aggregate_eq, helper_eq, Lookup.helper_eq h _ point len]
   rfl
+
+private theorem columns_eq {d : Dimensions} {s : Section} (h : s ∈ d.helpers.1)
+    {t : Table} (ht : s.table = some t) (row point : List EF) :
+    columns s row = s.expand row point := by
+  obtain ⟨i, hi, off, rfl⟩ := Dimensions.member h
+  simp only [List.mem_cons, List.mem_nil_iff, or_false] at hi
+  rcases hi with rfl | rfl | rfl | rfl | rfl
+  · contradiction
+  · contradiction
+  all_goals rfl
 
 attribute [local irreducible] Air.execution Air.extension Air.poseidon executionConstraints
   extensionConstraints poseidonConstraints in
@@ -82,11 +71,15 @@ private theorem air_eq {d : Dimensions} {s : Section} (h : s ∈ d.helpers.1)
   exact Air.poseidon_eq size _ _
 
 theorem checks_eq {d : Dimensions} {s : Section} (h : s ∈ d.helpers.1)
-    (row point : List EF) {c : Challenges} (size : c.betaEq.length = 16) :
+    (row point : List EF) {c : Challenges} (size : c.betaEq.length = 16)
+    (len : row.length = Dimensions.claimCount s.kind) :
     checks s row point c = s.relation (s.expand row point).1 (s.expand row point).2
       c.gamma c.betaEq := by
-  simp only [checks, air_eq h size, columns_eq, inverse_eq, Section.relation, sum, List.foldl_map]
-  cases s.table <;> rfl
+  simp only [checks, air_eq h size, (Dimensions.counts h).2.1, Section.relation, sum, List.foldl_map]
+  erw [Lookup.fractions_eq h row point c.gamma size len, inverse_eq h row point len c]
+  cases ht : s.table with
+  | none => rfl
+  | some t => rw [columns_eq h ht _ point]
 
 private theorem section_degree {d : Dimensions} {s : Section} (h : s ∈ d.helpers.1) : s.Deg := by
   intro t ht
@@ -97,9 +90,10 @@ private theorem section_degree {d : Dimensions} {s : Section} (h : s ∈ d.helpe
     simp [Dimensions.entry, Dimensions.table] at ht <;> subst t <;> simp [tables]
 
 theorem checks_length {d : Dimensions} {s : Section} (h : s ∈ d.helpers.1)
-    (row point : List EF) {c : Challenges} (size : c.betaEq.length = 16) :
+    (row point : List EF) {c : Challenges} (size : c.betaEq.length = 16)
+    (len : row.length = Dimensions.claimCount s.kind) :
     (checks s row point c).1.length = s.nConstraints := by
-  rw [checks_eq h _ _ size]
+  rw [checks_eq h _ _ size len]
   exact (consTable_airDeg s c.gamma (section_degree h)).length _ _ _
 
 end ZkSolidity.Grouped

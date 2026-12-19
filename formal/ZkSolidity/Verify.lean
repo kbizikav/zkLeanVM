@@ -104,7 +104,8 @@ theorem claim_final (hash : Hash) (key : k.Pinned table profile) (checked : Chec
   intro a rows z hr
   apply Final.left
   intro ha
-  apply Final.right (beq_iff_eq.mpr (Grouped.evaluate_eq size (mapLength hr) (beq_iff_eq.mp ha)))
+  apply Final.right (beq_iff_eq.mpr (Grouped.evaluate_eq size (mapLength hr) (readClaims_width hr)
+    (beq_iff_eq.mp ha)))
   apply Final.left
   intro _
   apply Final.bind (sampleMany_sim _ _)

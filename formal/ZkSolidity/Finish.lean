@@ -61,6 +61,27 @@ theorem right {c : Bool} (hc : c = true) (h : Final p q) : Final p (need c >>= f
 
 end Final
 
+/-- These widths come from transcript reads, before constructing the
+compressed rows passed to the constraints contract. -/
+theorem readClaims_width {d : Dimensions} {s t : State} {rows : List (List EF)}
+    (run : (readClaims d).run s = some (rows, t)) :
+    ∀ a ∈ d.helpers.1.zip rows, a.2.length = Dimensions.claimCount a.1.kind := by
+  unfold readClaims at run
+  generalize d.helpers.1 = sections at *
+  induction sections generalizing s rows with
+  | nil => simp
+  | cons sec rest ih =>
+    rw [List.mapM_cons] at run
+    obtain ⟨row, u, h, more⟩ := run_bind.mp run
+    obtain ⟨xs, _, hxs, eq⟩ := run_bind.mp more
+    cases eq
+    intro a ha
+    rcases List.mem_cons.mp ha with rfl | ha
+    · exact readExtension_length h
+    · exact ih hxs _ ha
+
+
+
 theorem readClaims_sim (d : Dimensions) :
     Sim (readClaims d) (d.helpers.1.mapM fun s => readEFs s.claimCount) := by
   suffices h : ∀ xs : List Section, (∀ x ∈ xs, x ∈ d.helpers.1) →

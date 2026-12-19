@@ -1,6 +1,7 @@
 module
 
 public import ZkEvm.Alloc
+public import ZkSolidity.Lookup
 
 @[expose] public section
 
@@ -29,8 +30,7 @@ theorem Arr.set {p : Word} {ws : List Word} (hA : Arr m p ws) {j : ℕ} (hj : j 
     · rw [Machine.load_store_ne _ _ (by omega), he i hi, List.getD_eq_getElem?_getD,
         List.getD_eq_getElem?_getD, List.getElem?_set_ne (Ne.symm hij)]
 
-def fractionCount (kind : Word) : ℕ :=
-  if kind < 2#256 then 8 else if kind = 2#256 then 5 else if kind = 3#256 then 16 else 33
+export ZkSolidity.Lookup (fractionCount lowNum lowDen lookupAddr lookupVal lookupFp tableNum tableDen)
 
 theorem fractionCount_le (kind : Word) : fractionCount kind ≤ 33 := by
   unfold fractionCount
@@ -91,42 +91,5 @@ theorem getD_range_map (g : ℕ → EF) {n k : ℕ} (hk : k < n) :
   rw [getD_map_packed (by rw [List.length_map, List.length_range]; exact hk),
     List.getD_eq_getElem _ _ (by rw [List.length_map, List.length_range]; exact hk),
     List.getElem_map, List.getElem_range]
-
-/-- A memory or bytecode section's numerator `i`: less the multiplicity. -/
-def lowNum (fs : List EF) (i : ℕ) : EF := 0 - fs.getD (2 * i + 1) 0
-
-/-- A memory or bytecode section's denominator `i`, as the Lean verifier's `Section.fractions`
-writes it. -/
-def lowDen (kind : Word) (height : ℕ) (pt fs bs : List EF) (gamma : EF) (i : ℕ) : EF :=
-  if kind = 0 then
-    gamma - (bs.getD 0 0 * (mleOfIndex pt + const (i * 2 ^ height)) +
-      bs.getD 1 0 * fs.getD (2 * i) 0 + bs.getD 15 0 * const 1)
-  else
-    gamma - (bs.getD 12 0 * (mleOfIndex pt + const (i * 2 ^ height)) + bs.getD 15 0 * const 2 +
-      fs.getD (2 * i) 0)
-
-/-- The address a table's lookup `i` (from 1) reads at, as the contract writes it. -/
-def lookupAddr (kind : Word) (fs : List EF) (i : ℕ) : EF :=
-  if kind = 2#256 then fs.getD (i) 0
-  else if kind = 3#256 then
-    fs.getD (if (i - 1) / 5 = 0 then 6 else if (i - 1) / 5 = 1 then 7 else 13) 0 + const ((i - 1) % 5)
-  else if i ≤ 4 then fs.getD (7) 0 + const (i - 1)
-  else if i ≤ 8 then fs.getD (8) 0 + const (i - 5)
-  else if i ≤ 16 then fs.getD (1) 0 + const (i - 9)
-  else fs.getD (2) 0 + const (i - 17)
-
-/-- The value a table's lookup `i` (from 1) reads, as the contract writes it. -/
-def lookupVal (kind : Word) (fs : List EF) (i : ℕ) : EF :=
-  if kind = 2#256 then fs.getD (i + 3) 0
-  else if kind = 3#256 then fs.getD (14 + (i - 1) / 5 * 5 + (i - 1) % 5) 0
-  else if i ≤ 16 then fs.getD (9 + i) 0
-  else fs.getD (77 + i) 0
-
-/-- The fingerprint of a table's lookup `i` (from 1): the execution table's first is its
-instruction in the bytecode, the others are memory reads. -/
-def lookupFp (kind : Word) (fs bs : List EF) (i : ℕ) : EF :=
-  if kind = 2#256 ∧ i = 1 then
-    bs.getD (12) 0 * fs.getD (0) 0 + const 2 * bs.getD (15) 0 + sum ((List.range 12).map fun k => bs.getD (k) 0 * fs.getD (8 + k) 0)
-  else bs.getD (0) 0 * lookupAddr kind fs i + bs.getD (1) 0 * lookupVal kind fs i + bs.getD (15) 0
 
 end ZkEvm

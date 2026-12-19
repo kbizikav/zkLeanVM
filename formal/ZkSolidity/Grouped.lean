@@ -2,6 +2,7 @@ module
 
 public import ZkSolidity.Statements
 public import ZkSolidity.Air
+public import ZkSolidity.Lookup
 
 @[expose] public section
 
@@ -25,19 +26,10 @@ structure Challenges where
   alpha : EF
   balance : EF
 
-def integer (point : List EF) : EF :=
-  point.foldl (fun value p => value + value + p) 0
-
-/-- Normalized source columns. Only the fingerprint and multiplicity are read
-for an instruction, so the unused operand positions in the row are zero. -/
-def columns (s : Section) (row point : List EF) : List EF × List EF :=
-  match s.table with
-  | none =>
-    let data := if s.kind = 0 then row.take 16 else (List.range 8).flatMap fun i =>
-      row.getD (2*i) 0 :: List.replicate 11 0 ++ [row.getD (2*i+1) 0]
-    (data ++ [integer point] ++ row.drop 16, [])
-  | some t =>
-    let start := t.nColumns + 5 * s.groups.length
+/-- Memory and bytecode rows keep only the eight pairs and their helper. -/
+def columns (s : Section) (row : List EF) : List EF × List EF :=
+  if s.kind < 2 then (row, []) else
+    let start := Dimensions.helperStart s.kind + 5 * Dimensions.groups s.kind
     (row.take start, row.drop start)
 
 def merge (acc f : EF × EF) : EF × EF :=
@@ -55,14 +47,14 @@ def helper (flat : List EF) (start : Nat) : EF :=
 
 def inverseCheck (s : Section) (flat : List EF) (fractions : List (EF × EF)) (g : Nat) : EF × EF :=
   let (num, den) := aggregate ((fractions.drop (8*g)).take 8)
-  let inv := helper flat (s.sourceColumns + 5*g)
+  let inv := helper flat (Dimensions.helperStart s.kind + 5*g)
   (inv * den - 1, inv * num)
 
 def checks (s : Section) (row point : List EF) (c : Challenges) : List EF × EF :=
-  let (flat, shift) := columns s row point
+  let (flat, shift) := columns s row
   let air := Air.evaluate s.kind (flat.take (Dimensions.columns (s.kind - 2))) shift c.betaEq
-  let fractions := s.fractions flat shift c.gamma c.betaEq
-  let inv := (List.range s.groups.length).map (inverseCheck s flat fractions)
+  let fractions := Lookup.fractions s.kind s.logRows point flat c.betaEq air c.gamma
+  let inv := (List.range (Dimensions.groups s.kind)).map (inverseCheck s flat fractions)
   (air.drop 2 ++ inv.map (·.1), inv.foldl (fun acc pair => acc + pair.2) 0)
 
 structure Running where

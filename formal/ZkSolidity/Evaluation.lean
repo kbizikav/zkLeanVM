@@ -42,6 +42,7 @@ private theorem count_le (rows : List Statements.Claim) (start : Nat) : start �
 
 private theorem evaluateFrom_eq {c : Challenges} {point : List EF} {d : Dimensions}
     (size : c.betaEq.length = 16) {rows : List Statements.Claim} (members : ∀ a ∈ rows, a.1 ∈ d.helpers.1)
+    (width : ∀ a ∈ rows, a.2.length = Dimensions.claimCount a.1.kind)
     {r : Running} {n off : Nat} (room : count rows off = n)
     (power : r.alphaPower = c.alpha.pow off) (pad : r.padding = prod (point.take r.padded))
     {v : EF} (run : evaluateFrom c point rows r = some v) :
@@ -54,8 +55,9 @@ private theorem evaluateFrom_eq {c : Challenges} {point : List EF} {d : Dimensio
     simp [finalEvaluation]
   | cons x rest ih =>
     obtain ⟨s, row⟩ := x
+    have len : row.length = Dimensions.claimCount s.kind := width _ List.mem_cons_self
     have hcs : (checks s row (Statements.pointAt point s.logRows) c).1.length = s.nConstraints :=
-      checks_length (members _ List.mem_cons_self) _ _ size
+      checks_length (members _ List.mem_cons_self) _ _ size len
     have span : count rest (off + s.nConstraints) = n := room
     have hroom : off + s.nConstraints ≤ n := span ▸ count_le rest _
     by_cases ok : s.logRows ≤ point.length ∧ r.padded ≤ point.length - s.logRows
@@ -64,20 +66,21 @@ private theorem evaluateFrom_eq {c : Challenges} {point : List EF} {d : Dimensio
       simp only [evaluateFrom, guard, ok, power, pad,
         padding_eq point ok.2, scaled c.alpha _ hcs hroom] at run
       have step := ih (fun a ha => members a (List.mem_cons_of_mem _ ha))
-        span eq rfl run
+        (fun a ha => width a (List.mem_cons_of_mem _ ha)) span eq rfl run
       rw [finalEvaluation]
-      simp only [checks_eq (members _ List.mem_cons_self) _ _ size, add_assoc] at step
+      simp only [checks_eq (members _ List.mem_cons_self) _ _ size len, add_assoc] at step
       exact step
     · simp [evaluateFrom, guard, ok] at run
 
 theorem evaluate_eq {c : Challenges} {point : List EF} {d : Dimensions}
     (size : c.betaEq.length = 16) {rows : List (List EF)} (len : rows.length = d.helpers.1.length) {v : EF}
+    (width : ∀ a ∈ d.helpers.1.zip rows, a.2.length = Dimensions.claimCount a.1.kind)
     (run : evaluate d rows c point = some v) :
     finalEvaluation c.gamma c.betaEq c.equality
       (powers c.alpha ((d.helpers.1.map Section.nConstraints).foldl (· + ·) 0))
       c.balance point (d.helpers.1.zip rows) 0 = v := by
   have h := evaluateFrom_eq (c := c) (point := point) (d := d) (rows := d.helpers.1.zip rows)
-    size (fun _ hm => (List.of_mem_zip hm).1) (r := {}) (off := 0) rfl (by simp [EF_pow_eq])
+    size (fun _ hm => (List.of_mem_zip hm).1) width (r := {}) (off := 0) rfl (by simp [EF_pow_eq])
     rfl run
   simpa only [count, List.map_fst_zip (Nat.le_of_eq len.symm), zero_add] using h.symm
 

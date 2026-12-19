@@ -12,7 +12,6 @@ open ZkLeanVM.Evm ZkStatement ZkStatement.Verifier ZkLeanVM ZkLeanVM.Terminal
 
 variable {R : Array UInt8 → Prop} {env : Env} {m : Machine}
 
-
 def highBody := loopAt fun_fractions.body 17
 def memLookup := yesAt highBody 5
 def instrLookup := noAt highBody 5
@@ -29,12 +28,6 @@ def lookupCol (kind : Word) (i : ℕ) : ℕ :=
 
 def valueCol (kind : Word) (i : ℕ) : ℕ :=
   if kind = 2#256 then i + 3 else if kind = 3#256 then 13 + i else if i ≤ 16 then 9 + i else 77 + i
-
-def tableNum (kind : Word) (air : List EF) (i : ℕ) : EF :=
-  if i = 0 then (if kind = 2#256 then air.getD 0 0 else 0 - air.getD 0 0) else 1
-
-def tableDen (kind : Word) (fs bs air : List EF) (γ : EF) (i : ℕ) : EF :=
-  γ - if i = 0 then air.getD 1 0 else lookupFp kind fs bs i
 
 theorem lookup_bounds {kind : Word} {i : ℕ} (hk : ¬kind < 2#256)
     (hi : 0 < i) (hn : i < fractionCount kind) :
