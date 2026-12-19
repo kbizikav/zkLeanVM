@@ -13,11 +13,15 @@ on a well-formed program is below `2^-60` in the random-permutation model.
 
 **[One Node and two Lifts](OneLevel.md)** — `ZkGuest.Node.produceOneLevel` uses the
 terminal and local query logs to return three VM executions in one pass.
-At `Q = q = 2^40`, `one_level_reduction_40` bounds the joint failure
-probability by `2^-59` plus `localGap`. This unresolved term compares one
+With a terminal random oracle and the compiled Lift capacity matching the
+verifier's initial state, `one_level_reduction_40` bounds the joint failure
+probability by `2^-59 + localGap` at `Q = q = 2^40`. The gap compares one
 test of the bytecode reductions, record hashes and both Lift proofs under
-fixed Poseidon and under a shared random permutation. The conclusion assumes
-that the compiled Lift capacity matches the verifier's initial state.
+fixed Poseidon and under a shared random permutation.
+The budget alone cannot make this gap small. For every public prover,
+[`localGap_without_trace`](ZkGuest/Node/Reduction.lean) gives a prover with
+the same public behavior whose gap exceeds its acceptance probability
+minus `2^-59`.
 
 **The generic soundness theorem is proved from assumptions**, under every profile (`knowledge_soundness`; `ks_plain`, `ks_plain_hiding` and `ks_zk` by profile): the opening's soundness round by round, hidden or not (`Assumptions`: `WhirSound`, `ZkWhirSound`). **Both are proved** (`whirSound`, `zkWhirSound`; `knowledge_soundness_params` is the theorem without them), from numeric conditions on each configuration of the parameters' table (`Params`, and `ZkParams` for the hidden opening) and the Reed–Solomon code's list size and mutual correlated agreement up to the Johnson radius, taken from ArkLib (`roundCode_domPt`, `colCode_domPt`). The calls an accepting verifier makes and the length of the proof it accepts are counted on the verifier's code (`verifier_size`), from a bound of an opening's calls over the parameters' table. What is here:
 

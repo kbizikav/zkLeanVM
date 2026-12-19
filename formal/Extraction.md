@@ -153,8 +153,9 @@ The first checks proofs and axiom lists. The second compares the actual Rust
 profile and all 14 WHIR rows against the checked data in
 [Direct.lean](ZkLeanVM/Extract/Direct.lean), verifies Rust proofs, and runs
 [ExtractionCheck.lean](cli/ExtractionCheck.lean). That check includes
-a synthetic commitment and prover log, noisy codewords, repeated and inverse
-queries, rejected headers and a long VM extension instruction. With an
-empty log and a 2^26-cell memory, replay accepts the zero execution and
-rejects a changed public input. The public proof alone does not contain
-the private prover query log.
+a synthetic commitment with a nonzero masking coefficient, repeated and inverse
+queries, rejected headers and a long VM extension instruction. It also checks
+two noisy columns. Seven matching rows in each column suffice only when the
+same seven rows agree. With an empty log and a 2^26-cell memory, replay
+accepts the zero execution and rejects a changed public input. The public
+proof alone does not contain the private prover query log.

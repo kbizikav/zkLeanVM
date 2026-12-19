@@ -59,12 +59,17 @@ private def testDecode : IO Unit := do
   let want := ([1, 2, 3] : List F).map EF.ofBase
   let word := (List.range 8).map fun j => evalUnivariate want (domPt 3 j)
   let bad := word.modify 2 (· + 1)
-  let twoCols := fun (xs : List EF) j => [word.getD j 0, xs.getD j 0 + 1]
+  let twoCols := fun (xs ys : List EF) j => [xs.getD j 0, ys.getD j 0 + 1]
   let expected := ([1, 3, 2, 4] : List F).map EF.ofBase
-  unless Transform.tryTable 3 3 1 1 (twoCols word) == some expected &&
-      (Transform.tryTable 3 3 1 1 (twoCols bad)).isNone &&
-      (Transform.tryTable 25 3 1 1 (twoCols word)).isNone do
+  unless Transform.tryTable 3 3 1 1 (twoCols word word) == some expected &&
+      (Transform.tryTable 3 3 1 1 (twoCols word bad)).isNone &&
+      (Transform.tryTable 25 3 1 1 (twoCols word word)).isNone do
     throw (IO.userError "wrong low-degree interpolation or fallback")
+  -- Both columns are individually recoverable. The table needs seven common rows.
+  let recover := decodeTables (Decoder.scalar Decoder.reference 3 3 7 1) 3 3 1 1 7
+  let other := word.modify 5 (· + 1)
+  unless recover (twoCols bad bad) == [expected] && (recover (twoCols bad other)).isEmpty do
+    throw (IO.userError "masked decoding used the wrong common rows or kept the mask")
   let decode := Decoder.scalar comparisonDecoder 3 3 7 1
   for input in [word, bad] do
     let got := decode input
@@ -166,24 +171,36 @@ private def answer (edges : Edges) : (q : Query) → Option q.Answer
   | .permutation (.forward x) => (edges.find? fun e => e.1 == x).map Prod.snd
   | .permutation (.inverse y) => (edges.find? fun e => e.2 == y).map Prod.fst
 
-/-- Exercise the whole extractor on a constant codeword. Only the header and root
-are needed for this test. The Rust proof is checked separately by verify-check. -/
+private def maskedLeaf (shift salt : F) : List F × Edges := Id.run do
+  let mut edges : Edges := []
+  let mut cap := (72 : F) :: List.replicate 7 0
+  let mut root := []
+  -- The sponge reads the salt first, then eight blocks from right to left.
+  for i in [:9] do
+    let value := if i == 0 then salt else natToF (9 - i) + shift
+    let e := logQuery (cap ++ List.replicate 8 value)
+    cap := capY e
+    root := rateY e
+    edges := e :: edges
+  return (root, edges)
+
+/-- The first masking coefficient is 3. Since X^4096 alternates between 1
+and -1, two distinct leaves suffice for all 8192 rows. -/
 private def testExtract : IO Unit := do
   let program : Program := ⟨Array.replicate 256
     (.computation .add (.memoryAfterFp 0) (.constant 2) (.constant 3))⟩
   let header : Array F := #[1, 16, 8, 8, 8, 0, 0, 0]
   let some (_, r) := selectRow directRows (logCode program) (header ++ Array.replicate 8 0)
     | throw (IO.userError "no row for test program")
-  let mut edges : Edges := []
-  let mut cap := (72 : F) :: List.replicate 7 0
-  let mut root := []
-  for j in [:9] do
-    let e := logQuery (cap ++ List.replicate 8 (if j == 0 then 2 else 1))
-    cap := capY e
-    root := rateY e
-    edges := e :: edges
-  for _ in [:(r.cfg.oracle 0).logHeight] do
-    let e := logQuery (root ++ root)
+  let height := (r.cfg.oracle 0).logHeight
+  unless height == 13 && (r.cfg.oracle 1).vars == 12 && 4096 < zD r.cfg 0 do
+    throw (IO.userError "fixture requires 4096 message coefficients per masked column")
+  let (left, even) := maskedLeaf 3 11
+  let (right, odd) := maskedLeaf (-3) 12
+  let mut edges := odd ++ even
+  let mut root := left
+  for i in [:height] do
+    let e := logQuery (root ++ (if i == 0 then right else root))
     root := dig e
     edges := e :: edges
   let proof : Proof := ⟨header ++ root.toArray, []⟩
@@ -195,12 +212,13 @@ private def testExtract : IO Unit := do
       let _ ← queryPermutation edge.1
     return ((program, input), proof)
   let some (some witness) := (produceWitness Decoder.reference prover).interp (answer edges)
-    | throw (IO.userError "did not extract the constant codeword")
+    | throw (IO.userError "did not extract the alternating masked codeword")
   let execution := witness.execution
+  -- Eight columns of 4096 cells per value. The frame pointer is in the fifth block.
   unless witness.input == input && witness.proof.transcript == proof.transcript &&
       witness.program.bytecode == program.bytecode && execution.steps == 255 &&
-      execution.fp == 1 && execution.memory.size == 2 ^ 16 &&
-      (List.range execution.memory.size).all (fun i => execution.memory.cell i == 1) &&
+      execution.fp == 5 && execution.memory.size == 2 ^ 16 &&
+      (List.range execution.memory.size).all (fun i => execution.memory.cell i == (if i < 32768 then 1 else 2)) &&
       verify maxSteps program input execution &&
       (extract Decoder.reference directRows program input.tail [] proof).isNone do
     throw (IO.userError "extracted the wrong execution or accepted a short public input")
