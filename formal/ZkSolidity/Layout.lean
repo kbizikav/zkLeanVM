@@ -126,12 +126,17 @@ theorem tableOrder_eq (d : Dimensions) :
   unfold Order.before
   rw [names]
 
-private theorem assigned_heights (xs : List Section) (acc : List Section × Nat) :
-    ((xs.foldl assign acc).1.map Section.logRows) =
-      acc.1.map Section.logRows ++ xs.map Section.logRows := by
+private theorem assigned (field : Section → Nat)
+    (keep : ∀ s off, field { s with helperOffset := off } = field s)
+    (xs : List Section) (acc : List Section × Nat) :
+    (xs.foldl assign acc).1.map field = acc.1.map field ++ xs.map field := by
   induction xs generalizing acc with
   | nil => simp
-  | cons x xs ih => simp [ih, assign]
+  | cons x xs ih => simp [ih, assign, keep]
+
+theorem kinds (d : Dimensions) : d.helpers.1.map Section.kind = d.order := by
+  rw [helpers, assigned Section.kind (fun _ _ => rfl), List.map_map]
+  exact List.map_id _
 
 private theorem maximum_aux (xs : List Nat) (bound : Nat) (h : ∀ x ∈ xs, x ≤ bound) :
     xs.foldl max bound = bound := by
@@ -143,7 +148,7 @@ private theorem maximum_aux (xs : List Nat) (bound : Nat) (h : ∀ x ∈ xs, x �
 
 theorem maximum_eq (d : Dimensions) :
     d.maximum = (d.helpers.1.map Section.logRows).foldl max 0 := by
-  rw [maximum, helpers, assigned_heights, List.map_map]
+  rw [maximum, helpers, assigned Section.logRows (fun _ _ => rfl), List.map_map]
   have len := d.order_perm.length_eq
   have sorted := d.ordered
   generalize d.order = xs at len sorted ⊢

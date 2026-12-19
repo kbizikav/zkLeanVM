@@ -61,12 +61,55 @@ theorem right {c : Bool} (hc : c = true) (h : Final p q) : Final p (need c >>= f
 
 end Final
 
+private theorem untouched {α : Type} {i : Nat} {ids : List Nat} (hi : i ∉ ids)
+    (rows slots : List α) :
+    ((ids.zip rows).foldl (fun a p => a.set p.1 p.2) slots)[i]? = slots[i]? := by
+  induction ids generalizing rows slots with
+  | nil => rfl
+  | cons j js ih =>
+    cases rows with
+    | nil => rfl
+    | cons r rs =>
+      simp only [List.mem_cons, not_or] at hi
+      rw [List.zip_cons_cons, List.foldl_cons, ih hi.2, List.getElem?_set_ne (Ne.symm hi.1)]
+
+private theorem read_back {α : Type} (default : α) {ids : List Nat} {rows slots : List α}
+    (distinct : ids.Nodup) (bound : ∀ i ∈ ids, i < slots.length)
+    (len : rows.length = ids.length) :
+    (ids.map fun i => ((ids.zip rows).foldl (fun a p => a.set p.1 p.2) slots).getD i default)
+      = rows := by
+  induction ids generalizing rows slots with
+  | nil => simp_all
+  | cons i ids ih =>
+    cases rows with
+    | nil => contradiction
+    | cons row rows =>
+      obtain ⟨unused, rest⟩ := List.nodup_cons.mp distinct
+      rw [List.map_cons, List.zip_cons_cons, List.foldl_cons,
+        List.getD_eq_getElem?_getD, untouched unused, List.getElem?_set_self (bound i List.mem_cons_self)]
+      exact congrArg (row :: ·) (ih rest (by
+        intro j hj
+        rw [List.length_set]
+        exact bound j (List.mem_cons_of_mem _ hj)) (Nat.succ.inj len))
+
+theorem stored_rows {d : Dimensions} {rows : List (List EF)}
+    (len : rows.length = d.order.length) : orderedClaims d (storeClaims d rows) = rows := by
+  apply read_back _ (d.order_perm.symm.nodup (by decide)) _ len
+  intro i hi
+  rw [List.length_replicate]
+  exact List.mem_range.mp (show i ∈ List.range 5 from d.order_perm.mem_iff.mp hi)
+
+theorem readClaims_eq (d : Dimensions) :
+    readClaims d = d.helpers.1.mapM (fun s => readExtension (Dimensions.claimCount s.kind)) := by
+  rw [readClaims, ← d.kinds, List.mapM_map]
+  rfl
+
 /-- These widths come from transcript reads, before constructing the
 compressed rows passed to the constraints contract. -/
 theorem readClaims_width {d : Dimensions} {s t : State} {rows : List (List EF)}
     (run : (readClaims d).run s = some (rows, t)) :
     ∀ a ∈ d.helpers.1.zip rows, a.2.length = Dimensions.claimCount a.1.kind := by
-  unfold readClaims at run
+  rw [readClaims_eq] at run
   generalize d.helpers.1 = sections at *
   induction sections generalizing s rows with
   | nil => simp
@@ -80,10 +123,9 @@ theorem readClaims_width {d : Dimensions} {s t : State} {rows : List (List EF)}
     · exact readExtension_length h
     · exact ih hxs _ ha
 
-
-
 theorem readClaims_sim (d : Dimensions) :
     Sim (readClaims d) (d.helpers.1.mapM fun s => readEFs s.claimCount) := by
+  rw [readClaims_eq]
   suffices h : ∀ xs : List Section, (∀ x ∈ xs, x ∈ d.helpers.1) →
       Sim (xs.mapM fun s => readExtension (Dimensions.claimCount s.kind))
         (xs.mapM fun s => readEFs s.claimCount) from h _ fun _ h => h

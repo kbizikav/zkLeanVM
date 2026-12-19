@@ -102,17 +102,20 @@ def claim_step(f: Function, s: Node, offset: int) -> str:
             "evaluate(constraints,l,claims,challenges,point)==value":
                 "let challenges : Grouped.Challenges := ⟨gamma, betaEq, equality, alpha, balance⟩\n"
                 "  expect (Grouped.evaluate d rows challenges point == some value)",
-            "fixedBytecodeValue==claims.values[1][0]": "expect (bytecodeValue d rows == some b.rootValue)",
+            "fixedBytecodeValue==claims.values[1][0]": "expect ((slots[1]?.bind List.head?) == some b.rootValue)",
         }[require(f, s)]
     if f.calls(s, "LeanVmPolynomial.sumcheck"):
         args = arguments(f, s, "LeanVmPolynomial.sumcheck")
         check(args[:2] == ["state", "transcript"] and args[3] == "l.maximum", "sumcheck input")
         return f"let (point, value) ← Polynomial.sumcheck hash {args[2]} d.maximum {args[4]} {args[5]}"
     if f.calls(s, TRANSCRIPT + "readExtension"):
-        check(s["nodeType"] == "ForStatement" and f.compact(s["condition"]) == "i<5"
-              and arguments(f, s, TRANSCRIPT + "readExtension") ==
-              ["transcript", "Grouped.claimCount(kind)"], "expected all five sections")
-        return "let rows ← readClaims d"
+        check(s["nodeType"] == "ForStatement" and f.compact(s) ==
+              "for(uint256i;i<5;++i){uint256kind=l.order[i];uint256h=l.heights[kind];"
+              "claims.values[kind]=state.readExtension(transcript,Grouped.claimCount(kind));"
+              "claims.points[kind]=Poly.reverse(Poly.slice(point,point.length-h,h));}",
+              "expected both arrays indexed by kind")
+        return ("let values ← readClaims d\n  let slots := storeClaims d values\n"
+                "  let rows := orderedClaims d slots")
     if f.calls(s, "LeanVmGroupedLogUp.layout"):
         return "expect (d.valid k.cfg.numVariables)"
     if f.calls(s, "LeanVmGroupedLogUp.eqValues"):
@@ -258,7 +261,7 @@ def observeInput (k : Key) (b : Submission) : Action Unit := do
 
 def claim (hash : Hash) (k : Key) (b : Submission) : Action Claimed := do
   {block(steps)}
-  pure ⟨⟨primary, secondary, helper⟩, d, rows, point, beta,
+  pure ⟨⟨primary, secondary, helper⟩, d, slots, point, beta,
     publicStatements k b publicPoint regionPoint⟩
 
 def claimProof (hash : Hash) (k : Key) (b : Submission) : Action Claimed := do

@@ -11,6 +11,7 @@ from pathlib import Path
 
 BASE = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(BASE / "tools"))
+from gen_solidity import execution
 from solidity_ast import Deployment, Function, nodes
 from solidity_merkle import stride
 from solidity_whir import begin
@@ -43,6 +44,13 @@ class ExtractionTests(unittest.TestCase):
         d.functions[f.name] = f
         with self.assertRaisesRegex(ValueError, "unexpected transcript operation"):
             begin(d)
+
+    def test_wrong_claim_slot(self) -> None:
+        d, f = self.variant("LeanVmGroupedExecution.claim")
+        d.functions[f.name] = replace(f, source=f.source.replace(
+            b"claims.values[kind]", b"claims.values[i   ]"))
+        with self.assertRaisesRegex(ValueError, "indexed by kind"):
+            execution(d)
 
     def test_wrong_sibling_column(self) -> None:
         d, f = self.variant("LeanVmMerkle._openCanonicalThree")

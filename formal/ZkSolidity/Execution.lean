@@ -20,17 +20,23 @@ open ZkStatement ZkStatement.Verifier ZkLeanVM.Terminal Transcript
 structure Claimed where
   roots : Whir.Roots
   dims : Dimensions
-  rows : List (List EF)
+  slots : List (List EF)
   point : List EF
   beta : List EF
   initial : List SparseStatement
 
 def readClaims (d : Dimensions) : Action (List (List EF)) :=
-  d.helpers.1.mapM fun s => readExtension (Dimensions.claimCount s.kind)
+  d.order.mapM fun kind => readExtension (Dimensions.claimCount kind)
 
-def bytecodeValue (d : Dimensions) (rows : List (List EF)) : Option EF := do
-  let (_, row) ← (d.helpers.1.zip rows).find? (·.1.kind == 1)
-  row.head?
+/-- The helper transfers its five arrays indexed by kind, even if the
+transcript read them in a different order. -/
+def storeClaims (d : Dimensions) (rows : List (List EF)) : List (List EF) :=
+  (d.order.zip rows).foldl (fun a p => a.set p.1 p.2) (List.replicate 5 [])
+
+def orderedClaims (d : Dimensions) (slots : List (List EF)) : List (List EF) :=
+  d.order.map fun i => slots.getD i []
+
+def Claimed.rows (c : Claimed) : List (List EF) := orderedClaims c.dims c.slots
 
 def publicStatements (k : Key) (b : Submission) (publicPoint regionPoint : List EF) :
     List SparseStatement :=
@@ -80,13 +86,15 @@ def claim (hash : Hash) (k : Key) (b : Submission) : Action Claimed := do
   let alpha ← sample hash
   let balance ← sample hash
   let (point, value) ← Polynomial.sumcheck hash 0 d.maximum 11 0
-  let rows ← readClaims d
+  let values ← readClaims d
+  let slots := storeClaims d values
+  let rows := orderedClaims d slots
   let challenges : Grouped.Challenges := ⟨gamma, betaEq, equality, alpha, balance⟩
   expect (Grouped.evaluate d rows challenges point == some value)
-  expect (bytecodeValue d rows == some b.rootValue)
+  expect ((slots[1]?.bind List.head?) == some b.rootValue)
   let publicPoint ← sampleMany hash 3
   let regionPoint ← sampleMany hash (Nat.log2 (publicNodeInfo k b).length)
-  pure ⟨⟨primary, secondary, helper⟩, d, rows, point, beta,
+  pure ⟨⟨primary, secondary, helper⟩, d, slots, point, beta,
     publicStatements k b publicPoint regionPoint⟩
 
 def claimProof (hash : Hash) (k : Key) (b : Submission) : Action Claimed := do

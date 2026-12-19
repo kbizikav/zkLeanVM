@@ -102,9 +102,13 @@ theorem claim_final (hash : Hash) (key : k.Pinned table profile) (checked : Chec
   rintro ⟨point, value⟩
   apply Final.bind' (readClaims_sim d)
   intro a rows z hr
+  have stored := stored_rows (d := d) (mapLength hr)
+  have len : rows.length = d.helpers.1.length := by
+    rw [mapLength hr, ← d.kinds, List.length_map]
+  rw [stored]
   apply Final.left
   intro ha
-  apply Final.right (beq_iff_eq.mpr (Grouped.evaluate_eq size (mapLength hr) (readClaims_width hr)
+  apply Final.right (beq_iff_eq.mpr (Grouped.evaluate_eq size len (readClaims_width hr)
     (beq_iff_eq.mp ha)))
   apply Final.left
   intro _
@@ -114,8 +118,11 @@ theorem claim_final (hash : Hash) (key : k.Pinned table profile) (checked : Chec
   apply Final.bind (sampleMany_sim _ _)
   intro region
   rw [publicStatements_eq checked]
-  exact open_final hash key checked
-    ⟨⟨primary, secondary, helper⟩, d, rows, point, beta, _⟩ rfl
+  have done := open_final hash key checked
+    ⟨⟨primary, secondary, helper⟩, d, storeClaims d rows, point, beta,
+      publicStatements k b pub region⟩ rfl
+  simp only [Claimed.rows, stored, publicStatements_eq checked] at done
+  exact done
 
 theorem run_final (hash : Hash) (key : k.Pinned table profile) (b : Submission) :
     Final (run hash k b) (verifyTerminalM (hashK hash) table profile k.bytecodeLog
