@@ -66,6 +66,25 @@ def foldPairs (r : EF) : List EF → List EF
   | a :: b :: rest => (a + (b - a) * r) :: foldPairs r rest
   | _ => []
 
+/-- The first layer on a compiled Lift folds over a million pairs. -/
+def foldPairsTR.go (r : EF) : List EF → List EF → List EF
+  | a :: b :: rest, acc => go r rest ((a + (b - a) * r) :: acc)
+  | _, acc => acc.reverse
+
+def foldPairsTR (r : EF) (xs : List EF) : List EF := foldPairsTR.go r xs []
+
+@[csimp] theorem foldPairs_eq_foldPairsTR : foldPairs = foldPairsTR := by
+  funext r xs
+  suffices ∀ acc, foldPairsTR.go r xs acc = acc.reverse ++ foldPairs r xs from (this []).symm
+  induction xs using foldPairs.induct with
+  | case1 a b rest ih =>
+    intro acc
+    rw [foldPairsTR.go, ih, List.reverse_cons, List.append_assoc, List.singleton_append, foldPairs]
+  | case2 xs h =>
+    intro acc
+    rw [foldPairsTR.go, foldPairs, List.append_nil]
+    all_goals exact h
+
 /-- The multilinear polynomial with evaluation table `evals`, at `point` (`2^|point|` values). -/
 def evalMultilinearByEvals (evals point : List EF) : EF :=
   (point.reverse.foldl (fun cur r => foldPairs r cur) evals).headD 0
