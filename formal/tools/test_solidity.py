@@ -11,7 +11,7 @@ from pathlib import Path
 
 BASE = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(BASE / "tools"))
-from gen_solidity import execution
+from gen_solidity import execution, sampler
 from solidity_ast import Deployment, Function, nodes
 from solidity_inputs import inputs
 from solidity_merkle import stride
@@ -48,6 +48,13 @@ class ExtractionTests(unittest.TestCase):
         d.functions[f.name] = f
         with self.assertRaisesRegex(ValueError, "unexpected transcript operation"):
             begin(d)
+
+    def test_rejection_limit(self) -> None:
+        d, f = self.variant("KeccakChallenger.sampleExt5Packed")
+        limit, = (n for n in nodes(f.body) if n.get("value") == "0x100000")
+        limit["value"] = "0x100001"
+        self.assertIn("0x100001", sampler(d))
+        self.assertIn("0x100000", sampler(self.deploy))
 
     def test_interleaved_memory(self) -> None:
         d, f = self.variant("LeanVmGroupedExecution.buildStatements")

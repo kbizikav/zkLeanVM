@@ -68,9 +68,13 @@ def coefficient (hash : Hash) : Nat → Action F
     let candidate := (← sampleWord hash) % 2 ^ 31
     if candidate < P then pure (natToF candidate) else coefficient hash n
 
+-- BEGIN solc (tools/gen_solidity.py)
+def drawLimit : Nat := 0x100000
+-- END solc
+
 /-- The bound is per coefficient, including its successful draw. -/
 def sample (hash : Hash) : Action EF := do
-  let draw := coefficient hash (2 ^ 20)
+  let draw := coefficient hash drawLimit
   pure ⟨← draw, ← draw, ← draw, ← draw, ← draw⟩
 
 def sampleMany (hash : Hash) (count : Nat) : Action (List EF) :=

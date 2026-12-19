@@ -88,7 +88,7 @@ def add(x: Value, y: Value) -> Value:
 
 
 class Assembly:
-    def __init__(self, fn: Function):
+    def __init__(self, fn: Function) -> None:
         self.fn = fn
         self.mem: dict[Ptr, Value] = {}
         self.functions: dict[str, Node] = {}

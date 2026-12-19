@@ -89,6 +89,41 @@ def draw(f: Function, s: Node) -> str | None:
     return None
 
 
+def sampler(d: Deployment) -> str:
+    f = d.functions[TRANSCRIPT + "sample"]
+    matches(f, f.body[0], "returnstate.challenger.sampleExt5Packed()")
+    f = d.functions[TRANSCRIPT + "sampleMany"]
+    matches(f, f.body[1], "for(uint256i;i<count;++i){U.put(values,i,sample(state));}")
+    f = d.functions["KeccakChallenger.sampleExt5Packed"]
+    step = f.body[0]["AST"]["statements"][4]
+    matches(f, step["pre"], "{letpending:=5letrejected:=0}")
+    matches(f, step["condition"], "pending")
+    flush, _, batch, slow = step["body"]["statements"]
+    matches(f, flush, "ifiszero(index){digest:=flush(self)index:=32}")
+    _, _, pending = batch["body"]["statements"]
+    _, success = pending["body"]["statements"]
+    _, consumed, _, taken, restart = success["body"]["statements"]
+    matches(f, consumed, "pending:=sub(pending,t)")
+    matches(f, taken, "taken:=1")
+    matches(f, restart, "rejected:=0")
+    matches(f, slow["condition"], "iszero(taken)")
+    candidate, advance, reject, reset, _, accepted = slow["body"]["statements"]
+    matches(f, candidate, "letcandidate:=and(shr(shl(3,and(sub(32,index),0xff)),digest),0x7fffffff)")
+    matches(f, advance, "index:=sub(index,4)")
+    matches(f, reject["condition"], "iszero(lt(candidate,0x7f000001))")
+    increment, stop, retry = reject["body"]["statements"]
+    matches(f, increment, "rejected:=add(rejected,1)")
+    cond = stop["condition"]
+    check(cond["functionName"]["name"] == "eq", "unexpected rejection limit test")
+    count, limit = cond["arguments"]
+    matches(f, count, "rejected")
+    matches(f, stop["body"], "{revert(0,0)}")
+    matches(f, retry, "continue")
+    matches(f, reset, "rejected:=0")
+    matches(f, accepted, "pending:=sub(pending,1)")
+    return f"def drawLimit : Nat := {literal(limit)}"
+
+
 def claim_step(f: Function, s: Node, offset: int) -> str:
     if (line := draw(f, s)) is not None:
         return line
@@ -419,6 +454,7 @@ def main() -> int:
     check(not changed, "review the Lean models before updating source pins: " + ", ".join(changed))
     ok = update("Program", abi_shapes(d)[0], args.check)
     ok &= update("Input", inputs(d), args.check)
+    ok &= update("Transcript", sampler(d), args.check)
     ok &= update("Layout", layout(d), args.check)
     ok &= update("Statements", statements(d), args.check)
     ok &= update("Mds", mds(d), args.check)

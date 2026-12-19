@@ -12,7 +12,7 @@ AIR = "LeanVmAir."
 
 
 class Arithmetic:
-    def __init__(self, fn: Function):
+    def __init__(self, fn: Function) -> None:
         self.fn = fn
         self.locals = {"ONE": "1"}
         self.arrays: dict[str, list[str]] = {}
