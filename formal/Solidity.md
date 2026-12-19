@@ -71,6 +71,8 @@ sequences are unlikely.
 The proof starts at a source-specific executable model. Its
 [axiom check](ZkSolidity/Axioms.lean) allows only `propext`,
 `Classical.choice` and `Quot.sound` for both acceptance theorems.
+It also checks that the return flag reaches the source operations without
+calling the reference terminal, grouped evaluation, WHIR or path verifiers.
 The following interpretation of the model still needs external review.
 
 - The [front end](tools/gen_solidity.py) uses the typed Solidity and inline
