@@ -9,23 +9,25 @@ namespace ZkSolidity.Calldata
 
 open ZkStatement ZkStatement.Verifier ZkLeanVM.Terminal
 
-/-- The same adapter works for every preselected program. The key check runs
-on the program argument and the decoder follows the proof argument separately. -/
-def verify (k : Key) (data : ByteArray) : Option Proof :=
-  (decode k data).bind (trace keccak256 k)
-
-theorem verify_implies_verifyTerminal {k : Key} {data : ByteArray} {out : Proof}
+/-- A successful call supplies only a boolean. Both the proof and its opening
+paths are computed from this call, with no existential matching condition
+on the reference verifier in either premise. -/
+theorem returned_implies_verifyTerminal {k : Key} {data : ByteArray}
     {table : ConfigTable} {profile : Profile} (pin : k.Pinned table profile)
-    (ok : verify k data = some out) :
-    matchesKey data k = some () ∧ ∃ b,
-      proof data = some (encodeProof b) ∧ trace keccak256 k b = some out ∧
-      out.transcript = b.transcript ∧
+    (program : matchesKey data k = some ()) (ok : returned k data) :
+    ∃ b out, proof data = some (encodeProof b) ∧ decode k data = some b ∧
+      trace keccak256 k b = some out ∧ out.transcript = b.transcript ∧
       verifyTerminal (hashK keccak256) table profile k.initialCapacity k.bytecodeLog
         b.applicationRoot (b.region k) (b.fixed k) out = true := by
-  obtain ⟨b, read, hit⟩ := Option.bind_eq_some_iff.mp ok
-  obtain ⟨_, valid, read⟩ := Option.bind_eq_some_iff.mp read
-  obtain ⟨input, hp, same⟩ := Option.bind_eq_some_iff.mp read
-  rw [← RawProof.exact same] at hp
-  exact ⟨valid, b, hp, hit, trace_accepted pin hit⟩
+  unfold returned at ok
+  cases h : (proof data).bind RawProof.decode with
+  | none => simp [h] at ok
+  | some b =>
+    rw [h] at ok
+    obtain ⟨out, replay, same, accepted⟩ := accepted_implies_verifyTerminal pin (b := b) ok
+    obtain ⟨raw, hp, read⟩ := Option.bind_eq_some_iff.mp h
+    refine ⟨b, out, by rw [RawProof.exact read, hp], ?_, replay, same, accepted⟩
+    rw [decode, program, hp]
+    exact read
 
 end ZkSolidity.Calldata

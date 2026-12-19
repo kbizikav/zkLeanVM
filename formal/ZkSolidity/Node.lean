@@ -30,16 +30,16 @@ theorem pinned {capacity lifted root : List F} (hc : capacity.length = 8)
   rounds := by change config.rounds.length = config.nRounds + 1; decide +kernel
 
 /-- For the exported Node shape no assumption about a WHIR row remains. -/
-theorem verify_implies_verifyTerminal {capacity lifted root : List F}
+theorem returned_implies_verifyTerminal {capacity lifted root : List F}
     (hc : capacity.length = 8) (hl : lifted.length = 8) (hr : root.length = 8)
-    {data : ByteArray} {out : Proof}
-    (ok : Calldata.verify (key capacity lifted root) data = some out) :
+    {data : ByteArray} (program : Calldata.matchesKey data (key capacity lifted root) = some ())
+    (ok : Calldata.returned (key capacity lifted root) data) :
     let k := key capacity lifted root
-    Calldata.matchesKey data k = some () ∧ ∃ b,
-      Calldata.proof data = some (Calldata.encodeProof b) ∧ trace keccak256 k b = some out ∧
+    ∃ b out, Calldata.proof data = some (Calldata.encodeProof b) ∧
+      Calldata.decode k data = some b ∧ trace keccak256 k b = some out ∧
       out.transcript = b.transcript ∧
       verifyTerminal (hashK keccak256) nodeTable profile capacity 17
         b.applicationRoot (b.region k) (b.fixed k) out = true :=
-  Calldata.verify_implies_verifyTerminal (pinned hc hl hr) ok
+  Calldata.returned_implies_verifyTerminal (pinned hc hl hr) program ok
 
 end ZkSolidity.Node

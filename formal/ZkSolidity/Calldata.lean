@@ -103,6 +103,7 @@ def bytesAt (data : ByteArray) (base slot : Nat) : Option (List UInt8) := do
   let count ← word data pos 0
   bytes data (pos + 32) count
 
+-- BEGIN solc (tools/gen_solidity.py)
 def selector : List UInt8 := [0x48, 0xa7, 0x91, 0xc6]
 
 def proof (data : ByteArray) : Option RawProof := do
@@ -117,6 +118,7 @@ def proof (data : ByteArray) : Option RawProof := do
     liftPoint := ← arrayAt data p 12
     liftValue := ← word data p 13
     rootValue := ← word data p 14 }
+-- END solc
 
 def roundWords (cfg : WhirConfig) (i : Nat) : List Nat :=
   let r := Whir.roundAt cfg i
@@ -164,5 +166,10 @@ def decode (k : Key) (data : ByteArray) : Option Submission := do
   matchesKey data k
   let raw ← proof data
   raw.decode
+
+/-- The first argument has already been decoded as `k`. The caller checks that
+argument independently with `matchesKey`; the contract does not select the key. -/
+def returned (k : Key) (data : ByteArray) : Bool :=
+  ((proof data).bind RawProof.decode).any (accepts k)
 
 end ZkSolidity.Calldata

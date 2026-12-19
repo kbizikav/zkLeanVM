@@ -68,11 +68,6 @@ def publicNodeInfo (k : Key) (b : Submission) : List F :=
   [1313817649, 2, 0, 0, 0, 0, 0, 0].map natToF ++ flattenClaim b.lift ++ k.liftedCapacity ++
     flattenClaim b.spark ++ b.applicationRoot
 
-def checkClaims (k : Key) (b : Submission) : Bool :=
-  b.spark.1.length == k.bytecodeLog + 5 && b.lift.1.length == k.bytecodeLog + 4 &&
-  b.applicationRoot.length == 8 && (publicNodeInfo k b).length == 256 &&
-  k.bytecodeLog + 6 ≤ k.cfg.numVariables
-
 def fixedClaims (k : Key) (b : Submission) : List SparseStatement :=
   [{ totalNumVariables := k.cfg.numVariables, point := k.sparkPrefix ++ b.spark.1,
      values := [(0, b.spark.2)] },
@@ -123,12 +118,6 @@ structure Checked (k : Key) (b : Submission) : Prop where
   application : b.applicationRoot.length = 8
   region : (b.region k).values.length = 256
   size : k.bytecodeLog + 6 ≤ k.cfg.numVariables
-
-theorem checkClaims_iff {k : Key} {b : Submission} :
-    checkClaims k b = true ↔ Checked k b := by
-  simp only [checkClaims, Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq, publicNodeInfo_eq]
-  exact ⟨fun ⟨⟨⟨⟨a, c⟩, x⟩, r⟩, s⟩ => ⟨a, c, x, r, s⟩,
-    fun h => ⟨⟨⟨⟨h.spark, h.lift⟩, h.application⟩, h.region⟩, h.size⟩⟩
 
 namespace Checked
 

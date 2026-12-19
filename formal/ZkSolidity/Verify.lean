@@ -117,8 +117,17 @@ theorem run_final (hash : Hash) (key : k.Pinned table profile) (b : Submission) 
       b.applicationRoot (b.region k) (b.fixed k)) := by
   simp only [run, claimProof, observeInput, bind_assoc, verifyTerminalM]
   apply Final.left
-  intro valid
-  have checked := checkClaims_iff.mp valid
+  intro dims
+  apply Final.left
+  intro root
+  apply Final.left
+  intro length
+  apply Final.left
+  intro size
+  simp only [Bool.and_eq_true, beq_iff_eq] at dims
+  have checked : Checked k b :=
+    ⟨dims.1, dims.2, beq_iff_eq.mp root, publicNodeInfo_eq k b ▸ beq_iff_eq.mp length,
+      of_decide_eq_true size⟩
   apply Final.right key.valid
   apply Final.right
   · simp [checked.fixed_valid, checked.region_valid, checked.bound key.lifted]
@@ -159,13 +168,19 @@ theorem trace_accepted {hash : Hash} (key : k.Pinned table profile) {proof : Pro
   · simp only [guard, done] at ok
     cases ok
 
-def accepts (k : Key) (b : Submission) : Bool := (trace keccak256 k b).isSome
+theorem accepts_iff : accepts k b ↔ (trace keccak256 k b).isSome := by
+  unfold accepts trace
+  cases (run keccak256 k b).run (start k b) with
+  | none => simp
+  | some result =>
+    rcases result with ⟨_, t⟩
+    cases h : finished t <;> simp [h, guard]
 
 theorem accepted_implies_verifyTerminal (key : k.Pinned table profile) (ok : accepts k b) :
     ∃ proof, trace keccak256 k b = some proof ∧ proof.transcript = b.transcript ∧
       verifyTerminal (hashK keccak256) table profile k.initialCapacity k.bytecodeLog
         b.applicationRoot (b.region k) (b.fixed k) proof = true := by
-  obtain ⟨proof, hp⟩ := Option.isSome_iff_exists.mp ok
+  obtain ⟨proof, hp⟩ := Option.isSome_iff_exists.mp (accepts_iff.mp ok)
   exact ⟨proof, hp, trace_accepted key hp⟩
 
 end ZkSolidity

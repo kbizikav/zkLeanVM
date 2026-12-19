@@ -25,6 +25,23 @@ structure Claimed where
   beta : List EF
   initial : List SparseStatement
 
+def readClaims (d : Dimensions) : Action (List (List EF)) :=
+  d.helpers.1.mapM fun s => readExtension (Dimensions.claimCount s.kind)
+
+def bytecodeValue (d : Dimensions) (rows : List (List EF)) : Option EF := do
+  let (_, row) ← (d.helpers.1.zip rows).find? (·.1.kind == 1)
+  row.head?
+
+def publicStatements (k : Key) (b : Submission) (publicPoint regionPoint : List EF) :
+    List SparseStatement :=
+  let info := publicNodeInfo k b
+  [{ totalNumVariables := k.cfg.numVariables, point := publicPoint,
+     values := [(0, evalMultilinearByEvals (b.applicationRoot.map EF.ofBase) publicPoint)] },
+   { totalNumVariables := k.cfg.numVariables, point := regionPoint,
+     values := [(4096 >>> Nat.log2 info.length,
+       evalMultilinearByEvals (info.map EF.ofBase) regionPoint)] }]
+
+-- BEGIN solc (tools/gen_solidity.py)
 def start (k : Key) (b : Submission) : State where
   tr := {
     input := "leanvm-keccak240-v1".toUTF8.toList ++ k.initialCapacity.flatMap leBytes
@@ -43,22 +60,6 @@ def observeInput (k : Key) (b : Submission) : Action Unit := do
   observe info
   observe (observeClaims k b)
 
-def readClaims (d : Dimensions) : Action (List (List EF)) :=
-  d.helpers.1.mapM fun s => readExtension (Dimensions.claimCount s.kind)
-
-def bytecodeValue (d : Dimensions) (rows : List (List EF)) : Option EF := do
-  let (_, row) ← (d.helpers.1.zip rows).find? (·.1.kind == 1)
-  row.head?
-
-def publicStatements (k : Key) (b : Submission) (publicPoint regionPoint : List EF) :
-    List SparseStatement :=
-  let info := publicNodeInfo k b
-  [{ totalNumVariables := k.cfg.numVariables, point := publicPoint,
-     values := [(0, evalMultilinearByEvals (b.applicationRoot.map EF.ofBase) publicPoint)] },
-   { totalNumVariables := k.cfg.numVariables, point := regionPoint,
-     values := [(4096 >>> Nat.log2 info.length,
-       evalMultilinearByEvals (info.map EF.ofBase) regionPoint)] }]
-
 def claim (hash : Hash) (k : Key) (b : Submission) : Action Claimed := do
   let dims ← read 5
   let d := Dimensions.read k.bytecodeLog dims
@@ -72,6 +73,7 @@ def claim (hash : Hash) (k : Key) (b : Submission) : Action Claimed := do
   let gamma ← sample hash
   duplex
   let beta ← sampleMany hash 4
+  let betaEq := evalEq beta
   let helper ← readDigest
   duplex
   let equality ← sampleMany hash d.maximum
@@ -79,7 +81,7 @@ def claim (hash : Hash) (k : Key) (b : Submission) : Action Claimed := do
   let balance ← sample hash
   let (point, value) ← Polynomial.sumcheck hash 0 d.maximum 11 0
   let rows ← readClaims d
-  let challenges : Grouped.Challenges := ⟨gamma, evalEq beta, equality, alpha, balance⟩
+  let challenges : Grouped.Challenges := ⟨gamma, betaEq, equality, alpha, balance⟩
   expect (Grouped.evaluate d rows challenges point == some value)
   expect (bytecodeValue d rows == some b.rootValue)
   let publicPoint ← sampleMany hash 3
@@ -88,7 +90,10 @@ def claim (hash : Hash) (k : Key) (b : Submission) : Action Claimed := do
     publicStatements k b publicPoint regionPoint⟩
 
 def claimProof (hash : Hash) (k : Key) (b : Submission) : Action Claimed := do
-  expect (checkClaims k b)
+  expect (b.spark.1.length == k.bytecodeLog + 5 && b.lift.1.length == k.bytecodeLog + 4)
+  expect (b.applicationRoot.length == 8)
+  expect ((publicNodeInfo k b).length == 256)
+  expect (k.bytecodeLog + 6 ≤ k.cfg.numVariables)
   observeInput k b
   claim hash k b
 
@@ -96,13 +101,21 @@ def openClaim (hash : Hash) (k : Key) (b : Submission) (c : Claimed) : Action Un
   let groups := Statements.build c.dims k.cfg.numVariables c.rows c.point c.beta
     c.initial (fixedClaims k b)
   expect (groups.execution.length == 11)
-  Whir.verify hash k.cfg 4 c.roots groups
+  let initial ← Whir.beginThree hash k.cfg 4 groups
+  let reduced ← Whir.threeCommitmentRounds hash k.cfg c.roots initial.target initial.lambda
+  Whir.finishThree initial groups reduced
 
-def run (hash : Hash) (k : Key) (b : Submission) : Action Unit :=
-  claimProof hash k b >>= openClaim hash k b
+def run (hash : Hash) (k : Key) (b : Submission) : Action Unit := do
+  let claimed ← claimProof hash k b
+  openClaim hash k b claimed
 
 def finished (s : State) : Bool :=
   s.tr.offset == s.tr.transcript.size && s.bytes.isEmpty
+-- END solc
+
+/-- The return flag reads the two cursors and does not inspect the path log. -/
+def accepts (k : Key) (b : Submission) : Bool :=
+  ((run keccak256 k b).run (start k b)).any fun result => finished result.2
 
 /-- The successful trace has the original transcript, with the batches expanded
 to individual paths in the order consumed by the reference verifier. -/
