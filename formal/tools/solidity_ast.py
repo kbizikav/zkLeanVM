@@ -84,6 +84,31 @@ class Function:
         return self.compact(self.call(n, target)["arguments"][index])
 
 
+def literal(n: Node) -> str:
+    if n.get("kind") == "typeConversion" and n["typeDescriptions"]["typeString"] == "uint256":
+        n, = n["arguments"]
+    check(n.get("kind") == "number", "expected a numeric literal")
+    value = n["value"].replace("_", "")
+    check(re.fullmatch(r"0x[a-fA-F0-9]+|[0-9]+", value) is not None, f"bad number {value}")
+    return value
+
+
+def loop(f: Function, s: Node, stop: str, var: str = "i") -> list[Node]:
+    check(s["nodeType"] == "ForStatement" and
+          [f.compact(s[k]) for k in ("initializationExpression", "condition", "loopExpression")] ==
+          ["uint256" + var, var + "<" + stop, "++" + var], f"{f.name}: expected loop over {stop}")
+    return s["body"]["statements"]
+
+
+def args(f: Function, s: Node, target: str) -> list[str]:
+    return [f.compact(a) for a in f.call(s, target)["arguments"]]
+
+
+def matches(f: Function, s: Node, text: str) -> None:
+    if f.compact(s) != text:
+        raise f.error(s, "expected " + text)
+
+
 @dataclass
 class Deployment:
     functions: dict[str, Function]

@@ -20,7 +20,8 @@ from solidity_air import arithmetic, constants
 from solidity_wire import codecs
 from solidity_merkle import stride
 from solidity_whir import sumcheck, whir
-from solidity_ast import Deployment, Function, Node, check, nodes
+from solidity_ast import Deployment, Function, Node, args, check, literal, matches, nodes
+from solidity_inputs import inputs
 
 TARGET = BASE / "ZkSolidity"
 PINS = BASE / "tools" / "solidity-sources.json"
@@ -31,24 +32,11 @@ TERMINAL = "LeanVmGroupedTerminalVerifier."
 CLAIMS = "LeanVmExecutionClaims."
 
 
-def literal(n: Node) -> str:
-    if n.get("kind") == "typeConversion" and n["typeDescriptions"]["typeString"] == "uint256":
-        n, = n["arguments"]
-    check(n.get("kind") == "number", "expected a numeric literal")
-    value = n["value"].replace("_", "")
-    check(re.fullmatch(r"0x[a-fA-F0-9]+|[0-9]+", value) is not None, f"bad number {value}")
-    return value
-
-
 def assignment(f: Function, s: Node) -> str:
     if s["nodeType"] == "VariableDeclarationStatement":
         return ",".join(n["name"] for n in s["declarations"])
     e = s["expression"]
     return f.compact(e["leftHandSide"]) if e["nodeType"] == "Assignment" else ""
-
-
-def arguments(f: Function, s: Node, name: str) -> list[str]:
-    return [f.compact(a) for a in f.call(s, name)["arguments"]]
 
 
 def require(f: Function, s: Node) -> str:
@@ -69,7 +57,7 @@ def draw(f: Function, s: Node) -> str | None:
         if op == "duplex":
             return "duplex"
         if op == "checkPow":
-            check(arguments(f, s, TRANSCRIPT + op) == ["transcript", "batchingPowBits"],
+            check(args(f, s, TRANSCRIPT + op) == ["transcript", "batchingPowBits"],
                   "unexpected batching work")
             return "grinding hash work"
         name = assignment(f, s).split(".")[-1]
@@ -86,7 +74,7 @@ def claim_step(f: Function, s: Node, offset: int) -> str:
     if (line := draw(f, s)) is not None:
         return line
     if f.calls(s, TRANSCRIPT + "digest") and f.calls(s, TRANSCRIPT + "readBase"):
-        check(arguments(f, s, TRANSCRIPT + "readBase") == ["transcript", "8"], "digest width")
+        check(args(f, s, TRANSCRIPT + "readBase") == ["transcript", "8"], "digest width")
         root = {"claimed.roots[0]": "primary", "claimed.roots[1]": "secondary",
                 "claimed.roots[2]": "helper"}[assignment(f, s)]
         return f"let {root} ← readDigest"
@@ -105,9 +93,9 @@ def claim_step(f: Function, s: Node, offset: int) -> str:
             "fixedBytecodeValue==claims.values[1][0]": "expect ((slots[1]?.bind List.head?) == some b.rootValue)",
         }[require(f, s)]
     if f.calls(s, "LeanVmPolynomial.sumcheck"):
-        args = arguments(f, s, "LeanVmPolynomial.sumcheck")
-        check(args[:2] == ["state", "transcript"] and args[3] == "l.maximum", "sumcheck input")
-        return f"let (point, value) ← Polynomial.sumcheck hash {args[2]} d.maximum {args[4]} {args[5]}"
+        values = args(f, s, "LeanVmPolynomial.sumcheck")
+        check(values[:2] == ["state", "transcript"] and values[3] == "l.maximum", "sumcheck input")
+        return f"let (point, value) ← Polynomial.sumcheck hash {values[2]} d.maximum {values[4]} {values[5]}"
     if f.calls(s, TRANSCRIPT + "readExtension"):
         check(s["nodeType"] == "ForStatement" and f.compact(s) ==
               "for(uint256i;i<5;++i){uint256kind=l.order[i];uint256h=l.heights[kind];"
@@ -153,7 +141,7 @@ def observations(f: Function, offset: int) -> list[str]:
                 check(f.compact(arg) == "publicInput", "unexpected observed root")
                 lines.append("observe b.applicationRoot")
         if f.calls(s, TRANSCRIPT + "observe"):
-            arg, = arguments(f, s, TRANSCRIPT + "observe")
+            arg, = args(f, s, TRANSCRIPT + "observe")
             if arg == "publicMemory":
                 lines.append("observe info")
             else:
@@ -166,7 +154,7 @@ def opening(d: Deployment) -> list[str]:
     build = d.functions[GROUPED + "buildStatements"]
     count = literal(build.body[1]["expression"]["rightHandSide"]["arguments"][0])
     rounds = d.functions["LeanVmWhirRounds.verify"]
-    check(len(rounds.body) == 1 and arguments(rounds, rounds.body[0], WHIR + "threeCommitmentRounds")
+    check(len(rounds.body) == 1 and args(rounds, rounds.body[0], WHIR + "threeCommitmentRounds")
           == ["state", "transcript", "openings", "config", "roots", "target", "polynomialRandomness"],
           "WHIR round forwarding")
     f = d.functions[GROUPED + "open"]
@@ -179,12 +167,12 @@ def opening(d: Deployment) -> list[str]:
             work = literal(f.call(s, WHIR + "beginThreeCommitments")["arguments"][3])
             lines.append(f"let initial ← Whir.beginThree hash k.cfg {work} groups")
         elif f.calls(s, "ILeanVmWhirRounds.verify"):
-            check(arguments(f, s, "ILeanVmWhirRounds.verify") ==
+            check(args(f, s, "ILeanVmWhirRounds.verify") ==
                   ["transcript", "openings", "claimed.state", "config.whir", "claimed.roots",
                    "initial.target", "initial.polynomialRandomness"], "unexpected rounds arguments")
             lines.append("let reduced ← Whir.threeCommitmentRounds hash k.cfg c.roots initial.target initial.lambda")
         elif f.calls(s, WHIR + "finishThreeCommitments"):
-            check(arguments(f, s, WHIR + "finishThreeCommitments") ==
+            check(args(f, s, WHIR + "finishThreeCommitments") ==
                   ["initial", "groups", "reduced"], "unexpected final check")
             lines.append("Whir.finishThree initial groups reduced")
         else:
@@ -197,10 +185,10 @@ def verify(d: Deployment) -> list[str]:
     lines = []
     for s in f.body:
         if f.calls(s, TERMINAL + "claimProof"):
-            check(arguments(f, s, TERMINAL + "claimProof") == ["pinned", "proof"], "claim arguments")
+            check(args(f, s, TERMINAL + "claimProof") == ["pinned", "proof"], "claim arguments")
             lines.append("let claimed ← claimProof hash k b")
         elif f.calls(s, GROUPED + "open"):
-            check(arguments(f, s, GROUPED + "open") == [
+            check(args(f, s, GROUPED + "open") == [
                 "proof.transcript", "proof.openings", "program.root", "program.fixedPrograms",
                 "claims", "claimed", "WHIR_ROUNDS"], "open arguments")
             lines.append("openClaim hash k b claimed")
@@ -228,10 +216,13 @@ def execution(d: Deployment) -> str:
           "proof.liftPoint.length==program.fixedPrograms.programDimensions[1]" and
           require(outer, outer.body[2]) == "info.length==PUBLIC_MEMORY_LENGTH",
           "unexpected statement dimension check")
-    check(arguments(outer, outer.body[3], GROUPED + "claim")[:7] ==
+    matches(outer, outer.body[1], "uint256[]memoryinfo=publicNodeInfo(proof,program.liftedCapacity)")
+    check(args(outer, outer.body[3], GROUPED + "claim") ==
           ["proof.transcript", "proof.applicationRoot", "program.root", "proof.rootValue",
-           "info", "PUBLIC_MEMORY_OFFSET", "program.fixedPrograms"], "claim arguments")
-    outer.call(outer.body[-1], CLAIMS + "returnClaimed")
+           "info", "PUBLIC_MEMORY_OFFSET", "program.fixedPrograms",
+           "Core.FixedProgramClaims({sparkPoint:proof.sparkPoint,sparkValue:proof.sparkValue,"
+           "liftPoint:proof.liftPoint,liftValue:proof.liftValue})", "CONSTRAINTS"], "claim arguments")
+    matches(outer, outer.body[-1], "returnClaimed(claimed)")
     claim = d.functions[GROUPED + "claim"]
     claim.call(claim.body[1], "LeanVmTwoCommitmentExecution.validateTwoCommitmentConfig")
     claim.call(claim.body[2], "LeanVmTwoCommitmentExecution.validateFixedProgramPublicMemory")
@@ -389,7 +380,8 @@ def main() -> int:
     actual = sources(d)
     changed = [k for k in sorted(expected.keys() | actual.keys()) if expected.get(k) != actual.get(k)]
     check(not changed, "review the Lean models before updating source pins: " + ", ".join(changed))
-    ok = update("Air", arithmetic(d), args.check)
+    ok = update("Input", inputs(d), args.check)
+    ok &= update("Air", arithmetic(d), args.check)
     ok &= update("Constants", constants(d), args.check)
     ok &= update("Interchange", codecs(d), args.check)
     ok &= update("Whir", whir(d), args.check)

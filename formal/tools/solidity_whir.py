@@ -2,27 +2,11 @@
 
 from __future__ import annotations
 
-from solidity_ast import Deployment, Function, Node, check, nodes
+from solidity_ast import Deployment, Function, Node, args, check, loop, matches, nodes
 
 POLY = "LeanVmPolynomial."
 WHIR = "LeanVmWhir."
 TR = "LeanVmTranscript."
-
-
-def loop(f: Function, s: Node, stop: str, var: str = "i") -> list[Node]:
-    check(s["nodeType"] == "ForStatement" and
-          [f.compact(s[k]) for k in ("initializationExpression", "condition", "loopExpression")] ==
-          ["uint256" + var, var + "<" + stop, "++" + var], f"{f.name}: expected loop over {stop}")
-    return s["body"]["statements"]
-
-
-def args(f: Function, s: Node, target: str) -> list[str]:
-    return [f.compact(a) for a in f.call(s, target)["arguments"]]
-
-
-def matches(f: Function, s: Node, text: str) -> None:
-    if f.compact(s) != text:
-        raise f.error(s, "expected " + text)
 
 
 def effects(f: Function, statements: list[Node], rules: dict[str, str]) -> str:

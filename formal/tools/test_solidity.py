@@ -13,6 +13,7 @@ BASE = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(BASE / "tools"))
 from gen_solidity import execution
 from solidity_ast import Deployment, Function, nodes
+from solidity_inputs import inputs
 from solidity_merkle import stride
 from solidity_whir import begin
 from solidity_wire import claims, declaration
@@ -44,6 +45,18 @@ class ExtractionTests(unittest.TestCase):
         d.functions[f.name] = f
         with self.assertRaisesRegex(ValueError, "unexpected transcript operation"):
             begin(d)
+
+    def test_public_memory_order(self) -> None:
+        d, f = self.variant("LeanVmExecutionClaims.publicNodeInfo")
+        copies = f.body[6]["statements"]
+        copies[0], copies[2] = copies[2], copies[0]
+        self.assertIn("flattenClaim b.spark ++ k.liftedCapacity ++ flattenClaim b.lift", inputs(d))
+
+    def test_wrong_limb(self) -> None:
+        d, f = self.variant("LeanVmTwoCommitmentExecution.appendExtension")
+        d.functions[f.name] = replace(f, source=f.source.replace(b"shr(160,", b"shr(128,"))
+        with self.assertRaisesRegex(ValueError, "shr"):
+            inputs(d)
 
     def test_wrong_claim_slot(self) -> None:
         d, f = self.variant("LeanVmGroupedExecution.claim")

@@ -58,32 +58,39 @@ def Key.sparkPrefix (k : Key) : List EF := List.replicate (k.padding + 1) 0
 
 def Key.liftPrefix (k : Key) : List EF := List.replicate k.padding 0 ++ [1, 0]
 
-/-- The ABI stores the higher-dimensional claim first. The public VM region
-stores the Lift first, separated from the other claim by the capacity. -/
-def flattenClaim (c : BClaim) : List F :=
-  let xs := c.1.flatMap EF.toList ++ c.2.toList
-  xs ++ List.replicate (((c.1.length + 1) * 5 + 7) / 8 * 8 - xs.length) 0
-
-def publicNodeInfo (k : Key) (b : Submission) : List F :=
-  [1313817649, 2, 0, 0, 0, 0, 0, 0].map natToF ++ flattenClaim b.lift ++ k.liftedCapacity ++
-    flattenClaim b.spark ++ b.applicationRoot
-
 def fixedClaims (k : Key) (b : Submission) : List SparseStatement :=
   [{ totalNumVariables := k.cfg.numVariables, point := k.sparkPrefix ++ b.spark.1,
      values := [(0, b.spark.2)] },
    { totalNumVariables := k.cfg.numVariables, point := k.liftPrefix ++ b.lift.1,
      values := [(0, b.lift.2)] }]
 
-/-- The first four words contain the tag, count, total encoded length and padding.
-The two selectors are zero even when the table prefix has a nonzero bit. -/
+/-- The public region stores Lift first. The Fiat–Shamir observation starts with Spark. -/
+-- BEGIN solc (tools/gen_solidity.py)
+def flattenClaim (c : BClaim) : List F :=
+  let xs := c.1.flatMap EF.toList ++ c.2.toList
+  xs ++ List.replicate (((c.1.length + 1) * 5 + 7) / 8 * 8 - xs.length) 0
+
+def publicNodeInfo (k : Key) (b : Submission) : List F :=
+  [1313817649, 2, 0, 0, 0, 0, 0, 0].map natToF ++
+    flattenClaim b.lift ++ k.liftedCapacity ++ flattenClaim b.spark ++ b.applicationRoot
+
 def observeClaims (k : Key) (b : Submission) : List F :=
   let n := k.cfg.numVariables
-  let header := [n, n, 1, 0].map natToF
+  let padding := n - b.spark.1.length - 1
   [0x32574f31, 2, 24 + 10 * n, 0].map natToF ++
-    header ++ k.sparkPrefix.flatMap EF.toList ++ b.spark.1.flatMap EF.toList ++
-      [0] ++ b.spark.2.toList ++
-    header ++ k.liftPrefix.flatMap EF.toList ++ b.lift.1.flatMap EF.toList ++
-      [0] ++ b.lift.2.toList
+    [natToF n, natToF n, 1, 0] ++
+    (List.replicate (padding + 1) (0 : EF)).flatMap EF.toList ++
+    b.spark.1.flatMap EF.toList ++
+    [0] ++
+    b.spark.2.toList ++
+    [natToF n, natToF n, 1, 0] ++
+    (List.replicate padding (0 : EF)).flatMap EF.toList ++
+    (1 : EF).toList ++
+    (0 : EF).toList ++
+    b.lift.1.flatMap EF.toList ++
+    [0] ++
+    b.lift.2.toList
+-- END solc
 
 /-- The input handed to the existing Lean verifier. -/
 def Submission.region (b : Submission) (k : Key) : Region :=
@@ -212,7 +219,12 @@ theorem observation (h : Checked k b) :
     List.length_append, List.length_map, List.length_cons, List.length_nil,
     cells_length, show b.spark.2.toList.length = 5 from rfl,
     show b.lift.2.toList.length = 5 from rfl]
-  simp only [observeClaims, List.flatMap_append, List.append_assoc, List.map_cons,
+  have pad : k.cfg.numVariables - b.spark.1.length - 1 = k.padding := by
+    unfold Key.padding
+    rw [h.spark]
+    omega
+  simp only [observeClaims, pad, Key.sparkPrefix, Key.liftPrefix, List.flatMap_append,
+    List.flatMap_cons, List.append_assoc, List.map_cons,
     List.map_nil, List.cons_append, List.nil_append]
   congr 4
   omega
