@@ -46,6 +46,21 @@ def require(f: Function, s: Node) -> str:
     return f.compact(call["arguments"][0])
 
 
+def digest(d: Deployment) -> str:
+    f = d.functions[TRANSCRIPT + "digest"]
+    width, packed, body, result = f.body
+    matches(f, width, 'require(limbs.length==8,"DIGEST_LENGTH")')
+    matches(f, packed, "uint256packed")
+    matches(f, body, "unchecked{for(uint256i;i<8;++i){uint256limb=U.at(limbs,i);"
+                     'require(limb<1<<30,"DIGEST_LIMB");packed=(packed<<30)|limb;}}')
+    matches(f, result, "result=bytes32(packed<<16)")
+    return """def valid (xs : List F) : Bool :=
+  xs.length == 8 && xs.all (·.val < 2^30)
+
+def word (xs : List F) : BitVec 256 :=
+  xs.foldl (fun (w : BitVec 256) x => w <<< 30 ||| BitVec.ofNat 256 x.val) (0 : BitVec 256) <<< 16"""
+
+
 def draw(f: Function, s: Node) -> str | None:
     names = {"l.maximum": "d.maximum", "regionLog": "(Nat.log2 (publicNodeInfo p b).length)",
              "oodCount": "cfg.commitmentOodSamples"}
@@ -87,7 +102,7 @@ def claim_step(f: Function, s: Node, offset: int) -> str:
             "dimensions[0]==config.rate": "expect (d.rate == p.root.rate)",
             "publicMemoryOffset<=memorySize&&publicMemory.length<=memorySize-publicMemoryOffset":
                 f"expect ({offset} ≤ memorySize && (publicNodeInfo p b).length ≤ memorySize - {offset})",
-            "claimed.roots[1]==Transcript.digest(root)": "expect (secondary == p.fixedPrograms.expectedSecondaryRoot)",
+            "claimed.roots[1]==Transcript.digest(root)": "expect (Digest.same secondary p.fixedPrograms.expectedSecondaryRoot)",
             "evaluate(constraints,l,claims,challenges,point)==value":
                 "let challenges : Grouped.Challenges := ⟨gamma, betaEq, equality, alpha, balance⟩\n"
                 "  expect (Grouped.evaluate d rows challenges point == some value)",
@@ -373,6 +388,7 @@ def main() -> int:
     ok &= update("Whir", whir(d), args.check)
     ok &= update("Sumcheck", sumcheck(d), args.check)
     ok &= update("ThreeBatches", stride(d), args.check)
+    ok &= update("Digest", digest(d), args.check)
     ok &= update("Execution", execution(d), args.check)
     ok &= update("Calldata", abi(d), args.check)
     print(f"solc 0.8.28: {len(d.selectors)} entry points, {len(d.functions)} reachable functions, "

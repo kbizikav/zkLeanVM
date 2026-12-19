@@ -76,8 +76,9 @@ theorem claim_final (hash : Hash) (key : k.Pinned table profile) (checked : Chec
   apply Final.right (beq_self_eq_true _)
   apply Final.bind readDigest_sim
   intro secondary
-  apply Final.bind (Sim.check _)
-  intro _
+  apply Final.left
+  intro roots
+  apply Final.right (beq_iff_eq.mpr (Digest.eq_of_same roots))
   apply Final.bind (sample_sim hash)
   intro gamma
   apply Final.bind duplex_sim

@@ -75,7 +75,7 @@ def claim (hash : Hash) (p : Abi.Program) (b : Submission) : Action Claimed := d
   expect (4096 ≤ memorySize && (publicNodeInfo p b).length ≤ memorySize - 4096)
   let primary ← readDigest
   let secondary ← readDigest
-  expect (secondary == p.fixedPrograms.expectedSecondaryRoot)
+  expect (Digest.same secondary p.fixedPrograms.expectedSecondaryRoot)
   let gamma ← sample hash
   duplex
   let beta ← sampleMany hash 4

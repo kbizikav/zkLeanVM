@@ -1,6 +1,7 @@
 module
 
 public import ZkSolidity.Replay
+public import ZkSolidity.Digest
 public import ZkSolidity.SortedKeys
 
 @[expose] public section
@@ -97,7 +98,7 @@ def rooted (hash : Hash) (root : List F) (width height : Nat) (indices : List Na
   let keys := distinct indices
   let rows ← keys.mapM (readRow hash width)
   let [top] ← walk hash height rows | failure
-  guard (top.key == 0 && top.digest == root)
+  guard (top.key == 0 && Digest.same top.digest root)
   pure top.rows
 
 def batch (hash : Hash) (root : List F) (width height : Nat) (indices : List Nat) :

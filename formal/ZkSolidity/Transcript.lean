@@ -1,6 +1,7 @@
 module
 
 public import ZkSolidity.Replay
+public import ZkSolidity.Digest
 
 @[expose] public section
 
@@ -41,7 +42,7 @@ def readExtension (count : Nat) : Action (List EF) := do
 
 def readDigest : Action (List F) := do
   let limbs ← read 8
-  expect (limbs.all (·.val < 2 ^ 30))
+  expect (Digest.valid limbs)
   pure limbs
 
 def nextByte (hash : Hash) : Action UInt8 := fun s =>
@@ -142,12 +143,14 @@ theorem readExtension_sim (n : Nat) : Sim (readExtension n) (readEFs n) := by
 
 theorem readDigest_sim : Sim readDigest readRoot := by
   unfold readDigest readRoot
-  apply (read_sim 8).bind'
-  intro s limbs t run
+  apply (read_sim 8).bind
+  intro limbs
   apply Sim.requireLeft
   intro h
   apply Sim.requireRight
-  · simp [decode240, read_length run, h]
+  · unfold Digest.valid at h
+    rw [decode240, ite_eq_left h]
+    rfl
   exact Sim.pure _
 
 theorem nextByte_sim (hash : Hash) : Sim (nextByte hash) (drawByte (hashK hash)) := by

@@ -216,7 +216,7 @@ theorem batch_paths {root : List F} {queries : List Nat} {paths : List MerkleOpe
       change (r.index == i) = true at same
       rw [beq_iff_eq] at same
       obtain ⟨h₀, h₁⟩ := Bool.and_eq_true _ _ |>.mp ok
-      rw [← beq_iff_eq.mp h₁, ← beq_iff_eq.mp h₀]
+      rw [← Digest.eq_of_same h₁, ← beq_iff_eq.mp h₀]
       refine ⟨of_decide_eq_true (List.all_eq_true.mp (Bool.and_eq_true _ _ |>.mp pre).2 _ hi),
         ?_, ht.root⟩
       rw [← same]

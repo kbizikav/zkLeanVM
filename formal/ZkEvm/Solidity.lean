@@ -1,12 +1,13 @@
 module
 
 public import ZkEvm.Sampling
+public import ZkEvm.Parts
 public import ZkSolidity.Transcript
 public import ZkSolidity.Codec
 
 @[expose] public section
 
-/-! # Connecting the optimized sampler and packed words to the Solidity model -/
+/-! # Connecting the optimized sampler, digests and packed words to the Solidity model -/
 
 namespace ZkEvm
 
@@ -17,6 +18,24 @@ theorem unpack_valid {w : Word} (valid : validW w) :
   obtain ⟨e, rfl⟩ := validW_packed valid
   rw [packed_toNat]
   exact ⟨e, ZkSolidity.Codec.unpack_pack e, rfl⟩
+
+theorem digest_matches_source {R : Array UInt8 → Prop} {env : Env} {m : Machine}
+    {p : Word} {xs : List F} (array : Arr m p (xs.map fun x => BitVec.ofNat 256 x.val)) :
+    SCall R env fun_digest [p] m fun result t =>
+      ZkSolidity.Digest.valid xs ∧ result = [ZkSolidity.Digest.word xs] ∧ t = m := by
+  apply fun_digest_spec array
+  intro len limbs
+  have valid : ZkSolidity.Digest.valid xs := by
+    simpa [ZkSolidity.Digest.valid, len, List.all_eq_true] using limbs
+  refine ⟨valid, congrArg (fun w => [w]) ?_, rfl⟩
+  have same : ZkSolidity.Digest.value xs.reverse = pack4 xs := by
+    rw [ZkSolidity.Digest.value, List.foldr_reverse]
+    rfl
+  have bound := pack4_lt xs limbs
+  rw [len] at bound
+  apply BitVec.eq_of_toNat_eq
+  rw [ZkSolidity.Digest.word_exact valid, same, BitVec.toNat_shiftLeft,
+    BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega), Nat.shiftLeft_eq, Nat.mod_eq_of_lt (by omega)]
 
 variable {α β : Type}
 

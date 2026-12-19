@@ -281,6 +281,9 @@ Each theorem below depends on Lean's standard axioms and nothing else: the build
 /-- info: 'ZkEvm.unpack_valid' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms ZkEvm.unpack_valid
 
+/-- info: 'ZkEvm.digest_matches_source' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.digest_matches_source
+
 /-- info: 'ZkEvm.sampler_matches_source' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms ZkEvm.sampler_matches_source
 
