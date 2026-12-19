@@ -1,6 +1,7 @@
 module
 
 public import ZkSolidity.Checks
+import ZkSolidity.SumcheckProof
 import ZkLeanVM.Terminal.Batch
 
 @[expose] public section

@@ -1,6 +1,7 @@
 module
 
 public import ZkSolidity.Whir
+public import ZkSolidity.SumcheckProof
 import ZkLeanVM.Terminal.Batch
 import ZkLeanVM.Run
 

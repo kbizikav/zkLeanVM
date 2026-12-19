@@ -82,3 +82,9 @@ name = "terminal-check"
 root = "TerminalCheck"
 srcDir = "cli"
 supportInterpreter = true
+
+# Replay ABI fixtures through the Solidity model and the ordinary terminal verifier.
+[[lean_exe]]
+name = "solidity-check"
+root = "SolidityCheck"
+srcDir = "cli"
