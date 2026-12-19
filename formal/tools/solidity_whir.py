@@ -2,11 +2,86 @@
 
 from __future__ import annotations
 
+from solidity_air import Arithmetic
 from solidity_ast import Deployment, Function, Node, args, check, loop, matches, nodes
 
 POLY = "LeanVmPolynomial."
 WHIR = "LeanVmWhir."
 TR = "LeanVmTranscript."
+
+
+def check_cache(d: Deployment) -> None:
+    f = d.functions[WHIR + "sumContinuationWeights"]
+    start, _, _, rounds = f.body
+    matches(f, start, "uint256skipped=folding[0].length")
+    cut, rebuild, term, step = loop(f, rounds, "constraints.length")
+    matches(f, cut, "uint256[]memoryroundPoint=Poly.slice(point,skipped,point.length-skipped)")
+    matches(f, rebuild, "if(constraints[i].basePoints.length!=0&&"
+            "(eqCache.length==0||(skipped-cacheSkipped)&1!=0)){"
+            "eqCache=Arithmetic.prepareBaseEq(roundPoint,0,roundPoint.length);cacheSkipped=skipped;}")
+    matches(f, term, "sum=EF.add(sum,continuationWeightsFrom(constraints[i],roundPoint,"
+            "eqCache,(skipped-cacheSkipped)>>1))")
+    matches(f, step, "skipped+=folding[i+1].length")
+    f = d.functions[WHIR + "continuationWeightsFrom"]
+    points, bases, statements, scale = f.body
+    matches(f, points, "uint256[]memorybasePoints=constraints.basePoints")
+    matches(f, bases, "for(uint256j=basePoints.length;j!=0;){unchecked{--j;}"
+            "uint256w=Arithmetic.evaluateBaseEqFrom(cache,pairs,point.length,U.at(basePoints,j));"
+            "contribution=EF.mulAdd(contribution,constraints.gamma,w);}")
+    matches(f, statements, "for(uint256j=constraints.statements.length;j!=0;--j){"
+            'require(constraints.statements[j-1].variables==point.length,"WEIGHT_DIM");'
+            "uint256w=statementCommon(constraints.statements[j-1],point);"
+            "contribution=EF.mulAdd(contribution,constraints.gamma,w);}")
+    matches(f, scale, "contribution=Packed.mul(constraints.gamma,contribution)")
+    f = d.functions["LeanVmWhirArithmetic.evaluateBaseEqFrom"]
+    _, _, _, addr, _, asm, odd = f.body
+    matches(f, addr, 'assembly("memory-safe"){start:=add(add(cache,32),mul(pairs,160))}')
+    helper, _, _, _, _, cond, _, _ = asm["AST"]["statements"]
+    first, rest = cond["body"]["statements"]
+    check(f.compact(rest["post"]) == "{ptr:=add(ptr,160)}", "paired cache stride")
+    for body, x, y in ((first, "current", "current"), (helper["body"], "cur", "next")):
+        arithmetic = [f.compact(s) for s in body["statements"][:6]]
+        check(arithmetic == [
+            "letM:=0x7f000001", f"letx2:=mulmod({x},{x},M)", f"letx3:=mulmod(x2,{x},M)",
+            f"letpairLow:=add(add(mload(ptr),mul(mload(add(ptr,32)),{x})),"
+            "add(mul(mload(add(ptr,64)),x2),mul(mload(add(ptr,96)),x3)))",
+            f"letlast:=shr(192,mul(mload(add(ptr,128)),or(or(x3,shl(64,x2)),or(shl(128,{x}),shl(192,1)))))",
+            f"{y}:=mulmod(x2,x2,M)"], "unexpected paired cubic evaluation")
+    matches(f, odd, "if(variables&1!=0){uint256term=EF.add(EF.sub(ONE,r),"
+            "EF.mulBase(EF.sub(EF.add(r,r),ONE),current));out=variables==1?term:Packed.mul(out,term);}")
+
+
+def base_eq(d: Deployment) -> str:
+    check_cache(d)
+    f = d.functions["LeanVmWhirArithmetic.prepareBaseEq"]
+    _, pairs, length, step, odd = f.body
+    matches(f, pairs, "uint256pairs=variables/2")
+    matches(f, length, "cache=newuint256[](5*pairs+1)")
+    matches(f, odd, "if(variables&1!=0)cache[5*pairs]=point[offset+variables-1]")
+    r, s, load, *body = loop(f, step, "pairs")
+    matches(f, r, "uint256r")
+    matches(f, s, "uint256s")
+    matches(f, load, "unchecked{r=U.at(point,offset+2*i);s=U.at(point,offset+2*i+1);}")
+    calc = Arithmetic(f)
+    calc.locals.update(r="r", s="s")
+    for init in body[:-7]:
+        calc.statement(init)
+    ptr, addr, *stores, last = body[-7:]
+    matches(f, ptr, "uint256ptr")
+    matches(f, addr, 'assembly("memory-safe"){ptr:=add(add(cache,32),mul(i,160))}')
+    fields = []
+    for i, store in enumerate(stores):
+        pos, value = args(f, store, "LeanVmWhirArithmetic.storeForm")
+        check(pos == ("ptr" if i == 0 else f"ptr+{32*i}"), "unexpected equality cache slot")
+        fields.append(calc.locals[value])
+    matches(f, last, 'assembly("memory-safe"){mstore(add(ptr,128),or('
+            'or(and(shr(96,a),0xffffffff),shl(64,and(shr(96,b),0xffffffff))),'
+            'or(shl(128,and(shr(96,c),0xffffffff)),shl(192,and(shr(96,d),0xffffffff)))))}')
+    check(fields == ["a", "b", "c", "d"], "inconsistent high and low cache order")
+    steps = "\n  ".join(calc.lets)
+    return f"""def coefficients (r s : EF) : Block :=
+  {steps}
+  .pair {" ".join(fields)}"""
 
 
 def effects(f: Function, statements: list[Node], rules: dict[str, str]) -> str:
@@ -196,7 +271,7 @@ def advance(d: Deployment, f: Function, step: Node) -> str:
   let folds ← if i = 0 then openThree hash params roots lambda s.last rows
     else openOne hash params s.root s.last rows
   {draws}
-  let c : Constraints := ⟨gamma, next.oodsConstraints ++ queries params rows folds⟩
+  let c : Constraints := ⟨gamma, next.oodsConstraints, params, rows, folds⟩
   let (point, target) ← {folding(f, sc, "(c.combine s.target)")}
   pure ⟨s.constraints ++ [c], point, target, s.point ++ point, next.root⟩"""
 

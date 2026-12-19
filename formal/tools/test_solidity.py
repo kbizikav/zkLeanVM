@@ -15,7 +15,7 @@ from gen_solidity import execution
 from solidity_ast import Deployment, Function, nodes
 from solidity_inputs import inputs
 from solidity_merkle import stride
-from solidity_whir import begin
+from solidity_whir import base_eq, begin
 from solidity_wire import claims, declaration
 
 
@@ -45,6 +45,13 @@ class ExtractionTests(unittest.TestCase):
         d.functions[f.name] = f
         with self.assertRaisesRegex(ValueError, "unexpected transcript operation"):
             begin(d)
+
+    def test_pair_exponent(self) -> None:
+        d, f = self.variant("LeanVmWhirArithmetic.evaluateBaseEqFrom")
+        d.functions[f.name] = replace(f, source=f.source.replace(
+            b"mulmod(x2, cur, M)", b"mulmod(x2, x2 , M)"))
+        with self.assertRaisesRegex(ValueError, "cubic"):
+            base_eq(d)
 
     def test_public_memory_order(self) -> None:
         d, f = self.variant("LeanVmExecutionClaims.publicNodeInfo")

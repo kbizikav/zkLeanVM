@@ -1,6 +1,7 @@
 module
 
 public import ZkSolidity.Schedule
+public import ZkSolidity.BaseEq
 public import ZkSolidity.Weights
 public import ZkSolidity.ThreeBatches
 
@@ -79,10 +80,22 @@ def queries (params : Round) (rows : List Nat) (folds : List EF) : List SparseSt
 
 structure Constraints where
   gamma : EF
-  statements : List SparseStatement
+  ood : List SparseStatement
+  params : Round
+  rows : List Nat
+  folds : List EF
+
+def Constraints.statements (c : Constraints) : List SparseStatement :=
+  c.ood ++ queries c.params c.rows c.folds
 
 def Constraints.combine (c : Constraints) (target : EF) : EF :=
-  c.gamma * Polynomial.horner (values c.statements) c.gamma + target
+  let answers := List.zipWith (fun _ y => y) c.rows c.folds
+  c.gamma * Polynomial.horner (values c.ood ++ answers) c.gamma + target
+
+def Constraints.contribution (c : Constraints) (point : List EF) (cache : List BaseEq.Block) : EF :=
+  let forms := BaseEq.skip cache point (point.length - c.params.variables)
+  let base := List.zipWith (fun i _ => BaseEq.evaluate forms (basePoint c.params i)) c.rows c.folds
+  c.gamma * Polynomial.horner (weights point c.ood ++ base) c.gamma
 
 structure Progress where
   constraints : List Constraints
@@ -91,13 +104,17 @@ structure Progress where
   point : List EF
   root : List F
 
-/-- Each term uses the suffix starting just after its own folding. -/
-def continuation (cfg : Abi.Schedule) (i : Nat) (point : List EF) : List Constraints → EF
+def cached (cfg : Abi.Schedule) (i : Nat) (point : List EF) (cache : List BaseEq.Block) :
+    List Constraints → EF
   | [] => 0
   | c :: rest =>
-    let suffix := point.drop (cfg.factorAt i)
-    c.gamma * Polynomial.horner (weights suffix c.statements) c.gamma +
-      continuation cfg (i+1) suffix rest
+    let n := cfg.factorAt i
+    c.contribution point cache + cached cfg (i+1) (point.drop n) (BaseEq.skip cache point n) rest
+
+/-- Each term uses the suffix starting just after its own folding. -/
+def continuation (cfg : Abi.Schedule) (i : Nat) (point : List EF) (rows : List Constraints) : EF :=
+  let suffix := point.drop (cfg.factorAt i)
+  cached cfg (i+1) suffix (BaseEq.prepare suffix) rows
 
 structure Reduced where
   point : List EF
@@ -149,7 +166,7 @@ def advance (hash : Hash) (cfg : Abi.Schedule) (roots : Roots) (lambda : EF)
     else openOne hash params s.root s.last rows
   duplex
   let gamma ← sample hash
-  let c : Constraints := ⟨gamma, next.oodsConstraints ++ queries params rows folds⟩
+  let c : Constraints := ⟨gamma, next.oodsConstraints, params, rows, folds⟩
   let (point, target) ← Polynomial.sumcheck hash (c.combine s.target)
     cfg.nextFold 2 params.foldingPow
   pure ⟨s.constraints ++ [c], point, target, s.point ++ point, next.root⟩

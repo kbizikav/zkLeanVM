@@ -1,6 +1,8 @@
 module
 
 public import ZkSolidity.Whir
+public import ZkSolidity.BaseEqProof
+import ZkLeanVM.Whir.Uni
 public import ZkSolidity.WeightProof
 import ZkLeanVM.Terminal.Batch
 import ZkLeanVM.Run
@@ -97,9 +99,20 @@ private theorem shift (x : EF) (vs : List EF) :
   change _ = evalUnivariate vs x * x + 0 - 0
   ring
 
+private theorem answers (p : Round) (rows : List Nat) (folds : List EF) :
+    List.zipWith (fun _ y => y) rows folds = values (queries p rows folds) := by
+  induction rows generalizing folds with
+  | nil => rfl
+  | cons i rows ih =>
+    cases folds with
+    | nil => rfl
+    | cons v vs => exact congrArg (v :: ·) (ih vs)
+
 theorem combine_eq (c : Constraints) (target : EF) :
     (c.combine target, c.row.1) = combineWhirConstraints target c.statements c.gamma true := by
-  rw [Constraints.combine, shift, add_comm]
+  rw [Constraints.combine, answers c.params,
+    show values c.ood ++ values (queries c.params c.rows c.folds) = values c.statements from
+      List.flatMap_append.symm, shift, add_comm]
   rfl
 
 theorem contribution (c : Constraints) (point : List EF) :
@@ -110,6 +123,37 @@ theorem contribution (c : Constraints) (point : List EF) :
 
 theorem weights_append (point : List EF) (a b : List SparseStatement) :
     weights point (a ++ b) = weights point a ++ weights point b := List.flatMap_append
+
+private theorem query_terms (p : Round) (rows : List Nat) (folds point : List EF) :
+    List.zipWith (fun i _ => BaseEq.evaluate
+      (BaseEq.prepare (point.drop (point.length - p.variables))) (basePoint p i)) rows folds =
+    weights point (queries p rows folds) := by
+  have fit : (point.drop (point.length - p.variables)).length ≤ p.variables := by
+    rw [List.length_drop]
+    omega
+  induction rows generalizing folds with
+  | nil => rfl
+  | cons i rows ih =>
+    cases folds with
+    | nil => rfl
+    | cons v vs =>
+      rw [List.zipWith_cons_cons, ih, BaseEq.evaluate_eq _ _ fit]
+      simp only [weights, queries, List.zipWith_cons_cons, List.flatMap_cons, List.map_cons,
+        List.map_nil, List.singleton_append, ZkLeanVM.Whir.length_expand, Nat.sub_self,
+        show ∀ pt, eqAtIndex pt 0 0 = 1 from fun _ => rfl, one_mul, Bool.false_eq_true, ↓reduceIte]
+
+theorem cached_weight (c : Constraints) (point : List EF) :
+    c.contribution point (BaseEq.prepare point) = roundWeights point c.row.1 c.row.2 := by
+  rw [Constraints.contribution, BaseEq.skip_eq, query_terms, ← weights_append]
+  exact contribution c point
+
+theorem continuation_cons (cfg : Abi.Schedule) (i : Nat) (point : List EF) (c : Constraints)
+    (rest : List Constraints) :
+    continuation cfg i point (c :: rest) =
+      let suffix := point.drop (cfg.factorAt i)
+      roundWeights suffix c.row.1 c.row.2 + continuation cfg (i+1) suffix rest := by
+  rw [continuation, cached, BaseEq.skip_eq, cached_weight]
+  rfl
 
 theorem weights_flatten (point : List EF) (groups : Groups) :
     weights point groups.list.flatten =
@@ -159,9 +203,9 @@ private theorem accumulate_tail (cfg : WhirConfig) (rows : List Constraints) (po
         fun s => finish s.2.1) =
       finish (acc + continuation (encodeSchedule cfg) i point rows) := by
   induction rows generalizing i point acc with
-  | nil => simp [continuation]
+  | nil => simp [continuation, cached]
   | cons c rest ih =>
-    rw [List.map_cons, List.forIn_cons, bind_assoc, continuation, contribution, ← add_assoc]
+    rw [List.map_cons, List.forIn_cons, bind_assoc, continuation_cons, ← add_assoc]
     simp only [accumulate, Nat.succ_pos, ↓reduceIte, Nat.add_sub_cancel, pure_bind]
     exact ih _ _ _
 

@@ -64,6 +64,10 @@ class Arithmetic:
                     return f"const {self.index(args[0])}"
                 if op == AIR + "_double":
                     return f"twice ({self.scalar(args[0])})"
+                if len(args) == 2 and op in {"KoalaBearExt5.add", "KoalaBearExt5.sub",
+                                             "KoalaBearPackedField.mul"}:
+                    symbol = {"add": "+", "sub": "-", "mul": "*"}[op.split(".")[-1]]
+                    return f"({self.scalar(args[0])} {symbol} {self.scalar(args[1])})"
                 lhs = self.scalar(n["expression"]["expression"])
                 if op == "KoalaBearExt5.square":
                     return f"({lhs} * {lhs})"

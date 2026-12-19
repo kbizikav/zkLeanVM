@@ -138,7 +138,7 @@ theorem advance_sim (hash : Hash) {cfg : WhirConfig} (valid : Schedule cfg) (roo
   intro _
   apply (sample_sim hash).bind
   intro gamma
-  let c : Constraints := ⟨gamma, next.oodsConstraints ++ queries (roundAt cfg i) rows folds⟩
+  let c : Constraints := ⟨gamma, next.oodsConstraints, roundAt cfg i, rows, folds⟩
   have work : (roundAt cfg i).foldingPow = cfg.rounds[i+1]!.foldingPowBits :=
     ite_eq_left hi
   have eq : combineWhirConstraints s.target (next.oodsConstraints ++

@@ -19,7 +19,7 @@ sys.path.insert(0, str(BASE / 'tools'))
 from solidity_air import arithmetic, constants
 from solidity_wire import codecs
 from solidity_merkle import stride
-from solidity_whir import sumcheck, whir
+from solidity_whir import base_eq, sumcheck, whir
 from solidity_ast import Deployment, Function, Node, args, check, literal, matches, nodes
 from solidity_inputs import inputs
 from solidity_program import abi_shapes
@@ -369,6 +369,7 @@ def main() -> int:
     ok &= update("Air", arithmetic(d), args.check)
     ok &= update("Constants", constants(d), args.check)
     ok &= update("Interchange", codecs(d), args.check)
+    ok &= update("BaseEq", base_eq(d), args.check)
     ok &= update("Whir", whir(d), args.check)
     ok &= update("Sumcheck", sumcheck(d), args.check)
     ok &= update("ThreeBatches", stride(d), args.check)
