@@ -46,6 +46,9 @@ uniqueness or the prover's actual history.
 1. `collect` keeps forward and inverse query pairs. The oldest matching entry
    wins in each index. `produceWitness_eq` connects this implementation to the full
    transcript in the [experiment](ZkStatement/Soundness.lean).
+   `produceWitness_straight_line` proves that erasing the return value leaves
+   the same query tree as the prover, including its coins and every possible
+   branch. The extractor does not rewind the prover.
 2. `OnTape` connects the verifier's reads to submitted cells. The first
    padded chunk fixes the dimensions. The next eight cells give the root.
    The extractor selects a single row and opens the salted first commitment

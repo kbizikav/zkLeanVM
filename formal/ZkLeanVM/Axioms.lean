@@ -1016,6 +1016,11 @@ info: 'ZkLeanVM.Extract.witness_reduction' depends on axioms: [propext, Classica
 #guard_msgs in #print axioms ZkLeanVM.Extract.witness_reduction
 
 /--
+info: 'ZkLeanVM.Extract.produceWitness_straight_line' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkLeanVM.Extract.produceWitness_straight_line
+
+/--
 info: 'ZkLeanVM.Extract.produceWitness_query_bound' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs in #print axioms ZkLeanVM.Extract.produceWitness_query_bound

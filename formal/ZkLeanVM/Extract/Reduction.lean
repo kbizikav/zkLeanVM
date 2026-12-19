@@ -89,6 +89,19 @@ theorem produceWitness_eq (A : RandomPermutationAdversary) :
   obtain ⟨⟨⟨p,x⟩,b⟩,l⟩ := v
   simp only [List.reverse_reverse, attachWitness, extract, executionCandidates, index, (paid_edges l).1]
 
+/-- Erasing the result leaves exactly the prover's adaptive query tree,
+including each coin flip and both directions of the permutation. -/
+theorem produceWitness_straight_line (A : RandomPermutationAdversary) :
+    (produceWitness backend A >>= fun _ => pure ()) = (A >>= fun _ => pure ()) := by
+  rw [produceWitness_eq, bind_assoc]
+  generalize ([] : Log) = log
+  induction A generalizing log with
+  | pure => rfl
+  | query q next ih =>
+    apply congrArg (Free.query q)
+    funext r
+    exact ih r (log ++ [⟨q, r⟩])
+
 theorem produceWitness_query_bound (A : RandomPermutationAdversary) {Q : ℕ}
     (cost : A.QueryCostAtMost permutationCallCost Q) :
     (produceWitness backend A).QueryCostAtMost permutationCallCost Q := by
