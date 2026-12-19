@@ -1,6 +1,7 @@
 module
 
 public import ZkSolidity.Finish
+import ZkLeanVM.Logup.Cells
 
 @[expose] public section
 
@@ -78,8 +79,11 @@ theorem claim_final (hash : Hash) (key : k.Pinned table profile) (checked : Chec
   intro gamma
   apply Final.bind duplex_sim
   intro _
-  apply Final.bind (sampleMany_sim _ _)
-  intro beta
+  apply Final.bind' (sampleMany_sim hash 4)
+  intro _ beta _ hbeta
+  have size : (evalEq beta).length = 16 := by
+    rw [ZkLeanVM.Logup.length_evalEq, sampleMany_length hbeta]
+    decide
   erw [checked.programOffset, ← d.helpers_eq]
   apply Final.right (decide_eq_true ok.helpers)
   apply Final.bind readDigest_sim
@@ -100,7 +104,7 @@ theorem claim_final (hash : Hash) (key : k.Pinned table profile) (checked : Chec
   intro a rows z hr
   apply Final.left
   intro ha
-  apply Final.right (beq_iff_eq.mpr (Grouped.evaluate_eq (mapLength hr) (beq_iff_eq.mp ha)))
+  apply Final.right (beq_iff_eq.mpr (Grouped.evaluate_eq size (mapLength hr) (beq_iff_eq.mp ha)))
   apply Final.left
   intro _
   apply Final.bind (sampleMany_sim _ _)

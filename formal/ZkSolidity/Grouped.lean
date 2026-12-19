@@ -1,6 +1,7 @@
 module
 
 public import ZkSolidity.Statements
+public import ZkSolidity.Air
 
 @[expose] public section
 
@@ -59,9 +60,7 @@ def inverseCheck (s : Section) (flat : List EF) (fractions : List (EF × EF)) (g
 
 def checks (s : Section) (row point : List EF) (c : Challenges) : List EF × EF :=
   let (flat, shift) := columns s row point
-  let air := match s.table with
-    | none => []
-    | some t => t.constraints (flat.take t.nColumns) shift c.betaEq
+  let air := Air.evaluate s.kind (flat.take (Dimensions.columns (s.kind - 2))) shift c.betaEq
   let fractions := s.fractions flat shift c.gamma c.betaEq
   let inv := (List.range s.groups.length).map (inverseCheck s flat fractions)
   (air.drop 2 ++ inv.map (·.1), inv.foldl (fun acc pair => acc + pair.2) 0)
