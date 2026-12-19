@@ -15,6 +15,7 @@ from gen_solidity import execution
 from solidity_ast import Deployment, Function, nodes
 from solidity_inputs import inputs
 from solidity_merkle import stride
+from solidity_linear import mds
 from solidity_layout import layout
 from solidity_statements import statements
 from solidity_whir import base_eq, begin
@@ -60,6 +61,13 @@ class ExtractionTests(unittest.TestCase):
         width, = (n for n in nodes(f.body) if n.get("value") == "13")
         width["value"] = "12"
         self.assertIn("if table = 1 then 12 else 0", layout(d))
+
+    def test_mds_scratch_offset(self) -> None:
+        d, f = self.variant("LeanVmAirLinear.fullRoundPair")
+        distance, = (n for n in nodes(f.body) if n.get("value") == "320")
+        distance["value"] = "64"
+        self.assertIn("36 * t (i + 2)", mds(d))
+        self.assertIn("36 * t (i + 10)", mds(self.deploy))
 
     def test_pair_exponent(self) -> None:
         d, f = self.variant("LeanVmWhirArithmetic.evaluateBaseEqFrom")

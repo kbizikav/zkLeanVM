@@ -1,6 +1,6 @@
 module
 
-public import ZkSolidity.Input
+public import ZkSolidity.Mds
 
 @[expose] public section
 
@@ -8,8 +8,8 @@ public import ZkSolidity.Input
 # Field operations emitted by LeanVmAir
 
 The fixed loops are unrolled at the Solidity indices. Evaluator writes appear
-in list order. The field primitives include the five-coordinate product, full
-round pairs and partial rounds on the sparse matrix factors.
+in list order. The field primitives include the five-coordinate product and the
+sparse round update. The full rounds use the extracted paired MDS kernel.
 -/
 
 namespace ZkSolidity.Air
@@ -147,7 +147,7 @@ def poseidon (flat betaEq : List EF) : List EF := Id.run do
   let mut out := poseidonHeader flat betaEq
   let mut state := slice 10 16
   for r in [0:2] do
-    state := fullRound (fullRound state (2*r)) (2*r+1)
+    state := Mds.round (Mds.round state (2*r)) (2*r+1)
     let post := slice (26 + 16*r) 16
     out := out ++ List.zipWith (· - ·) state post
     state := post
@@ -160,10 +160,10 @@ def poseidon (flat betaEq : List EF) : List EF := Id.run do
     let rest := state.drop 1
     state := dotProduct (first :: rest) (row (sparseFirstRow.getD r [])) ::
       List.zipWith (fun x v => x + first*v) rest (row (sparseV.getD r []))
-  state := fullRound (fullRound state 24) 25
+  state := Mds.round (Mds.round state 24) 25
   let post := slice 78 16
   out := out ++ List.zipWith (· - ·) state post
-  state := fullRound (fullRound post 26) 27
+  state := Mds.round (Mds.round post 26) 27
   let feedforward := 1 - flat.getD 9 0
   let gateLo := 1 - flat.getD 3 0
   let gateHi := 1 - flat.getD 4 0 - flat.getD 3 0

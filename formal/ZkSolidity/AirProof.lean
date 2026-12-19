@@ -1,6 +1,7 @@
 module
 
 public import ZkSolidity.Air
+import ZkSolidity.MdsProof
 import ZkLeanVM.Tables
 import ZkLeanVM.Vm.Trace
 
@@ -71,6 +72,7 @@ theorem poseidon_eq (size : b.length = 16) (f s : List EF) :
     poseidon f b = poseidonConstraints f s b := by
   unfold poseidon
   rw [poseidon_header_eq size]
+  simp only [Mds.round_eq]
   rfl
 
 end ZkSolidity.Air

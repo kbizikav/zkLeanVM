@@ -23,6 +23,7 @@ from solidity_whir import base_eq, sumcheck, whir
 from solidity_ast import Deployment, Function, Node, args, check, literal, matches, nodes
 from solidity_inputs import inputs
 from solidity_layout import layout
+from solidity_linear import mds
 from solidity_statements import statements
 from solidity_program import abi_shapes
 
@@ -420,6 +421,7 @@ def main() -> int:
     ok &= update("Input", inputs(d), args.check)
     ok &= update("Layout", layout(d), args.check)
     ok &= update("Statements", statements(d), args.check)
+    ok &= update("Mds", mds(d), args.check)
     ok &= update("Air", arithmetic(d), args.check)
     ok &= update("Constants", constants(d), args.check)
     ok &= update("Interchange", codecs(d), args.check)
