@@ -14,7 +14,8 @@ together**, over the prover's coins and the random permutation or hash oracle.
 | VM, WHIR and Fiat–Shamir arguments | [Proof guide](ProofGuide.md) | [`knowledge_soundness_params`](ZkLeanVM/Whir/ZkOpen.lean) |
 | Compiled programs and reader frames | [Guest programs](Guest.md) | [`spec`](ZkGuest/Programs.lean) |
 | Two trees of Step executions | [Recursive composition](Recursion.md) | [`chain_sound`](ZkLeanVM/Chain/Tree.lean) |
-| Solidity verifier and caller state | [Optimized Yul](Evm.md) | [`ZkEvm`](ZkEvm/) |
+| Acceptance of `verify(Program, Proof)` | [Solidity source model](Solidity.md) | [`Node.returned_implies_verifyTerminal`](ZkSolidity/Node.lean) |
+| Low-level verifier operations and caller state | [Optimized Yul](Evm.md) | [`ZkEvm`](ZkEvm/) |
 
 ## What the bounds say
 
@@ -50,11 +51,14 @@ the [tree theorem](Recursion.md) requires a family containing the selected
 witness and evidence for its descendants. The sample Step rules accept
 any eight-field statement. An application must prove its own rules.
 
-## Optimized terminal verifier
+## Terminal verifier implementation
 
-[Function and block proofs](Evm.md) concern optimized Yul in the Lean model.
-The full equivalence between the deployed verifier and the Lean terminal
-verifier remains open.
+For the selected program, a successful [Solidity source model](Solidity.md)
+call implies acceptance by `verifyTerminal`. The proof uses the input's
+transcript and reconstructs individual Merkle paths from the compressed
+openings. It depends on the [source boundary](Solidity.md#trust-boundary).
+[Optimized Yul proofs](Evm.md) establish individual function and block
+specifications. The full deployed bytecode remains outside the proof.
 
 ### Stateful callers
 
@@ -73,7 +77,8 @@ Solidity compiler must be available locally.
 ```sh
 ./check-all.sh lean                     # Core statement and proofs
 ./check-all.sh                          # Default, lean then vectors
-./check-all.sh lean vectors guest evm   # All targets in dependency order
+./check-all.sh solidity                 # Source model and acceptance theorem
+./check-all.sh lean vectors guest solidity evm   # All targets in dependency order
 ```
 
 | Target | Checks |
@@ -81,9 +86,11 @@ Solidity compiler must be available locally.
 | `lean` | Scans for proof escapes, checks the statement import boundary, builds `ZkStatement` and `ZkLeanVM`. |
 | `vectors` | Generates Rust fixtures, compares parameters, exercises the VM and verifiers, runs direct extraction tests and Forge's `testLeanVector`. |
 | `guest` | Generates Lean for Node, Lift and both Steps, builds `ZkGuest`, checks capacities and replays the Node and Lift fixtures. |
-| `evm` | Builds four contracts with the deploy profile, translates optimized Yul, builds `ZkEvm` and runs the model if the calldata fixture exists. |
+| `solidity` | Checks the pinned solc translation, builds `ZkSolidity`, runs the front-end tests and replays the raw calldata fixtures. |
+| `evm` | Translates the deploy profile's optimized Yul, builds `ZkEvm` and replays the same fixtures. |
 
-On a fresh checkout, run `vectors` before `guest` or `evm`. Generated code
-and proof fixtures stay out of version control. The [driver](check-all.sh)
-runs targets in argument order. A matching fixture is an interoperability
-check for that input. The general claims are the Lean theorems linked above.
+Run `vectors` before `guest` and to include the Node proof in both contract
+checks. The two other calldata fixtures and generated Solidity definitions
+are checked in. The [driver](check-all.sh) runs targets in argument order.
+A matching fixture is an interoperability check for that input. The general
+claims are the Lean theorems linked above.

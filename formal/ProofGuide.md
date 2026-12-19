@@ -140,7 +140,9 @@ candidates without rewinding the prover.
 [`verifyTerminal`](ZkLeanVM/Terminal/Grouped.lean) reads a public memory
 region and three commitments for the execution, fixed table and helpers.
 It uses one grouped LogUp sumcheck and a joint
-[WHIR opening](ZkLeanVM/Terminal/Whir.lean).
+[WHIR opening](ZkLeanVM/Terminal/Whir.lean). The [Solidity acceptance
+proof](Solidity.md) constructs the input to this verifier from the same
+call, including paths for repeated queries.
 
 1. [`grouped_sound`](ZkLeanVM/Terminal/Piop.lean) gives the section
    constraints, nonzero denominators and zero total balance outside the

@@ -26,7 +26,7 @@ Application / Recursive Step        Lift                Terminal Node           
 | `terminal/` | Lift and terminal node over a proof, the calldata of the Solidity verifier, and the WebAssembly allocator and thread pool |
 | `prover/` | Native and WebAssembly prover, XMSS signature aggregation demo, browser UI (`web/`), and WHIR profiles |
 | `verifier/` | Foundry project for the split Solidity terminal verifier and differential/end-to-end tests |
-| [`formal/`](formal/README.md) | Lean 4 statements, proofs, executable extractors, and checks against Rust and optimized Yul |
+| [`formal/`](formal/README.md) | Lean 4 statements, proofs, executable extractors, and checks against Rust, Solidity and optimized Yul |
 | `tools/verifier-gas/` | Scripts for measuring and profiling verifier transaction gas |
 
 ## Quick Start
@@ -79,25 +79,25 @@ Check runtime sizes after any compiler or source change. With solc 0.8.28 the de
 
 | Contract | Bytes | Bytes below the 24,576-byte limit |
 | --- | ---: | ---: |
-| `LeanVmGroupedTerminalVerifier` | 21,268 | 3,308 |
-| `TerminalDemo` (demo entry point) | 21,352 | 3,224 |
+| `LeanVmGroupedTerminalVerifier` | 21,298 | 3,278 |
+| `TerminalDemo` (demo entry point) | 21,382 | 3,194 |
 | `LeanVmConstraints` | 24,512 | 64 |
-| `LeanVmExecutionClaims` | 17,781 | 6,795 |
-| `LeanVmWhirRounds` | 24,187 | 389 |
+| `LeanVmExecutionClaims` | 17,812 | 6,764 |
+| `LeanVmWhirRounds` | 24,217 | 359 |
 
 Projects compiling the Solidity sources directly should carry over the optimizer settings in [foundry.toml](verifier/foundry.toml). In the zERC20 v3 integration, solc 0.8.39 needed the custom Yul optimizer steps to avoid a stack-too-deep error.
 
 ## Formal Verification
 
-Start with the [Lean 4 proof guide](formal/README.md) for the assumptions and reproduction steps. From the repository root, run all four checks with Lean, Python 3, Cargo, and Foundry installed.
+Start with the [Lean 4 proof guide](formal/README.md) for the assumptions and reproduction steps. From the repository root, run all five checks with Lean, Python 3, Cargo, and Foundry installed.
 
 ```sh
-./formal/check-all.sh lean vectors guest evm
+./formal/check-all.sh lean vectors guest solidity evm
 ```
 
 - [One masked execution](formal/Extraction.md) has an executable extractor that runs the prover once in the random-permutation model.
 - [One-level extraction](formal/OneLevel.md) uses two query logs. A successful return certifies one Node and both Lift executions. The failure bound includes a gap between fixed and ideal permutations. [Deeper recursion](formal/Recursion.md) requires evidence for the selected execution and its descendants.
-- [Solidity verifier proofs](formal/Evm.md) cover selected functions and blocks of optimized Yul. The model also runs on a Node proof and twelve mutations. Equivalence of the full verifier to the Lean specification remains open.
+- [Solidity acceptance](formal/Solidity.md) implies Lean terminal acceptance for the selected program in the source model. The proof reconstructs the paths from the same calldata. It trusts the compiler, the source translation and the specified behavior of low-level operations. [Optimized Yul proofs](formal/Evm.md) cover individual functions and blocks. A proof from deployed bytecode remains open.
 
 ## Prover Profiles
 

@@ -3,8 +3,9 @@
 [Proof index](README.md) · [Lean terminal verifier](ProofGuide.md#terminal-verifier) · [Stateful callers](#stateful-callers)
 
 The proofs cover selected functions and inlined blocks of the optimized
-Yul produced by the deploy profile. **Equivalence of the complete
-`verify` entry point to the Lean terminal verifier remains open.**
+Yul produced by the deploy profile. The [Solidity acceptance theorem](Solidity.md)
+uses a source-level model of the whole call. Lifting that implication to the
+entire optimized Yul program or to deployed bytecode remains open.
 
 ## Reproduce the artifacts
 
@@ -19,10 +20,10 @@ wrapper and its `submit` event are outside this model.
 The generated `ZkEvm/Code.lean` fixes the functions that Lean checks.
 Rebuild after changing the compiler, optimizer or sources. Different
 profiles may produce different code even from the same Solidity.
-[`evm-check`](cli/EvmCheck.lean) runs the model on the Node calldata
-when present. It checks a 32-byte return and reverts on twelve single-bit
-mutations. The length check alone says nothing about the returned word's
-value.
+[`evm-check`](cli/EvmCheck.lean) runs the model on the grouped and XMSS
+fixtures, plus the Node calldata when present. Each case requires a 32-byte
+return and reverts on the same twelve single-bit mutations as the source
+check. The length check alone says nothing about the returned word's value.
 
 ## What a proof assumes
 
