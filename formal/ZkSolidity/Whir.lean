@@ -58,35 +58,6 @@ structure Initial where
   ood : List SparseStatement
   target : EF
 
-def beginThree (hash : Hash) (cfg : WhirConfig) (work : Nat) (groups : Groups) :
-    Action Initial := do
-  expect (cfg.nRounds != 0 && cfg.commitmentOodSamples != 0)
-  expect (groups.list.all (validInitial cfg.numVariables))
-  duplex
-  let gamma ← sample hash
-  let cross ← readExtension 6
-  grinding hash work
-  duplex
-  let lambda ← sample hash
-  duplex
-  let points ← sampleMany hash cfg.commitmentOodSamples
-  let answers ← readExtension cfg.commitmentOodSamples
-  let ood := WhirCommitment.oodsConstraints ⟨cfg.numVariables, [], points, answers⟩
-  duplex
-  let theta ← sample hash
-  let target := Polynomial.accumulate (answers ++ claims groups gamma lambda cross) theta
-  pure { gamma, lambda, theta, ood, target }
-
-def parse (hash : Hash) (params : Round) : Action WhirCommitment := do
-  let root ← readDigest
-  let points ← sampleMany hash params.ood
-  let answers ← readExtension params.ood
-  pure ⟨params.variables, root, points, answers⟩
-
-def indices (hash : Hash) (params : Round) : Action (List Nat) := do
-  grinding hash params.queryPow
-  (List.range params.queries).mapM fun _ => sampleBits hash params.height
-
 def openThree (hash : Hash) (params : Round) (roots : Roots) (lambda : EF)
     (point : List EF) (rows : List Nat) : Action (List EF) := do
   let (execution, fixed, helpers) ← Merkle.openThreeBatches hash roots.execution roots.fixed
@@ -120,6 +91,54 @@ structure Progress where
   point : List EF
   root : List F
 
+/-- Each term uses the suffix starting just after its own folding. -/
+def continuation (cfg : WhirConfig) (i : Nat) (point : List EF) : List Constraints → EF
+  | [] => 0
+  | c :: rest =>
+    let suffix := point.drop (cfg.factorAt i)
+    c.gamma * Polynomial.horner (weights suffix c.statements) c.gamma +
+      continuation cfg (i+1) suffix rest
+
+structure Reduced where
+  point : List EF
+  target : EF
+  continuationWeights : EF
+  finalValue : EF
+
+def initialWeights (initial : Initial) (groups : Groups) (point : List EF) : EF :=
+  let combined := groups.list.map (Weight.groupWeightShared point initial.gamma)
+  Polynomial.accumulate (weights point initial.ood ++ combined) initial.theta
+
+-- BEGIN solc (tools/gen_solidity.py)
+def beginThree (hash : Hash) (cfg : WhirConfig) (work : Nat) (groups : Groups) :
+    Action Initial := do
+  expect (cfg.nRounds != 0 && cfg.commitmentOodSamples != 0)
+  expect (groups.list.all (validInitial cfg.numVariables))
+  duplex
+  let gamma ← sample hash
+  let cross ← readExtension 6
+  grinding hash work
+  duplex
+  let lambda ← sample hash
+  duplex
+  let points ← sampleMany hash cfg.commitmentOodSamples
+  let answers ← readExtension cfg.commitmentOodSamples
+  let ood := WhirCommitment.oodsConstraints ⟨cfg.numVariables, [], points, answers⟩
+  duplex
+  let theta ← sample hash
+  let target := Polynomial.accumulate (answers ++ claims groups gamma lambda cross) theta
+  pure { gamma, lambda, theta, ood, target }
+
+def parse (hash : Hash) (params : Round) : Action WhirCommitment := do
+  let root ← readDigest
+  let points ← sampleMany hash params.ood
+  let answers ← readExtension params.ood
+  pure ⟨params.variables, root, points, answers⟩
+
+def indices (hash : Hash) (params : Round) : Action (List Nat) := do
+  grinding hash params.queryPow
+  (List.range params.queries).mapM fun _ => sampleBits hash params.height
+
 def advance (hash : Hash) (cfg : WhirConfig) (roots : Roots) (lambda : EF)
     (s : Progress) (i : Nat) : Action Progress := do
   let params := roundAt cfg i
@@ -134,20 +153,6 @@ def advance (hash : Hash) (cfg : WhirConfig) (roots : Roots) (lambda : EF)
   let (point, target) ← Polynomial.sumcheck hash (c.combine s.target)
     cfg.subsequentFoldingFactor 2 params.foldingPow
   pure ⟨s.constraints ++ [c], point, target, s.point ++ point, next.root⟩
-
-/-- Each term uses the suffix starting just after its own folding. -/
-def continuation (cfg : WhirConfig) (i : Nat) (point : List EF) : List Constraints → EF
-  | [] => 0
-  | c :: rest =>
-    let suffix := point.drop (cfg.factorAt i)
-    c.gamma * Polynomial.horner (weights suffix c.statements) c.gamma +
-      continuation cfg (i+1) suffix rest
-
-structure Reduced where
-  point : List EF
-  target : EF
-  continuationWeights : EF
-  finalValue : EF
 
 def reduce (hash : Hash) (cfg : WhirConfig) (s : Progress) : Action Reduced := do
   let params := roundAt cfg cfg.nRounds
@@ -173,13 +178,10 @@ def threeCommitmentRounds (hash : Hash) (cfg : WhirConfig) (roots : Roots)
     ⟨[], first, claim, first, []⟩
   reduce hash cfg s
 
-def initialWeights (initial : Initial) (groups : Groups) (point : List EF) : EF :=
-  let combined := groups.list.map (Weight.groupWeightShared point initial.gamma)
-  Polynomial.accumulate (weights point initial.ood ++ combined) initial.theta
-
 def finishThree (initial : Initial) (groups : Groups) (r : Reduced) : Action Unit :=
   let evaluated := r.continuationWeights + initialWeights initial groups r.point
   expect (r.target == evaluated * r.finalValue)
+-- END solc
 
 def verify (hash : Hash) (cfg : WhirConfig) (work : Nat) (roots : Roots) (groups : Groups) :
     Action Unit := do

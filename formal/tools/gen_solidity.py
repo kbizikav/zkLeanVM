@@ -19,6 +19,7 @@ sys.path.insert(0, str(BASE / 'tools'))
 from solidity_air import arithmetic, constants
 from solidity_wire import codecs
 from solidity_merkle import stride
+from solidity_whir import sumcheck, whir
 from solidity_ast import Deployment, Function, Node, check, nodes
 
 TARGET = BASE / "ZkSolidity"
@@ -388,6 +389,8 @@ def main() -> int:
     ok = update("Air", arithmetic(d), args.check)
     ok &= update("Constants", constants(d), args.check)
     ok &= update("Interchange", codecs(d), args.check)
+    ok &= update("Whir", whir(d), args.check)
+    ok &= update("Sumcheck", sumcheck(d), args.check)
     ok &= update("ThreeBatches", stride(d), args.check)
     ok &= update("Execution", execution(d), args.check)
     ok &= update("Calldata", abi(d), args.check)

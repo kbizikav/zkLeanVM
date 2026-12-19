@@ -28,6 +28,7 @@ def coefficients (values point : List EF) : EF :=
 
 
 
+-- BEGIN solc (tools/gen_solidity.py)
 def sumcheck (hash : Hash) (initial : EF) (rounds degree powBits : Nat) :
     Action (List EF × EF) := do
   let mut target := initial
@@ -40,5 +41,6 @@ def sumcheck (hash : Hash) (initial : EF) (rounds degree powBits : Nat) :
     point := point ++ [challenge]
     target := horner cs challenge
   pure (point, target)
+-- END solc
 
 end ZkSolidity.Polynomial

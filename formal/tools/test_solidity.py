@@ -1,0 +1,71 @@
+"""Regression cases for the Solidity front end. Run after building ZkSolidity."""
+
+from __future__ import annotations
+
+import copy
+import subprocess
+import sys
+import unittest
+from dataclasses import replace
+from pathlib import Path
+
+BASE = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(BASE / "tools"))
+from solidity_ast import Deployment, Function, nodes
+from solidity_merkle import stride
+from solidity_whir import begin
+from solidity_wire import claims, declaration
+
+
+class ExtractionTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.deploy = Deployment.load(BASE.parent / "verifier")
+
+    def variant(self, name: str) -> tuple[Deployment, Function]:
+        fn = self.deploy.functions[name]
+        changed = replace(fn, ast=copy.deepcopy(fn.ast))
+        return replace(self.deploy, functions={**self.deploy.functions, name: changed}), changed
+
+    def test_transcript_order(self) -> None:
+        d, f = self.variant("LeanVmWhir.initializeThreeCommitments")
+        f.body[4], f.body[5] = f.body[5], f.body[4]
+        read = "let cross ← readExtension 6"
+        grind = "grinding hash work"
+        original = begin(self.deploy)
+        changed = begin(d)
+        self.assertLess(original.index(read), original.index(grind))
+        self.assertLess(changed.index(grind), changed.index(read))
+
+    def test_unrecognized_state_update(self) -> None:
+        d, f = self.variant("LeanVmWhir.initializeThreeCommitments")
+        f = replace(f, source=f.source.replace(b"initial.theta =", b"initial.delta ="))
+        d.functions[f.name] = f
+        with self.assertRaisesRegex(ValueError, "unexpected transcript operation"):
+            begin(d)
+
+    def test_wrong_sibling_column(self) -> None:
+        d, f = self.variant("LeanVmMerkle._openCanonicalThree")
+        d.functions[f.name] = replace(f, source=f.source.replace(
+            b"add(lastCursor, treeBytes2)", b"add(lastCursor, treeBytes )"))
+        with self.assertRaisesRegex(ValueError, "hash order"):
+            stride(d)
+
+    def test_kernel_detects_shifted_field(self) -> None:
+        d, f = self.variant("LeanVmGroupedTerminalVerifier.claimProof")
+        pos, = (n for n in nodes(f.body[2]["AST"])
+                if n["nodeType"] == "YulLiteral" and n["value"] == "0x2c0")
+        pos["value"] = "0x2e0"
+        wire, paths = claims(d)
+        original, reads = claims(self.deploy)
+        self.assertEqual(original, wire)
+        self.assertNotEqual(reads, paths)
+        code = "import ZkSolidity.Interchange\nopen ZkSolidity.Wire\n"
+        code += declaration("changed", "List Path", paths)
+        code += "\nexample : correct reply changed = false := by decide +kernel\n"
+        subprocess.run(["lake", "env", "lean", "--stdin"], cwd=BASE, input=code,
+                       text=True, check=True, timeout=90)
+
+
+if __name__ == "__main__":
+    unittest.main()
