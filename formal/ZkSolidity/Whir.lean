@@ -1,7 +1,7 @@
 module
 
 public import ZkSolidity.Schedule
-public import ZkSolidity.Sumcheck
+public import ZkSolidity.Weights
 public import ZkSolidity.ThreeBatches
 
 @[expose] public section
@@ -74,7 +74,7 @@ def beginThree (hash : Hash) (cfg : WhirConfig) (work : Nat) (groups : Groups) :
   let ood := WhirCommitment.oodsConstraints ⟨cfg.numVariables, [], points, answers⟩
   duplex
   let theta ← sample hash
-  let target := Polynomial.horner (answers ++ claims groups gamma lambda cross) theta
+  let target := Polynomial.accumulate (answers ++ claims groups gamma lambda cross) theta
   pure { gamma, lambda, theta, ood, target }
 
 def parse (hash : Hash) (params : Round) : Action WhirCommitment := do
@@ -160,9 +160,10 @@ def reduce (hash : Hash) (cfg : WhirConfig) (s : Progress) : Action Reduced := d
   let (last, target) ← Polynomial.sumcheck hash s.target params.variables 2 0
   let point := s.point ++ last
   expect (point.length == cfg.numVariables)
+  expect (coefficients.length == 2 ^ last.length)
   pure { point, target,
          continuationWeights := continuation cfg 0 point s.constraints,
-         finalValue := evalMultilinearByCoeffs coefficients last.reverse }
+         finalValue := Polynomial.coefficients coefficients last.reverse }
 
 def threeCommitmentRounds (hash : Hash) (cfg : WhirConfig) (roots : Roots)
     (target lambda : EF) : Action Reduced := do
@@ -173,8 +174,8 @@ def threeCommitmentRounds (hash : Hash) (cfg : WhirConfig) (roots : Roots)
   reduce hash cfg s
 
 def initialWeights (initial : Initial) (groups : Groups) (point : List EF) : EF :=
-  let combined := groups.list.map fun group => Polynomial.horner (weights point group) initial.gamma
-  Polynomial.horner (weights point initial.ood ++ combined) initial.theta
+  let combined := groups.list.map (Weight.groupWeightShared point initial.gamma)
+  Polynomial.accumulate (weights point initial.ood ++ combined) initial.theta
 
 def finishThree (initial : Initial) (groups : Groups) (r : Reduced) : Action Unit :=
   let evaluated := r.continuationWeights + initialWeights initial groups r.point

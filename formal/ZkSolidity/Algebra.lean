@@ -1,7 +1,7 @@
 module
 
 public import ZkSolidity.Whir
-public import ZkSolidity.SumcheckProof
+public import ZkSolidity.WeightProof
 import ZkLeanVM.Terminal.Batch
 import ZkLeanVM.Run
 
@@ -71,11 +71,11 @@ private theorem diagonal_eq (xs : List EF) (gamma : EF) :
 
 theorem claims_eq {n : Nat} (groups : Groups) {answers : List EF} (ha : answers.length = n)
     (cross : List EF) (gamma lambda theta : EF) :
-    Polynomial.horner (answers ++ claims groups gamma lambda cross) theta =
+    Polynomial.accumulate (answers ++ claims groups gamma lambda cross) theta =
       firstClaim n groups answers cross gamma lambda theta := by
   let v := crossAt 3 (groups.list.map values) (groupPowers groups gamma) cross
   change _ = batchClaim n 3 answers v lambda theta
-  rw [batchClaim_eq ha, Polynomial.horner_eq]
+  rw [batchClaim_eq ha, Polynomial.accumulate_eq, Polynomial.horner_eq]
   congr 2
   have r3 : List.range 3 = [0, 1, 2] := rfl
   simp only [r3, List.map_cons, List.map_nil, claims, mix_eq]
@@ -127,13 +127,13 @@ theorem initialWeights_eq {n : Nat} (groups : Groups) (initial : Initial) (point
       powers initial.gamma (values (groups.list.getD i [])).length := fun i hi => by
     have hg : i < groups.list.length := hi
     simp [groupPowers, List.getD_eq_getElem?_getD, hg]
-  have idx : groups.list.map (fun g => Polynomial.horner (weights point g) initial.gamma) =
+  have idx : groups.list.map (Weight.groupWeightShared point initial.gamma) =
       (List.range 3).map fun i =>
         evalUnivariate (weights point (groups.list.getD i [])) initial.gamma := by
-    simp only [Polynomial.horner_eq]
+    simp only [Three.list, List.map_cons, List.map_nil, Weight.group_eq, Polynomial.horner_eq]
     rfl
   change _ = dotProduct (weights point (initial.ood ++ groups.list.flatten)) _
-  rw [initialWeights, idx, Polynomial.horner_eq, dotProduct_comm,
+  rw [initialWeights, idx, Polynomial.accumulate_eq, Polynomial.horner_eq, dotProduct_comm,
     weights_append, ← dotProduct_powers initial.theta _ (n + 3) (by simp [hl]),
     dotProduct_append, dotProduct_append, hl, firstRow]
   dsimp only

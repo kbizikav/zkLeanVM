@@ -169,6 +169,12 @@ theorem reduce_sim (hash : Hash) {cfg : WhirConfig} (valid : Schedule cfg)
   intro final
   apply Sim.requireLeft
   intro _
+  apply Sim.requireLeft
+  intro count
+  have len : coefficients.length = 2 ^ final.1.reverse.length := by
+    rw [List.length_reverse]
+    exact beq_iff_eq.mp count
+  rw [Polynomial.coefficients_eq _ _ len]
   rw [accumulate_all cfg _ groups initial s.constraints _ (fun w => need
     (final.2 == w * evalMultilinearByCoeffs coefficients final.1.reverse)) hood]
   exact Sim.check _

@@ -1,6 +1,7 @@
 module
 
 public import ZkEvm.Statement
+public import ZkSolidity.Weights
 
 @[expose] public section
 
@@ -21,21 +22,7 @@ open ZkLeanVM.Evm ZkStatement ZkStatement.Verifier ZkLeanVM ZkLeanVM.Terminal
 
 variable {R : Array UInt8 → Prop} {env : Env} {m : Machine}
 
-/-- One more coordinate of a selector: the index's last bit picks its factor. -/
-theorem eqAtIndex_succ (pt : List EF) (I d : ℕ) :
-    eqAtIndex pt I (d + 1) = eqAtIndex pt (I >>> 1) d *
-      (if I % 2 = 1 then pt.getD d 0 else 1 - pt.getD d 0) := by
-  unfold eqAtIndex
-  rw [List.range_succ, List.map_append, List.map_singleton, prod_snoc]
-  congr 1
-  · congr 1
-    refine List.map_congr_left fun j hj => ?_
-    have hj' := List.mem_range.mp hj
-    show (if (I >>> (d + 1 - 1 - j)) % 2 = 1 then _ else _) =
-      if ((I >>> 1) >>> (d - 1 - j)) % 2 = 1 then _ else _
-    rw [← Nat.shiftRight_add, show 1 + (d - 1 - j) = d + 1 - 1 - j from by omega]
-  · show (if (I >>> (d + 1 - 1 - d)) % 2 = 1 then _ else _) = _
-    rw [show d + 1 - 1 - d = 0 from by omega, Nat.shiftRight_zero]
+export ZkSolidity.Weight (eqAtIndex_succ)
 
 /-- The index's leading bits, one more of them. -/
 theorem shr_step {I c d : ℕ} (h : d < c) :
