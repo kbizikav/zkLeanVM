@@ -23,6 +23,7 @@ from solidity_whir import base_eq, sumcheck, whir
 from solidity_ast import Deployment, Function, Node, args, check, literal, matches, nodes
 from solidity_inputs import inputs
 from solidity_layout import layout
+from solidity_statements import statements
 from solidity_program import abi_shapes
 
 TARGET = BASE / "ZkSolidity"
@@ -135,7 +136,16 @@ def claim_step(f: Function, s: Node, offset: int) -> str:
         "uint256[]memorypublicValues=newuint256[](8)",
         "for(uint256i;i<8;++i){publicValues[i]=publicInput[i];}",
         "claimed.state=state", "claimed.layout=l", "claimed.claims=claims", "claimed.beta=beta",
-    } or f.calls(s, "LeanVmPackedPolynomial.evaluateBaseHypercube"):
+    }:
+        return ""
+    if f.calls(s, "LeanVmPackedPolynomial.evaluateBaseHypercube"):
+        check(f.compact(s) in {
+            "claimed.publicStatement=Whir.dense(l.variables,publicPoint,"
+            "PackedPoly.evaluateBaseHypercube(publicValues,publicPoint))",
+            "claimed.regionStatement=Whir.Statement(l.variables,regionPoint,"
+            "single(publicMemoryOffset>>regionLog),single(PackedPoly.evaluateBaseHypercube("
+            "publicMemory,regionPoint)),false)",
+        }, "unexpected public statement")
         return ""
     raise f.error(s, "unhandled claim operation")
 
@@ -178,6 +188,10 @@ def opening(d: Deployment) -> list[str]:
     lines = []
     for s in f.body:
         if f.calls(s, GROUPED + "buildStatements"):
+            check(args(f, s, GROUPED + "buildStatements") == [
+                "claimed.layout", "claimed.claims", "claimed.beta", "fixedClaims", "fixedConfig",
+                "claimed.publicStatement", "claimed.regionStatement", "config.endingPc"],
+                "unexpected group inputs")
             lines += ["let groups := Statements.build c.dims p.root.whir.variables p.root.endingPc",
                       "  c.rows c.point c.beta",
                       "  c.initial (fixedClaims p b)", f"expect (groups.execution.length == {count})"]
@@ -226,6 +240,12 @@ def block(lines: list[str]) -> str:
 def execution(d: Deployment) -> str:
     init = d.functions[TRANSCRIPT + "initialize"]
     domain, = [x["value"] for x in nodes(init.body[0]) if x.get("kind") == "string"]
+    matches(init, init.body[1], "state.challenger.observeBases8(capacity)")
+    dense = d.functions[WHIR + "dense"]
+    check([dense.compact(s) for s in dense.body] == [
+        "statement.variables=variables", "statement.point=point",
+        "statement.selectors=newuint256[](1)", "statement.values=newuint256[](1)",
+        "statement.values[0]=value"], "dense statement must use selector zero")
     outer = d.functions[CLAIMS + "claimProof"]
     offset = d.constants[CLAIMS + "PUBLIC_MEMORY_OFFSET"]
     size = d.constants[CLAIMS + "PUBLIC_MEMORY_LENGTH"]
@@ -245,7 +265,12 @@ def execution(d: Deployment) -> str:
     claim.call(claim.body[1], "LeanVmTwoCommitmentExecution.validateTwoCommitmentConfig")
     claim.call(claim.body[2], "LeanVmTwoCommitmentExecution.validateFixedProgramPublicMemory")
     claim.call(claim.body[3], "KoalaBearExt5.validatePacked")
-    claim.call(claim.body[4], TRANSCRIPT + "initialize")
+    matches(claim, claim.body[4], "Transcript.Statememorystate=Transcript.initialize(config.capacity)")
+    matches(claim, claim.body[7], "uint256regionLog=Poly.log2(publicMemory.length)")
+    matches(claim, claim.body[11], "header[1]=publicMemoryOffset")
+    matches(claim, claim.body[12], "header[2]=publicMemory.length")
+    matches(claim, claim.body[18], "Grouped.Layoutmemoryl=Grouped.layout(dimensions,"
+                                  "config.bytecodeLog,config.whir.variables)")
     first = next(i for i, s in enumerate(claim.body) if claim.calls(s, TRANSCRIPT + "readBase"))
     steps = [claim_step(claim, s, offset) for s in claim.body[first:]]
     rounds = d.functions[WHIR + "threeCommitmentRounds"]
@@ -255,7 +280,16 @@ def execution(d: Deployment) -> str:
           any(require(rounds, s) == "cursor.offset==openings.length" for s in rounds.body
               if s["nodeType"] == "ExpressionStatement" and rounds.calls(s, "require")),
           "missing transcript or openings exhaustion")
-    return f"""def start (p : Abi.Program) (b : Submission) : State where
+    return f"""def publicStatements (p : Abi.Program) (b : Submission) (publicPoint regionPoint : List EF) :
+    List SparseStatement :=
+  let info := publicNodeInfo p b
+  [{{ totalNumVariables := p.root.whir.variables, point := publicPoint,
+     values := [(0, dotProduct (evalEq publicPoint) (b.applicationRoot.map EF.ofBase))] }},
+   {{ totalNumVariables := p.root.whir.variables, point := regionPoint,
+     values := [({offset} >>> Nat.log2 info.length,
+       dotProduct (evalEq regionPoint) (info.map EF.ofBase))] }}]
+
+def start (p : Abi.Program) (b : Submission) : State where
   tr := {{
     input := {json.dumps(domain)}.toUTF8.toList ++ p.root.capacity.flatMap leBytes
     output := []
@@ -385,6 +419,7 @@ def main() -> int:
     ok = update("Program", abi_shapes(d)[0], args.check)
     ok &= update("Input", inputs(d), args.check)
     ok &= update("Layout", layout(d), args.check)
+    ok &= update("Statements", statements(d), args.check)
     ok &= update("Air", arithmetic(d), args.check)
     ok &= update("Constants", constants(d), args.check)
     ok &= update("Interchange", codecs(d), args.check)

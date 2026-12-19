@@ -16,6 +16,7 @@ from solidity_ast import Deployment, Function, nodes
 from solidity_inputs import inputs
 from solidity_merkle import stride
 from solidity_layout import layout
+from solidity_statements import statements
 from solidity_whir import base_eq, begin
 from solidity_wire import claims, declaration
 
@@ -46,6 +47,13 @@ class ExtractionTests(unittest.TestCase):
         d.functions[f.name] = f
         with self.assertRaisesRegex(ValueError, "unexpected transcript operation"):
             begin(d)
+
+    def test_interleaved_memory(self) -> None:
+        d, f = self.variant("LeanVmGroupedExecution.buildStatements")
+        first = f.body[7]["body"]["statements"][4]["trueBody"]["statements"]
+        selector = first[1]["body"]["statements"][1]["expression"]["rightHandSide"]
+        selector["leftExpression"]["value"] = "7"
+        self.assertIn("(7 + j, c.2.getD (2*j+1) 0)", statements(d))
 
     def test_shift_count(self) -> None:
         d, f = self.variant("LeanVmGroupedLogUp.shifts")

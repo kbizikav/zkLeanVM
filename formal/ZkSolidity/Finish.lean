@@ -3,6 +3,7 @@ module
 public import ZkSolidity.Execution
 public import ZkSolidity.WhirProof
 public import ZkSolidity.Evaluation
+import ZkLeanVM.Layout
 
 @[expose] public section
 
@@ -141,13 +142,17 @@ theorem readClaims_sim (d : Dimensions) :
     exact fun _ => Sim.pure _
 
 theorem publicStatements_eq {k : Key} {b : Submission} (h : Checked k b)
-    (pub region : List EF) : publicStatements k.program b pub region =
+    {pub region : List EF} (hp : pub.length = 3) (hr : region.length = 8) :
+    publicStatements k.program b pub region =
     [{ totalNumVariables := k.cfg.numVariables, point := pub,
        values := [(0, evalMultilinearByEvals (b.applicationRoot.map EF.ofBase) pub)] },
      { totalNumVariables := k.cfg.numVariables, point := region,
        values := [((b.region k).start / (b.region k).values.length,
          evalMultilinearByEvals ((b.region k).values.map EF.ofBase) region)] }] := by
-  rw [publicStatements, publicNodeInfo_eq, h.region, show 4096 >>> Nat.log2 256 = 4096 / 256 by decide +kernel]
+  rw [publicStatements, publicNodeInfo_eq, h.region,
+    show 4096 >>> Nat.log2 256 = 4096 / 256 by decide +kernel,
+    ZkLeanVM.dotProduct_evalEq pub _ (by rw [List.length_map, h.application, hp]; rfl),
+    ZkLeanVM.dotProduct_evalEq region _ (by rw [List.length_map, h.region, hr]; rfl)]
   rfl
 
 end ZkSolidity

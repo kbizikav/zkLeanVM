@@ -14,14 +14,16 @@ open ZkStatement ZkStatement.Verifier ZkLeanVM.Terminal Transcript
 variable {k : Key} {b : Submission} {table : ConfigTable} {profile : Profile}
 
 theorem open_final (hash : Hash) (key : k.Pinned table profile) (checked : Checked k b)
-    (c : Claimed) (code : c.dims.bytecodeLog = k.bytecodeLog) :
+    (c : Claimed) (code : c.dims.bytecodeLog = k.bytecodeLog)
+    (draws : c.beta.length = 4) (len : c.rows.length = c.dims.helpers.1.length)
+    (width : ∀ a ∈ c.dims.helpers.1.zip c.rows, a.2.length = Dimensions.claimCount a.1.kind) :
     Final (openClaim hash k.program b c) (do
       verifyWhirMany (hashK hash) k.cfg batchingPowBits c.roots.list
         (groupedStatements k.cfg.numVariables c.dims.memoryLog k.bytecodeLog
           (3 <<< (k.bytecodeLog + 4)) c.dims.helpers.1 c.rows c.point c.beta c.dims.heights
           c.initial (b.fixed k).statements)
       consumed) := by
-  rw [checked.statements, ← code, ← Statements.build_eq, openClaim,
+  rw [checked.statements, ← code, ← Statements.build_eq _ _ _ _ _ _ _ draws len width, openClaim,
     show k.program.root.endingPc = 2 ^ c.dims.bytecodeLog - 1 by rw [code]; rfl]
   apply Final.left
   intro _
@@ -116,16 +118,22 @@ theorem claim_final (hash : Hash) (key : k.Pinned table profile) (checked : Chec
     (beq_iff_eq.mp ha)))
   apply Final.left
   intro _
-  apply Final.bind (sampleMany_sim _ _)
-  intro pub
+  apply Final.bind' (sampleMany_sim _ _)
+  intro _ pub _ hp
   rw [publicNodeInfo_eq]
-  apply Final.bind (sampleMany_sim _ _)
-  intro region
-  rw [publicStatements_eq checked]
+  apply Final.bind' (sampleMany_sim _ _)
+  intro _ region _ hrgn
+  have size := sampleMany_length hrgn
+  rw [checked.region] at size
+  have statements := publicStatements_eq checked (sampleMany_length hp) size
+  rw [statements]
   have done := open_final hash key checked
     ⟨⟨primary, secondary, helper⟩, d, storeClaims d rows, point, beta,
-      publicStatements k.program b pub region⟩ rfl
-  simp only [Claimed.rows, stored, publicStatements_eq checked] at done
+      publicStatements k.program b pub region⟩ rfl (sampleMany_length hbeta)
+        (by simp only [Claimed.rows, stored, len]) (by
+          simp only [Claimed.rows, stored]
+          exact readClaims_width hr)
+  simp only [Claimed.rows, stored, statements] at done
   exact done
 
 theorem run_final (hash : Hash) (key : k.Pinned table profile) (b : Submission) :

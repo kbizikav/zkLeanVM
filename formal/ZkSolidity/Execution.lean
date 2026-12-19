@@ -38,16 +38,16 @@ def orderedClaims (d : Dimensions) (slots : List (List EF)) : List (List EF) :=
 
 def Claimed.rows (c : Claimed) : List (List EF) := orderedClaims c.dims c.slots
 
+-- BEGIN solc (tools/gen_solidity.py)
 def publicStatements (p : Abi.Program) (b : Submission) (publicPoint regionPoint : List EF) :
     List SparseStatement :=
   let info := publicNodeInfo p b
   [{ totalNumVariables := p.root.whir.variables, point := publicPoint,
-     values := [(0, evalMultilinearByEvals (b.applicationRoot.map EF.ofBase) publicPoint)] },
+     values := [(0, dotProduct (evalEq publicPoint) (b.applicationRoot.map EF.ofBase))] },
    { totalNumVariables := p.root.whir.variables, point := regionPoint,
      values := [(4096 >>> Nat.log2 info.length,
-       evalMultilinearByEvals (info.map EF.ofBase) regionPoint)] }]
+       dotProduct (evalEq regionPoint) (info.map EF.ofBase))] }]
 
--- BEGIN solc (tools/gen_solidity.py)
 def start (p : Abi.Program) (b : Submission) : State where
   tr := {
     input := "leanvm-keccak240-v1".toUTF8.toList ++ p.root.capacity.flatMap leBytes
