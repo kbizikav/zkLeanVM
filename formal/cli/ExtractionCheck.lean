@@ -48,6 +48,11 @@ example : (tables sample 1 2 0 1 (fun _ => 1) 1 (fun _ => [1, 0])).length = 2 :=
 
 end ZkLeanVM.Extract.Masked
 
+open CompPoly.GuruswamiSudan in
+private def comparisonDecoder : Decoder.Backend :=
+  filteredCoreContextOfInterpRootContexts koalaBearApproximantBasisInterpContext
+    koalaBearAlekhnovichNttFastRootContext
+
 private def testDecode : IO Unit := do
   let want := ([1, 2, 3] : List F).map EF.ofBase
   let word := (List.range 8).map fun j => evalUnivariate want (domPt 3 j)
@@ -58,7 +63,7 @@ private def testDecode : IO Unit := do
       (Transform.tryTable 3 3 1 1 (twoCols bad)).isNone &&
       (Transform.tryTable 25 3 1 1 (twoCols word)).isNone do
     throw (IO.userError "wrong low-degree interpolation or fallback")
-  let decode := Decoder.scalar Decoder.optimized 3 3 7 1
+  let decode := Decoder.scalar comparisonDecoder 3 3 7 1
   for input in [word, bad] do
     let got := decode input
     unless got == [want] && Decoder.scalar Decoder.reference 3 3 7 1 input == got do
@@ -115,7 +120,7 @@ private def testExtract : IO Unit := do
   let program : Program := ⟨Array.replicate 256
     (.computation .add (.memoryAfterFp 0) (.constant 2) (.constant 3))⟩
   let header : Array F := #[1, 16, 8, 8, 8, 0, 0, 0]
-  let some (_, r) := select directRows (logCode program) (header ++ Array.replicate 8 0)
+  let some (_, r) := selectRow directRows (logCode program) (header ++ Array.replicate 8 0)
     | throw (IO.userError "no row for test program")
   let mut edges : Edges := []
   let mut cap := (72 : F) :: List.replicate 7 0
@@ -137,11 +142,12 @@ private def testExtract : IO Unit := do
       let _ ← Free.ask (.permutation (.inverse edge.2))
       let _ ← queryPermutation edge.1
     return ((program, input), proof)
-  let some (some witness) := (produce Decoder.reference prover).interp (answer edges)
+  let some (some witness) := (produceWitness Decoder.reference prover).interp (answer edges)
     | throw (IO.userError "did not extract the constant codeword")
   let execution := witness.execution
   unless witness.input == input && witness.proof.transcript == proof.transcript &&
-      witness.program.bytecode == program.bytecode && execution.steps == 255 && execution.fp == 1 && execution.memory.size == 2 ^ 16 &&
+      witness.program.bytecode == program.bytecode && execution.steps == 255 &&
+      execution.fp == 1 && execution.memory.size == 2 ^ 16 &&
       (List.range execution.memory.size).all (fun i => execution.memory.cell i == 1) &&
       verify maxSteps program input execution &&
       (extract Decoder.reference directRows program input.tail [] proof).isNone do
@@ -151,7 +157,7 @@ private def roundJson (r : WhirRound) : Json := Json.mkObj [
   ("num_queries", toJson r.numQueries), ("ood_samples", toJson r.oodSamples),
   ("query_pow_bits", toJson r.queryPowBits), ("folding_pow_bits", toJson r.foldingPowBits)]
 
-private def rowJson (r : Row) : Json :=
+private def rowJson (r : ProfileRow) : Json :=
   let c := r.cfg
   Json.mkObj [
     ("log_inv_rate", toJson c.logInvRate),
@@ -184,10 +190,10 @@ private def testTable (dir : System.FilePath) : IO Unit := do
     cells.mapM fun j => return natToF (← j.getNat?))
   let bytes ← IO.FS.readBinFile (dir / "proof.bytecode_mle.bin")
   let lb := Nat.log2 (bytes.size / 4) - 4
-  let some (_, r) := select directRows lb t | throw (IO.userError "no direct row for Rust proof")
+  let some (_, r) := selectRow directRows lb t | throw (IO.userError "no direct row for Rust proof")
   unless r.cfg.numVariables == 19 && firstRoot t == (t.toList.drop 8).take 8 &&
-      (List.range 16).all (fun n => (select directRows lb (t.extract 0 n)).isNone) &&
-      (select directRows lb (t.modify 1 fun _ => 1000000000)).isNone do
+      (List.range 16).all (fun n => (selectRow directRows lb (t.extract 0 n)).isNone) &&
+      (selectRow directRows lb (t.modify 1 fun _ => 1000000000)).isNone do
     throw (IO.userError "invalid transcript framing or header validation")
   IO.println s!"direct profile, {directRows.length} WHIR rows, selected n={r.cfg.numVariables}"
 

@@ -45,38 +45,9 @@ private def stepCert : List RoundCert :=
 
 private def maskCert : RoundCert := ⟨34477941850494, 281474976710656, 3808, 3, 31, 337, 75243648⟩
 
-/-- A mask or a blinded column can have a dimension other than a power of two. -/
-private def colOk (height dim : ℕ) (c : RoundCert) : Bool :=
-  let n := 2 ^ height
-  let d := dim - 1
-  decide (height ≤ 24 ∧ 2 ≤ dim ∧ dim + 1 ≤ n ∧ 0 < c.u ∧ 0 < c.v ∧ c.u * n ≤ c.a * c.v ∧
-    d * n * c.v ^ 2 ≤ (c.a * c.v - c.u * n) ^ 2 ∧ dim ≤ c.a ∧ n * d < c.a * c.a ∧
-    3 ≤ c.M ∧ d * c.v ^ 2 ≤ 4 * c.u ^ 2 * c.M ^ 2 * n ∧
-    (2 * c.M + 1) ^ 2 * n ≤ 4 * (c.mu + 1) ^ 2 * d ∧
-    (2 * c.M + 1) ^ 2 * n ≤ 12 * (c.h + 1) * d ∧
-    2 * ((2 * c.mu - 1) * c.h * (c.a - d)
-        + (n - d) * (c.h + c.mu + 4 * d * c.mu * c.h)
-        + (n - d - 1) * c.mu * (c.a - d)) ≤ c.e * (c.a - d))
-
-private def colList (height dim : ℕ) (c : RoundCert) : ℕ :=
-  Code.pairwiseJohnsonListBound (2 ^ height) (dim - 1) c.a
-
-private theorem colOk_spec {height dim : ℕ} {c : RoundCert} (h : colOk height dim c = true) :
-    ColCode (2 ^ height) dim (domPt height) c.a (colList height dim c) c.e := by
-  simp only [colOk, decide_eq_true_eq] at h
-  obtain ⟨hl, hd, hn, hu, hv, h1, h2, ha, hp, hm, h3, h4, h5, h6⟩ := h
-  have hsum : c.a * c.v = c.u * 2 ^ height + (c.a * c.v - c.u * 2 ^ height) := by omega
-  have hη : 0 < (c.u : ℝ) / c.v := by positivity
-  obtain ⟨hagree, he⟩ := johnson_of_squares (D := dim - 1) (by omega) hu hv (by positivity)
-    (aD := c.a - (dim - 1)) (by omega) rfl rfl hsum h2 hm h3 h4 h5 h6
-  exact colCode_domPt hl hd hn hη hagree ha hp he
-
 private theorem grind {b : ℕ} {x ε : ℚ} (hx : 0 ≤ x) (h : idxFrac b 1 * x ≤ ε) :
     powFrac b * x ≤ ε := by
-  refine le_trans (mul_le_mul_of_nonneg_right ?_ hx) h
-  unfold powFrac idxFrac
-  rw [one_mul]
-  exact div_le_div_of_nonneg_right (Nat.cast_le.mpr (card_lowBits_le b 0)) (Nat.cast_nonneg _)
+  exact le_trans (mul_le_mul_of_nonneg_right (powFrac_le_idxFrac b) hx) h
 
 def error : ℚ := 1 / 2 ^ 100
 
@@ -113,17 +84,17 @@ private def liftParams : Params liftConfig error where
 set_option maxHeartbeats 1800000 in
 private def stepParams : ZkParams stepConfig error where
   a := certA stepCert
-  ℓ := fun i => colList (stepConfig.oracle i).logHeight (zD stepConfig i) stepCert[i]!
+  ℓ := fun i => RoundCert.listBound (stepConfig.oracle i).logHeight (zD stepConfig i) stepCert[i]!
   e := certE stepCert
   am := maskCert.a
-  ℓm := colList stepConfig.maskLogDomain (maskDim stepConfig) maskCert
+  ℓm := RoundCert.listBound stepConfig.maskLogDomain (maskDim stepConfig) maskCert
   em := maskCert.e
   fold_le := by decide +kernel
   code i hi := by
     have ok : ∀ j ≤ stepConfig.nRounds,
-        colOk (stepConfig.oracle j).logHeight (zD stepConfig j) stepCert[j]! = true := by decide +kernel
-    exact colOk_spec (ok i hi)
-  mcode := colOk_spec (c := maskCert) (by decide +kernel)
+        RoundCert.fits (stepConfig.oracle j).logHeight (zD stepConfig j) stepCert[j]! = true := by decide +kernel
+    exact RoundCert.colCode (ok i hi)
+  mcode := RoundCert.colCode (c := maskCert) (by decide +kernel)
   ood_pos := by decide +kernel
   queries_pos := by decide +kernel
   maskQueries_pos := by decide +kernel

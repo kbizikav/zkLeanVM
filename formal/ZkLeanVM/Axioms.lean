@@ -976,24 +976,24 @@ info: 'ZkLeanVM.Guest.sliceHash_pos' depends on axioms: [propext, Classical.choi
 #guard_msgs in #print axioms ZkLeanVM.Guest.sliceHash_pos
 
 /--
-info: 'ZkLeanVM.Extract.direct' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: 'ZkLeanVM.Extract.direct_knowledge_soundness' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
-#guard_msgs in #print axioms ZkLeanVM.Extract.direct
+#guard_msgs in #print axioms ZkLeanVM.Extract.direct_knowledge_soundness
 
 /--
-info: 'ZkLeanVM.Extract.at_40' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: 'ZkLeanVM.Extract.failure_at_2_pow_40' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
-#guard_msgs in #print axioms ZkLeanVM.Extract.at_40
+#guard_msgs in #print axioms ZkLeanVM.Extract.failure_at_2_pow_40
 
 /--
-info: 'ZkLeanVM.Extract.error_calls' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: 'ZkLeanVM.Extract.error_with_verifier' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
-#guard_msgs in #print axioms ZkLeanVM.Extract.error_calls
+#guard_msgs in #print axioms ZkLeanVM.Extract.error_with_verifier
 
 /--
-info: 'ZkLeanVM.Extract.error_budget' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: 'ZkLeanVM.Extract.error_lt_per_query' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
-#guard_msgs in #print axioms ZkLeanVM.Extract.error_budget
+#guard_msgs in #print axioms ZkLeanVM.Extract.error_lt_per_query
 
 /--
 info: 'ZkLeanVM.Extract.profile_complete' depends on axioms: [propext, Classical.choice, Quot.sound]
@@ -1001,62 +1001,62 @@ info: 'ZkLeanVM.Extract.profile_complete' depends on axioms: [propext, Classical
 #guard_msgs in #print axioms ZkLeanVM.Extract.profile_complete
 
 /--
-info: 'ZkLeanVM.Extract.checked' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: 'ZkLeanVM.Extract.extract_valid' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
-#guard_msgs in #print axioms ZkLeanVM.Extract.checked
+#guard_msgs in #print axioms ZkLeanVM.Extract.extract_valid
 
 /--
-info: 'ZkLeanVM.Extract.nonrecursive' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: 'ZkLeanVM.Extract.nonrecursive_knowledge_soundness' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
-#guard_msgs in #print axioms ZkLeanVM.Extract.nonrecursive
+#guard_msgs in #print axioms ZkLeanVM.Extract.nonrecursive_knowledge_soundness
 
 /--
-info: 'ZkLeanVM.Extract.reduction' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: 'ZkLeanVM.Extract.witness_reduction' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
-#guard_msgs in #print axioms ZkLeanVM.Extract.reduction
+#guard_msgs in #print axioms ZkLeanVM.Extract.witness_reduction
 
 /--
-info: 'ZkLeanVM.Extract.produce_cost' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: 'ZkLeanVM.Extract.produceWitness_query_bound' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
-#guard_msgs in #print axioms ZkLeanVM.Extract.produce_cost
+#guard_msgs in #print axioms ZkLeanVM.Extract.produceWitness_query_bound
 
 /--
-info: 'ZkLeanVM.Extract.collected_size' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: 'ZkLeanVM.Extract.paid_log_length_le' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
-#guard_msgs in #print axioms ZkLeanVM.Extract.collected_size
+#guard_msgs in #print axioms ZkLeanVM.Extract.paid_log_length_le
 
 /--
-info: 'ZkLeanVM.Extract.index_size' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: 'ZkLeanVM.Extract.index_size_le' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
-#guard_msgs in #print axioms ZkLeanVM.Extract.index_size
+#guard_msgs in #print axioms ZkLeanVM.Extract.index_size_le
 
-/-- info: 'ZkLeanVM.Extract.reads' depends on axioms: [propext, Quot.sound] -/
-#guard_msgs in #print axioms ZkLeanVM.Extract.reads
-
-/--
-info: 'ZkLeanVM.Extract.checks' depends on axioms: [propext, Classical.choice, Quot.sound]
--/
-#guard_msgs in #print axioms ZkLeanVM.Extract.checks
+/-- info: 'ZkLeanVM.Extract.merkle_lookups' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in #print axioms ZkLeanVM.Extract.merkle_lookups
 
 /--
-info: 'ZkLeanVM.Extract.table_size' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: 'ZkLeanVM.Extract.decoding_cost' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
-#guard_msgs in #print axioms ZkLeanVM.Extract.table_size
+#guard_msgs in #print axioms ZkLeanVM.Extract.decoding_cost
 
 /--
-info: 'ZkLeanVM.Extract.replay_limit' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: 'ZkLeanVM.Extract.decoded_table_size' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
-#guard_msgs in #print axioms ZkLeanVM.Extract.replay_limit
+#guard_msgs in #print axioms ZkLeanVM.Extract.decoded_table_size
 
 /--
-info: 'ZkLeanVM.Extract.replay_work' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: 'ZkLeanVM.Extract.candidate_bounds' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
-#guard_msgs in #print axioms ZkLeanVM.Extract.replay_work
+#guard_msgs in #print axioms ZkLeanVM.Extract.candidate_bounds
 
 /--
-info: 'ZkLeanVM.Extract.replay_terms' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: 'ZkLeanVM.Extract.replay_size' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
-#guard_msgs in #print axioms ZkLeanVM.Extract.replay_terms
+#guard_msgs in #print axioms ZkLeanVM.Extract.replay_size
+
+/--
+info: 'ZkLeanVM.Extract.replay_cost' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkLeanVM.Extract.replay_cost
 
 /--
 info: 'ZkLeanVM.Extract.Transform.tryTable_eq' depends on axioms: [propext, Classical.choice, Quot.sound]
@@ -1084,6 +1084,6 @@ info: 'ZkLeanVM.Extract.Reference.residual' depends on axioms: [propext, Classic
 #guard_msgs in #print axioms ZkLeanVM.Extract.Reference.residual
 
 /--
-info: 'ZkLeanVM.Extract.Reference.raw_size' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: 'ZkLeanVM.Extract.Reference.candidate_count' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
-#guard_msgs in #print axioms ZkLeanVM.Extract.Reference.raw_size
+#guard_msgs in #print axioms ZkLeanVM.Extract.Reference.candidate_count

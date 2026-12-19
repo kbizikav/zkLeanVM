@@ -9,7 +9,7 @@ public import ZkLeanVM.Fs.Grind
 
 A query's index is the low bits of an element of the sponge. An index falls in a set of `A`
 indices with probability bounded by counting the full blocks and the last partial block
-(`idxFrac`, `card_index_count`), and `n` indices all fall in it with that to the power `n`
+(`idxFrac`, `card_index_le`), and `n` indices all fall in it with that to the power `n`
 (`avgList_all`): what the rest escapes with after the indices are drawn is at most this, plus what
 it does when an index falls outside (`Eavg_sampleInRangeP_le`).
 -/
@@ -80,35 +80,11 @@ end
 
 /-! ## Indices -/
 
-/-- The elements with given low bits are at most the field's size over `2 ^ bits`, rounded up. -/
-theorem card_lowBits_le (bits i : ℕ) :
-    (Finset.univ.filter fun x : F => x.val % 2 ^ bits = i).card ≤ (P - 1) / 2 ^ bits + 1 := by
-  rw [← Finset.card_range ((P - 1) / 2 ^ bits + 1)]
-  refine Finset.card_le_card_of_injOn (fun x => x.val / 2 ^ bits) (fun x _ => ?_) fun x hx y hy h => ?_
-  · have := x.isLt
-    exact Finset.mem_range.mpr (Nat.lt_succ_of_le (Nat.div_le_div_right (by omega)))
-  · simp only [Finset.coe_filter, Finset.mem_univ, true_and, Set.mem_ofPred_eq] at hx hy
-    have h' : x.val / 2 ^ bits = y.val / 2 ^ bits := h
-    refine Fin.ext ?_
-    rw [← Nat.div_add_mod x.val (2 ^ bits), ← Nat.div_add_mod y.val (2 ^ bits), hx, hy, h']
-
-/-- The elements whose low bits are an index of a set. -/
-theorem card_index_le (bits : ℕ) (G : Finset ℕ) :
-    (Finset.univ.filter fun x : F => x.val % 2 ^ bits ∈ G).card
-      ≤ G.card * ((P - 1) / 2 ^ bits + 1) := by
-  have hsub : (Finset.univ.filter fun x : F => x.val % 2 ^ bits ∈ G)
-      ⊆ G.biUnion fun i => Finset.univ.filter fun x : F => x.val % 2 ^ bits = i := fun x hx => by
-    simp only [Finset.mem_filter, Finset.mem_univ, true_and] at hx
-    exact Finset.mem_biUnion.mpr ⟨_, hx, by simp⟩
-  refine (Finset.card_le_card hsub).trans (Finset.card_biUnion_le.trans ?_)
-  rw [← smul_eq_mul, ← Finset.sum_const]
-  exact Finset.sum_le_sum fun i _ => card_lowBits_le bits i
-
 /-- A field element consists of full blocks of low bits and a final partial block.
 Only residues in that last block can gain an extra representative. -/
 def lastBlockHits (bits A : ℕ) : ℕ := min A ((P - 1) % 2 ^ bits + 1)
 
-theorem card_index_count (bits : ℕ) (G : Finset ℕ) {A : ℕ} (hG : G.card ≤ A) :
+theorem card_index_le (bits : ℕ) (G : Finset ℕ) {A : ℕ} (hG : G.card ≤ A) :
     (Finset.univ.filter fun x : F => x.val % 2 ^ bits ∈ G).card ≤
       A * ((P - 1) / 2 ^ bits) + lastBlockHits bits A := by
   let w := 2 ^ bits
@@ -146,6 +122,11 @@ theorem card_index_count (bits : ℕ) (G : Finset ℕ) {A : ℕ} (hG : G.card �
 noncomputable def idxFrac (bits A : ℕ) : ℚ :=
   ((A * ((P - 1) / 2 ^ bits) + lastBlockHits bits A : ℕ) : ℚ) / (Fintype.card F : ℚ)
 
+theorem powFrac_le_idxFrac (bits : ℕ) : powFrac bits ≤ idxFrac bits 1 := by
+  apply div_le_div_of_nonneg_right _ (Nat.cast_nonneg _)
+  apply Nat.cast_le.mpr
+  simpa only [Finset.mem_singleton] using card_index_le bits {0} (A := 1) (by simp)
+
 theorem idxFrac_nonneg (bits A : ℕ) : 0 ≤ idxFrac bits A :=
   div_nonneg (Nat.cast_nonneg _) (Nat.cast_nonneg _)
 
@@ -171,7 +152,7 @@ theorem Eavg_sampleInRangeP_le {n : ℕ} (hn : 0 < n) (bits : ℕ) (G : Finset �
         fun l _ hl => by simp only [g]; rw [ite_eq_left hl]).trans (add_le_add le_rfl ?_)
       refine pow_le_pow_left₀ (div_nonneg (Nat.cast_nonneg _) (Nat.cast_nonneg _)) ?_ n
       exact div_le_div_of_nonneg_right (by
-        exact_mod_cast card_index_count bits G hG) (Nat.cast_nonneg _)
+        exact_mod_cast card_index_le bits G hG) (Nat.cast_nonneg _)
     · have h1 : avgList n g ≤ κ := (avgList_mono n fun l _ => by
         simp only [g]; split <;> linarith).trans (avgList_const n κ).le
       linarith [pow_nonneg (idxFrac_nonneg bits A) n]

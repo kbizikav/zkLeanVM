@@ -59,7 +59,7 @@ theorem verify_iff (limit : Nat) (p : Program) (input : List F) (e : Execution) 
 
 def logCode (p : Program) := Nat.log2 (16 * p.code.size) - 4
 
-def header (t : Array F) : Option ZkHeader :=
+def readHeader (t : Array F) : Option ZkHeader :=
   if t.size < 16 then none else
   match (t.extract 0 8).toList.take 5 with
   | [r, m, e, x, p] => some ⟨r, m, e, x, p⟩
@@ -67,20 +67,20 @@ def header (t : Array F) : Option ZkHeader :=
 
 def firstRoot (t : Array F) := (t.extract 8 16).toList
 
-theorem header_of_tape {t : Array F} {d : ZkHeader} {r : List F} {w : Word} {h : List Ev}
+theorem header_of_events {t : Array F} {d : ZkHeader} {r : List F} {w : Word} {h : List Ev}
     (tape : OnTape t 0 h) (pre : [Ev.read d.cells, Ev.commit r w] <+: h) :
-    header t = some d ∧ firstRoot t = r := by
+    readHeader t = some d ∧ firstRoot t = r := by
   obtain ⟨tail, rfl⟩ := pre
   simp only [List.cons_append, List.nil_append, OnTape] at tape
   rw [show d.cells.length = 5 by rfl, show padded 5 = 8 by decide] at tape
   change d.cells = (t.extract 0 8).toList.take 5 ∧ 16 ≤ t.size ∧
     r = firstRoot t ∧ OnTape t 16 tail at tape
-  unfold header
+  unfold readHeader
   rw [ite_eq_right (Nat.not_lt.mpr tape.2.1), ← tape.1]
   exact ⟨rfl, tape.2.2.1.symm⟩
 
-def select (rows : List Row) (lb : ℕ) (t : Array F) : Option (ZkHeader × Row) := do
-  let d ← header t
+def selectRow (rows : List ProfileRow) (lb : ℕ) (t : Array F) : Option (ZkHeader × ProfileRow) := do
+  let d ← readHeader t
   guard (d.bounded lb)
   let r ← findRow rows d.invRate.val (d.nVars lb)
   return (d, r)
@@ -120,9 +120,9 @@ theorem unpack_eq (d : ZkHeader) (lb : ℕ) (pol : List EF) :
 variable (backend : Decoder.Backend)
 
 /-- A single root and one shape, determined by the proof. -/
-def pool (rows : List Row) (p : Program) (log : Log) (b : Proof) : List Execution :=
+def executionCandidates (rows : List ProfileRow) (p : Program) (log : Log) (b : Proof) : List Execution :=
   let lb := logCode p
-  match select rows lb b.transcript with
+  match selectRow rows lb b.transcript with
   | none => []
   | some (d, r) =>
     let w := Merkle.word (index log).get (firstRoot b.transcript) (2 ^ (r.cfg.oracle 0).fold)
@@ -130,48 +130,49 @@ def pool (rows : List Row) (p : Program) (log : Log) (b : Proof) : List Executio
 
 def maxSteps : ℕ := 2 ^ 26 - 1
 
-def extract (rows : List Row) : StraightLineExtractor := fun p x log b =>
+def extract (rows : List ProfileRow) : StraightLineExtractor := fun p x log b =>
   if programOK p && x.length == publicInputLen then
-    (pool backend rows p log b).find? (verify maxSteps p x)
+    (executionCandidates backend rows p log b).find? (verify maxSteps p x)
   else none
 
-variable {rows : List Row} {ε : ℚ} {cw : ℕ} {p : Program} {x : List F} {log : Log} {b : Proof}
+variable {rows : List ProfileRow} {ε : ℚ} {cw : ℕ} {p : Program} {x : List F} {log : Log} {b : Proof}
 
-theorem checked {e : Execution} (ok : extract backend rows p x log b = some e) :
+theorem extract_valid {e : Execution} (ok : extract backend rows p x log b = some e) :
     e.Valid Poseidon.permute p x := by
   unfold extract at ok
   split at ok
   · exact ((verify_iff _ _ _ _).mp (List.find?_some ok)).2
   · contradiction
 
-theorem finds {e : Execution} (wf : p.WellFormed) (mem : e ∈ pool backend rows p log b)
+theorem extract_of_candidate {e : Execution} (wf : p.WellFormed)
+    (mem : e ∈ executionCandidates backend rows p log b)
     (steps : e.steps ≤ maxSteps) (valid : e.Valid Poseidon.permute p x) :
     ∃ out, extract backend rows p x log b = some out ∧ out.Valid Poseidon.permute p x := by
   cases eq : extract backend rows p x log b with
-  | some out => exact ⟨out, rfl, checked backend eq⟩
+  | some out => exact ⟨out, rfl, extract_valid backend eq⟩
   | none =>
     have good := (verify_iff _ _ _ _).mpr ⟨steps, valid⟩
     rw [extract, ite_eq_left (by simp [program_iff, wf, valid.2.1])] at eq
     have bad := List.find?_eq_none.mp eq _ mem
     simp [good] at bad
 
-theorem includes (hc : checkedHidden rows ε cw = true) (hg : rows.all okGs = true)
+theorem candidate_of_events (hc : checkRows rows ε cw = true) (hg : rows.all decoderChecks = true)
     {h : List Ev} {e : Execution} (ok : NoFail (recorded log))
     (tape : OnTape b.transcript 0 h)
     (words : ∀ r w, Ev.commit r w ∈ h → w = wordIn (recorded log) r)
-    (cand : zkCandidate (lookup rows) (hiddenOpening hc).near p h e) :
-    e ∈ pool backend rows p log b ∧ e.steps ≤ maxSteps := by
+    (cand : zkCandidate (configTable rows) (openingSound hc).near p h e) :
+    e ∈ executionCandidates backend rows p log b ∧ e.steps ≤ maxSteps := by
   obtain ⟨d, r, w, cfg, pol, pre, size, hit, close, rfl⟩ := cand
-  obtain ⟨head, root⟩ := header_of_tape tape pre
-  obtain ⟨row, selected, member⟩ := covered backend hc hg hit close
+  obtain ⟨head, root⟩ := header_of_events tape pre
+  obtain ⟨row, selected, member⟩ := decodeRow_complete backend hc hg hit close
   rw [length_bytecode] at size selected ⊢
-  have found : select rows (logCode p) b.transcript = some (d, row) := by
+  have found : selectRow rows (logCode p) b.transcript = some (d, row) := by
     change d.bounded (logCode p) = true at size
     change findRow rows d.invRate.val (d.nVars (logCode p)) = some row at selected
-    simp [select, head, size, selected]
+    simp [selectRow, head, size, selected]
   constructor
   · have word := words r w (pre.subset (by simp))
-    simp only [pool, found, root, index_eq, decodeRow, Merkle.table_eq ok, ← word]
+    simp only [executionCandidates, found, root, index_eq, decodeRow, Merkle.table_eq ok, ← word]
     exact List.mem_map.mpr ⟨pol, member, unpack_eq _ _ _⟩
   · simp only [ZkHeader.bounded, decide_eq_true_eq] at size
     change 2 ^ d.execution.val - 1 ≤ 2 ^ 26 - 1

@@ -17,46 +17,46 @@ namespace ZkLeanVM.Extract
 open ZkStatement ZkStatement.Verifier ZkStatement.Rpm ZkLeanVM.Fs ZkLeanVM.Whir
 open ZkLeanVM.Terminal
 
-theorem selected {rows : List Row} {lb : ℕ} {t : Array F} {d : ZkHeader} {r : Row}
-    (h : select rows lb t = some (d, r)) :
+theorem selectRow_spec {rows : List ProfileRow} {lb : ℕ} {t : Array F} {d : ZkHeader} {r : ProfileRow}
+    (h : selectRow rows lb t = some (d, r)) :
     r ∈ rows ∧ d.bounded lb = true ∧ r.cfg.numVariables = d.nVars lb := by
-  cases hh : header t with
-  | none => simp [select, hh] at h
+  cases hh : readHeader t with
+  | none => simp [selectRow, hh] at h
   | some c =>
     cases hb : c.bounded lb with
-    | false => simp [select, hh, hb] at h
+    | false => simp [selectRow, hh, hb] at h
     | true =>
       cases hs : findRow rows c.invRate.val (c.nVars lb) with
-      | none => simp [select, hh, hb, hs] at h
+      | none => simp [selectRow, hh, hb, hs] at h
       | some a =>
-        simp [select, hh, hb, hs] at h
+        simp [selectRow, hh, hb, hs] at h
         obtain ⟨rfl, rfl⟩ := h
-        exact ⟨List.mem_of_find?_eq_some hs, hb, (row_index hs).2⟩
+        exact ⟨List.mem_of_find?_eq_some hs, hb, (findRow_key hs).2⟩
 
 /-- Sizes used for the first opening. No bounds on the contents of the log or proof. -/
-def sizes (r : Row) : Bool :=
+def rowBounds (r : ProfileRow) : Bool :=
   let o := r.cfg.oracle 0
   let k := zD r.cfg 0
   let m := multiplicity r
-  let a := certA r.cs 0
-  decide (o.fold = 6 ∧ o.logHeight ≤ 24 ∧ oracleList r.cfg r.cs 0 ≤ 32 ∧
+  let a := certA r.certificates 0
+  decide (o.fold = 6 ∧ o.logHeight ≤ 24 ∧ oracleListBound r.cfg r.certificates 0 ≤ 32 ∧
     k ≤ 2 ^ o.logHeight ∧ m ≤ 22 ∧ (m*a - 1) / (k - 1) ≤ 31)
 
-theorem sizes_ok : directRows.all sizes = true := by decide +kernel
+theorem direct_row_bounds : directRows.all rowBounds = true := by decide +kernel
 
 variable (backend : Decoder.Backend)
 
-theorem checks {r : Row} (hr : r ∈ directRows) (u : Masked.ColumnTable) :
+theorem decoding_cost {r : ProfileRow} (hr : r ∈ directRows) (u : Masked.ColumnTable) :
     let o := r.cfg.oracle 0
     let run := Masked.recover (decoder backend r) (2 ^ o.logHeight) (zD r.cfg 0) (domPt o.logHeight)
-      (certA r.cs 0) o.fold u
+      (certA r.certificates 0) o.fold u
     run.decodes = 64 ∧ run.tests ≤ 66560 ∧ run.blocks.length ≤ 32 := by
-  have g := List.all_eq_true.mp direct_gs r hr
-  have h := List.all_eq_true.mp direct_ok r hr
-  have pos := lt_of_lt_of_le (Nat.two_pow_pos _) (ready backend g).2.1
-  have code := (ofHidden h).params.code 0 (Nat.zero_le _)
-  have sz := List.all_eq_true.mp sizes_ok r hr
-  simp only [sizes, decide_eq_true_eq] at sz
+  have g := List.all_eq_true.mp direct_decoder_checked r hr
+  have h := List.all_eq_true.mp direct_rows_checked r hr
+  have pos := lt_of_lt_of_le (Nat.two_pow_pos _) (decoder_complete backend g).2.1
+  have code := (CheckedRow.ofChecks h).params.code 0 (Nat.zero_le _)
+  have sz := List.all_eq_true.mp direct_row_bounds r hr
+  simp only [rowBounds, decide_eq_true_eq] at sz
   obtain ⟨fold, _, bound, _⟩ := sz
   obtain ⟨n, tested⟩ := Masked.work pos code (decoder_length backend g) (r.cfg.oracle 0).fold u
   have len := Masked.length_le pos code (decoder backend r) (r.cfg.oracle 0).fold u
@@ -65,33 +65,33 @@ theorem checks {r : Row} (hr : r ∈ directRows) (u : Masked.ColumnTable) :
   exact Nat.add_le_add (Nat.mul_le_mul_left 64 bound)
     (Nat.mul_le_mul_left 63 (Nat.pow_le_pow_left bound 2))
 
-theorem replay_limit (p : Program) (log : Log) (b : Proof) :
-    (pool backend directRows p log b).length ≤ 32 ∧
-      ∀ e ∈ pool backend directRows p log b, e.steps ≤ maxSteps ∧ e.memory.size ≤ 2 ^ 26 := by
-  simp only [pool]
+theorem candidate_bounds (p : Program) (log : Log) (b : Proof) :
+    (executionCandidates backend directRows p log b).length ≤ 32 ∧
+      ∀ e ∈ executionCandidates backend directRows p log b, e.steps ≤ maxSteps ∧ e.memory.size ≤ 2 ^ 26 := by
+  simp only [executionCandidates]
   split
   · simp
   · next d r hit =>
-      obtain ⟨hr, size, _⟩ := selected hit
+      obtain ⟨hr, size, _⟩ := selectRow_spec hit
       simp only [ZkHeader.bounded, decide_eq_true_eq] at size
       constructor
       · simp only [decodeRow, List.length_map]
         split
         · simp
         · rw [Masked.tables, List.length_map]
-          exact (checks backend hr _).2.2
+          exact (decoding_cost backend hr _).2.2
       intro e mem
       obtain ⟨pol, _, rfl⟩ := List.mem_map.mp mem
       exact ⟨Nat.sub_le_sub_right (Nat.pow_le_pow_right (by decide) size.2.2.1.2) 1,
         Nat.pow_le_pow_right (by decide) size.2.1.2⟩
 
-theorem reads {r : Row} (hr : r ∈ directRows) (get : Merkle.Index) (root : List F) :
+theorem merkle_lookups {r : ProfileRow} (hr : r ∈ directRows) (get : Merkle.Index) (root : List F) :
     let o := r.cfg.oracle 0
     let fuel := o.logHeight + leafWidth (2 ^ o.fold) / 8
     ((List.range (2 ^ o.logHeight)).map fun i =>
       (Merkle.read get fuel root o.logHeight i).1).sum ≤ 33 * 2 ^ o.logHeight := by
-  have sz := List.all_eq_true.mp sizes_ok r hr
-  simp only [sizes, decide_eq_true_eq] at sz
+  have sz := List.all_eq_true.mp direct_row_bounds r hr
+  simp only [rowBounds, decide_eq_true_eq] at sz
   obtain ⟨fold, height, _⟩ := sz
   dsimp only
   have h : (r.cfg.oracle 0).logHeight + leafWidth (2 ^ (r.cfg.oracle 0).fold) / 8 ≤ 33 := by
@@ -104,7 +104,7 @@ theorem reads {r : Row} (hr : r ∈ directRows) (get : Merkle.Index) (root : Lis
       rw [List.map_const', List.sum_replicate, smul_eq_mul, List.length_range, Nat.mul_comm]
 
 /-- A direct codeword has twice as many base symbols as the padded witness table. -/
-theorem layout {r : Row} (hr : r ∈ directRows) :
+theorem layout {r : ProfileRow} (hr : r ∈ directRows) :
     2 ^ (r.cfg.oracle 0).fold * 2 ^ (r.cfg.oracle 1).vars = 2 ^ r.cfg.numVariables ∧
       2 ^ r.cfg.numVariables = 32 * 2 ^ (r.cfg.oracle 0).logHeight := by
   have ok : (directRows.all fun a => decide
@@ -116,7 +116,7 @@ theorem layout {r : Row} (hr : r ∈ directRows) :
 
 /-- Both the exact-word and list-decoding branches reconstruct the same number of
 table entries, even for an adversarially chosen word. -/
-theorem table_size {r : Row} (hr : r ∈ directRows) {w : Word} {tab : List EF}
+theorem decoded_table_size {r : ProfileRow} (hr : r ∈ directRows) {w : Word} {tab : List EF}
     (mem : tab ∈ decodeRow backend r w) :
     tab.length = 2 ^ (r.cfg.oracle 0).fold * 2 ^ (r.cfg.oracle 1).vars := by
   simp only [decodeRow] at mem
@@ -133,8 +133,8 @@ theorem table_size {r : Row} (hr : r ∈ directRows) {w : Word} {tab : List EF}
       simp only [List.length_flatMap, Transform.messageColumn, length_evalsOf, List.map_const',
         List.length_map, List.length_range, List.sum_replicate, smul_eq_mul]
   · obtain ⟨cs, ok, rfl⟩ := List.mem_map.mp mem
-    have g := List.all_eq_true.mp direct_gs r hr
-    have pos := lt_of_lt_of_le (Nat.two_pow_pos _) (ready backend g).2.1
+    have g := List.all_eq_true.mp direct_decoder_checked r hr
+    have pos := lt_of_lt_of_le (Nat.two_pow_pos _) (decoder_complete backend g).2.1
     have width := (Masked.sound pos ok).2.1
     rw [List.length_map] at width
     simp only [List.length_flatMap, length_evalsOf, List.map_const', width,
@@ -153,16 +153,16 @@ private theorem trace_room (d : ZkHeader) (lb : ℕ) :
     (Nat.pow_le_pow_right (by decide : 0 < 2) h)) (le_trans (Nat.le_add_right _ _) (Nat.le_add_right _ _))
 
 /-- Budget all candidate replays and extracted memories, even on a rejection. -/
-theorem replay_work {p : Program} {b : Proof} {d : ZkHeader} {r : Row}
-    (hit : select directRows (logCode p) b.transcript = some (d, r)) (log : Log) :
-    ((pool backend directRows p log b).map fun e => e.memory.size + e.steps + 1).sum ≤
+theorem replay_size {p : Program} {b : Proof} {d : ZkHeader} {r : ProfileRow}
+    (hit : selectRow directRows (logCode p) b.transcript = some (d, r)) (log : Log) :
+    ((executionCandidates backend directRows p log b).map fun e => e.memory.size + e.steps + 1).sum ≤
       1024 * 2 ^ (r.cfg.oracle 0).logHeight := by
-  have count := (replay_limit backend p log b).1
-  obtain ⟨hr, _, eq⟩ := selected hit
+  have count := (candidate_bounds backend p log b).1
+  obtain ⟨hr, _, eq⟩ := selectRow_spec hit
   refine le_trans (List.sum_le_length_nsmul _ (2 ^ r.cfg.numVariables) ?_) ?_
   · intro k hk
     obtain ⟨e, he, rfl⟩ := List.mem_map.mp hk
-    simp only [pool, hit] at he
+    simp only [executionCandidates, hit] at he
     obtain ⟨tab, _, rfl⟩ := List.mem_map.mp he
     rw [eq]
     change 2 ^ d.memory.val + (2 ^ d.execution.val - 1) + 1 ≤ _
@@ -173,16 +173,16 @@ theorem replay_work {p : Program} {b : Proof} {d : ZkHeader} {r : Row}
 
 /-- The full pool, counting instruction fetches and all requested extension terms.
 Malformed programs are rejected by programOK before any replay. -/
-theorem replay_terms {p : Program} {b : Proof} {d : ZkHeader} {r : Row}
-    (hit : select directRows (logCode p) b.transcript = some (d, r)) (log : Log)
+theorem replay_cost {p : Program} {b : Proof} {d : ZkHeader} {r : ProfileRow}
+    (hit : selectRow directRows (logCode p) b.transcript = some (d, r)) (log : Log)
     (ok : programOK p = true) :
-    ((pool backend directRows p log b).map fun e =>
+    ((executionCandidates backend directRows p log b).map fun e =>
       (Replay.run p e.memory e.steps ⟨0, e.fp⟩ 0).1).sum ≤
         2^34 * 2 ^ (r.cfg.oracle 0).logHeight := by
-  have work := Nat.mul_le_mul_left (2^24) (replay_work backend hit log)
+  have work := Nat.mul_le_mul_left (2^24) (replay_size backend hit log)
   rw [← Nat.mul_assoc] at work
   refine le_trans ?_ work
-  generalize pool backend directRows p log b = es
+  generalize executionCandidates backend directRows p log b = es
   induction es with
   | nil => simp
   | cons e es ih =>

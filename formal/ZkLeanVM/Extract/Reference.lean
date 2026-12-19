@@ -22,19 +22,19 @@ open Decoder (K reference)
 open PolynomialMatrix
 set_option maxHeartbeats 900000
 
-def parameters (r : Row) :=
-  Decoder.spec (2 ^ (r.cfg.oracle 0).logHeight) (zD r.cfg 0) (certA r.cs 0) (multiplicity r)
+def parameters (r : ProfileRow) :=
+  Decoder.spec (2 ^ (r.cfg.oracle 0).logHeight) (zD r.cfg 0) (certA r.certificates 0) (multiplicity r)
 
-def points (r : Row) (ys : List EF) :=
+def points (r : ProfileRow) (ys : List EF) :=
   (Decoder.receive (r.cfg.oracle 0).logHeight ys).points
 
-def matrix (r : Row) (ys : List EF) :=
+def matrix (r : ProfileRow) (ys : List EF) :=
   Interpolation.initial (points r ys) (parameters r).interp
 
-private def small (r : Row) : Bool :=
+private def small (r : ProfileRow) : Bool :=
   let n := 2 ^ (r.cfg.oracle 0).logHeight
   let k := zD r.cfg 0
-  let a := certA r.cs 0
+  let a := certA r.certificates 0
   let m := multiplicity r
   let D := m * a - 1
   let L := D / (k-1)
@@ -42,23 +42,23 @@ private def small (r : Row) : Bool :=
 
 private theorem small_ok : directRows.all small = true := by decide +kernel
 
-private theorem capacity {r : Row} (mem : r ∈ directRows) :
+private theorem capacity {r : ProfileRow} (mem : r ∈ directRows) :
     let p := (parameters r).interp
     let n := 2 ^ (r.cfg.oracle 0).logHeight
     let L := p.weightedDegreeBound / yWeight p
     1 < p.messageDegree ∧ p.messageDegree ≤ n ∧ L ≤ 31 ∧
       p.weightedDegreeBound + p.messageDegree * L + 1 ≤ 32 * n := by
-  have bounds := List.all_eq_true.mp sizes_ok r mem
-  have good := List.all_eq_true.mp direct_gs r mem
+  have bounds := List.all_eq_true.mp direct_row_bounds r mem
+  have good := List.all_eq_true.mp direct_decoder_checked r mem
   have check := List.all_eq_true.mp small_ok r mem
-  simp only [okGs, small, sizes, decide_eq_true_eq] at good bounds check
+  simp only [decoderChecks, small, rowBounds, decide_eq_true_eq] at good bounds check
   exact ⟨good.1, bounds.2.2.2.1, bounds.2.2.2.2.2, check.2⟩
 
-private theorem points_size (r : Row) (ys : List EF) :
+private theorem points_size (r : ProfileRow) (ys : List EF) :
     (points r ys).size = 2 ^ (r.cfg.oracle 0).logHeight := by
   simp [points, Decoder.receive]
 
-private theorem size_limit {r : Row} (mem : r ∈ directRows) :
+private theorem size_limit {r : ProfileRow} (mem : r ∈ directRows) :
     let n := 2 ^ (r.cfg.oracle 0).logHeight
     let p := (parameters r).interp
     leeOSullivanWidth p ≤ 32 ∧ Interpolation.limit n p + 1 ≤ 38 * n := by
@@ -67,7 +67,7 @@ private theorem size_limit {r : Row} (mem : r ∈ directRows) :
   exact ⟨Nat.succ_le_succ (capacity mem).2.2.1, check.1⟩
 
 /-- Width of the actual reducer and an upper bound on all cancellation steps. -/
-theorem dimensions {r : Row} (mem : r ∈ directRows) (ys : List EF) :
+theorem dimensions {r : ProfileRow} (mem : r ∈ directRows) (ys : List EF) :
     let p := (parameters r).interp
     let n := 2 ^ (r.cfg.oracle 0).logHeight
     let A := matrix r ys
@@ -85,7 +85,7 @@ theorem dimensions {r : Row} (mem : r ∈ directRows) (ys : List EF) :
     exact w
 
 /-- All intermediate matrices, even when interpolation fails. -/
-theorem workspace {r : Row} (mem : r ∈ directRows) (ys : List EF) (steps : ℕ) :
+theorem workspace {r : ProfileRow} (mem : r ∈ directRows) (ys : List EF) (steps : ℕ) :
     let p := (parameters r).interp
     let n := 2 ^ (r.cfg.oracle 0).logHeight
     let A := muldersStorjohannReduceWithFuelFast steps (matrix r ys) (leeOSullivanShifts p)
@@ -105,7 +105,7 @@ theorem workspace {r : Row} (mem : r ∈ directRows) (ys : List EF) (steps : ℕ
     rw [cpoly_size_eq_natDegree_succ_of_ne_zero z]
     exact (Nat.succ_le_succ (le_trans (Nat.le_add_right _ _) le)).trans area
 
-theorem search {r : Row} (mem : r ∈ directRows) (ys : List EF)
+theorem search {r : ProfileRow} (mem : r ∈ directRows) (ys : List EF)
     {Q : CBivariate K}
     (hit : koalaBearLeeDirectInterpContext.interpolate (points r ys) (parameters r).interp = some Q) :
     let n := 2 ^ (r.cfg.oracle 0).logHeight
@@ -118,7 +118,7 @@ theorem search {r : Row} (mem : r ∈ directRows) (ys : List EF)
   exact ⟨calls.trans (Nat.mul_le_mul k lim), len.trans lim⟩
 
 /-- Before deduplication. Every word, including a dishonest one, has this bound. -/
-theorem raw_size {r : Row} (mem : r ∈ directRows) (ys : List EF) :
+theorem candidate_count {r : ProfileRow} (mem : r ∈ directRows) (ys : List EF) :
     (decodeWithParams reference (parameters r)
       (Decoder.receive (r.cfg.oracle 0).logHeight ys)).size ≤ 31 := by
   change (gsFilteredCore (points r ys) koalaBearLeeDirectInterpContext koalaBearRothRootContext
@@ -165,7 +165,7 @@ private theorem path {Q : CBivariate K} {D L : ℕ}
 
 /-- Even a prefix that does not extend to a root has bounded coefficient arrays.
 The bounds include the operands of the field solver before the array filters. -/
-theorem residual {r : Row} (mem : r ∈ directRows) (ys : List EF)
+theorem residual {r : ProfileRow} (mem : r ∈ directRows) (ys : List EF)
     {Q : CBivariate K}
     (hit : koalaBearLeeDirectInterpContext.interpolate (points r ys) (parameters r).interp = some Q)
     (branch : List K) (depth : branch.length ≤ (parameters r).interp.messageDegree) :

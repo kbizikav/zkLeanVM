@@ -44,10 +44,6 @@ abbrev Backend := GSFilteredCoreContext K
 def reference : Backend :=
   filteredCoreContextOfInterpRootContexts koalaBearLeeDirectInterpContext koalaBearRothRootContext
 
-def optimized : Backend :=
-  filteredCoreContextOfInterpRootContexts koalaBearApproximantBasisInterpContext
-    koalaBearAlekhnovichNttFastRootContext
-
 -- Every WHIR evaluation point is already in the base field.
 def base (h i : ℕ) : K := (twoAdicGenerator h).pow i
 

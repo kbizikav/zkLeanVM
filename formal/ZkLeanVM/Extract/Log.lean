@@ -43,7 +43,7 @@ private theorem keep {q : Query} {es next : Edges} {r : q.Answer}
 
 variable {α : Type}
 
-theorem before (x : Comp α) {es endLog : Edges} {a : α} (r : Runs x es a endLog)
+theorem noFail_before (x : Comp α) {es endLog : Edges} {a : α} (r : Runs x es a endLog)
     (ok : NoFail endLog) : NoFail es := by
   induction x generalizing es with
   | pure a₀ => rw [((runs_pure _ _ _ _).mp r).2] at ok; exact ok
@@ -51,7 +51,7 @@ theorem before (x : Comp α) {es endLog : Edges} {a : α} (r : Runs x es a endLo
     obtain ⟨ans, next, step, tail⟩ := (runs_query _ _ _ _ _).mp r
     exact (keep step (ih ans tail)).1
 
-theorem exact_log (x : Comp α) {l l' : Log} {es endLog : Edges} {a : α}
+theorem recorded_eq_edges (x : Comp α) {l l' : Log} {es endLog : Edges} {a : α}
     (r : Runs ((x.interp recordQuery).run l) es (a,l') endLog)
     (start : recorded l = es) (ok : NoFail endLog) : recorded l' = endLog := by
   induction x generalizing es l with
@@ -68,7 +68,7 @@ theorem exact_log (x : Comp α) {l l' : Log} {es endLog : Edges} {a : α}
     simp only [recorded, edgesOf, List.flatMap_append, List.flatMap_cons, List.flatMap_nil,
       List.append_nil, List.foldl_append] at start ⊢
     rw [start]
-    exact (keep step (before _ tail ok)).2
+    exact (keep step (noFail_before _ tail ok)).2
 
 /-- Coins are free in the security experiment. Even counting duplicate permutation
 queries, the input to each ordered map has at most `Q` entries. -/
@@ -110,7 +110,8 @@ private theorem dedup_first (es acc : Edges) :
       unfold first
       rw [List.find?_append, List.find?_append]
       by_cases same : s.get e = v
-      · have yes := (List.find?_isSome (p := fun f => decide (s.get f = v))).mpr ⟨e, List.mem_reverse.mpr he, decide_eq_true same⟩
+      · have yes := (List.find?_isSome (p := fun f => decide (s.get f = v))).mpr
+          ⟨e, List.mem_reverse.mpr he, decide_eq_true same⟩
         cases h : acc.reverse.find? (fun f => decide (s.get f = v)) with
         | none => rw [h] at yes; contradiction
         | some => rfl
@@ -118,15 +119,15 @@ private theorem dedup_first (es acc : Edges) :
     · simp
 
 /-- A right fold makes the oldest entry win even for repeated or inverse queries. -/
-def build (s : Sel) (es : Edges) : Std.TreeMap (List F) Edge :=
+def buildIndex (s : Sel) (es : Edges) : Std.TreeMap (List F) Edge :=
   es.foldr (fun e m => m.insert (s.get e) e) ∅
 
 private theorem build_eq (s : Sel) (es : Edges) (v : List F) :
-    (build s es)[v]? = first es s v := by
+    (buildIndex s es)[v]? = first es s v := by
   induction es with
-  | nil => simp [build, first]
+  | nil => simp [buildIndex, first]
   | cons e es ih =>
-    simp only [build, first, List.foldr_cons, Std.TreeMap.getElem?_insert,
+    simp only [buildIndex, first, List.foldr_cons, Std.TreeMap.getElem?_insert,
       Std.compare_eq_iff_eq, List.find?_cons] at ih ⊢
     rw [ih]
     by_cases h : s.get e = v <;> simp [h]
@@ -140,7 +141,7 @@ structure IndexData where
 
 def index (log : Log) : IndexData :=
   let es := edgesOf log
-  ⟨build .capY es, build .rateY es, build .dig es⟩
+  ⟨buildIndex .capY es, buildIndex .rateY es, buildIndex .dig es⟩
 
 def IndexData.get (m : IndexData) : Index := fun s v =>
   match s with
@@ -153,15 +154,15 @@ theorem index_eq (log : Log) : (index log).get = first (recorded log).reverse :=
   funext s v
   cases s <;> exact build_eq _ _ _
 
-private theorem build_size (s : Sel) (es : Edges) : (build s es).size ≤ es.length := by
+private theorem build_size (s : Sel) (es : Edges) : (buildIndex s es).size ≤ es.length := by
   induction es with
-  | nil => simp [build]
+  | nil => simp [buildIndex]
   | cons e es ih =>
-    change ((build s es).insert (s.get e) e).size ≤ es.length + 1
+    change ((buildIndex s es).insert (s.get e) e).size ≤ es.length + 1
     exact Std.TreeMap.size_insert_le.trans (Nat.add_le_add_right ih 1)
 
 /-- Size of the three maps, including logs with repeated queries and free coins. -/
-theorem index_size (x : Comp α) {l : Log} {es endLog : Edges} {a : α} {Q : ℕ}
+theorem index_size_le (x : Comp α) {l : Log} {es endLog : Edges} {a : α} {Q : ℕ}
     (cost : x.QueryCostAtMost permutationCallCost Q)
     (run : Runs ((x.interp recordQuery).run []) es (a, l) endLog) :
     let m := index l

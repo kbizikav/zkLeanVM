@@ -5,7 +5,7 @@ Lean 4 work towards a proof that zkLeanVM is knowledge sound: the proof system o
 Solidity verifier of `verifier/`. The end goal is that the funds of a contract that trusts these
 proofs cannot be taken without a valid execution.
 
-**[Single masked execution](Extraction.md)** — `ZkLeanVM.Extract.nonrecursive` proves
+**[Single masked execution](Extraction.md)** — `ZkLeanVM.Extract.nonrecursive_knowledge_soundness` proves
 knowledge soundness for the direct 100-bit ZK profile with an executable extractor.
 It recovers a VM witness from the prover's permutation queries and checks it by replay.
 For a budget of `2^40` queries the joint probability of acceptance and failed extraction
@@ -141,7 +141,7 @@ whose configurations has parameters (`ZkParams`): for each oracle and for the ma
 agreement, a list size and a number of exceptions for which the code is as `ColCode` says
 (`colCode_domPt`, from ArkLib), and for which each group's bad challenges are few against `ε`
 (`heps`, `hfold`, `hood`, `hquery`, `hgamma`, `hbase`, `hfinal`). For the masked direct profile,
-`Extract.direct_ok` checks the needed inequalities and `./check-all.sh vectors` compares the
+`Extract.direct_rows_checked` checks the needed inequalities and `./check-all.sh vectors` compares the
 corresponding rows with Rust. A proof that is not masked whose opening hides is `ks_plain_hiding`,
 and `knowledge_soundness` is the three together, with the sizes `verifier_size` gives
 (`verifierCalls`, `proofChunks`, functions of a bound `CW` of the calls an opening of the

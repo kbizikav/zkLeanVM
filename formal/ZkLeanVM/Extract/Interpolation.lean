@@ -131,7 +131,7 @@ def initial (pts : Array (K × K)) (p : GSInterpParams) :=
 
 def limit (n : ℕ) (p : GSInterpParams) := p.multiplicity * n + p.weightedDegreeBound
 
-private theorem start (pts : Array (K × K)) (p : GSInterpParams) :
+private theorem initial_bounded (pts : Array (K × K)) (p : GSInterpParams) :
     Bounded (initial pts p) (leeOSullivanShifts p) (limit pts.size p) := by
   let G := CPolynomial.vanishingPolynomialArray (pts.map Prod.fst)
   let R := CPolynomial.interpolateCoefficientFormWithVanishing
@@ -238,7 +238,7 @@ private theorem Bounded.reduce (h : Bounded M s b) (wf : WellFormed M) (fuel : �
 theorem fuel (pts : Array (K × K)) (p : GSInterpParams) :
     muldersStorjohannFuel (initial pts p) (leeOSullivanShifts p) ≤
       (leeOSullivanWidth p + 1)^2 * (limit pts.size p + 1) := by
-  have h := (start pts p).fuel
+  have h := (initial_bounded pts p).fuel
   rw [initial, leeOSullivanBasisRows_size, leeOSullivanBasisRows,
     leeOSullivanBasisRowsWithRG_width] at h
   rw [sq]
@@ -250,7 +250,7 @@ theorem stages (pts : Array (K × K)) (p : GSInterpParams) (steps : ℕ) :
     let A := muldersStorjohannReduceWithFuelFast steps (initial pts p) s
     A.size = leeOSullivanWidth p ∧ MatrixWidth A = leeOSullivanWidth p ∧
       WellFormed A ∧ Bounded A s (limit pts.size p) := by
-  have h := (start pts p).reduce (leeOSullivanBasisRows_wellFormed _ _ _ _) steps
+  have h := (initial_bounded pts p).reduce (leeOSullivanBasisRows_wellFormed _ _ _ _) steps
   rw [initial, leeOSullivanBasisRows_size, leeOSullivanBasisRows,
     leeOSullivanBasisRowsWithRG_width] at h
   exact h

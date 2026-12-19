@@ -63,7 +63,7 @@ theorem collect_eq (x : Comp α) (k : α × Log → Comp β) (log : Log) :
     simp only [paid, List.filter_append, List.reverse_append, List.filter_cons, List.filter_nil]
     cases q <;> rfl
 
-theorem collected_size (x : Comp α) {l : Log} {es endLog : Edges} {a : α} {Q : ℕ}
+theorem paid_log_length_le (x : Comp α) {l : Log} {es endLog : Edges} {a : α} {Q : ℕ}
     (cost : x.QueryCostAtMost permutationCallCost Q)
     (run : Runs ((x.interp recordQuery).run []) es (a, l) endLog) : (paid l).length ≤ Q := by
   rw [(paid_edges l).2]
@@ -71,28 +71,28 @@ theorem collected_size (x : Comp α) {l : Log} {es endLog : Edges} {a : α} {Q :
 
 variable (backend : Decoder.Backend)
 
-def package (p : Program) (x : List F) (b : Proof) (l : Log) : Option Witness :=
+def attachWitness (p : Program) (x : List F) (b : Proof) (l : Log) : Option Witness :=
   (extract backend directRows p x l b).map fun e => ⟨p, x, b, e⟩
 
-def produce (A : RandomPermutationAdversary) : Comp (Option Witness) := do
+def produceWitness (A : RandomPermutationAdversary) : Comp (Option Witness) := do
   let (((p, x), b), l) ← (A.interp collect).run []
-  return package backend p x b l.reverse
+  return attachWitness backend p x b l.reverse
 
-theorem produce_eq (A : RandomPermutationAdversary) :
-    produce backend A = (do
+theorem produceWitness_eq (A : RandomPermutationAdversary) :
+    produceWitness backend A = (do
       let (((p, x), b), l) ← (A.interp recordQuery).run []
-      return package backend p x b l) := by
-  unfold produce
+      return attachWitness backend p x b l) := by
+  unfold produceWitness
   rw [show ([] : Log) = (paid []).reverse from rfl, collect_eq]
   apply congrArg (Bind.bind _)
   funext v
   obtain ⟨⟨⟨p,x⟩,b⟩,l⟩ := v
-  simp only [List.reverse_reverse, package, extract, pool, index, (paid_edges l).1]
+  simp only [List.reverse_reverse, attachWitness, extract, executionCandidates, index, (paid_edges l).1]
 
-theorem produce_cost (A : RandomPermutationAdversary) {Q : ℕ}
+theorem produceWitness_query_bound (A : RandomPermutationAdversary) {Q : ℕ}
     (cost : A.QueryCostAtMost permutationCallCost Q) :
-    (produce backend A).QueryCostAtMost permutationCallCost Q := by
-  rw [produce_eq]
+    (produceWitness backend A).QueryCostAtMost permutationCallCost Q := by
+  rw [produceWitness_eq]
   exact qc_bind _ _ (n₂ := 0) (cost_record A _ _ cost) (by rintro ⟨⟨⟨_,_⟩,_⟩,_⟩; trivial)
 
 private theorem pr_bind {γ : Type} (A : Comp α) (V : α → Comp γ) (P : γ → Prop) :
@@ -105,10 +105,10 @@ private theorem pr_bind {γ : Type} (A : Comp α) (V : α → Comp γ) (P : γ �
   rfl
 
 private theorem marginal (A : RandomPermutationAdversary) (P : Option Witness → Prop) :
-    Pr (Rpm.run (knowledgeSoundnessExperiment (lookup directRows) zkProfile A))
-      (fun o => P (package backend o.program o.publicInput o.proof o.transcript)) =
-      Pr (Rpm.run (produce backend A)) P := by
-  rw [produce_eq, knowledgeSoundnessExperiment, pr_bind, pr_bind]
+    Pr (Rpm.run (knowledgeSoundnessExperiment (configTable directRows) directMode A))
+      (fun o => P (attachWitness backend o.program o.publicInput o.proof o.transcript)) =
+      Pr (Rpm.run (produceWitness backend A)) P := by
+  rw [produceWitness_eq, knowledgeSoundnessExperiment, pr_bind, pr_bind]
   congr 1
   funext a
   obtain ⟨⟨⟨⟨p, x⟩, b⟩, log⟩, E⟩ := a
@@ -118,26 +118,27 @@ private theorem marginal (A : RandomPermutationAdversary) (P : Option Witness �
       Ex ((Free.interp lazyPermutation (pure a : Comp τ)).run es) f = f (a, es) :=
     ex_pure' _ _
   simp only [ret]
-  by_cases h : P (package backend p x b log) <;> simp only [h, ↓reduceIte, ex_const]
+  by_cases h : P (attachWitness backend p x b log) <;> simp only [h, ↓reduceIte, ex_const]
 
-abbrev Condition := Program → List F → Proof → Prop
+abbrev SubmissionEvent := Program → List F → Proof → Prop
 
-def accepted (S : Condition) (o : ExperimentOutcome) : Prop :=
+def acceptedSubmission (S : SubmissionEvent) (o : ExperimentOutcome) : Prop :=
   o.program.WellFormed ∧ o.accepted ∧ S o.program o.publicInput o.proof
 
-def returned (S : Condition) : Option Witness → Prop
+def returnedWitness (S : SubmissionEvent) : Option Witness → Prop
   | none => False
   | some w => w.program.WellFormed ∧ S w.program w.input w.proof ∧
     w.execution.Valid Poseidon.permute w.program w.input
 
 /-- For any condition on the public submission, producing a matching witness
 loses at most the knowledge error in *joint* probability. -/
-theorem reduction (A : RandomPermutationAdversary) {Q : ℕ}
-    (cost : A.QueryCostAtMost permutationCallCost Q) (S : Condition) :
-    Pr (Rpm.run (knowledgeSoundnessExperiment (lookup directRows) zkProfile A)) (accepted S) ≤
-      Pr (Rpm.run (produce backend A)) (returned S) + bound directError directCalls Q := by
+theorem witness_reduction (A : RandomPermutationAdversary) {Q : ℕ}
+    (cost : A.QueryCostAtMost permutationCallCost Q) (S : SubmissionEvent) :
+    Pr (Rpm.run (knowledgeSoundnessExperiment (configTable directRows) directMode A)) (acceptedSubmission S) ≤
+      Pr (Rpm.run (produceWitness backend A)) (returnedWitness S) +
+        knowledgeError directRoundError directOpeningCalls Q := by
   rw [← marginal]
-  refine le_trans ?_ (add_le_add_right (direct backend A _ cost) _)
+  refine le_trans ?_ (add_le_add_right (direct_knowledge_soundness backend A _ cost) _)
   rw [pr_eq_ex, pr_eq_ex, pr_eq_ex, ← ex_add]
   apply ex_mono
   intro o
@@ -149,8 +150,8 @@ theorem reduction (A : RandomPermutationAdversary) {Q : ℕ}
         split <;> norm_num
       have someExec := of_not_not fun no => bad ⟨wf, ok, no⟩
       obtain ⟨e, eq, valid⟩ := someExec
-      have yes : returned S (package backend o.program o.publicInput o.proof o.transcript) := by
-        rw [package, eq]
+      have yes : returnedWitness S (attachWitness backend o.program o.publicInput o.proof o.transcript) := by
+        rw [attachWitness, eq]
         exact ⟨wf, cond, valid⟩
       rw [ite_eq_left yes, ite_eq_right bad]
       norm_num
@@ -158,15 +159,17 @@ theorem reduction (A : RandomPermutationAdversary) {Q : ℕ}
 
 /-- Closed instance for the direct masked profile. The prover selects its program,
 input and proof. The witness-producing computation calls no verification oracle. -/
-theorem nonrecursive (A : RandomPermutationAdversary) {Q : ℕ}
+theorem nonrecursive_knowledge_soundness (A : RandomPermutationAdversary) {Q : ℕ}
     (cost : A.QueryCostAtMost permutationCallCost Q) (lo : 2^30 ≤ Q) (hi : Q ≤ 2^100) :
-    (produce Decoder.reference A).QueryCostAtMost permutationCallCost Q ∧
-    Pr (Rpm.run (knowledgeSoundnessExperiment (lookup directRows) zkProfile A))
+    (produceWitness Decoder.reference A).QueryCostAtMost permutationCallCost Q ∧
+    Pr (Rpm.run (knowledgeSoundnessExperiment (configTable directRows) directMode A))
       (BreaksKnowledgeSoundness (extract Decoder.reference directRows)) < (Q : ℚ) / 2^100 ∧
-    ∀ S : Condition,
-      Pr (Rpm.run (knowledgeSoundnessExperiment (lookup directRows) zkProfile A)) (accepted S) <
-        Pr (Rpm.run (produce Decoder.reference A)) (returned S) + (Q : ℚ) / 2^100 :=
-  ⟨produce_cost _ A cost, lt_of_le_of_lt (direct _ A Q cost) (error_budget lo hi), fun S =>
-    lt_of_le_of_lt (reduction _ A cost S) (add_lt_add_right (error_budget lo hi) _)⟩
+    ∀ S : SubmissionEvent,
+      Pr (Rpm.run (knowledgeSoundnessExperiment (configTable directRows) directMode A)) (acceptedSubmission S) <
+        Pr (Rpm.run (produceWitness Decoder.reference A)) (returnedWitness S) + (Q : ℚ) / 2^100 :=
+  ⟨produceWitness_query_bound _ A cost,
+    lt_of_le_of_lt (direct_knowledge_soundness _ A Q cost) (error_lt_per_query lo hi),
+    fun S => lt_of_le_of_lt (witness_reduction _ A cost S)
+      (add_lt_add_right (error_lt_per_query lo hi) _)⟩
 
 end ZkLeanVM.Extract

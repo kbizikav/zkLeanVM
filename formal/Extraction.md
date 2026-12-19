@@ -1,6 +1,6 @@
 # Knowledge soundness of a single masked execution
 
-The entry point is [ZkLeanVM.Extract.nonrecursive](ZkLeanVM/Extract/Reduction.lean).
+The entry point is [ZkLeanVM.Extract.nonrecursive_knowledge_soundness](ZkLeanVM/Extract/Reduction.lean).
 It fixes the `direct` entry in [upstream_100_zk.json](../prover/profiles/upstream_100_zk.json).
 Both masking flags are on. The actual grinding setting is 22.
 All names below are in `ZkLeanVM.Extract` unless qualified.
@@ -16,21 +16,21 @@ for Poseidon uses the fixed `ZkStatement.Poseidon.permute`.
 Let `E = extract Decoder.reference directRows`. Let `bad` mean that the
 program is well formed, the verifier accepts, and E fails to return a valid
 execution on that very submission and the prover's own query log. For
-`2^30 ≤ Q ≤ 2^100`, the kernel checks all three conclusions of `nonrecursive`.
+`2^30 ≤ Q ≤ 2^100`, the kernel checks all three conclusions of `nonrecursive_knowledge_soundness`.
 
-* `produce Decoder.reference A` runs the prover once and uses at most Q
+* `produceWitness Decoder.reference A` runs the prover once and uses at most Q
   permutation calls. After the prover stops it calls neither oracle nor verifier.
 * `Pr[bad] < Q / 2^100`. The probability includes the prover's coins and
   the permutation. It is a **joint** probability. For example, at `Q = 2^40`
-  the bound is strictly below `2^-60` (`at_40`).
+  the bound is strictly below `2^-60` (`failure_at_2_pow_40`).
 * For any predicate S on the submitted program, input and proof,
-  `Pr[accepted S] < Pr[returned S] + Q / 2^100`. Both events include program
+  `Pr[acceptedSubmission S] < Pr[returnedWitness S] + Q / 2^100`. Both events include program
   well-formedness. The second game returns the submission and a valid witness.
   It can also recover an execution from a rejected submission.
 
-[Sound.lean](ZkLeanVM/Extract/Sound.lean) proves `direct` for every budget
-with `bound directError directCalls` and any certified decoding backend. For `Q ≤ 2^100`,
-`error_calls` bounds this error by `0.991 (Q + 8,481,932) / 2^100`. This includes
+[Sound.lean](ZkLeanVM/Extract/Sound.lean) proves `direct_knowledge_soundness` for every budget
+with `knowledgeError directRoundError directOpeningCalls` and any certified decoding backend. For `Q ≤ 2^100`,
+`error_with_verifier` bounds this error by `0.991 (Q + 8,481,932) / 2^100`. This includes
 the verifier, permutation failures and the cost of keeping the first commitment
 stable between the two stages. The cost bound for a single opening is 88,007
 calls and the bound on an accepted proof is 93,319 chunks. All fractions are rational.
@@ -44,7 +44,7 @@ uniqueness or the prover's actual history.
 ## Extractor
 
 1. `collect` keeps forward and inverse query pairs. The oldest matching entry
-   wins in each index. `produce_eq` connects this implementation to the full
+   wins in each index. `produceWitness_eq` connects this implementation to the full
    transcript in the [experiment](ZkStatement/Soundness.lean).
 2. `OnTape` connects the verifier's reads to submitted cells. The first
    padded chunk fixes the dimensions. The next eight cells give the root.
@@ -58,7 +58,7 @@ uniqueness or the prover's actual history.
    have base-field coefficients. The joint agreement test retains whole rows
    while merging column lists. The extractor removes the masks after decoding.
 4. `unpack` reads the memory and initial frame pointer out of each candidate.
-   The first execution passing VM replay is returned. `checked` holds for
+   The first execution passing VM replay is returned. `extract_valid` holds for
    **every** successful return, including on an arbitrary log. `Replay.run_eq`
    proves equivalence to the statement's VM, including failed reads.
 
@@ -75,14 +75,14 @@ searches and malicious inputs. The program and public input are also scanned.
 
 | Quantity | Kernel-checked bound | Lemmas |
 | --- | --- | --- |
-| Paid log entries and total map entries | Q and 3Q | `collected_size`, `index_size` |
-| Merkle lookups for the cached word | 33N | `reads` |
-| List decoder calls, agreement tests including rejected pairs, candidate executions | 64, 66,560, 32 | `checks`, `replay_limit` |
+| Paid log entries and total map entries | Q and 3Q | `paid_log_length_le`, `index_size_le` |
+| Merkle lookups for the cached word | 33N | `merkle_lookups` |
+| List decoder calls, agreement tests including rejected pairs, candidate executions | 64, 66,560, 32 | `decoding_cost`, `candidate_bounds` |
 | Reference interpolation per column | at most 32 × 32 polynomials, each with ≤ 38N coefficients, ≤ 33² · 38N cancellation steps | `Reference.dimensions`, `Reference.workspace` |
-| Reference prefix search per column | ≤ 31N child visits, ≤ 31 raw candidates before deduplication | `Reference.search`, `Reference.raw_size` |
+| Reference prefix search per column | ≤ 31N child visits, ≤ 31 raw candidates before deduplication | `Reference.search`, `Reference.candidate_count` |
 | Any residual on a prefix | ≤ 32 rows of ≤ 32N coefficients, field-root degree ≤ 31 | `Reference.residual` |
-| Full pool, memory cells plus steps and one per candidate | 1,024N | `replay_work` |
-| Instruction fetches plus requested extension terms | 2³⁴N | `replay_terms` |
+| Full pool, memory cells plus steps and one per candidate | 1,024N | `replay_size` |
+| Instruction fetches plus requested extension terms | 2³⁴N | `replay_cost` |
 
 These are query, loop and size bounds. The remaining polynomial-time argument
 uses the implementations of the underlying operations. The keys have fixed
@@ -96,7 +96,7 @@ agreement test evaluates at most 64 degree-below-N polynomials on N points.
 Together these give polynomial overhead in log length, program size and the
 **padded trace size**. Machine instruction counts, stack sizes and wall-clock times for damaged
 words remain outside the formal bounds.
-The alternative `Decoder.optimized` shares the correctness proof. The detailed
+The tests compare a second certified backend on short words. The detailed
 interpolation and root bounds above are specific to `Decoder.reference`.
 
 The result concerns one Lean verifier in the random-permutation model.

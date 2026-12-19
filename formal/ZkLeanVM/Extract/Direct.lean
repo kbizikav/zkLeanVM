@@ -26,7 +26,7 @@ def directProfile : Profile where
   zkWhir := true
   zkPiop := true
 
-/-- Integer witnesses for the tests in colOk. The data below only needs to
+/-- Integer witnesses for the tests in RoundCert.fits. The data below only needs to
 specify the target agreement. The kernel rechecks every inequality independently. -/
 def columnCertificate (height dim a : ℕ) : RoundCert :=
   let n := 2 ^ height
@@ -45,7 +45,7 @@ def columnCertificate (height dim a : ℕ) : RoundCert :=
 
 /-- A round and the minimum agreement used in its analysis.
 All 14 direct configurations use one initial out-of-domain sample and 38 mask queries. -/
-def directRow (vars : ℕ) (pairs : List (WhirRound × ℕ)) (maskAgreement : ℕ) : Row :=
+def directRow (vars : ℕ) (pairs : List (WhirRound × ℕ)) (maskAgreement : ℕ) : ProfileRow :=
   let p := directProfile
   let cfg : WhirConfig := ⟨p.logInvRate, vars, 1, p.firstFoldingFactor, p.subsequentFoldingFactor,
     p.maxNumVariablesToSendCoeffs, p.rsDomainInitialReductionFactor, pairs.map Prod.fst, 38⟩
@@ -53,7 +53,7 @@ def directRow (vars : ℕ) (pairs : List (WhirRound × ℕ)) (maskAgreement : �
     columnCertificate (cfg.oracle i).logHeight (zD cfg i) pair.2
   ⟨cfg, cs, columnCertificate cfg.maskLogDomain (maskDim cfg) maskAgreement⟩
 
-def directRows : List Row := [
+def directRows : List ProfileRow := [
   directRow 16 [(⟨225, 1, 22, 0⟩, 1611), (⟨37, 1, 22, 0⟩, 475), (⟨35, 0, 22, 0⟩, 215)] 7754,
   directRow 17 [(⟨182, 1, 22, 0⟩, 3044), (⟨35, 1, 22, 0⟩, 874), (⟨28, 0, 22, 0⟩, 290)] 3877,
   directRow 18 [(⟨170, 1, 22, 0⟩, 5960), (⟨34, 1, 22, 0⟩, 1670), (⟨25, 0, 22, 0⟩, 459)] 3877,
@@ -82,27 +82,27 @@ def directRows : List Row := [
 set_option maxHeartbeats 5000000
 set_option maxRecDepth 12000
 
-def directCalls : ℕ := 88007
+def directOpeningCalls : ℕ := 88007
 
 /-- Reserve one percent of the per-query budget for the verifier and the
 permutation simulation. The prover's profile and query counts stay fixed. -/
-def directError : ℚ := (99 / 100) * eps directProfile.securityBits
+def directRoundError : ℚ := (99 / 100) * eps directProfile.securityBits
 
-theorem direct_ok : checkedHidden directRows directError directCalls = true := by decide +kernel
+theorem direct_rows_checked : checkRows directRows directRoundError directOpeningCalls = true := by decide +kernel
 
-theorem profile_ok : directProfile.zkPiop = true ∧ directProfile.zkWhir = true ∧
+theorem direct_profile_checked : directProfile.zkPiop = true ∧ directProfile.zkWhir = true ∧
     directProfile.valid = true ∧
     directRows.map (fun r => r.cfg.numVariables) = List.range' 16 14 ∧
     (directRows.all fun r => directProfile.fits r.cfg.numVariables &&
-      (lookup directRows directProfile.logInvRate r.cfg.numVariables).isSome) = true := by
+      (configTable directRows directProfile.logInvRate r.cfg.numVariables).isSome) = true := by
   refine ⟨rfl, rfl, rfl, ?_, ?_⟩ <;> decide +kernel
 
-theorem direct_gs : directRows.all okGs = true := by decide +kernel
+theorem direct_decoder_checked : directRows.all decoderChecks = true := by decide +kernel
 
 /-- Every dimension a bounded direct header can use has a checked row. -/
 theorem profile_complete {lb : ℕ} {d : ZkHeader} (ok : d.bounded lb = true)
     (fits : directProfile.fits (d.nVars lb) = true) :
-    (lookup directRows directProfile.logInvRate (d.nVars lb)).isSome = true := by
+    (configTable directRows directProfile.logInvRate (d.nVars lb)).isSome = true := by
   have lo : 16 ≤ d.nVars lb := by
     simp only [ZkHeader.bounded, decide_eq_true_eq] at ok
     apply (Nat.pow_le_pow_iff_right (by decide : 1 < 2)).mp
@@ -115,10 +115,10 @@ theorem profile_complete {lb : ℕ} {d : ZkHeader} (ok : d.bounded lb = true)
     simp [directProfile, Profile.fits] at fits
     omega
   have h := List.mem_range'_1.mpr ⟨lo, hi⟩
-  rw [← profile_ok.2.2.2.1] at h
+  rw [← direct_profile_checked.2.2.2.1] at h
   obtain ⟨r, mem, eq⟩ := List.mem_map.mp h
-  have checked := List.all_eq_true.mp profile_ok.2.2.2.2 r mem
-  rw [Bool.and_eq_true, eq] at checked
-  exact checked.2
+  have rowOk := List.all_eq_true.mp direct_profile_checked.2.2.2.2 r mem
+  rw [Bool.and_eq_true, eq] at rowOk
+  exact rowOk.2
 
 end ZkLeanVM.Extract

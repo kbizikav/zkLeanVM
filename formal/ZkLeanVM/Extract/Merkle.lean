@@ -49,7 +49,7 @@ private theorem indexed (good : NoFail E) (init : IVform iv) (path : Chain E iv 
 
 abbrev Turn := Sel × Bool
 
-def turn (step : Step) : Turn := (step.sel, step.left)
+def branchTurn (step : Step) : Turn := (step.sel, step.left)
 
 def plan : Bool → ℕ → ℕ → List Turn
   | _, _, 0 => []
@@ -57,13 +57,13 @@ def plan : Bool → ℕ → ℕ → List Turn
     (if start then .rateY else .dig, decide (idx % 2 = 0)) :: plan false (idx / 2) n
 
 private theorem turns (start : Bool) (idx : ℕ) (sibs : List (List F)) :
-    (nodeSteps start idx sibs).map turn = plan start idx sibs.length := by
+    (nodeSteps start idx sibs).map branchTurn = plan start idx sibs.length := by
   induction sibs generalizing start idx with
   | nil => rfl
-  | cons s sibs ih => simp [nodeSteps, turn, plan, ih]
+  | cons s sibs ih => simp [nodeSteps, branchTurn, plan, ih]
 
 private theorem rebuild (start : Bool) (idx n : ℕ) (st : List Step)
-    (h : st.map turn = plan start idx n) :
+    (h : st.map branchTurn = plan start idx n) :
     (st.map Step.chunk).length = n ∧ nodeSteps start idx (st.map Step.chunk) = st := by
   induction n generalizing start idx st with
   | zero =>
@@ -73,7 +73,7 @@ private theorem rebuild (start : Bool) (idx n : ℕ) (st : List Step)
   | succ n ih =>
     rcases st with _ | ⟨⟨sel, left, sibling⟩, st⟩
     · simp [plan] at h
-    simp only [List.map_cons, plan, List.cons.injEq, turn, Prod.mk.injEq] at h
+    simp only [List.map_cons, plan, List.cons.injEq, branchTurn, Prod.mk.injEq] at h
     obtain ⟨⟨rfl, rfl⟩, rest⟩ := h
     obtain ⟨length, steps⟩ := ih false (idx / 2) _ rest
     simp [length, nodeSteps, steps]
@@ -81,20 +81,24 @@ private theorem rebuild (start : Bool) (idx n : ℕ) (st : List Step)
 def side (left : Bool) (e : Edge) : List F :=
   if left then capX e else rateX e
 
-def starts (v : List F) : Bool :=
+def isInitial (v : List F) : Bool :=
   decide (v = v.headD 0 :: List.replicate 7 0)
 
-private theorem starts_iff : starts v = true ↔ IVform v := by
-  simp only [starts, decide_eq_true_eq]
+private theorem isInitial_iff : isInitial v = true ↔ IVform v := by
+  simp only [isInitial, decide_eq_true_eq]
   exact ⟨fun h => ⟨_, h⟩, by rintro ⟨a, rfl⟩; rfl⟩
 
-abbrev Chunks := List F × List F × List (List F)
+/-- The sponge absorbs the rightmost block first. -/
+structure LeafChunks where
+  iv : List F
+  last : List F
+  preceding : List (List F)
 
-def prepend (e : Edge) (x : Chunks) : Chunks :=
-  (x.1, x.2.1, rateX e :: x.2.2)
+def prepend (e : Edge) (x : LeafChunks) : LeafChunks :=
+  { x with preceding := rateX e :: x.preceding }
 
 /-- Follow the path and then the sponge backwards. Each step is one indexed lookup. -/
-def walk (get : Index) : ℕ → List Turn → Sel → List F → ℕ × Option Chunks
+def walk (get : Index) : ℕ → List Turn → Sel → List F → ℕ × Option LeafChunks
   | 0, _, _, _ => (0, none)
   | n + 1, path, sel, root =>
     match get sel root with
@@ -105,7 +109,7 @@ def walk (get : Index) : ℕ → List Turn → Sel → List F → ℕ × Option 
         let rest := walk get n ds d.1 (side d.2 e)
         (rest.1 + 1, rest.2)
       | [] =>
-        if starts (capX e) then (1, some (capX e, rateX e, []))
+        if isInitial (capX e) then (1, some ⟨capX e, rateX e, []⟩)
         else
           let rest := walk get n [] .capY (capX e)
           (rest.1 + 1, rest.2.map (prepend e))
@@ -136,8 +140,8 @@ private theorem next_input (e prev : Edge) (d : Turn) (h : d.1.get prev = side d
   cases dir : d.2 <;> simp [h, dir, side]
 
 private theorem trace {n : ℕ} {ds : List Turn} {rr : List (List F)}
-    (ok : (walk (first L) n ds s v).2 = some (iv, c, rr)) :
-    ∃ e st, s.get e = v ∧ List.map turn st = ds ∧ Chain L iv c (st ++ rr.map absStep) e := by
+    (ok : (walk (first L) n ds s v).2 = some ⟨iv, c, rr⟩) :
+    ∃ e st, s.get e = v ∧ List.map branchTurn st = ds ∧ Chain L iv c (st ++ rr.map absStep) e := by
   induction n generalizing iv c rr ds s v with
   | zero => simp [walk] at ok
   | succ n ih =>
@@ -161,7 +165,7 @@ private theorem trace {n : ℕ} {ds : List Turn} {rr : List (List F)}
         · cases ok
           exact ⟨e, [], eq, rfl, .first entry (halves e)⟩
         · obtain ⟨⟨a, b, rest⟩, accepted, shape⟩ := Option.map_eq_some_iff.mp ok
-          simp only [prepend, Prod.mk.injEq] at shape
+          simp only [prepend, LeafChunks.mk.injEq] at shape
           obtain ⟨rfl, rfl, rfl⟩ := shape
           obtain ⟨prev, st, link, route, before⟩ := ih accepted
           have : st = [] := List.map_eq_nil_iff.mp route
@@ -180,7 +184,7 @@ private theorem complete (good : NoFail E)
     {n : ℕ} {rr : List (List F)} (init : IVform iv)
     (path : Chain E iv c (steps ++ rr.map absStep) e)
     (len : steps.length + rr.length < n) (s : Sel) :
-    (walk (first E.reverse) n (steps.map turn) s (s.get e)).2 = some (iv, c, rr) := by
+    (walk (first E.reverse) n (steps.map branchTurn) s (s.get e)).2 = some ⟨iv, c, rr⟩ := by
   induction n generalizing steps e rr s with
   | zero => omega
   | succ n ih =>
@@ -192,7 +196,7 @@ private theorem complete (good : NoFail E)
       cases path with
       | @step _ p _ _ prior _ link =>
         have h := follow link
-        simp only [List.map_cons, turn, h]
+        simp only [List.map_cons, branchTurn, h]
         exact ih prior (by simp only [List.length_cons] at len; omega) _
     | nil =>
       cases rr with
@@ -200,7 +204,7 @@ private theorem complete (good : NoFail E)
         cases path with
         | first _ link =>
           obtain ⟨cap, rate⟩ := capX_of_append link init.length
-          simp [cap, rate, starts_iff.mpr init]
+          simp [cap, rate, isInitial_iff.mpr init]
       | cons x rr =>
         simp only [List.nil_append, List.map_cons] at path
         cases path with
@@ -212,7 +216,7 @@ private theorem complete (good : NoFail E)
           have rest := ih (steps := []) (rr := rr) prior (by simpa using len) Sel.capY
           have hcap : capX e = Sel.capY.get p := cap
           have hrate : rateX e = x := rate
-          have empty : starts (capX e) = false := Bool.eq_false_iff.mpr (mt starts_iff.mp no)
+          have empty : isInitial (capX e) = false := Bool.eq_false_iff.mpr (mt isInitial_iff.mp no)
           simp only [List.map_nil, empty, Bool.false_eq_true, ↓reduceIte] at rest ⊢
           rw [hcap, rest]
           simp [prepend, hrate]
@@ -246,21 +250,23 @@ private theorem unchunk (chunks : List (List F)) (h : ∀ x ∈ chunks, x.length
         simp [List.flatten_cons, hx, hy, rate]
       rw [dite_eq_right long, rate, List.take_left' hx, List.drop_left' hx, ih hs]
 
-def finish (x : Chunks) : Option (List F) :=
-  if x.1 = leafIv (x.2.1 :: x.2.2.reverse) then some (x.2.2 ++ [x.2.1]).flatten else none
+def finish (x : LeafChunks) : Option (List F) :=
+  if x.iv = leafIv (x.last :: x.preceding.reverse) then
+    some (x.preceding ++ [x.last]).flatten
+  else none
 
-def top (height : ℕ) : Sel :=
+def rootSelector (height : ℕ) : Sel :=
   if height = 0 then .rateY else .dig
 
-private theorem top_eq (height : ℕ) (e : Edge) :
-    (top height).get e = if height = 0 then rateY e else dig e := by
-  unfold top
+private theorem rootSelector_eq (height : ℕ) (e : Edge) :
+    (rootSelector height).get e = if height = 0 then rateY e else dig e := by
+  unfold rootSelector
   split <;> rfl
 
 /-- Ignore paths which cannot contain even one leaf block within the supplied fuel. -/
 def read (get : Index) (fuel : ℕ) (root : List F) (height idx : ℕ) : ℕ × Option (List F) :=
   if height < fuel then
-    let x := walk get fuel (plan true idx height).reverse (top height) root
+    let x := walk get fuel (plan true idx height).reverse (rootSelector height) root
     (x.1, x.2.bind finish)
   else (0, none)
 
@@ -303,7 +309,7 @@ theorem sound (found : (read (first L) fuel root height idx).2 = some leaf) :
     refine ⟨c, rr.reverse, _, e, shape, len, ?_, ?_⟩
     · rw [shape, leafSteps, node, List.reverse_reverse, List.reverse_reverse]
       exact path
-    · rw [← top_eq]; exact val.symm
+    · rw [← rootSelector_eq]; exact val.symm
 
 private theorem found (good : NoFail E) (path : PathIn E root height idx leaf)
     (fits : height + leaf.length / 8 ≤ fuel) :
@@ -325,8 +331,8 @@ private theorem found (good : NoFail E) (path : PathIn E root height idx leaf)
       List.map_eq_replicate_iff.mpr all, List.sum_replicate, smul_eq_mul, h]
     simp
   have walk_ok := complete good (n := fuel) init chain
-    (by simp only [List.length_reverse, nodeSteps_length, len]; omega) (top height)
-  rw [List.map_reverse, turns, len, top_eq, ← val] at walk_ok
+    (by simp only [List.length_reverse, nodeSteps_length, len]; omega) (rootSelector height)
+  rw [List.map_reverse, turns, len, rootSelector_eq, ← val] at walk_ok
   have short : height < fuel := by omega
   have shape := congrArg List.reverse chunks
   simp only [List.reverse_reverse, List.reverse_cons] at shape

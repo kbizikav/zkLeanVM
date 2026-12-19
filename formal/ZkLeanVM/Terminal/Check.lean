@@ -3,6 +3,7 @@ module
 public import ZkLeanVM.Terminal.Params
 public import ZkLeanVM.Terminal.Root
 public import ZkLeanVM.Terminal.Values
+public import ZkLeanVM.Whir.ColsArk
 
 @[expose] public section
 
@@ -35,19 +36,23 @@ structure RoundCert where
   e : ℕ
   deriving Inhabited
 
-/-- The numbers are a code's of `2 ^ lh` points and `m` variables: what `roundCode_domPt` asks,
-with the square root and the ceilings bounded by squares. -/
-def RoundCert.ok (lh m : ℕ) (c : RoundCert) : Bool :=
-  decide (lh ≤ 24) && decide (1 ≤ m) && decide (2 ^ m + 1 ≤ 2 ^ lh) && decide (0 < c.u)
-    && decide (0 < c.v) && decide (c.u * 2 ^ lh ≤ c.a * c.v)
-    && decide ((2 ^ m - 1) * 2 ^ lh * c.v ^ 2 ≤ (c.a * c.v - c.u * 2 ^ lh) ^ 2)
-    && decide (2 ^ m ≤ c.a) && decide (2 ^ lh * (2 ^ m - 1) < c.a * c.a) && decide (3 ≤ c.M)
-    && decide ((2 ^ m - 1) * c.v ^ 2 ≤ 4 * c.u ^ 2 * c.M ^ 2 * 2 ^ lh)
-    && decide ((2 * c.M + 1) ^ 2 * 2 ^ lh ≤ 4 * (c.mu + 1) ^ 2 * (2 ^ m - 1))
-    && decide ((2 * c.M + 1) ^ 2 * 2 ^ lh ≤ 12 * (c.h + 1) * (2 ^ m - 1))
-    && decide (2 * ((2 * c.mu - 1) * c.h * (c.a - (2 ^ m - 1))
-        + (2 ^ lh - (2 ^ m - 1)) * (c.h + c.mu + 4 * (2 ^ m - 1) * c.mu * c.h)
-        + (2 ^ lh - (2 ^ m - 1) - 1) * c.mu * (c.a - (2 ^ m - 1))) ≤ c.e * (c.a - (2 ^ m - 1)))
+/-- A mask or a blinded column can have a dimension other than a power of two. -/
+def RoundCert.fits (height dim : ℕ) (c : RoundCert) : Bool :=
+  let n := 2 ^ height
+  let d := dim - 1
+  decide (height ≤ 24 ∧ 2 ≤ dim ∧ dim + 1 ≤ n ∧ 0 < c.u ∧ 0 < c.v ∧ c.u * n ≤ c.a * c.v ∧
+    d * n * c.v ^ 2 ≤ (c.a * c.v - c.u * n) ^ 2 ∧ dim ≤ c.a ∧ n * d < c.a * c.a ∧
+    3 ≤ c.M ∧ d * c.v ^ 2 ≤ 4 * c.u ^ 2 * c.M ^ 2 * n ∧
+    (2 * c.M + 1) ^ 2 * n ≤ 4 * (c.mu + 1) ^ 2 * d ∧
+    (2 * c.M + 1) ^ 2 * n ≤ 12 * (c.h + 1) * d ∧
+    2 * ((2 * c.mu - 1) * c.h * (c.a - d)
+        + (n - d) * (c.h + c.mu + 4 * d * c.mu * c.h)
+        + (n - d - 1) * c.mu * (c.a - d)) ≤ c.e * (c.a - d))
+
+def RoundCert.listBound (height dim : ℕ) (c : RoundCert) : ℕ :=
+  Code.pairwiseJohnsonListBound (2 ^ height) (dim - 1) c.a
+
+def RoundCert.ok (lh m : ℕ) (c : RoundCert) : Bool := c.fits lh (2 ^ m)
 
 /-- The count of exceptions, with the square root and the ceilings bounded. -/
 theorem johnson_of_squares {N D a u v M mu h e aD ND : ℕ} (hD1 : 1 ≤ D) (hu : 0 < u)
@@ -149,23 +154,30 @@ theorem johnson_of_squares {N D a u v M mu h e aD ND : ℕ} (hD1 : 1 ≤ D) (hu 
           + ((ND - 1 : ℕ) : ℝ) * mu * aD) / aD := by ring
       _ ≤ e := (div_le_iff₀ haDr).mpr h6r
 
+theorem RoundCert.fits_spec {lh dim : ℕ} {c : RoundCert} (h : c.fits lh dim = true) :
+    lh ≤ 24 ∧ 2 ≤ dim ∧ dim + 1 ≤ 2 ^ lh ∧ dim ≤ c.a ∧ 2 ^ lh * (dim - 1) < c.a * c.a
+      ∧ ∃ η : ℝ, 0 < η ∧ johnsonAgreement (2 ^ lh) (dim - 1) η * (2 ^ lh : ℕ) ≤ c.a
+        ∧ 2 * johnsonExceptionCount (2 ^ lh) (dim - 1) c.a η ≤ c.e := by
+  simp only [RoundCert.fits, decide_eq_true_eq] at h
+  obtain ⟨hl, hd, hn, hu, hv, h1, h2, ha, hp, hm, h3, h4, h5, h6⟩ := h
+  have hsum : c.a * c.v = c.u * 2 ^ lh + (c.a * c.v - c.u * 2 ^ lh) := by omega
+  refine ⟨hl, hd, hn, ha, hp, (c.u : ℝ) / c.v, by positivity, ?_⟩
+  exact johnson_of_squares (D := dim - 1) (by omega) hu hv (by positivity)
+    (aD := c.a - (dim - 1)) (by omega) rfl rfl hsum h2 hm h3 h4 h5 h6
+
+theorem RoundCert.colCode {lh dim : ℕ} {c : RoundCert} (h : c.fits lh dim = true) :
+    ColCode (2 ^ lh) dim (domPt lh) c.a (c.listBound lh dim) c.e := by
+  obtain ⟨height, size, len, a, pos, _, η, agree, exc⟩ := c.fits_spec h
+  exact colCode_domPt height size len η agree a pos exc
+
 /-- **Checked numbers are a code's**: what `roundCode_domPt` and `batch_domPt` ask. -/
 theorem RoundCert.ok_spec {lh m : ℕ} {c : RoundCert} (h : c.ok lh m = true) :
     lh ≤ 24 ∧ 1 ≤ m ∧ 2 ^ m + 1 ≤ 2 ^ lh ∧ 2 ^ m ≤ c.a ∧ 2 ^ lh * (2 ^ m - 1) < c.a * c.a
       ∧ ∃ η : ℝ, 0 < η ∧ johnsonAgreement (2 ^ lh) (2 ^ m - 1) η * (2 ^ lh : ℕ) ≤ c.a
         ∧ 2 * johnsonExceptionCount (2 ^ lh) (2 ^ m - 1) c.a η ≤ c.e := by
-  simp only [RoundCert.ok, Bool.and_eq_true, decide_eq_true_eq, and_assoc] at h
-  obtain ⟨hlh, hm, hN, hu, hv, h1, h2, ha', hpos, hM3, h3, h4, h5, h6⟩ := h
-  refine ⟨hlh, hm, hN, ha', hpos, (c.u : ℝ) / c.v, ?_, ?_⟩
-  · have hvr : (0 : ℝ) < c.v := by exact_mod_cast hv
-    have hur : (0 : ℝ) < c.u := by exact_mod_cast hu
-    positivity
-  have h2m : 2 ≤ 2 ^ m := by
-    calc 2 = 2 ^ 1 := rfl
-      _ ≤ 2 ^ m := Nat.pow_le_pow_right (by norm_num) hm
-  have e3 : c.a * c.v = c.u * 2 ^ lh + (c.a * c.v - c.u * 2 ^ lh) := by omega
-  exact johnson_of_squares (by omega) hu hv (by positivity) (aD := c.a - (2 ^ m - 1)) (by omega)
-    rfl rfl e3 h2 hM3 h3 h4 h5 h6
+  obtain ⟨height, size, rest⟩ := c.fits_spec (lh := lh) (dim := 2^m) h
+  exact ⟨height, (Nat.pow_le_pow_iff_right (by decide : 1 < 2)).mp
+    (show 2 ^ 1 ≤ 2 ^ m from size), rest⟩
 
 /-! ## A configuration -/
 
