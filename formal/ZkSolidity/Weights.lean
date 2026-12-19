@@ -36,8 +36,6 @@ theorem eqAtIndex_succ (pt : List EF) (I d : Nat) :
   · show (if (I >>> (d + 1 - 1 - d)) % 2 = 1 then _ else _) = _
     rw [show d + 1 - 1 - d = 0 from by omega, Nat.shiftRight_zero]
 
-
-
 def selectors (first count : Nat) : List Nat := (List.range count).map (first + ·)
 
 def interleaved (first : Nat) : List Nat :=

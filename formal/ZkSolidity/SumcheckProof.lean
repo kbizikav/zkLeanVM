@@ -31,8 +31,6 @@ theorem accumulate_eq (xs : List EF) (x : EF) : accumulate xs x = horner xs x :=
       ring
   rw [accumulate, acc, one_mul, add_zero, horner_eq]
 
-
-
 private theorem zip_coefficients (p a b : List EF) (x : EF) (len : a.length = b.length) :
     evalMultilinearByCoeffs (List.zipWith (fun low high => high*x + low) a b) p =
       evalMultilinearByCoeffs b p * x + evalMultilinearByCoeffs a p := by
@@ -59,8 +57,6 @@ theorem coefficients_eq (values point : List EF) (len : values.length = 2 ^ poin
     rw [evalMultilinearByCoeffs, ← add_comm, ← zip_coefficients point _ _ x (lo.trans hi.symm),
       ← ih _ (by rw [List.length_zipWith, lo, hi, Nat.min_self])]
     rfl
-
-
 
 theorem sumcheck_sim (hash : Hash) (target : EF) (n degree bits : Nat) :
     Sim (sumcheck hash target n degree bits)

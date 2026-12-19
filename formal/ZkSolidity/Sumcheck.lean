@@ -16,8 +16,6 @@ three commitment groups. -/
 def accumulate (xs : List EF) (x : EF) : EF :=
   (xs.foldl (fun (total, power) y => (power*y + total, power*x)) (0, 1)).1
 
-
-
 /-- The write pointer only visits the low half. The corresponding
 high-half coefficient has not been overwritten. -/
 def coefficients (values point : List EF) : EF :=
@@ -25,8 +23,6 @@ def coefficients (values point : List EF) : EF :=
     let half := work.length / 2
     List.zipWith (fun low high => high*x + low) (work.take half) (work.drop half)) values
   work.headD 0
-
-
 
 -- BEGIN solc (tools/gen_solidity.py)
 def sumcheck (hash : Hash) (initial : EF) (rounds degree powBits : Nat) :

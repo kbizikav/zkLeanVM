@@ -161,7 +161,6 @@ private theorem locate {w : Layout} {i n : Nat} {e : Segment} (h : step w i n = 
   rw [← fixed_pos hf (Nat.le_of_lt hi)]
   exact lookup he d
 
-
 private theorem follow_eq {w : Layout} {i j : Nat} {path : List Nat}
     (ok : resolve w i path = some j) (d : Data) :
     follow (encode w d) (position w d i) path = some (position w d j) := by

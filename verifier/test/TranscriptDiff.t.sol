@@ -32,8 +32,8 @@ contract TranscriptDiffTest is Test {
     function testRejectionsBetweenPackedLanes() external pure {
         New.State memory state;
         // Lanes are consumed from the low end. P and the two masked values above P are skipped.
-        state.challenger.outputBlock =
-            0x000000058000000400000003ff0000027f00000000000001ffffffff7f000001;
+        bytes32 blockWord = 0x000000058000000400000003ff0000027f00000000000001ffffffff7f000001;
+        state.challenger.outputBlock = blockWord;
         state.challenger.outputIndex = 32;
         uint256 expected = 0x000000017f000000000000030000000400000005000000000000000000000000;
         assertEq(New.sample(state), expected);

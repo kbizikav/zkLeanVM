@@ -89,7 +89,6 @@ private theorem ordered_insert (keys : List Nat) (key : Nat) (sorted : keys.Pair
   · exact h
   exact Nat.le_trans h (right _ hb)
 
-
 private theorem ordered_fold (keys xs : List Nat) (sorted : xs.Pairwise (· ≤ ·)) :
     (keys.foldl insertKey xs).Pairwise (· ≤ ·) := by
   induction keys generalizing xs with

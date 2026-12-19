@@ -114,7 +114,6 @@ def siblingBytes : Nat → List Nat → Nat
     let (n, next) := nextKeys ks
     n + siblingBytes h next
 
-
 theorem level_bytes (run : (level hash ns).run s = some (ms,t)) :
     Consumed s t (nextKeys (ns.map Node.key)).1 ∧
     ms.map Node.key = (nextKeys (ns.map Node.key)).2 ∧ descendants ms = descendants ns := by
@@ -171,7 +170,6 @@ theorem walk_bytes (run : (walk hash h ns).run s = some (ms,t)) :
     rw [keys] at rest
     exact ⟨used.trans rest, after.trans ids⟩
 
-
 def cost (width height : Nat) (queries : List Nat) : Nat :=
   let ks := distinct queries
   ks.length * (width * 4) + siblingBytes height ks
@@ -216,8 +214,6 @@ theorem ordinal {rows : List Row} (run : (rooted hash root w h queries).run s = 
     · simp
     have neq : a.index ≠ r.index := Nat.ne_of_lt (head _ hr)
     simpa [List.find?_cons, neq] using ih hr tail
-
-
 
 private theorem allFound (rows : List Row) (qs : List Nat)
     (haveRow : ∀ i ∈ qs, i ∈ rows.map Row.index) :

@@ -71,7 +71,6 @@ def high (kind : Nat) (flat beta air : List EF) (gamma : EF) : List (EF × EF) :
   let k := BitVec.ofNat 256 kind
   (List.range (fractionCount k)).map fun i => (tableNum k air i, tableDen k flat beta air gamma i)
 
-
 def fractions (kind height : Nat) (point f beta air : List EF) (gamma : EF) : List (EF × EF) :=
   if kind < 2 then low kind height point f beta gamma else high kind f beta air gamma
 

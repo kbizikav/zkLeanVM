@@ -54,7 +54,6 @@ private theorem high_poseidon {b : List EF} (size : b.length = 16) (f a : List E
   simp [-List.getD_eq_getElem?_getD, expanded, poseidonTable, List.range_succ, List.zipIdx, memoryFp size]
   rfl
 
-
 private theorem low_memory (d : Dimensions) (off : Nat) (f p b : List EF) (g : EF)
     (len : 16 ≤ f.length) :
     let s := {d.entry 0 with helperOffset := off}
@@ -116,7 +115,6 @@ private theorem low_bytecode (d : Dimensions) (off : Nat) (f p b : List EF) (g :
   rw [loc, split, List.getD_append_right _ _ _ _ (by rw [code_size]; omega),
     List.getD_append_right _ _ _ _ (code_size f i).le, code_size, Nat.add_sub_cancel_left, Nat.sub_self]
   rfl
-
 
 open Grouped
 
