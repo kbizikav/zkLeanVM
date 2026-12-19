@@ -1,6 +1,7 @@
 module
 
 public import ZkSolidity.Replay
+public import ZkSolidity.SortedKeys
 
 @[expose] public section
 
@@ -51,7 +52,9 @@ def pair (hash : Hash) (l r : Node) : Node :=
 def alone (hash : Hash) (n : Node) (sibling : List F) : Node :=
   ⟨n.key / 2, (step hash (n.digest, n.key) sibling).1, n.rows.map (extend sibling)⟩
 
-def siblings (l r : Node) : Bool := l.key % 2 == 0 && r.key == l.key + 1
+def adjacent (left right : Nat) : Bool := left % 2 == 0 && right == left + 1
+
+def siblings (l r : Node) : Bool := adjacent l.key r.key
 
 abbrev Bytes := List UInt8
 abbrev Reader := StateT Bytes Option
@@ -88,16 +91,19 @@ def walk (hash : Hash) : Nat → List Node → Reader (List Node)
 def atIndex (rows : List Row) (i : Nat) : Option MerkleOpening :=
   (rows.find? fun r => r.index == i).map Row.opening
 
-/-- The three-tree walk uses the same indices and hence the same row and
-sibling counts in each column. The byte slices are consecutive, tree first. -/
-def batch (hash : Hash) (root : List F) (width height : Nat) (indices : List Nat) :
-    Reader (List MerkleOpening) := do
-  guard (height < 31 && !indices.isEmpty && indices.all (· < 2 ^ height))
-  let keys := indices.eraseDups.mergeSort
+def rooted (hash : Hash) (root : List F) (width height : Nat) (indices : List Nat) :
+    Reader (List Row) := do
+  guard (height < 31 && !indices.isEmpty && indices.length < 65536 && indices.all (· < 2 ^ height))
+  let keys := distinct indices
   let rows ← keys.mapM (readRow hash width)
   let [top] ← walk hash height rows | failure
   guard (top.key == 0 && top.digest == root)
-  let some paths := indices.mapM (atIndex top.rows) | failure
+  pure top.rows
+
+def batch (hash : Hash) (root : List F) (width height : Nat) (indices : List Nat) :
+    Reader (List MerkleOpening) := do
+  let rows ← rooted hash root width height indices
+  let some paths := indices.mapM (atIndex rows) | failure
   pure paths
 
 end ZkSolidity.Merkle

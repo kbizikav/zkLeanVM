@@ -30,7 +30,14 @@ theorem openThree_sim (hash : Hash) (params : Round) (roots : Roots) (lambda : E
         openLeaves (hashK hash) r params.height rows true params.fold point
       pure ((List.range rows.length).map fun q =>
         dotProduct (powers lambda 3) (perTree.map fun folds => folds.getD q 0))) := by
-  simp only [openThree, Three.list, List.mapM_cons, List.mapM_nil, bind_assoc, pure_bind,
+  intro s result t run
+  obtain ⟨folds, u, read, eq⟩ := run_bind.mp run
+  suffices same : Sim (Merkle.serial hash roots.execution roots.fixed roots.helpers
+      params.height rows params.fold point >>= fun (execution, fixed, helpers) =>
+        pure ((List.range rows.length).map fun i =>
+          mix lambda (execution.getD i 0) (fixed.getD i 0) (helpers.getD i 0))) _ from
+    same (run_bind.mpr ⟨folds, u, Merkle.serialize read, eq⟩)
+  simp only [Merkle.serial, Three.list, List.mapM_cons, List.mapM_nil, bind_assoc, pure_bind,
     List.map_cons, List.map_nil, mix_dot]
   apply (Merkle.openBatch_sim _ _ _ _ _ _ _).bind
   intro _

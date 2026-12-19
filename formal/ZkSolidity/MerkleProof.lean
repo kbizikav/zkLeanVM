@@ -54,7 +54,7 @@ theorem Reaches.extend {r : Row} {p : List F × Nat} {s : List F}
 
 theorem Valid.pair (ha : Valid hash w d a) (hb : Valid hash w d b)
     (adjacent : siblings a b) : Valid hash w (d + 1) (Merkle.pair hash a b) := by
-  simp only [siblings, Bool.and_eq_true, beq_iff_eq] at adjacent
+  simp only [siblings, Merkle.adjacent, Bool.and_eq_true, beq_iff_eq] at adjacent
   have right : b.key % 2 ≠ 0 := by omega
   have same : b.key / 2 = a.key / 2 := by omega
   refine ⟨canonical_encode _, fun r hr => ?_⟩
@@ -192,7 +192,9 @@ theorem batch_paths {root : List F} {queries : List Nat} {paths : List MerkleOpe
       ∀ i ∈ queries, ∀ p, atIndex rows i = some p →
         i < 2 ^ height ∧ Reaches hash w height ⟨i, p⟩ (root, 0) ∧ canonical root := by
   unfold batch at run
-  obtain ⟨pre, run⟩ := read_guard run
+  obtain ⟨rows, _, verified, last⟩ := read_bind run
+  unfold rooted at verified
+  obtain ⟨pre, run⟩ := read_guard verified
   obtain ⟨ns, r, rd, run⟩ := read_bind run
   obtain ⟨tops, u, hw, run⟩ := read_bind run
   have valid := validWalk (validRows rd) hw
@@ -201,10 +203,12 @@ theorem batch_paths {root : List F} {queries : List Nat} {paths : List MerkleOpe
     obtain ⟨ok, run⟩ := read_guard run
     have ht := valid top (by simp)
     simp only [Nat.zero_add] at ht
-    split at run
+    rw [StateT.run_pure] at run
+    cases run
+    split at last
     · next paths' hp =>
-      rw [StateT.run_pure] at run
-      cases run
+      rw [StateT.run_pure] at last
+      cases last
       refine ⟨top.rows, hp, ?_⟩
       intro i hi p h
       obtain ⟨r, mem, rfl⟩ := Option.map_eq_some_iff.mp h
@@ -217,8 +221,8 @@ theorem batch_paths {root : List F} {queries : List Nat} {paths : List MerkleOpe
         ?_, ht.root⟩
       rw [← same]
       exact ht.descendants r (List.mem_of_find?_eq_some mem)
-    · rw [StateT.run_failure] at run
-      cases run
+    · rw [StateT.run_failure] at last
+      cases last
   · rw [StateT.run_failure] at run
     cases run
 

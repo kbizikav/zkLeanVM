@@ -2,7 +2,7 @@ module
 
 public import ZkSolidity.Schedule
 public import ZkSolidity.Sumcheck
-public import ZkSolidity.Opening
+public import ZkSolidity.ThreeBatches
 
 @[expose] public section
 
@@ -89,10 +89,8 @@ def indices (hash : Hash) (params : Round) : Action (List Nat) := do
 
 def openThree (hash : Hash) (params : Round) (roots : Roots) (lambda : EF)
     (point : List EF) (rows : List Nat) : Action (List EF) := do
-  let openTree := fun root => Merkle.openBatch hash root params.height rows true params.fold point
-  let execution ← openTree roots.execution
-  let fixed ← openTree roots.fixed
-  let helpers ← openTree roots.helpers
+  let (execution, fixed, helpers) ← Merkle.openThreeBatches hash roots.execution roots.fixed
+    roots.helpers params.height rows params.fold point
   pure ((List.range rows.length).map fun i =>
     mix lambda (execution.getD i 0) (fixed.getD i 0) (helpers.getD i 0))
 
