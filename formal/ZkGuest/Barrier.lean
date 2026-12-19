@@ -181,7 +181,7 @@ theorem point_delta_40 {s : Half} (hs : s ∉ clearInputs) :
     Pr (experiment vectorProfile B)
         (fun o => accepted 23 o ∧ (input o).publicInput = List.ofFn s) - 1 / 2 ^ 61 <
       delta vectorProfile B := by
-  have h := Classical.choose_spec node_config
+  have h := Node.vectorConfig_spec
   rw [sub_lt_iff_lt_add, add_comm (delta _ _)]
   refine lt_of_le_of_lt ((Terminal.pr_mono _ ?_).trans
     (forced_delta vectorProfile le_rfl h.1 h.2 B)) (add_lt_add_left nodeError_40.2 _)

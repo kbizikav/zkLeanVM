@@ -8,19 +8,14 @@ public import ZkStatement.Verifier.Execution
 @[expose] public section
 
 /-!
-# Knowledge soundness, as a statement
+# Knowledge soundness in the random-permutation model
 
-The experiment and the property, in the random-permutation model (`Probability.lean`): an
-adversary querying `π` and `π⁻¹` outputs a program, a public input and a proof; the verifier runs
-on them over `π`; the adversary wins if the verifier accepts and yet the extractor, from the
-adversary's queries and the proof alone, does not output a valid execution.
+The prover chooses the program, public input and proof after adaptive forward
+and inverse queries. The verifier uses the same random permutation for the
+sponge and Merkle trees. VM execution uses the fixed `Poseidon.permute`.
 
-The verifier's sponge and Merkle trees are over the model's `π`. The VM's own Poseidon precompile
-is the real permutation (`Poseidon.permute`): a valid execution is about the real one.
-
-Nothing here is proved. The shape is leanEthereum/leanVM's (`formal/Statement/LeanVm.lean`). The
-bound is a parameter: it depends on the WHIR parameter table and the mode the verifier is run
-with.
+The experiment follows leanEthereum/leanVM's `formal/Statement/LeanVm.lean`.
+It leaves the WHIR table, profile, extractor and error bound as parameters.
 -/
 
 namespace ZkStatement
@@ -34,15 +29,13 @@ def oraclePermutation (state : List F) : Comp (List F) :=
 /-- The WHIR parameters a verifier is run with, by rate and number of variables. -/
 abbrev WhirConfigs : Type := (logInvRate numVariables : Nat) → Option WhirConfig
 
-/-- **The verifier** over a permutation `π` in any monad: does `proof` show that `program` has a
-valid execution on `publicInput`? `profile` is the mode the application selects, if any: its WHIR
-parameters, a hiding opening, a masked proof. -/
+/-- The application selects the profile and WHIR table. The verifier reads
+the encoded bytecode, while the execution relation uses the program itself. -/
 def verifier {m : Type → Type} [Monad m] (π : List F → m (List F)) (whirConfigs : WhirConfigs)
     (profile : Option Profile) (program : Program) (publicInput : List F) (proof : Proof) : m Bool :=
   verifyExecution π whirConfigs profile program.bytecode publicInput proof
 
-/-- An adversary in the random-permutation model: a computation of the model (coins, `π` and
-`π⁻¹`) that outputs a statement and a proof. -/
+/-- The prover may use coins and both directions of the permutation before submitting. -/
 abbrev RandomPermutationAdversary : Type := Comp ((Program × List F) × Proof)
 
 structure ExperimentOutcome where
@@ -54,33 +47,27 @@ structure ExperimentOutcome where
   /-- The adversary's queries and their answers, in order. -/
   transcript : Log
 
-/-- **The experiment**: the adversary, each of its queries recorded from an empty transcript, then
-the verifier over `π` on its statement and proof. -/
+/-- Freeze the prover's log at submission so verifier calls cannot aid extraction. -/
 def knowledgeSoundnessExperiment (whirConfigs : WhirConfigs) (profile : Option Profile)
     (adversary : RandomPermutationAdversary) : Comp ExperimentOutcome := do
   let (((program, publicInput), proof), transcript) ← (adversary.interp recordQuery).run []
   let accepted ← verifier oraclePermutation whirConfigs profile program publicInput proof
   return ⟨program, publicInput, proof, accepted, transcript⟩
 
-/-- **A straight-line extractor**: from the statement, the adversary's transcript and the proof,
-an execution, or none. It reads nothing else: it neither queries `π` nor runs the adversary
-again. -/
+/-- The extractor has the submission and the prover's query log. Its type
+gives it no oracle access and no way to restart the prover. -/
 abbrev StraightLineExtractor : Type := Program → List F → Log → Proof → Option Execution
 
-/-- **The adversary breaks soundness** for `extractor`: its program is well formed
-(`Program.WellFormed`: one the encoder accepts), the verifier accepts, and what `extractor`
-extracts is not a valid execution of the program on the public input (nothing extracted is a
-break). -/
+/-- Count acceptance of a well-formed program together with either a missing
+witness or an invalid execution on the submitted input. -/
 def BreaksKnowledgeSoundness (extractor : StraightLineExtractor) (outcome : ExperimentOutcome) :
     Prop :=
   outcome.program.WellFormed ∧ outcome.accepted ∧ ¬ ∃ execution : Execution,
     extractor outcome.program outcome.publicInput outcome.transcript outcome.proof = some execution ∧
       execution.Valid Poseidon.permute outcome.program outcome.publicInput
 
-/-- **Knowledge soundness in the random-permutation model**, for the parameters `whirConfigs`, the
-mode `profile`, the bound `bound` and the extractor `extractor`: an adversary of at most `Q` queries to `π` and `π⁻¹`
-on every path (its coins free) breaks soundness, against the lazily sampled permutation, with
-probability at most `bound Q`. -/
+/-- The bound applies to the joint failure event. Each path pays for all
+forward and inverse queries, including repeats. Coin draws are free. -/
 def KnowledgeSoundness (whirConfigs : WhirConfigs) (profile : Option Profile) (bound : Nat → Rat)
     (extractor : StraightLineExtractor) : Prop :=
   ∀ (adversary : RandomPermutationAdversary) (Q : Nat),

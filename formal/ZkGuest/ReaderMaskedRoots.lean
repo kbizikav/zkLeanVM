@@ -32,10 +32,10 @@ theorem roots {f : List F → List F → VerifierM Id α} {x : α}
       let right ← nextBaseScalars Poseidon.permute 8
       f left right) x := by
   obtain ⟨rfl, val, step⟩ := h
-  obtain ⟨ptr, opens, run⟩ := tail
+  obtain ⟨opens, ptr, run⟩ := tail
   let a := cell m (fs + 16)
   change cell m (mid + 16) = a + natToF 16 at step
-  refine ⟨by rw [ptr, step, natToF_add, add_assoc], opens, fun s rest paths hs hf ht ho => ?_⟩
+  refine ⟨opens, by rw [ptr, step, natToF_add, add_assoc], fun s rest paths hs hf ht ho => ?_⟩
   rw [cells_add, ← step, cells_add m _ 8 8, List.append_assoc, List.append_assoc] at ht
   have left := root_block (s := s) (xs := cells m a 8) (by rw [ht, take_cells_append]) (length_cells _ _ _)
   let t := { s with

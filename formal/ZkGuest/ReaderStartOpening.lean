@@ -60,14 +60,15 @@ theorem opening_rounds (post : Rec.Spec Poseidon.permute m opened fp)
     (table : HeightsOk heights) (gr : F)
     (start : Open.Loop Poseidon.permute m heights 1 liftShape (openingFrame m fp)
       a.combs a.rands a.points a.stirs a.carry gr) :
-    ∃ dst t, WithPaths m (cell m (fp + 4812)) dst false false (turnTotal 0 4)
+    ∃ dst t, WithOpenings m (cell m (fp + 4812)) dst false false (turnTotal 0 4)
+      (roundOpenings m gr 0 4)
       (forIn (List.range' 0 4) (openingState m fp x) (whirTurn liftConfig)) t ∧
       AtRound m a (openingBatch m fp x) 4 dst t := by
   obtain ⟨init, root, target, dom, z, co, ra, pt, qs, car, j, hj, count, turns⟩ := start
   have h := first_round (a := a) post input zero init root target dom
   change j ≤ 4 at hj
   obtain rfl : j = 0 := natToF_inj (by unfold P; omega) (by decide) (count.symm.trans z)
-  rw [co, ra, pt, qs, car] at turns
-  exact h.run zero table (fun i hi => turns i (Nat.zero_le _) hi) 4 (by decide)
+  simp only [co, ra, pt, qs, car, Nat.sub_zero] at turns
+  exact h.run (loop := gr) zero table (fun i hi => turns i (Nat.zero_le _) hi) 4 (by decide)
 
 end ZkGuest.Reader

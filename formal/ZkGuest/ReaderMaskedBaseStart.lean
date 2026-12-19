@@ -58,7 +58,7 @@ theorem AtRounds.base (h : AtRounds m fp program x cap l)
     change r.target = ef m (cell m (cell m (fp + 17877) + 4))
     rw [arg]
     exact h.target
-  obtain ⟨p, pos, paths, run⟩ := to_base (r := r) zeros batches rfl claim
+  obtain ⟨p, paths, pos, run⟩ := to_base (r := r) zeros batches rfl claim
   change cell m (baseCursor m fp + 16) =
     cell m (cell m (cell m (fp + 17877) + 2) + 16) + natToF 576 at pos
   rw [fs, h.cursor, add_assoc, ← natToF_add] at pos

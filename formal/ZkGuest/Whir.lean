@@ -174,7 +174,8 @@ the first before where the cell at 18 says; and at the cell at 19, the sumcheck'
 and the answers and the folds, by the powers from the second. -/
 def Spec (permute : List F → List F) (m : Memory) (heights : List (ℕ × ℕ × ℕ × F))
     (bf ko nq : ℕ) (fp : F) : Prop :=
-  ∃ s1 s2 s3 evals folds sumA g pw : F,
+  let g := cell m (fp + 27)
+  ∃ s1 s2 s3 evals folds sumA pw : F,
     Summed m (GRound permute m 2 bf) (cell m (fp + 4)) (cell m (fp + 2)) (cell m (fp + 9)) s1 sumA
       (cell m (fp + 14))
     ∧ Committed permute m ko s1 s2 (cell m (fp + 16)) (cell m (fp + 15)) evals
@@ -319,7 +320,7 @@ theorem of
   rw [c7x8, hnq] at hn1
   rw [← natToF_inj (by unfold P; omega) (by unfold P; omega) hn1, c7x7, c7x0, c7x5, c7x6, c7x2,
     c7x1, hood] at d1
-  refine ⟨_, _, _, _, _, _, _, _, c0k, c1k, ⟨c3k, c2x6, c2x7, c2x8, c2x9, c2x10, c2x11, c3x0, c3x1,
+  refine ⟨_, _, _, _, _, _, _, c0k, c1k, ⟨c3k, c2x6, c2x7, c2x8, c2x9, c2x10, c2x11, c3x0, c3x1,
     c3x2, c4x0, c4x1, c4x2⟩, ?_, ?_, c6x0, c5t, ?_⟩
   · rw [c4x3]
     exact pos_duplex permute m c4x4

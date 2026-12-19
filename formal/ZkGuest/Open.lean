@@ -71,13 +71,19 @@ def Exit (_ : List F → List F) (m : Memory) (_ : List (ℕ × ℕ × ℕ × F)
     (_ : F) (fp : F) : Prop :=
   cell m (fp + 2) = cell m (fp + 10)
 
+/-- Follow the compiled loop links, then enter the round's call frame. -/
+def roundFrame (m : Memory) (link fp : F) (r : ℕ) : F :=
+  cell m (((fun base => cell m (base + link))^[r] fp) + 46)
+
+def roundLink : F := 60
+
 /-- **Round `r`**: `whir_round`, on a frame `g`, of the round's parameters; from the state, the
 root, the claimed sum and the size of the domain the array has for the round, the first round
 told apart; what it leaves is in the arrays, the size of the domain cut. -/
 def RoundAt (permute : List F → List F) (m : Memory) (heights : List (ℕ × ℕ × ℕ × F))
     (cut : F) (sh : Shape)
-    (combs rands points stirs carry : F) (r : ℕ) : Prop :=
-  ∃ g, WhirRound.Asks m (sh.foldBits.getD r 0) (sh.oods.getD (r + 1) 0) (sh.queryBits.getD r 0)
+    (combs rands points stirs carry : F) (r : ℕ) (g : F) : Prop :=
+  WhirRound.Asks m (sh.foldBits.getD r 0) (sh.oods.getD (r + 1) 0) (sh.queryBits.getD r 0)
       (sh.folds.getD r 0) (sh.queries.getD r 0) g
     ∧ WhirRound.Spec permute m heights (sh.foldBits.getD r 0) (sh.oods.getD (r + 1) 0)
       (sh.queries.getD r 0) g
@@ -102,7 +108,7 @@ def Body (permute : List F → List F) (m : Memory) (heights : List (ℕ × ℕ 
     (K : F) (fp : F) : Prop :=
   (∃ r, r < sh.rounds ∧ cell m (fp + 2) = natToF r
       ∧ RoundAt permute m heights cut sh (cell m (fp + 3)) (cell m (fp + 4)) (cell m (fp + 5))
-        (cell m (fp + 6)) (cell m (fp + 7)) r)
+        (cell m (fp + 6)) (cell m (fp + 7)) r (cell m (fp + 46)))
     ∧ cell m (cell m (fp + K) + 2) = cell m (fp + 2) + 1
     ∧ ∀ c ∈ ([3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13] : List F),
       cell m (cell m (fp + K) + c) = cell m (fp + c)
@@ -110,10 +116,10 @@ def Body (permute : List F → List F) (m : Memory) (heights : List (ℕ × ℕ 
 /-- **What the loop leaves**: the rounds from the frame's on. -/
 def Spec (permute : List F → List F) (m : Memory) (heights : List (ℕ × ℕ × ℕ × F))
     (cut : F) (sh : Shape)
-    (_ : F) (fp : F) : Prop :=
+    (K : F) (fp : F) : Prop :=
   ∃ r0, r0 ≤ sh.rounds ∧ cell m (fp + 2) = natToF r0 ∧ ∀ r, r0 ≤ r → r < sh.rounds →
     RoundAt permute m heights cut sh (cell m (fp + 3)) (cell m (fp + 4)) (cell m (fp + 5))
-      (cell m (fp + 6)) (cell m (fp + 7)) r
+      (cell m (fp + 6)) (cell m (fp + 7)) r (roundFrame m K fp (r - r0))
 
 /-- Whether the round is the first, as the guest tells. -/
 def Met (_ : List F → List F) (m : Memory) (_ : List (ℕ × ℕ × ℕ × F))
@@ -560,7 +566,7 @@ theorem body_o
   rw [co4x9, h2] at co4x10
   rw [co4x11, h2] at co5x0
   rw [co5x1, h2] at co5x2
-  refine ⟨⟨⟨r, lt, h2, _, co3p, co3k, co2x11.trans co0x2.symm, co3x0.trans co0x3.symm,
+  refine ⟨⟨⟨r, lt, h2, co3p, co3k, co2x11.trans co0x2.symm, co3x0.trans co0x3.symm,
     co3x6.trans co0x4.symm, co3x5.trans co0x5.symm, co3x3.trans h24, co6x0.trans co4x0.symm,
     co6x1.trans co4x3.symm, co6x2.trans co4x6.symm, ?_, co4x8.trans co4x1.symm,
     co4x10.trans co4x2.symm, co5x0.trans co4x4.symm, co5x2.trans co4x5.symm⟩,
@@ -625,6 +631,11 @@ theorem spec
   rw [e', hc 3 (by decide) _ (by omega), hc 4 (by decide) _ (by omega),
     hc 5 (by decide) _ (by omega), hc 6 (by decide) _ (by omega),
     hc 7 (by decide) _ (by omega)] at ra
+  have addr (j : ℕ) : (fun base => cell m (base + K))^[j] (fr 0) = fr j := by
+    induction j with
+    | zero => rfl
+    | succ j ih => rw [Function.iterate_succ_apply', ih]; exact nx j
+  rw [roundFrame, addr]
   exact ra
 
 end WhirRounds
@@ -2116,7 +2127,7 @@ def Loop (fp combs rands points stirs carry gr : F) : Prop :=
     ∧ cell m (carry + 3) = cell m (fp + 3) + cell m (fp + 4)
     ∧ cell m (gr + 2) = 0 ∧ cell m (gr + 3) = combs ∧ cell m (gr + 4) = rands
     ∧ cell m (gr + 5) = points ∧ cell m (gr + 6) = stirs ∧ cell m (gr + 7) = carry
-    ∧ WhirRounds.Spec permute m heights cut sh 0 gr
+    ∧ WhirRounds.Spec permute m heights cut sh WhirRounds.roundLink gr
 
 def LastFold (carry rands gg : F) : Prop :=
   cell m (gg + 2) = cell m (carry + 4 * natToF sh.rounds)
@@ -2202,7 +2213,9 @@ with what the part is asked and what it leaves:
 def Spec (permute : List F → List F) (m : Memory) (heights : List (ℕ × ℕ × ℕ × F)) (cut : F)
     (first less sub lo hi : ℕ) (sh : Shape) (_ : Opens permute heights cut sh first less sub lo hi)
     (fp : F) : Prop :=
-  ∃ combs rands points stirs carry starts oodw sum weights gr gg ge gs gf gp gc gl go gd gw : F,
+  let gr := cell m (fp + 45)
+  let gs := cell m (fp + 67)
+  ∃ combs rands points stirs carry starts oodw sum weights gg ge gf gp gc gl go gd gw : F,
     Loop permute m heights cut sh fp combs rands points stirs carry gr
     ∧ LastFold permute m sub sh carry rands gg
     ∧ Coefficients permute m sh gg ge
@@ -4109,7 +4122,7 @@ theorem index {rate : ℕ} {K₁ K₂ K₃ K₄ K₅ K₆ K₇ : F}
   exact ⟨_, op.bounds.1, op.bounds.2, c7p.2.2.2⟩
 
 /-- **`whir_open`**: what its parts leave, on the frames it calls them on. -/
-theorem of {rate : ℕ} {K₁ K₂ K₃ K₄ K₅ K₆ K₇ : F}
+theorem of {rate : ℕ} {K₁ K₃ K₄ K₅ K₆ K₇ : F}
     (op : Opens permute heights cut sh first less sub lo hi)
     (_ : m.size ≤ 2 ^ 26)
     (_ : Ones m)
@@ -4199,7 +4212,7 @@ theorem of {rate : ℕ} {K₁ K₂ K₃ K₄ K₅ K₆ K₇ : F}
     (_ : cell m (cell m (fp + 45) + 13) = cell m (fp + 24))
     (_ : In m (cell m (fp + 45) + 13))
     (c7p :  (∃ r ≤ sh.rounds, cell m (cell m (fp + 45) + 2) = natToF r ∧ cell m (cell m (fp + 45) + 10) = natToF sh.rounds ∧ Listed m sh.folds (cell m (cell m (fp + 45) + 8)) ∧ Listed m sh.foldBits (cell m (cell m (fp + 45) + 9)) ∧ Listed m sh.oods (cell m (cell m (fp + 45) + 11)) ∧ Listed m sh.queries (cell m (cell m (fp + 45) + 12)) ∧ Listed m sh.queryBits (cell m (cell m (fp + 45) + 13))) ∧ cell m (fp + 17) = natToF sh.rounds ∧ Listed m sh.folds (cell m (fp + 35)) ∧ cell m (fp + 19) = natToF (sh.left (sh.rounds + 1)))
-    (c7k : WhirRounds.Spec permute m heights cut sh K₂ (cell m (fp + 45)))
+    (c7k : WhirRounds.Spec permute m heights cut sh WhirRounds.roundLink (cell m (fp + 45)))
     (c8x0 : cell m (fp + 46) = cell m (fp + 43) + cell m (fp + 18))
     (c8x1 : cell m (cell m (fp + 46)) = cell m (fp + 47))
     (_ : In m (cell m (fp + 46)))
@@ -4426,7 +4439,7 @@ theorem of {rate : ℕ} {K₁ K₂ K₃ K₄ K₅ K₆ K₇ : F}
   have top := op.top
   have ek : c23i = sh.left (sh.rounds + 1) :=
     natToF_inj (by omega) (by omega) (c23a.symm.trans e19)
-  refine ⟨cell m (fp + 41), cell m (fp + 38), cell m (fp + 39), cell m (fp + 40), cell m (fp + 43), cell m (fp + 76), cell m (fp + 83), cell m (fp + 85), cell m (fp + 93), cell m (fp + 45), cell m (fp + 55), cell m (fp + 59), cell m (fp + 67), cell m (fp + 72), cell m (fp + 73), cell m (fp + 77), cell m (fp + 80), cell m (fp + 84), cell m (fp + 91), cell m (fp + 94), ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨cell m (fp + 41), cell m (fp + 38), cell m (fp + 39), cell m (fp + 40), cell m (fp + 43), cell m (fp + 76), cell m (fp + 83), cell m (fp + 85), cell m (fp + 93), cell m (fp + 55), cell m (fp + 59), cell m (fp + 72), cell m (fp + 73), cell m (fp + 77), cell m (fp + 80), cell m (fp + 84), cell m (fp + 91), cell m (fp + 94), ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · exact ⟨c6x2, c6x3, c6x4, c6x6.trans c6x5, c6x9, c6x10, c6x11, c7x0, c7x1, c7x2, c7k⟩
   · exact ⟨by rw [c8x9, ← c8x1, h46], c8x10, by rw [c8x11, ← c8x3, h46], c9k,
       by rw [c10x1, ← c10x4, h57]⟩

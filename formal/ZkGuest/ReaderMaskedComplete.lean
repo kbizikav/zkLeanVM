@@ -48,7 +48,7 @@ theorem AtBase.accepts (h : AtBase m fp program x cap l p)
     ∃ proof : Proof, proof.transcript.size = 17888 ∧
       verifier (m := Id) Poseidon.permute (row stepConfig) (some stepProfile) program x proof = true := by
   obtain ⟨paths, replay⟩ := h.replay
-  obtain ⟨_, rest, check⟩ := h.ending post zeros
+  obtain ⟨rest, _, check⟩ := h.ending post zeros
   let suffix := cells m (cell m (baseCursor m fp + 16)) 6712
   let proof : Proof := ⟨(cells m (cell m (fp + 6)) baseOffset ++ suffix).toArray, paths ++ rest⟩
   have transcript : proof.transcript.toList = cells m (cell m (fp + 6)) baseOffset ++ suffix := by

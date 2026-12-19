@@ -20,16 +20,16 @@ def afterTurn (m : Memory) (i : ℕ) (s : Whir.St) (weights : List EF)
     parsedAt m (varsAt (i + 1)) r pt ev, s.2.2.2.2.2.1 ++ [(weights, s.2.2.2.1)],
     s.2.2.2.2.2.2 ++ efs m ch (factorAt i))
 
-theorem turn_span (lt : i < 4) (zero : cells m 8 8 = List.replicate 8 0)
+theorem turn_span {paths : List MerkleOpening} (lt : i < 4) (zero : cells m 8 8 = List.replicate 8 0)
     (h : Prepared m s i src fs root target weights)
     (sc : Summed m (GRound Poseidon.permute m 2 (paramsAt i).foldingPowBits)
       (natToF (factorAt i)) fs target mid claim ch)
     (commit : Committed Poseidon.permute m 1 mid after r pt ev)
-    (queries : WithPaths m after new true false (workCells (paramsAt i).queryPowBits)
+    (queries : WithOpenings m after new true false (workCells (paramsAt i).queryPowBits) paths
       (whirQueries Poseidon.permute (cells m root 8) (heightAt i) (paramsAt i) (i == 0)
         (factorAt i) (varsAt (i + 1)) (efs m ch (factorAt i)))
       (answers m qs folds (varsAt (i + 1)) (paramsAt i).numQueries)) :
-    WithPaths m src new false false (turnCells i) (whirTurn liftConfig i s)
+    WithOpenings m src new false false (turnCells i) paths (whirTurn liftConfig i s)
       (.yield (afterTurn m i s weights ch claim r pt ev qs folds)) := by
   obtain ⟨bound, _, _, left, one, domain⟩ := turn_dimensions lt
   have small : factorAt i < P := by interval_cases i <;> decide
@@ -42,9 +42,9 @@ theorem turn_span (lt : i < 4) (zero : cells m 8 8 = List.replicate 8 0)
     show liftConfig.factorAt i = factorAt i from rfl, show liftConfig.rounds[i]! = paramsAt i from rfl,
     cut, ood, left, decide_eq_true bound, decide_eq_true one, domain,
     show (require true : VerifierM Id Unit) = pure () from rfl, pure_bind]
-  refine check.withPaths.bind ?_
-  refine (commitment_span zero commit (varsAt (i + 1))).withPaths.bind ?_
-  exact queries.bind (k := 0) (Span.result _).withPaths
+  refine check.noOpenings.bind ?_
+  refine (commitment_span zero commit (varsAt (i + 1))).noOpenings.bind ?_
+  exact queries.finish (k := 0) (Span.result _).noOpenings
 
 theorem prepared_next {pw dest out : F} {sponge : F}
     (zero : cells m 8 8 = List.replicate 8 0)

@@ -1,24 +1,24 @@
 module
 
-public import ZkLeanVM.Chain.Tables
+public import ZkLeanVM.Chain.Input
+public import ZkLeanVM.Chain.Tree
+public import ZkLeanVM.ExtField
+public import Mathlib.Data.List.GetD
 public import ZkLeanVM.Guest.Precompile
 public import ZkLeanVM.Guest.Chunks
 
 @[expose] public section
 
 /-!
-# What a program of the chain has in its memory
+# Memory layouts and call sites for the compiled guests
 
-The chain's hypotheses (`Chain.Programs.Spec`) speak of the proofs an execution read
-(`Verified`) and of the claims it reduced (`Reduced`). Here they are said of a run: it called
-the function that reads a proof, or the one that reduces claims, with these in its memory
-(`VerifiedAt`, `ReducedAt`); the claims are cells (`claimAt`), and so is what a step or its
-lift hashes into its public input (`infoAt`, `hashStep`, `hashLeaf`).
+`VerifiedAt` and `ReducedAt` describe a call using a suffix of the VM run.
+The proofs for each program's `main` locate the actual calls. A suffix on
+its own does not establish reachability from the program entry point.
 
-What the called functions do is not said here: with these, `Chain.Programs.Ideal` asks it.
-
-The programs are of `2^17` instructions: a claim of one is at a point of 21, and an info is 136
-cells.
+Each compiled program has 2^17 instructions, so its bytecode claim uses a
+21-coordinate point. A Step or Lift record occupies 136 cells. The hash
+domain distinguishes a Step record from a Lift leaf.
 -/
 
 namespace ZkGuest
@@ -27,12 +27,14 @@ open ZkStatement ZkLeanVM ZkLeanVM.Guest ZkLeanVM.Chain
 
 variable (permute : List F → List F) (m : Memory)
 
-/-! ## A claim, as cells -/
+/-!
+## Bytecode claim encoding
+-/
 
 /-- The `k` extension elements from `a`. -/
 def efs (a : F) (k : ℕ) : List EF := (List.range k).map fun j => ef m (a + natToF (5 * j))
 
-/-- **The claim at `a`**: a point of `k` elements, then a value. -/
+/-- The value follows `k` extension-field coordinates, each occupying five cells. -/
 def claimAt (a : F) (k : ℕ) : BClaim := (efs m a k, ef m (a + natToF (5 * k)))
 
 theorem efs_succ (a : F) (k : ℕ) :
@@ -45,7 +47,7 @@ theorem flat_efs (a : F) : ∀ k, (efs m a k).flatMap EF.toList = cells m a (5 *
     rw [efs_succ, List.flatMap_append, flat_efs a k, Nat.mul_succ, cells_add, cells_five]
     simp
 
-/-- A claim's cells (`flatten_bytecode_claim`) are the memory's. -/
+/-- The guest's `flatten_bytecode_claim` layout is contiguous. -/
 theorem flatClaim_claimAt (a : F) (k : ℕ) :
     flatClaim (claimAt m a k)
       = cells m a (5 * (k + 1)) ++ List.replicate ((8 - 5 * (k + 1) % 8) % 8) 0 := by
@@ -63,7 +65,7 @@ theorem flatMap_toList_inj : ∀ (l l' : List EF), l.length = l'.length →
     obtain ⟨rfl, rfl, rfl, rfl, rfl, e⟩ := e
     rw [flatMap_toList_inj l l' (by simpa using h) e]
 
-/-- The claim at `a` is the one whose cells the memory has from `a`. -/
+/-- A flattened claim determines both the point and the value at this address. -/
 theorem claimAt_eq (c : BClaim) {a : F}
     (h : cells m a (5 * (c.1.length + 1)) = (c.1 ++ [c.2]).flatMap EF.toList) :
     claimAt m a c.1.length = c := by
@@ -87,7 +89,7 @@ theorem cells_of_region {start : ℕ} {values : List F}
     Nat.mod_eq_of_lt (by omega)]
   omega
 
-/-- A claim after a bit is the claim at a half (`claim_of_half`). -/
+/-- Prepending the side bit selects the corresponding half of the paired table. -/
 theorem claimAt_half {H L : F} {k : ℕ} (i : Fin 2) (h0 : ef m H = if i = 0 then 0 else 1)
     (h : ∀ j ≤ k, ef m (H + natToF (5 * (j + 1))) = ef m (L + natToF (5 * j))) :
     claimAt m H (k + 1) = halfClaim i (claimAt m L k) := by
@@ -105,37 +107,39 @@ theorem cells_eight_zero {a : F} (h : ef m a = 0) (h' : ef m (a + 3) = 0) :
   rw [cells_eight, z.1, z.2.1, z.2.2.1, z'.1, z'.2.1, z'.2.2.1, z'.2.2.2.1, z'.2.2.2.2]
   rfl
 
-/-! ## A step's info, and its lift's -/
+/-!
+## Step records and Lift leaves
+-/
 
-/-- A domain and its kind, then six zeros (`set_to_6_zeros`): the head of an info. -/
+/-- The eight-cell header contains the domain tag, kind and six padding zeros. -/
 theorem cells_header {a x y : F} (h0 : cell m a = x) (h1 : cell m (a + 1) = y)
     (hz : ef m (a + 2) = 0) (h7 : cell m (a + 7) = 0) : cells m a 8 = [x, y, 0, 0, 0, 0, 0, 0] := by
   have z : ef m (a + 2) = ⟨0, 0, 0, 0, 0⟩ := hz
   simp only [ef, EF.mk.injEq, guest_code] at z
   rw [cells_eight, h0, h1, h7, z.1, z.2.1, z.2.2.1, z.2.2.2.1, z.2.2.2.2]
 
-/-- **What a step, or its lift, hashes into its public input**: a head with its domain, the
-claim it passes on, the capacity it read its proofs under, and what it states. -/
+/-- The hash input uses the same field order as the guest's record in memory. -/
 def infoCells (head : List F) (info : StepInfo BClaim) : List F :=
   head ++ flatClaim info.claim ++ info.cap ++ info.statement
 
-/-- The hash of an info: a public input. -/
+/-- The initial state encodes the 136-cell record length. -/
 def hashInfo (head : List F) (info : StepInfo BClaim) : List F :=
   sliceHash permute 16 [136, 0, 0, 0, 0, 0, 0, 0] (infoCells head info)
 
-/-- A step's head (`"PCD1"`). -/
+/-- Step domain tag `PCD1` and kind zero. -/
 def stepHead : List F := [1346585649, 0, 0, 0, 0, 0, 0, 0]
 
-/-- A lift's head (`"LFT1"`). -/
+/-- Lift domain tag `LFT1` and kind one. -/
 def leafHead : List F := [1279677489, 1, 0, 0, 0, 0, 0, 0]
 
-/-- **A step's public input.** -/
+/-- A Step publishes its record digest under `stepHead`. -/
 def hashStep (info : StepInfo BClaim) : List F := hashInfo permute stepHead info
 
-/-- **A lift's public input.** -/
+/-- A Lift publishes its leaf digest under `leafHead`. -/
 def hashLeaf (info : StepInfo BClaim) : List F := hashInfo permute leafHead info
 
-/-- The info at `L`. -/
+/-- The 110 claim cells occupy offsets 8 through 117. Two padding cells
+separate the claim from the capacity and statement. -/
 def infoAt (L : F) : StepInfo BClaim :=
   ⟨claimAt m (L + 8) 21, cells m (L + 120) 8, cells m (L + 128) 8⟩
 
@@ -212,7 +216,7 @@ theorem infoCells_infoAt {L : F} {head : List F} (h0 : cells m L 8 = head)
   simp only [guest_code, h2, List.append_assoc]
   rfl
 
-/-- The hash of the info at `L`, from the Poseidon calls a guest makes for it. -/
+/-- The guest's Poseidon calls cover the record beginning at `L`. -/
 theorem hashInfo_infoAt {L s o : F} {head : List F} (h0 : cells m L 8 = head)
     (h118 : cell m (L + 118) = 0) (h119 : cell m (L + 119) = 0)
     (hiv : cells m s 8 = [136, 0, 0, 0, 0, 0, 0, 0])
@@ -223,9 +227,11 @@ theorem hashInfo_infoAt {L s o : F} {head : List F} (h0 : cells m L 8 = head)
   rw [hashInfo, infoCells_infoAt m h0 h118 h119, ← hiv]
   exact (sliceHash_pos permute m 16 s L o hpos hl).symm
 
-/-! ## A test, a count -/
+/-!
+## Child count and claim order
+-/
 
-/-- The cells a guest tests `x ≠ 0` with: `z` is zero if `x` is, and one if not. -/
+/-- The guest's inverse hint must make `z` the indicator of `x ≠ 0`. -/
 theorem nonzero_test {x y z w : F} (h1 : z = x * y) (h2 : 1 = w + z) (h3 : 0 = w * x) :
     (x = 0 → z = 0) ∧ (x ≠ 0 → z = 1) := by
   refine ⟨fun h => by rw [h1, h, zero_mul], fun h => ?_⟩
@@ -234,8 +240,8 @@ theorem nonzero_test {x y z w : F} (h1 : z = x * y) (h2 : 1 = w + z) (h3 : 0 = w
     exact h2.symm
   · exact absurd hx h
 
-/-- A guest's `a ≤ 2`: `a` and what it lacks of two are both addresses of the memory, which
-has at most `2^26` cells. -/
+/-- Both the count and its complement are memory addresses.
+The size bound prevents their sum from wrapping in the field. -/
 theorem le_two_of_in {a b : F} (hm : m.size ≤ 2 ^ 26) (ha : In m a) (hb : In m b)
     (h : 2 = a + b) : a.val ≤ 2 := by
   have h' : 2 = (a.val + b.val) % P := (congrArg Fin.val h).trans (Fin.val_add a b)
@@ -256,7 +262,7 @@ theorem natToF_eight_mul (j : ℕ) : natToF (8 * j) = 8 * natToF j :=
 theorem val_two_mul {a : F} (h : a.val ≤ 2) : (2 * a).val = 2 * a.val :=
   (Fin.val_mul 2 a).trans (Nat.mod_eq_of_lt (show 2 * a.val < P by unfold P; omega))
 
-/-- A list read two by two. -/
+/-- Each child contributes two consecutive claims to the reduction. -/
 theorem map_range_pairs {α β : Type} (g h : α → β) : ∀ (l : List α) (f : ℕ → β),
     (∀ i (hi : i < l.length), f (2 * i) = g l[i] ∧ f (2 * i + 1) = h l[i]) →
     (List.range (2 * l.length)).map f = l.flatMap fun c => [g c, h c]
@@ -293,7 +299,9 @@ theorem ofChunks_wellFormed {cs : List (Array Instruction)}
   generalize (ofChunks cs).code[j] = i at hw
   cases i <;> simp_all [wfb, Instruction.WellFormed]
 
-/-! ## A call -/
+/-!
+## Reader, rule and reduction frames
+-/
 
 variable (program : Program)
 
@@ -307,17 +315,16 @@ theorem cells_publicInput {x : List F} {e : Execution} (h : e.Valid permute prog
   rw [length_cells] at h1
   exact congrArg _ (Nat.mod_eq_of_lt (by unfold P; omega))
 
-/-- **A proof was read**: the run called the function at `pc` (`recursion`) with a public input
-`x` and a capacity `cap`, and it left the claim `c`. -/
+/-- The reader frame binds the public input `x` and capacity `cap` to
+the returned 21-coordinate claim `c`. -/
 def VerifiedAt (pc : F) (e : Execution) (cap x : List F) (c : BClaim) : Prop :=
   ∃ d fp, After permute program e.memory e.steps d ⟨pc, fp⟩
     ∧ cells e.memory (cell e.memory (fp + 2)) 8 = x
     ∧ cells e.memory (cell e.memory (fp + 3)) 8 = cap
     ∧ claimAt e.memory (cell e.memory (fp + 4)) 21 = c
 
-/-- **A rule was asked**: the run called the function at `pc` (`step_statement`) with the count
-of the children, what they state, then zeros up to `mx` children, and where what the step
-states is. -/
+/-- The `step_statement` frame keeps the child count alongside `mx`
+statement slots. Every unused slot must contain eight zeros. -/
 def StatedAt (pc : F) (mx : ℕ) (e : Execution) (cs : List (List F)) (s : List F) : Prop :=
   ∃ d fp, After permute program e.memory e.steps d ⟨pc, fp⟩
     ∧ cell e.memory (fp + 2) = natToF cs.length
@@ -327,8 +334,8 @@ def StatedAt (pc : F) (mx : ℕ) (e : Execution) (cs : List (List F)) (s : List 
       cells e.memory (cell e.memory (fp + 3) + natToF (8 * i)) 8 = List.replicate 8 0)
     ∧ cells e.memory (cell e.memory (fp + 4)) 8 = s
 
-/-- **Claims were reduced**: the run called the function at `pc` with the claims `cs`, at
-points of `k`, and where the one it leaves is, `out`. -/
+/-- The reduction frame contains pointers to the ordered input claims
+and the output. All points use the same width `k`. -/
 def ReducedAt (pc : F) (k : ℕ) (e : Execution) (cs : List BClaim) (out : BClaim) : Prop :=
   ∃ d fp, After permute program e.memory e.steps d ⟨pc, fp⟩
     ∧ (List.range (cell e.memory (fp + 3)).val).map

@@ -7,25 +7,24 @@ public import ZkStatement.Soundness
 @[expose] public section
 
 /-!
-# An accepted proof, a polynomial the opening binds, and no bad challenge: a valid execution
+# VM validity from the verifier's checks
 
-The argument on the stacked polynomial (`piop_sound_stacked`), what the statements say of it
-(`statements_sound`) and what the tables' constraints say of the VM (`stacked_valid`), as one
-statement (`run_valid`): if `verifyLogup` returns, the AIR sumcheck's checks pass, and every
-statement handed on to the opening holds of a polynomial over the base field, then, no challenge
-being bad for the witness the polynomial holds (`Good`), the program has a valid execution on the
-public input.
+`run_valid` combines the LogUp and AIR checks with `statements_sound` and
+`stacked_valid`. The polynomial must be over the base field, satisfy the
+opening statements and avoid the exceptional challenges for its witness.
+
+`verifier_valid` and `verifier_valid_zk` expose these conditions for the
+plain and masked paths. The WHIR and Fiat–Shamir proofs handle the opening
+and the probability of exceptional challenges separately.
 -/
 
 namespace ZkLeanVM
 
 open ZkStatement ZkStatement.Verifier ZkLeanVM.Logup ZkLeanVM.Air ZkLeanVM.Vm
 
-/-- **No challenge of a run is bad** for the witness the polynomial `Pol` holds: the AIR
-sumcheck's, `alpha`, the GKR's (its transcript `τ`), a coordinate of LogUp's point for a
-constraint, `gamma` and `beta` for the bus if it is not balanced, and a coordinate of the public
-input's point if the polynomial does not hold the public input. Each is in a set fixed by what
-precedes it, of few elements. -/
+/-- Each exceptional set depends only on the transcript prefix and the
+candidate witness. Bus challenges matter only for an unbalanced bus, and
+the public input check matters only for a mismatched memory prefix. -/
 def Good (τ : GkrTranscript) (gamma alpha : EF) (beta : List EF) (logMemory : ℕ)
     (bytecode : List F) (wh : List (Table × ℕ)) (claims : LogupClaims EF)
     (rounds : List (List EF × EF)) (pm : List EF) (publicInput : List F) (Pol : List EF) : Prop :=
@@ -74,9 +73,8 @@ theorem wh3_le_max (he hx hp : ℕ) :
   simp only [wh3, List.map_cons, List.map_nil, List.foldl_cons, List.foldl_nil]
   rcases hy with rfl | rfl | rfl <;> simp
 
-/-- **A run's facts give a valid execution**, the one the polynomial holds: what the LogUp
-verifier's checks establish on the GKR transcript `τ`, the AIR sumcheck's checks, the statements
-of the opening true of `Pol`, and no challenge bad for `Pol`. -/
+/-- Keeping the GKR transcript explicit lets the Fiat–Shamir argument
+use the challenges from this run. -/
 theorem run_valid_for {program : Program} (hwf : program.WellFormed)
     {publicInput : List F} {gamma alpha : EF} {beta : List EF} {logMemory he hx hp : ℕ}
     {claims : LogupClaims EF} {τ : GkrTranscript}
@@ -150,7 +148,8 @@ theorem run_valid_for {program : Program} (hwf : program.WellFormed)
 
 variable {m : Type → Type} [Monad m] [MonadSupport m] (π : List F → m (List F))
 
-/-- **A run's facts give a valid execution**, of a run of `verifyLogup`. -/
+/-- A successful `verifyLogup` call supplies the GKR transcript needed by
+`run_valid_for`. -/
 theorem run_valid (hπ : PermWF π) {program : Program} (hwf : program.WellFormed)
     {publicInput : List F} {gamma alpha : EF} {beta : List EF} {logMemory he hx hp : ℕ}
     {s s' : State} {claims : LogupClaims EF}
@@ -190,10 +189,12 @@ theorem run_valid (hπ : PermWF π) {program : Program} (hwf : program.WellForme
     ⟨hlen', hpnl, hpdl, hfound, hverify⟩ hbeta hlog hlog' hhe hhx hhp hbytecode hpad hn hclaim
     hrounds hfinal hlen hpm hpub hbase hall hgood⟩⟩
 
-/-! ## The verifier's code, of a proof that is not masked -/
+/-!
+## Plain verification
+-/
 
-/-- The verification of a proof that is not masked, from the proof's first element on:
-`verifyExecutionM` after the public input is absorbed, without the masked proof's branch. -/
+/-- `plainBody` begins after public input absorption, with the proof cursor
+at the first element. The opening may still use hiding WHIR. -/
 def plainBody (whirConfig : (logInvRate numVariables : Nat) → Option WhirConfig)
     (profile : Option Profile) (bytecode publicInput : List F) : VerifierM m Unit := do
   let zkWhir := profile.any (·.zkWhir)
@@ -247,7 +248,7 @@ def plainBody (whirConfig : (logInvRate numVariables : Nat) → Option WhirConfi
     verifyWhir π cfg commitment statements
   fullyConsumed
 
-/-- The verification of a proof that is not masked, from the public input on. -/
+/-- `plainTail` includes the public input in the sponge state used by `plainBody`. -/
 def plainTail (whirConfig : (logInvRate numVariables : Nat) → Option WhirConfig)
     (profile : Option Profile) (bytecode publicInput : List F) : VerifierM m Unit := do
   observeMany π publicInput
@@ -264,7 +265,7 @@ theorem ret_skip {α : Type} {c : Prop} [Decidable c] {x : VerifierM m PUnit}
   · exact ⟨s, h⟩
 
 set_option maxHeartbeats 2000000 in
-/-- **A proof that is not masked is verified by `plainTail`**, from some state. -/
+/-- A plain run reaches `plainTail` with the verifier's initialized sponge. -/
 theorem ret_verifyExecution_plain
     {whirConfig : (logInvRate numVariables : Nat) → Option WhirConfig} {profile : Option Profile}
     (hzk : profile.any (·.zkPiop) = false) {bytecode publicInput : List F} {proof : Proof}
@@ -347,8 +348,7 @@ theorem ret_colEvals (hπ : PermWF π) : ∀ (ts : List Table) (acc : List EF) {
         exact ih2 (ret_nextEFs_pos π hπ hpos hx)
       | cons t₂ ts₂ => exact ih3 t' (by rw [← ht', List.getLast?_cons_cons]) hpos
 
-/-- **The opening's verifier returns** on the statements: the hiding one's, if the profile says
-so. -/
+/-- The opening mode is independent of PIOP masking for a plain proof. -/
 def Opened (profile : Option Profile) (cfg : WhirConfig) (commitment : WhirCommitment)
     (statements : List SparseStatement) (s s' : State) : Prop :=
   if profile.any (·.zkWhir) = true then
@@ -356,9 +356,8 @@ def Opened (profile : Option Profile) (cfg : WhirConfig) (commitment : WhirCommi
   else Ret (verifyWhir π cfg commitment statements) s () s'
 
 set_option maxHeartbeats 2000000 in
-/-- **What `plainTail` returning gives**: the opening's verifier returned on statements, and of
-any polynomial over the base field of which these statements hold, no challenge being bad, the
-program has a valid execution. -/
+/-- A successful tail fixes the opening statements. VM validity additionally
+requires a base-field polynomial satisfying them and the `Good` conditions. -/
 theorem plainTail_valid (hπ : PermWF π)
     {whirConfig : (logInvRate numVariables : Nat) → Option WhirConfig} {profile : Option Profile}
     {program : Program} (hwf : program.WellFormed) {publicInput : List F}
@@ -443,12 +442,9 @@ theorem plainTail_valid (hπ : PermWF π)
       (by rw [hcl]; rfl) hpml hpub hbase hall
   · exact absurd hrest (not_ret_failure _ _ _)
 
-/-- **An accepted proof that is not masked, a polynomial the opening binds, and no bad
-challenge: a valid execution.** If the verifier accepts a proof of a well-formed program in a
-mode that does not mask the proof, then the opening's verifier returned on statements
-(`Opened`), and of any polynomial over the base field of which these statements hold, no
-challenge being bad for the witness it holds (`Good`), the program has a valid execution on the
-public input. The permutation is any that returns 16 elements. -/
+/-- Plain acceptance supplies an opening and a GKR transcript. For a base-field
+polynomial satisfying the statements, `Good` implies a valid execution on
+the submitted input. The only permutation requirement here is `PermWF`. -/
 theorem verifier_valid (hπ : PermWF π) {whirConfigs : WhirConfigs} {profile : Option Profile}
     (hzk : profile.any (·.zkPiop) = false) {program : Program} (hwf : program.WellFormed)
     {publicInput : List F} {proof : Proof}
@@ -475,11 +471,12 @@ theorem verifier_valid (hπ : PermWF π) {whirConfigs : WhirConfigs} {profile : 
   obtain ⟨hbc, hpub, s₁, htail⟩ := ret_verifyExecution_plain π hzk hr
   exact plainTail_valid π hπ hwf hpub hbc htail
 
-/-! ## A masked proof -/
+/-!
+## Masked verification
+-/
 
-/-- **No challenge of a masked run is bad** for the witness the polynomial `Pol` holds, the pads
-being `pad`: those of `Good`, the masked sumcheck's for the masked summand, and the AIR's line's
-challenge. -/
+/-- The masked path accounts for the masked summands and the AIR line
+challenge in addition to the checks shared with the plain path. -/
 def GoodZk (pad : ℕ → EF) (τ : ZkGkrTranscript) (gamma alpha : EF) (beta : List EF)
     (logMemory : ℕ) (bytecode : List F) (wh : List (Table × ℕ)) (claims : LogupClaims Affine)
     (rounds : List (List EF × EF)) (D first direction : ℕ) (eps last t : EF) (sent w : List EF)
@@ -515,8 +512,8 @@ def GoodZk (pad : ℕ → EF) (τ : ZkGkrTranscript) (gamma alpha : EF) (beta : 
     ∧ (blockAt Pol pm.length 0 ≠ publicInput.map EF.ofBase →
       MleAvoids (blockAt Pol pm.length 0) (publicInput.map EF.ofBase) pm)
 
-/-- **A masked transcript's facts give a valid execution**, on pads on which the masked LogUp's
-checks hold, no challenge being bad: the execution the polynomial holds. -/
+/-- The GKR and AIR checks are affine forms. Evaluate them on the same pads
+as the statements before applying the VM argument. -/
 theorem run_valid_zk_for {program : Program} (hwf : program.WellFormed)
     {publicInput : List F} {gamma alpha : EF} {beta : List EF} {logMemory he hx hp : ℕ}
     {claims : LogupClaims Affine} {τ : ZkGkrTranscript} {rels : List Affine}
@@ -612,8 +609,7 @@ theorem run_valid_zk_for {program : Program} (hwf : program.WellFormed)
   rw [← this]
   simp [List.getD, hi]
 
-/-- **A masked run's facts give a valid execution**, on pads on which the ledger's checks
-hold. -/
+/-- The ledger ties the checks from this verifier run to a single pad assignment. -/
 theorem run_valid_zk (hπ : PermWF π) {program : Program} (hwf : program.WellFormed)
     {publicInput : List F} {gamma alpha : EF} {beta : List EF} {logMemory he hx hp : ℕ}
     {l l' : Ledger} {s s' : State} {claims : LogupClaims Affine}
@@ -672,8 +668,7 @@ theorem run_valid_zk (hπ : PermWF π) {program : Program} (hwf : program.WellFo
     hhx hhp hbytecode hpad pad hzero' hD hn heps hrel hclaim hrounds hfinal hlen hpm hpub hbase
     hall hgood⟩⟩
 
-/-- The verification of a masked proof, from the mode's observation on: `verifyExecutionM`
-after its sponge is started, with the masked proof's branch. -/
+/-- `zkTail` starts at the mode observation with the sponge initialized. -/
 def zkTail (whirConfig : (logInvRate numVariables : Nat) → Option WhirConfig)
     (profile : Option Profile) (bytecode publicInput : List F) : VerifierM m Unit := do
   let zkWhir := profile.any (·.zkWhir)
@@ -748,7 +743,7 @@ theorem ret_verifyExecution_valid
   exact hv.1
 
 set_option maxHeartbeats 2000000 in
-/-- **A masked proof is verified by `zkTail`**, from some state. -/
+/-- A masked run reaches `zkTail` with the verifier's initialized sponge. -/
 theorem ret_verifyExecution_zk
     {whirConfig : (logInvRate numVariables : Nat) → Option WhirConfig} {profile : Option Profile}
     (hzk : profile.any (·.zkPiop) = true) {bytecode publicInput : List F} {proof : Proof}
@@ -786,10 +781,8 @@ theorem ret_verifyExecution_zk
       exact ⟨t', by unfold zkTail; simp only []; exact h⟩
 
 set_option maxHeartbeats 4000000 in
-/-- **What `zkTail` returning gives**: the hiding opening's verifier returned on the statements'
-constants and a claim on the pads, and of any pads and any polynomial over the base field such
-that the claim on the pads holds and the statements hold read through the pads, no challenge
-being bad, the program has a valid execution. -/
+/-- The hiding opening checks the statement constants and one combined pad
+claim. Recovering the individual checks requires avoiding exceptional `eta`. -/
 theorem zkTail_valid (hπ : PermWF π)
     {whirConfig : (logInvRate numVariables : Nat) → Option WhirConfig} {profile : Option Profile}
     {program : Program} (hwf : program.WellFormed) {publicInput : List F}
@@ -922,14 +915,10 @@ theorem zkTail_valid (hπ : PermWF π)
       (by linear_combination hc2) (hwlen.trans (by rfl)) hpml hpub hbase hall
   · exact absurd hrest (not_ret_failure _ _ _)
 
-/-- **An accepted masked proof, pads and a polynomial the hiding opening binds, and no bad
-challenge: a valid execution.** If the verifier accepts a proof of a well-formed program in a
-mode that masks the proof, then the hiding opening's verifier returned on the statements'
-constants and the claim on the pads `finish` leaves, and of any pads (zero past those the ledger
-counts) and any polynomial over the base field such that the claim on the pads holds and the
-statements hold read through the pads, `eta` not being bad for the ledger's checks and no
-challenge bad for the witness the polynomial holds (`GoodZk`), the program has a valid execution
-on the public input. -/
+/-- Masked acceptance supplies the hiding opening and the pad claim from
+`finish`. VM validity follows for pads satisfying that claim and vanishing
+past the ledger, a base-field polynomial satisfying the corrected statements,
+and challenges outside the exceptional sets for `eta` and `GoodZk`. -/
 theorem verifier_valid_zk (hπ : PermWF π) {whirConfigs : WhirConfigs} {profile : Option Profile}
     (hzk : profile.any (·.zkPiop) = true) {program : Program} (hwf : program.WellFormed)
     {publicInput : List F} {proof : Proof}

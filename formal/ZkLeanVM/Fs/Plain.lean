@@ -367,6 +367,37 @@ def plainB (near : WhirConfig → Word → List (List EF)) (s : List F × List F
     ∀ r w, Ev.commit r w ∈ h → ∀ x, plainCand near (program, s.2) w x →
       ¬ x.Valid Poseidon.permute program s.2
 
+def ZkHeader.variables (d : ZkHeader) (lb : ℕ) (padding : ℕ → ℕ → List (Table × ℕ) → ℕ) : ℕ :=
+  let heights := [d.execution.val, d.extension.val, d.poseidon.val]
+  let withHeights := List.zip tables heights
+  let entries := 2 * 2 ^ d.memory.val + 2 ^ max lb (heights.foldl max 0)
+    + (withHeights.map fun (t, h) => t.nColumns * 2 ^ h).foldl (· + ·) 0
+  log2Ceil (entries + padding d.memory.val lb withHeights)
+
+def ZkHeader.plainVars (d : ZkHeader) (lb : ℕ) : ℕ := d.variables lb (fun _ _ _ => 0)
+
+/-- Only the opening at the header's exact row and first commitment is needed. -/
+def firstCandidate (vars : ZkHeader → ℕ → ℕ) (cfgs : WhirConfigs) (near : WhirConfig → Word → List (List EF))
+    (p : Program) (h : List Ev) (e : Execution) : Prop :=
+  let lb := Nat.log2 p.bytecode.length - 4
+  ∃ (d : ZkHeader), ∃ r w cfg pol,
+    [Ev.read d.cells, Ev.commit r w] <+: h ∧ d.bounded lb = true ∧
+    cfgs d.invRate.val (vars d lb) = some cfg ∧ pol ∈ near cfg w ∧
+    e = d.recover lb pol
+
+def firstMiss (vars : ZkHeader → ℕ → ℕ) (cfgs : WhirConfigs) (near : WhirConfig → Word → List (List EF))
+    (s : Session) (h : List Ev) : Prop :=
+  ∃ p : Program, p.WellFormed ∧ p.bytecode = s.1 ∧
+    ∀ e, firstCandidate vars cfgs near p h e → ¬ e.Valid Poseidon.permute p s.2
+
+theorem firstMiss_of_plainB {vars : ZkHeader → ℕ → ℕ} {cfgs : WhirConfigs}
+    {near : WhirConfig → Word → List (List EF)} {s : Session} {h : List Ev}
+    (bad : plainB near s h) : firstMiss vars cfgs near s h := by
+  obtain ⟨p, wf, eq, miss⟩ := bad
+  refine ⟨p, wf, eq, ?_⟩
+  rintro e ⟨d, r, w, cfg, pol, pre, _, _, mem, rfl⟩
+  exact miss r w (pre.subset (by simp)) _ ⟨cfg, _, _, _, _, pol, mem, rfl⟩
+
 set_option maxHeartbeats 1600000 in
 /-- **The verifier of a proof that is not masked is sound round by round**: its first group of
 challenges is doomed. Each committed word is close to at most `L` polynomials over the base field
@@ -409,8 +440,10 @@ theorem plain_root (hε0 : 0 ≤ ε) {κ : ℚ} (hκ : 0 ≤ κ) {L : ℕ}
       ≤ ε)
     (hε₃ : ((L * (tables.map (·.nConstraints)).sum : ℕ) : ℚ) / (Fintype.card EF : ℚ) ≤ ε)
     (hε₄ : ((L * 11 : ℕ) : ℚ) / (Fintype.card EF : ℚ) ≤ ε)
-    (hε₅ : κ + (3 * (L : ℕ) : ℚ) / (Fintype.card EF : ℚ) ≤ ε) :
-    Doomed ε (plainB near (bytecode, publicInput)) []
+    (hε₅ : κ + (3 * (L : ℕ) : ℚ) / (Fintype.card EF : ℚ) ≤ ε)
+    {B : List Ev → Prop}
+    (miss : ∀ h, B h → firstMiss ZkHeader.plainVars whirConfigs near (bytecode, publicInput) h) :
+    Doomed ε B []
       (plainProg whirConfigs profile (bytecode, publicInput)) := by
   rw [doomed_iff]
   refine avg_le fun r => le_trans ?_ hε0
@@ -469,7 +502,8 @@ theorem plain_root (hε0 : 0 ≤ ε) {κ : ℚ} (hκ : 0 ≤ κ) {L : ℕ}
     exact this.2
   have hcn := candN_le bytecode d1.val a.val b.val c.val hlm'.2 hh.1.2 hh.2.1.2 hh.2.2.2 hlb
   -- an execution read off the committed word is valid, no challenge being bad
-  have hwin : ∀ (root : List F) (word : Word) (h₂ : List Ev), Ev.commit root word ∈ h₂ →
+  have hwin : ∀ (root : List F) (word : Word) (h₂ : List Ev),
+      [Ev.read [d0, d1, a, b, c], Ev.commit root word] <+: h₂ →
       ∀ Pol ∈ near cfg word, ∀ (τ : GkrTranscript) (gamma alpha : EF) (beta : List EF)
       (claims : LogupClaims EF) (rounds : List (List EF × EF)) (value : EF)
       (colEvals pm : List EF),
@@ -491,17 +525,18 @@ theorem plain_root (hε0 : 0 ≤ ε) {κ : ℚ} (hκ : 0 ≤ κ) {L : ℕ}
       Good τ gamma alpha beta d1.val bytecode (wh3 a.val b.val c.val) claims rounds pm
         publicInput Pol →
       ∀ h' v', h₂ <+: h' → E ε (VP.ret true)
-        (endK (plainB near (bytecode, publicInput))) h' v' ≤ 0 := by
+        (endK B) h' v' ≤ 0 := by
     intro root word h₂ hmem Pol hP τ gamma alpha beta claims rounds value colEvals pm hlogup hbl
       hclaim hrl hfinal hlen hpml hst hgood h' v' hp
     simp only [E, endK, ↓reduceIte]
     split_ifs with hb
-    · obtain ⟨program, hwf, hbyte, hnv⟩ := hb
+    · obtain ⟨program, hwf, hbyte, hnv⟩ := miss h' hb
       subst hbyte
-      exact absurd (execOf_eq Pol gamma (evalEq beta) _ _ _ _ _ ▸
-        run_valid_for hwf hlogup hbl hlm'.1 hlm'.2 hh.1.2 hh.2.1.2 hh.2.2.2 hbc hpad
-          (wh3_le_max _ _ _) hclaim hrl hfinal hlen hpml hpub (near_base _ _ Pol hP) hst hgood)
-        (hnv root word (hp.subset hmem) _ ⟨cfg, _, _, _, _, Pol, hP, rfl⟩)
+      have valid := run_valid_for hwf hlogup hbl hlm'.1 hlm'.2 hh.1.2 hh.2.1.2 hh.2.2.2 hbc hpad
+          (wh3_le_max _ _ _) hclaim hrl hfinal hlen hpml hpub (near_base _ _ Pol hP) hst hgood
+      rw [execOf_eq] at valid
+      exact absurd valid (hnv _ ⟨⟨d0, d1, a, b, c⟩, root, word, cfg, Pol, hmem.trans hp,
+        decide_eq_true ⟨hlb, hlm', hh⟩, hcfg, hP, rfl⟩)
     · exact le_rfl
   by_cases hzk : profile.any (·.zkWhir) = true
   · -- the hiding opening: the commitment is the root alone
@@ -552,7 +587,7 @@ theorem plain_root (hε0 : 0 ≤ ε) {κ : ℚ} (hκ : 0 ≤ κ) {L : ℕ}
           (fun _ _ _ => E_le_one _ (endK_le_one _) _ _) (fun s hs => (hrange s hs).1) hcount
           fun P hP hW => hall P hP fun s hs =>
             (holdsW_iff_of_inRange (near_size cfg word P hP) (hrange s hs)).mp (hW s hs))
-      (hwin root word _ (((hp₂.trans (List.prefix_append _ _))).subset (by simp)))
+      (hwin root word _ (hp₂.trans (List.prefix_append _ _)))
 
 /-! ## The family of sessions, and knowledge soundness -/
 
@@ -582,14 +617,14 @@ theorem sessionOk_of_accepts {m : Type → Type} [Monad m] [MonadSupport m]
 the verification's body, whose first group is doomed (`hroot`); an acceptance is bad when, for a
 well-formed program with the session's bytecode, no execution read off a committed word is
 valid. -/
-def plainFamily (hε0 : 0 ≤ ε) (whirConfigs : WhirConfigs) (profile : Option Profile)
-    (near : WhirConfig → Word → List (List EF))
+abbrev plainFamilyWith (hε0 : 0 ≤ ε) (whirConfigs : WhirConfigs) (profile : Option Profile)
+    (bad : Session → List Ev → Prop)
     (hroot : ∀ s : Session, SessionOk s →
-      Doomed ε (plainB near s) [] (plainProg whirConfigs profile s)) : Family Session where
+      Doomed ε (bad s) [] (plainProg whirConfigs profile s)) : Family Session where
   prog s := if SessionOk s then plainProg whirConfigs profile s else .fail
   ε := ε
   ε_nonneg := hε0
-  B s := plainB near s
+  B s := bad s
   root s := by
     split
     · next hs => exact hroot s hs
@@ -607,6 +642,12 @@ def plainFamily (hε0 : 0 ≤ ε) (whirConfigs : WhirConfigs) (profile : Option 
   iv_ne := seedIv_ne
   left := seedSteps_left profile
   sep s s' l l' _ hc h := seed_sep profile s s' l l' hc h
+
+def plainFamily (hε0 : 0 ≤ ε) (whirConfigs : WhirConfigs) (profile : Option Profile)
+    (near : WhirConfig → Word → List (List EF))
+    (hroot : ∀ s : Session, SessionOk s →
+      Doomed ε (plainB near s) [] (plainProg whirConfigs profile s)) : Family Session :=
+  plainFamilyWith hε0 whirConfigs profile (plainB near) hroot
 
 /-- **Knowledge soundness of a proof that is not masked, from the verifier's soundness round by
 round** (`hroot`), in the random-permutation model, for the extractor that reads the adversary's
@@ -627,7 +668,7 @@ theorem ks_plain_of_root (hε0 : 0 ≤ ε) (whirConfigs : WhirConfigs) (profile 
   · intro program publicInput h hwf hno
     exact ⟨program, hwf, rfl, hno⟩
   · intro m _ _ _ π E hπ program publicInput proof _ hacc
-    obtain ⟨e, σ, σ', hch, hs, hf, hat, hret⟩ := verifier_plain hπ hzkP hacc
+    obtain ⟨e, σ, σ', hch, hs, hf, hat, _, hret⟩ := verifier_plain hπ hzkP hacc
     refine ⟨e, σ, σ', hch, hs, hf, hat, ?_⟩
     show Ret (VP.run π (if SessionOk (program.bytecode, publicInput) then _ else _)) σ true σ'
     rw [ite_eq_left (sessionOk_of_accepts hzkP hacc)]
@@ -658,7 +699,8 @@ theorem ks_plain (hε0 : 0 ≤ ε) {κ : ℚ} (hκ : 0 ≤ κ) {L : ℕ}
   ks_plain_of_root hε0 whirConfigs profile hzkP H.near (fun s hs =>
     plain_root hε0 hκ whirConfigs profile H.near H.near_length H.near_base H.near_size
       (fun _ a b cfg hcfg => ⟨hood a b cfg hcfg, H.opening a b cfg hcfg⟩)
-      (fun h => by rw [hzk] at h; exact absurd h (by decide)) hs.2 hs.1 hε₁ hε₂ hε₃ hε₄ hε₅)
+      (fun h => by rw [hzk] at h; exact absurd h (by decide)) hs.2 hs.1 hε₁ hε₂ hε₃ hε₄ hε₅
+      (fun _ => firstMiss_of_plainB))
     QV T hsize
 
 end ZkLeanVM.Fs

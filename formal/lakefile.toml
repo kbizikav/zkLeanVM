@@ -68,6 +68,10 @@ name = "evm-check"
 root = "EvmCheck"
 srcDir = "cli"
 
+[[lean_lib]]
+name = "TerminalInput"
+srcDir = "cli"
+
 # The terminal verifier run on a proof the Rust wrote; not a default target.
 [[lean_exe]]
 name = "terminal-check"

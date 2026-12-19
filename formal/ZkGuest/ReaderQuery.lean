@@ -47,18 +47,20 @@ theorem query_read (positive : 0 < n) (gen : w = twoAdicGenerator H)
     (eq : EqTable m k r table)
     (h : Opened Poseidon.permute m H n w (natToF (8 * n) :: List.replicate 7 0)
       root a leaf point) (vars : ℕ) :
-    PathsOnly (queryOne (cells m root 8) H be k vars (efs m r k) (a.val % 2 ^ H))
+    ReadsPaths [readOpening m leaf (8 * n) H]
+      (queryOne (cells m root 8) H be k vars (efs m r k) (a.val % 2 ^ H))
       (queryStatement vars point (dotSum m be leaf table (2 ^ k))) := by
-  obtain ⟨val, path, ok⟩ := opened_path positive gen h
-  let proof : MerkleOpening := ⟨cells m leaf (8 * n), path⟩
-  refine ⟨[proof], fun s rest ho => ?_⟩
+  obtain ⟨val, ok⟩ := opened_path positive gen h
+  let proof := readOpening m leaf (8 * n) H
+  intro s rest ho
+  change s.openings = [proof] ++ rest at ho
   have get : (nextMerkleOpening (m := Id)).run s =
       pure (proof, { s with openings := rest }) := by
     simp only [nextMerkleOpening, StateT.run_bind, StateT.run_get, pure_bind, ho,
       List.singleton_append, StateT.run_set, StateT.run_pure]
   unfold queryOne
-  rw [StateT.run_bind, get, pure_bind]
-  simp only [proof, ok, pure_bind, folded_leaf size eq, val]
+  rw [StateT.run_bind, get, pure_bind, ok, pure_bind]
+  simp only [proof, readOpening, folded_leaf size eq, val]
   simp only [length_cells, size, beq_self_eq_true,
     show (require true : VerifierM Id Unit) = pure () from rfl, pure_bind, StateT.run_pure]
 

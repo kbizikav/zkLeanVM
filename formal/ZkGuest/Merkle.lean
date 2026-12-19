@@ -214,12 +214,16 @@ theorem val_nibbles {a d t n0 n1 n2 n3 n4 n5 c1 c2 c3 c4 c5 s1 s2 s3 s4 s : F}
 
 /-! ## A query -/
 
+/-- Each generated query frame checks the sibling offset for its leaf width. -/
+def siblingStart (leaf : F) (width : ℕ) : F :=
+  leaf + natToF (2 * width + 9)
+
 /-- **A query, opened**: the leaf at `leaf` hashes, from the state `iv`, to a digest that climbs
 `height` levels to the root, on the sides the low bits of the value `a` say; and `stir` is the
 power of `w` by those bits. -/
 def Opened (height n : ℕ) (w : F) (iv : List F) (root a leaf stir : F) : Prop :=
-  ∃ digest path, Leaf permute m n iv leaf digest
-    ∧ Climbed permute m height (a.val % 2 ^ height) digest path root
+  ∃ digest, Leaf permute m n iv leaf digest
+    ∧ Climbed permute m height (a.val % 2 ^ height) digest (siblingStart leaf (8 * n)) root
     ∧ stir = w ^ (a.val % 2 ^ height)
 
 /-- **A round's queries, opened**: as many as `count`, the values sampled at `sampled`, the
@@ -360,6 +364,7 @@ theorem body_o {idx : ℕ} {digest pth p562 p563 p564 p565 : F}
     (rt : (cell m (fp + 51)).val < 128)
     (leaf : Leaf permute m n (cells m (cell m (fp + 3)) 8) (fp + 61) digest)
     (path : Step permute m w height idx digest pth (cell m (fp + 6)) (cell m p562))
+    (layout : pth = siblingStart (fp + 61) (8 * n))
     (hidx : idx = ((cell m (fp + 15)).val + 16 * (cell m (fp + 16)).val
       + 256 * (cell m (fp + 17)).val + 4096 * (cell m (fp + 18)).val
       + 65536 * (cell m (fp + 19)).val + 1048576 * (cell m (fp + 20)).val) % 2 ^ height)
@@ -369,10 +374,10 @@ theorem body_o {idx : ℕ} {digest pth p562 p563 p564 p565 : F}
   have ha : (cell m (cell m (fp + 7) + cell m (fp + 2))).val % 2 ^ height = idx := by
     rw [← a0, a1, hv, hidx, show 2 ^ 24 = 2 ^ height * 2 ^ (24 - height) by
       rw [← pow_add, Nat.add_sub_cancel' hh], mul_assoc, Nat.add_mul_mod_self_left]
-  refine ⟨⟨digest, pth, ?_, ?_, ?_⟩, n2.trans i1, n3, n4, n5, n6, n7, n8⟩
+  refine ⟨⟨digest, ?_, ?_, ?_⟩, n2.trans i1, n3, n4, n5, n6, n7, n8⟩
   · rw [← l0, l1, d0]
     exact leaf
-  · rw [ha]
+  · rw [ha, ← l0, l1, d0, ← layout]
     exact path.1
   · rw [ha, ← s0, s1]
     exact path.2

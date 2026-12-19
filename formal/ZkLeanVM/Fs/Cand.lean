@@ -80,6 +80,31 @@ theorem execOf_eq (Pol : List EF) (gamma : EF) (betaEq : List EF) (logMemory lb 
   simp only [execOf, Trace.execution, traceOf, flatRow, hc]
   rfl
 
+/-- The five values in the first padded read of a proof. -/
+structure ZkHeader where
+  invRate : F
+  memory : F
+  execution : F
+  extension : F
+  poseidon : F
+
+namespace ZkHeader
+
+def cells (d : ZkHeader) : List F :=
+  [d.invRate, d.memory, d.execution, d.extension, d.poseidon]
+
+/-- Check the logarithms before forming any powers of two from untrusted input. -/
+def bounded (d : ZkHeader) (lb : ℕ) : Bool :=
+  decide (lb ≤ 22 ∧ (16 ≤ d.memory.val ∧ d.memory.val ≤ 26) ∧
+    (8 ≤ d.execution.val ∧ d.execution.val ≤ 26) ∧
+    (8 ≤ d.extension.val ∧ d.extension.val ≤ 22) ∧
+    (8 ≤ d.poseidon.val ∧ d.poseidon.val ≤ 22))
+
+def recover (d : ZkHeader) (lb : ℕ) (pol : List EF) : Execution :=
+  execOf pol d.memory.val lb d.execution.val d.extension.val d.poseidon.val
+
+end ZkHeader
+
 /-! ## A cell's tuple has 16 entries -/
 
 theorem length_pad16 {data : List EF} (h : data.length ≤ 15) (ds : EF) :

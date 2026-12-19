@@ -4,9 +4,13 @@
 //! and the two steps' programs, `*_program.json`); for the Solidity verifier, the
 //! calldata (`../verifier/testdata/lean_node/calldata.bin`, read by LeanVector.t.sol). The node
 //! is as in rec_aggregation's statement_node.rs. `formal/check-all.sh vectors` runs all three.
+//! `guest.json` contains the synthetic node memory and both Lift proofs for the Lean reader test.
 //!   cargo test --release --manifest-path terminal/Cargo.toml -- --ignored --nocapture
 use backend::{BasedVectorSpace, PrimeField32, WhirConfig};
-use lean_prover::{TWO_COMMITMENT_WHIR_BATCHING_POW_BITS, WhirExecutionProfile, two_commitment_fiat_shamir_domain_sep};
+use lean_prover::{
+    TWO_COMMITMENT_WHIR_BATCHING_POW_BITS, WhirExecutionProfile,
+    two_commitment_fiat_shamir_domain_sep,
+};
 use lean_vm::{EF, F};
 use rec_aggregation::*;
 
@@ -22,11 +26,28 @@ def step_statement(n_children, child_statements, max_children: Const, statement)
 ";
 
 fn list<T>(items: impl IntoIterator<Item = T>, f: impl Fn(T) -> String) -> String {
-    format!("[{}]", items.into_iter().map(f).collect::<Vec<_>>().join(","))
+    format!(
+        "[{}]",
+        items.into_iter().map(f).collect::<Vec<_>>().join(",")
+    )
 }
 
 fn fe(xs: &[F]) -> String {
     list(xs, |x| x.as_canonical_u32().to_string())
+}
+
+fn proof_json(proof: &backend::RawProof<F>) -> String {
+    let openings = list(&proof.merkle_openings, |o| {
+        format!(
+            "{{\"leaf_data\":{},\"path\":{}}}",
+            fe(&o.leaf_data),
+            list(&o.path, |d| fe(d))
+        )
+    });
+    format!(
+        "{{\"transcript\":{},\"merkle_openings\":{openings}}}",
+        fe(&proof.transcript)
+    )
 }
 
 fn ef(x: &EF) -> String {
@@ -65,7 +86,10 @@ fn whir_config(config: &WhirConfig<EF>, max_send: usize) -> String {
 /// A program's instructions and labels, as `formal/tools/gen_program.py` reads them (the form of
 /// lean_prover's `dump_program_for_lean`).
 fn program_json(bytecode: &lean_vm::Bytecode) -> String {
-    use lean_vm::{ExtensionOp, Hint, Instruction, MemOrConstant, MemOrFpOrConstant, Operation, PrecompileCompTimeArgs};
+    use lean_vm::{
+        ExtensionOp, Hint, Instruction, MemOrConstant, MemOrFpOrConstant, Operation,
+        PrecompileCompTimeArgs,
+    };
     let moc = |o: &MemOrConstant| match o {
         MemOrConstant::MemoryAfterFp { offset } => format!("{{\"m\":{offset}}}"),
         MemOrConstant::Constant(c) => format!("{{\"c\":{}}}", c.as_canonical_u32()),
@@ -91,8 +115,15 @@ fn program_json(bytecode: &lean_vm::Bytecode) -> String {
             op(arg_c),
             moc(res)
         ),
-        Instruction::Deref { shift_0, shift_1, res } => {
-            format!("{{\"op\":\"deref\",\"s0\":{shift_0},\"s1\":{shift_1},\"res\":{}}}", op(res))
+        Instruction::Deref {
+            shift_0,
+            shift_1,
+            res,
+        } => {
+            format!(
+                "{{\"op\":\"deref\",\"s0\":{shift_0},\"s1\":{shift_1},\"res\":{}}}",
+                op(res)
+            )
         }
         Instruction::Jump {
             condition,
@@ -125,7 +156,12 @@ fn program_json(bytecode: &lean_vm::Bytecode) -> String {
                     }
                 ),
             };
-            format!("{{{head},\"a\":{},\"b\":{},\"res\":{}}}", op(&p.arg_0), op(&p.arg_1), op(&p.res))
+            format!(
+                "{{{head},\"a\":{},\"b\":{},\"res\":{}}}",
+                op(&p.arg_0),
+                op(&p.arg_1),
+                op(&p.res)
+            )
         }
     });
     let labels = list(
@@ -191,7 +227,9 @@ fn dump_node_vector_for_lean() {
                 let lifted = program.lift(&lift_code, &proof, &lift).unwrap();
                 let verified =
                     verify_lifted_execution_proof_with_profiles(&program.bytecode, &lift_code, &lifted, &direct, &lift);
-                (lifted, RecursiveChildShape::from_verified_raw_proof(&verified.unwrap().raw_proof).unwrap())
+                let raw = verified.unwrap().raw_proof;
+                let shape = RecursiveChildShape::from_verified_raw_proof(&raw).unwrap();
+                (lifted, shape, proof_json(&raw))
             });
             let halves = [&programs[0].bytecode, &programs[1].bytecode];
             let pair = pair_bytecode(halves);
@@ -220,6 +258,27 @@ fn dump_node_vector_for_lean() {
             )
             .unwrap();
 
+            // Recreate the node memory independently of the Lean reader's offsets.
+            let (_, input, witness) = prepare_terminal_statement_node_with_profiles(
+                halves,
+                &pair,
+                &lift_code,
+                &node_code,
+                [&lifted[0].0, &lifted[1].0],
+                &direct,
+                &lift,
+            )
+            .unwrap();
+            let execution = lean_vm::execute_bytecode(&node_code, &input, &witness, false);
+            let fp = execution.fps[0];
+            let trace = lean_prover::get_execution_trace(&node_code, execution, &witness.min_table_log_n_rows);
+            let guest = format!(
+                "{{\"fp\":{fp},\"memory\":{},\"lifts\":[{},{}]}}",
+                fe(&trace.memory),
+                lifted[0].2,
+                lifted[1].2,
+            );
+
             // what the verifier was given, as it built it
             let n_vars = preprocessing.num_variables;
             let region = terminal_binary_node_public_memory(&pair, &lift_code, &root.info, &lift).unwrap();
@@ -243,7 +302,7 @@ fn dump_node_vector_for_lean() {
             );
             let claim = |c: &backend::Evaluation<EF>| format!("{{\"point\":{},\"value\":{}}}", efs(&c.point.0), ef(&c.value));
             let json = format!(
-                "{{\"capacity\":{},\"profile\":{{\"security_bits\":{},\"grinding_bits\":{},\"first_folding_factor\":{},\"subsequent_folding_factor\":{},\"rs_domain_initial_reduction_factor\":{},\"max_num_variables_to_send_coeffs\":{},\"log_inv_rate\":{}}},\"bytecode_log_size\":{},\"public_input\":{},\"region\":{{\"start\":{},\"values\":{}}},\"fixed\":{{\"num_variables\":{n_vars},\"root\":{},\"statements\":{},\"bindings\":{},\"program_prefix\":{}}},\"whir_configs\":{configs},\"proof\":{{\"transcript\":{},\"merkle_openings\":{}}},\"node\":{{\"spark\":{},\"lift\":{},\"cap\":{}}}}}",
+                "{{\"capacity\":{},\"profile\":{{\"security_bits\":{},\"grinding_bits\":{},\"first_folding_factor\":{},\"subsequent_folding_factor\":{},\"rs_domain_initial_reduction_factor\":{},\"max_num_variables_to_send_coeffs\":{},\"log_inv_rate\":{}}},\"bytecode_log_size\":{},\"public_input\":{},\"region\":{{\"start\":{},\"values\":{}}},\"fixed\":{{\"num_variables\":{n_vars},\"root\":{},\"statements\":{},\"bindings\":{},\"program_prefix\":{}}},\"whir_configs\":{configs},\"proof\":{},\"node\":{{\"spark\":{},\"lift\":{},\"cap\":{}}}}}",
                 fe(&capacity),
                 node.security_bits,
                 node.grinding_bits,
@@ -270,12 +329,7 @@ fn dump_node_vector_for_lean() {
                     efs(&b.point_prefix)
                 )),
                 efs(&prefix),
-                fe(&verified.raw_proof.transcript),
-                list(&verified.raw_proof.merkle_openings, |o| format!(
-                    "{{\"leaf_data\":{},\"path\":{}}}",
-                    fe(&o.leaf_data),
-                    list(&o.path, |d| fe(d))
-                )),
+                proof_json(&verified.raw_proof),
                 claim(&root.info.original_bytecode_claim),
                 claim(&root.info.child_bytecode_claim),
                 fe(&lift.fiat_shamir_domain_sep(&lift_code)),
@@ -288,6 +342,7 @@ fn dump_node_vector_for_lean() {
             let listings = [&node_code, &lift_code, &programs[0].bytecode, &programs[1].bytecode].map(program_json);
             for (dir, name, data) in [
                 ("leanvm/target/lean_node_vectors/0", "proof.json", json.as_bytes()),
+                ("leanvm/target/lean_node_vectors/0", "guest.json", guest.as_bytes()),
                 ("leanvm/target/lean_node_vectors/0", "node_program.json", listings[0].as_bytes()),
                 ("leanvm/target/lean_node_vectors/0", "lift_program.json", listings[1].as_bytes()),
                 ("leanvm/target/lean_node_vectors/0", "step0_program.json", listings[2].as_bytes()),

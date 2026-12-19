@@ -6,20 +6,19 @@ public import ZkLeanVM.Fs.Zk
 @[expose] public section
 
 /-!
-# What an accepting verifier spends
+# Verifier cost in the random-permutation experiment
 
-The two sizes the random-permutation bound takes: an accepting verifier makes at most
-`verifierCalls CW` calls of the permutation, and the proof it accepts is at most
-`8 (proofChunks CW)` elements long (`verifier_size`). Both are read off the verifier's code
-(`Cost.lean`): a bound `CW` of the calls of an opening over the table of configurations
-(`openCalls`) is all that is asked. With them, `knowledge_soundness`.
+`verifier_size` bounds both the growth of the permutation table and
+the length of the accepted transcript. Both bounds use a uniform upper
+limit `CW` on `openCalls` for every configuration. `knowledge_soundness`
+substitutes the results into the generic session bound.
 -/
 
 namespace ZkLeanVM.Fs
 
 open ZkStatement ZkStatement.Rpm ZkStatement.Verifier
 
-/-- Calls of an opening, hidden or not, with its commitment's samples. -/
+/-- Include the commitment samples and the costlier of the two opening modes. -/
 def openCalls (cfg : WhirConfig) : ℕ :=
   1 + oodCalls cfg.commitmentOodSamples + max (whirCalls cfg) (zkWhirCalls cfg)
 
@@ -447,17 +446,17 @@ def verifierCalls (CW : ℕ) : ℕ := verifierCallsFor (2 ^ 23) CW
 /-- Chunks of 8 elements of a proof a verifier accepts, at most. -/
 def proofChunks (CW : ℕ) : ℕ := max plainCalls zkCalls + CW + 1
 
-/-- Charge the actual number of eight-cell chunks in the bytecode when known. -/
-theorem verifier_size_for (whirConfigs : WhirConfigs) (profile : Option Profile) (CW : ℕ)
+/-- Count the bytecode chunks and all permutation calls, including repeats. -/
+theorem verifier_path_size (whirConfigs : WhirConfigs) (profile : Option Profile) (CW : ℕ)
     (hW : ∀ a b cfg, whirConfigs a b = some cfg → openCalls cfg ≤ CW)
     {program : Program} {publicInput : List F} {proof : Proof} {E₁ E : Edges}
-    (h : Runs (verifier oraclePermutation whirConfigs profile program publicInput proof) E₁ true
+    (h : CallPath (verifier oraclePermutation whirConfigs profile program publicInput proof) E₁ true
       E) :
     E.length ≤ E₁.length + verifierCallsFor (min (program.bytecode.length / 8) (2 ^ 23)) CW ∧
       proof.transcript.size ≤ 8 * proofChunks CW := by
   unfold verifier verifyExecution at h
-  obtain ⟨r, E', hr, hpure⟩ := (runs_bind _ _ _ _ _).mp h
-  obtain ⟨hsome, rfl⟩ := (runs_pure _ _ _ _).mp hpure
+  obtain ⟨r, E', hr, hpure⟩ := CallPath.bind h
+  obtain ⟨hsome, rfl⟩ := hpure
   obtain ⟨⟨u, s'⟩, rfl⟩ := Option.isSome_iff_exists.mp hsome.symm
   have h26 : ∀ {n : ℕ}, n = 2 ^ Nat.log2 n → Nat.log2 n - 4 ≤ 22 → n / 8 ≤ 2 ^ 23 := by
     intro n hn hl
@@ -480,9 +479,19 @@ theorem verifier_size_for (whirConfigs : WhirConfigs) (profile : Option Profile)
     rw [ht] at hT
     omega
 
-/-- **What an accepting verifier spends**: at most `verifierCalls CW` new calls of the
-permutation, on a proof of at most `8 (proofChunks CW)` elements, if every opening of the
-parameters' table makes at most `CW` calls. -/
+/-- Charge the actual number of eight-cell chunks in the bytecode when known. -/
+theorem verifier_size_for (whirConfigs : WhirConfigs) (profile : Option Profile) (CW : ℕ)
+    (hW : ∀ a b cfg, whirConfigs a b = some cfg → openCalls cfg ≤ CW)
+    {program : Program} {publicInput : List F} {proof : Proof} {E₁ E : Edges}
+    (h : Runs (verifier oraclePermutation whirConfigs profile program publicInput proof) E₁ true
+      E) :
+    E.length ≤ E₁.length + verifierCallsFor (min (program.bytecode.length / 8) (2 ^ 23)) CW ∧
+      proof.transcript.size ≤ 8 * proofChunks CW := by
+  exact verifier_path_size whirConfigs profile CW hW (CallPath.of_runs h)
+
+/-- For an accepting run, at most `verifierCalls CW` new edges enter the
+permutation table and the transcript uses at most `proofChunks CW`
+eight-cell chunks. -/
 theorem verifier_size (whirConfigs : WhirConfigs) (profile : Option Profile) (CW : ℕ)
     (hW : ∀ a b cfg, whirConfigs a b = some cfg → openCalls cfg ≤ CW)
     {program : Program} {publicInput : List F} {proof : Proof} {E₁ E : Edges}
@@ -494,11 +503,9 @@ theorem verifier_size (whirConfigs : WhirConfigs) (profile : Option Profile) (CW
   unfold verifierCalls verifierCallsFor at *
   omega
 
-/-- **Knowledge soundness of a proof, under any profile**, in the random-permutation model, for
-the extractor that reads the adversary's log: a valid execution read off a word one of the
-adversary's Merkle roots holds. From the openings' soundness round by round (`A`), each group's
-bad challenges being few against `ε`, and a bound `CW` of the calls an opening of the parameters'
-table makes. -/
+/-- The generic theorem assumes round-by-round opening soundness,
+challenge bounds and an opening cost bound. `Whir.knowledge_soundness_params`
+derives the opening assumptions from the per-configuration parameters. -/
 theorem knowledge_soundness {ε : ℚ} (hε0 : 0 ≤ ε) {κ : ℚ} (hκ : 0 ≤ κ) {L : ℕ}
     (whirConfigs : WhirConfigs) (A : Assumptions whirConfigs ε κ L) (profile : Option Profile)
     (hε₁ : (5 * (L * 2 ^ 30 : ℕ) : ℚ) / (Fintype.card EF : ℚ) ≤ ε)

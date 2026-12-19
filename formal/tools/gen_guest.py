@@ -2026,7 +2026,8 @@ def merkle(code, labels, namespace):
                        f":= a{len(steps) - 1}\n")
             return script, [it for it in known if it[1] not in gone] + [
                 (None, f"r{x}") for x in below] + [
-                (None, nm) for nm in ("leaf", "path", "(by omega)", "(by decide)")]
+                (None, nm) for nm in ("leaf", "path", "(by simp only [siblingStart, add_assoc]; rfl)",
+                                      "(by omega)", "(by decide)")]
         hm = [("hm", "m.size ≤ 2 ^ 26")]
         out += loop(code, turn, name + "_loop", "MerkleQuery", {}, hm,
                     f" permute m {h} {n} (GENERATOR : F) FRAME", True, opened, [step] * 6,

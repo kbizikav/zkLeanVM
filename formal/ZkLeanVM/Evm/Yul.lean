@@ -5,24 +5,22 @@ public import ZkLeanVM.Terminal.Keccak
 @[expose] public section
 
 /-!
-# Yul, as the Solidity compiler writes the terminal verifier
+# Executable model of the terminal verifier's optimized Yul
 
-The terminal verifier's contracts are verified as the optimized Yul the Solidity compiler makes
-of them (`solc --ir-optimized`, by `tools/gen_yul.py`): their functions, their memory, their
-calls of one another. This is the model of what that code does, and it is assumed: nothing here
-is proved of the compiler's assembly or of a chain's execution of it.
+`tools/gen_yul.py` translates the four deploy artifacts to Lean. The proofs
+assume this translation and the semantics here. Compiling Yul to bytecode
+and executing that bytecode on a chain are outside the model.
 
-The part of Yul and of the EVM the contracts use, and no more: words of 256 bits, a memory of
-bytes, the call's data, static calls of contracts whose code is known, and Keccak-256. A
-variable is a number, its place among its function's (the generator gives every declaration
-its own, so a block's scope is not modelled); a function's arguments are evaluated from the
-last to the first. Fuel bounds the depth and the number of loop iterations. Memory past
-`2^32` bytes fails. Gas consumption is outside the model.
+The interpreter uses 256-bit words, byte memory, calldata, Keccak-256 and
+static calls to known contracts. The generator assigns a distinct local
+index to each declaration, so the interpreter needs no block scope.
+Arguments evaluate from right to left. Fuel bounds depth and loop
+iterations. Memory beyond `2^32` bytes fails.
 
-`runTransaction` also records storage accesses, logs and calls. A successful transaction
-exports this journal in reverse order. A revert exports only its data. The caller supplies
-the initial state, a fixed value for GAS and the outcomes of non-static calls. This is a
-single account's execution, with no callbacks into it. Static calls still run the known code.
+`runTransaction` records storage accesses, logs and calls in reverse
+chronological order on commit. A revert exports only its data. The
+environment supplies initial state, a fixed GAS value and non-static
+call replies. The model excludes callbacks and gas metering.
 -/
 
 namespace ZkLeanVM.Evm

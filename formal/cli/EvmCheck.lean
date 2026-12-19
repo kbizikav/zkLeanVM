@@ -5,14 +5,12 @@ public import ZkEvm.Example
 @[expose] public section
 
 /-!
-# The terminal verifier's contracts, run on a proof
+# Replay the optimized Yul on Node calldata
 
-  lake exe evm-check CALLDATA
-
-The model of Yul (`ZkLeanVM/Evm/Yul.lean`) runs the four contracts as the Solidity compiler
-wrote them (`ZkEvm/Code.lean`) on a call of `verify` (`verifier/testdata/lean_node/calldata.bin`,
-which `./check-all.sh vectors` writes and the contracts accept under forge): it returns a word,
-and reverts with a bit of the call changed, at each of twelve places.
+`lake exe evm-check CALLDATA` uses the four contracts generated from
+the deploy profile. The original call must return a 32-byte word. Each
+single-bit change after the selector must revert at the sampled offsets.
+The return check here only inspects the length of the result.
 -/
 
 open ZkLeanVM.Evm

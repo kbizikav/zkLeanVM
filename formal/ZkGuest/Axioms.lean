@@ -1,6 +1,9 @@
 module
 
 import ZkGuest.Node.Main
+import ZkGuest.Node.Reduction
+import ZkGuest.Node.Recovery
+import ZkGuest.Node.Cost
 import ZkGuest.Programs
 import ZkGuest.Fixture
 import ZkGuest.Replay
@@ -134,6 +137,311 @@ info: 'ZkGuest.readsInfo_congr' depends on axioms: [propext, Classical.choice, Q
 info: 'ZkGuest.terminal_chain_programs' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs in #print axioms ZkGuest.terminal_chain_programs
+
+/--
+info: 'ZkGuest.Reader.AtOpening.verify' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Reader.AtOpening.verify
+
+/--
+info: 'ZkGuest.Recursion.verify_lift' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Recursion.verify_lift
+
+/--
+info: 'ZkGuest.Reader.lift_complete' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Reader.lift_complete
+
+/--
+info: 'ZkGuest.Reader.lift_log_error' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Reader.lift_log_error
+
+/--
+info: 'ZkGuest.Node.extractOneLevel_valid' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.extractOneLevel_valid
+
+/--
+info: 'ZkGuest.Node.readClaims_iff' depends on axioms: [propext]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.readClaims_iff
+
+/--
+info: 'ZkGuest.Node.accepted_iff' depends on axioms: [propext, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.accepted_iff
+
+/--
+info: 'ZkGuest.Node.public_region' depends on axioms: [propext, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.public_region
+
+/--
+info: 'ZkGuest.Node.extractParent_valid' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.extractParent_valid
+
+/--
+info: 'ZkGuest.Node.extractOneLevel_source' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.extractOneLevel_source
+
+/--
+info: 'ZkGuest.Node.OneLevel.FromLogs.coverage' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.OneLevel.FromLogs.coverage
+
+/--
+info: 'ZkGuest.Node.decodeParent_eq' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.decodeParent_eq
+
+/--
+info: 'ZkGuest.Node.decodeLift_eq' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.decodeLift_eq
+
+/--
+info: 'ZkGuest.Node.OneLevel.Valid.endpoints' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.OneLevel.Valid.endpoints
+
+/--
+info: 'ZkGuest.Node.OneLevel.Valid.distinct' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.OneLevel.Valid.distinct
+
+/--
+info: 'ZkGuest.Node.checkClaims_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.checkClaims_iff
+
+/--
+info: 'ZkGuest.Node.attach_iff' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.attach_iff
+
+/--
+info: 'ZkGuest.Node.produceOneLevel_sound' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.produceOneLevel_sound
+
+/--
+info: 'ZkGuest.Node.recover_one_level' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.recover_one_level
+
+/--
+info: 'ZkGuest.Node.failure_without_local_calls' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.failure_without_local_calls
+
+/--
+info: 'ZkGuest.Node.index_bounds' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.index_bounds
+
+/--
+info: 'ZkGuest.Node.parent_bounds' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.parent_bounds
+
+/--
+info: 'ZkGuest.Node.child_bounds' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.child_bounds
+
+/--
+info: 'ZkGuest.Node.replay_budget' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.replay_budget
+
+/--
+info: 'ZkGuest.Node.lookup_budget' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.lookup_budget
+
+/--
+info: 'ZkGuest.Node.claim_checks_budget' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.claim_checks_budget
+
+/--
+info: 'ZkGuest.Node.proof_checks_budget' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.proof_checks_budget
+
+/--
+info: 'ZkGuest.Node.produceOneLevel_straight_line' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.produceOneLevel_straight_line
+
+/--
+info: 'ZkGuest.Node.produceOneLevel_cost' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.produceOneLevel_cost
+
+/--
+info: 'ZkGuest.Node.public_marginal' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.public_marginal
+
+/--
+info: 'ZkGuest.Node.parent_error' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.parent_error
+
+/--
+info: 'ZkGuest.Node.parent_verifies_both' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.parent_verifies_both
+
+/--
+info: 'ZkGuest.Node.recover_both' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.recover_both
+
+/--
+info: 'ZkGuest.Node.supporting_log' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.supporting_log
+
+/--
+info: 'ZkGuest.Node.ideal_reader_extraction' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.ideal_reader_extraction
+
+/--
+info: 'ZkGuest.Node.local_bound' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.local_bound
+
+/--
+info: 'ZkGuest.Node.one_level_failure' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.one_level_failure
+
+/--
+info: 'ZkGuest.Node.one_level_knowledge_soundness' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.one_level_knowledge_soundness
+
+/--
+info: 'ZkGuest.Node.one_level_40' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.one_level_40
+
+/--
+info: 'ZkGuest.Node.reader_pair_knowledge' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.reader_pair_knowledge
+
+/--
+info: 'ZkGuest.Node.reader_pair_40' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.reader_pair_40
+
+/--
+info: 'ZkGuest.Node.fixed_outputs_eq' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.fixed_outputs_eq
+
+/--
+info: 'ZkGuest.Node.joint_soundness' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.joint_soundness
+
+/--
+info: 'ZkGuest.Node.Proposal.simulate_cost' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.Proposal.simulate_cost
+
+/--
+info: 'ZkGuest.Node.ReductionProof.consistent' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.ReductionProof.consistent
+
+/--
+info: 'ZkGuest.Node.batch_soundness' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.batch_soundness
+
+/--
+info: 'ZkGuest.Node.batch_error_40' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.batch_error_40
+
+/--
+info: 'ZkGuest.Node.collisionTest_fixed' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.collisionTest_fixed
+
+/--
+info: 'ZkGuest.Node.record_collision_bound' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.record_collision_bound
+
+/--
+info: 'ZkGuest.Node.collision_error_40' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.collision_error_40
+
+/--
+info: 'ZkGuest.Node.joint_error_40' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.joint_error_40
+
+/--
+info: 'ZkGuest.Node.fixed_local_bound' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.fixed_local_bound
+
+/--
+info: 'ZkGuest.Node.ReductionProof.verify_read' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.ReductionProof.verify_read
+
+/--
+info: 'ZkGuest.Node.claims_of_consistent' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.claims_of_consistent
+
+/--
+info: 'ZkGuest.Node.reduction_cost' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.reduction_cost
+
+/--
+info: 'ZkGuest.Node.one_level_reduction' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.one_level_reduction
+
+/--
+info: 'ZkGuest.Node.one_level_budget' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.one_level_budget
+
+/--
+info: 'ZkGuest.Node.one_level_fixed' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.one_level_fixed
+
+/--
+info: 'ZkGuest.Node.one_level_reduction_40' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.one_level_reduction_40
+
+/--
+info: 'ZkGuest.Node.public_prover_without_trace' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.public_prover_without_trace
+
+/--
+info: 'ZkGuest.Node.localGap_without_trace' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.localGap_without_trace
 
 /--
 info: 'ZkGuest.Node.Witness.claims_eq' depends on axioms: [propext, Classical.choice, Quot.sound]
@@ -381,7 +689,7 @@ info: 'ZkGuest.Reader.Header.verifier' depends on axioms: [propext, Classical.ch
 #guard_msgs in #print axioms ZkGuest.Reader.Header.verifier
 
 /--
-info: 'ZkGuest.Reader.capacityFor_eq' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: 'ZkGuest.Reader.capacityFor_eq' depends on axioms: [propext, Quot.sound]
 -/
 #guard_msgs in #print axioms ZkGuest.Reader.capacityFor_eq
 

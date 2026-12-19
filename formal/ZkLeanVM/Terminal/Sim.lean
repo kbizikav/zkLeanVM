@@ -1,7 +1,9 @@
 module
 
+public import ZkLeanVM.Fs.Machine
 public import ZkLeanVM.Terminal.Run
 public import ZkLeanVM.Terminal.Potential
+public import ZkLeanVM.Terminal.Mean
 
 @[expose] public section
 
@@ -281,18 +283,59 @@ theorem no_accept_at_seed (fam : KFamily S) {W : List F → Word} {s : S} {x : L
     rw [hret] at this
     exact absurd this (not_le.mpr fam.ε_lt)
 
+/-- Commitments occupy a full chunk. A read keeps the unpadded values. -/
+def OnTranscript (t : Array F) : ℕ → List KEv → Prop
+  | _, [] => True
+  | off, .digest _ :: rest => OnTranscript t off rest
+  | off, .read xs :: rest =>
+    xs = (t.extract off (off + padded xs.length)).toList.take xs.length ∧
+    OnTranscript t (off + padded xs.length) rest
+  | off, .commit r _ :: rest =>
+    off + 8 ≤ t.size ∧ r = (t.extract off (off + 8)).toList ∧ OnTranscript t (off + 8) rest
+
+/-- A digest changes the hash state but cannot change which proof bytes were read. -/
+def TranscriptPrefix (t : Array F) (start : ℕ) (h : List KEv) (off : ℕ) : Prop :=
+  ∀ rest, OnTranscript t off rest → OnTranscript t start (msgs h ++ rest)
+
+private theorem TranscriptPrefix.read {t : Array F} {start : ℕ} {h : List KEv} {σ σ' : KState}
+    {n : ℕ} {l : List F} (pre : TranscriptPrefix t start h σ.offset) (hat : KReadsAt t σ)
+    (hr : Ret (readRaw n : KM m _) σ l σ') :
+    TranscriptPrefix t start (h ++ [.read l]) σ'.offset := by
+  obtain ⟨len, _, data, rfl⟩ := ret_readRaw_spec hr
+  intro rest ok
+  rw [msgs_read, List.append_assoc]
+  refine pre (.read l :: rest) ?_
+  rw [OnTranscript, len]
+  rw [hat.1] at data
+  exact ⟨data, ok⟩
+
+private theorem TranscriptPrefix.commit {t : Array F} {start : ℕ} {h : List KEv} {σ σ' : KState}
+    {r : List F} (pre : TranscriptPrefix t start h σ.offset) (hat : KReadsAt t σ)
+    (hr : Ret (readRaw 8 : KM m _) σ r σ') (w : Word) :
+    TranscriptPrefix t start (h ++ [.commit r w]) σ'.offset := by
+  obtain ⟨_, fit, data, rfl⟩ := ret_readRaw_spec hr
+  rw [hat.1] at data fit
+  intro rest ok
+  rw [msgs_commit, List.append_assoc]
+  refine pre (.commit r w :: rest) ?_
+  rw [OnTranscript]
+  rw [List.take_of_length_le (by
+    simp only [Array.length_toList, Array.size_extract, rate]
+    omega)] at data
+  exact ⟨fit, data, ok⟩
+
 /-- **The verifier's run follows the feeds**: from a string's start, the program read so far
 against the bytes held, a run that accepts ends at a string's start whose program, read against
 the bytes held, accepts, on a history whose roots are chunks of the proof and whose words are
 those the roots hold in the log. -/
-theorem ksim (hE : NoAcc E) (hH : HashIn hash E) (t : Array F) (p : KP Bool) :
+theorem ksim (hE : NoAcc E) (hH : HashIn hash E) (t : Array F) (start : ℕ) (p : KP Bool) :
     ∀ (h : List KEv) (b : Buf) (g : Option Prop) (σ σ' : KState) (base pend : List UInt8)
       (h₀ : List KEv) (p₀ : KP Bool) (b₀ : Buf) (dm₀ : Prop),
       Src fam E s base h₀ p₀ b₀ dm₀ →
       (∀ {x' h' p' g'}, Feed (wordIn E) (fam.G s) h p b x' g h' p' g' →
         Feed (wordIn E) (fam.G s) h₀ p₀ b₀ (pend ++ x') none h' p' g') →
       σ.input = base ++ pend → σ.remaining = b.rem → (b.rem ≠ 0 → σ.output = b.out) →
-      KReadsAt t σ →
+      KReadsAt t σ → TranscriptPrefix t start h σ.offset →
       (∀ r w, KEv.commit r w ∈ h → w = wordIn E r ∧ KRootOf t r) →
       p.wp (fun _ _ => True) (kcommitted h) →
       Ret (p.run hash) σ true σ' →
@@ -300,21 +343,22 @@ theorem ksim (hE : NoAcc E) (hH : HashIn hash E) (t : Array F) (p : KP Bool) :
         (x : List UInt8) (h' : List KEv) (g' : Option Prop),
         Src fam E s base' h₀' p₀' b₀' dm₀' ∧
         Feed (wordIn E) (fam.G s) h₀' p₀' b₀' x none h' (.ret true) g' ∧
+        OnTranscript t start (msgs h') ∧
         ∀ r w, KEv.commit r w ∈ h' → w = wordIn E r ∧ KRootOf t r := by
   induction p with
   | ret a =>
-    intro h b g σ σ' base pend h₀ p₀ b₀ dm₀ hsrc hpart _ _ _ _ hw _ hrun
+    intro h b g σ σ' base pend h₀ p₀ b₀ dm₀ hsrc hpart _ _ _ _ tape hw _ hrun
     rw [KP.run, ret_pure] at hrun
     obtain ⟨rfl, -⟩ := hrun
     have := hpart (Feed.done (W := wordIn E) (G := fam.G s) (h := h) (a := true) (b := b) (g := g))
     rw [List.append_nil] at this
-    exact ⟨base, h₀, p₀, b₀, dm₀, pend, h, g, hsrc, this, hw⟩
+    exact ⟨base, h₀, p₀, b₀, dm₀, pend, h, g, hsrc, this, by simpa using tape [] trivial, hw⟩
   | fail =>
-    intro h b g σ σ' base pend h₀ p₀ b₀ dm₀ _ _ _ _ _ _ _ _ hrun
+    intro h b g σ σ' base pend h₀ p₀ b₀ dm₀ _ _ _ _ _ _ _ _ _ hrun
     rw [KP.run] at hrun
     exact absurd hrun (not_ret_failure _ _ _)
   | absorb sc k ih =>
-    intro h b g σ σ' base pend h₀ p₀ b₀ dm₀ hsrc hpart hin hrem hout hat hw hwp hrun
+    intro h b g σ σ' base pend h₀ p₀ b₀ dm₀ hsrc hpart hin hrem hout hat tape hw hwp hrun
     rw [KP.run, ret_bind] at hrun
     obtain ⟨_, σ₁, habs, hk⟩ := hrun
     have hσ₁ := ret_absorb habs
@@ -322,7 +366,7 @@ theorem ksim (hE : NoAcc E) (hH : HashIn hash E) (t : Array F) (p : KP Bool) :
     · rw [ite_eq_left he] at hσ₁
       subst hσ₁
       have hnil : sc = [] := List.isEmpty_iff.mp he
-      refine ih h b g σ₁ σ' base pend h₀ p₀ b₀ dm₀ hsrc (fun hf => ?_) hin hrem hout hat hw
+      refine ih h b g σ₁ σ' base pend h₀ p₀ b₀ dm₀ hsrc (fun hf => ?_) hin hrem hout hat tape hw
         hwp hk
       have := hpart (Feed.absorb (s := sc) (b := b) rfl (by rw [ite_eq_left he]; exact hf))
       rwa [hnil, List.flatMap_nil, List.nil_append] at this
@@ -330,13 +374,13 @@ theorem ksim (hE : NoAcc E) (hH : HashIn hash E) (t : Array F) (p : KP Bool) :
       subst hσ₁
       refine ih h Buf.empty g { σ with input := σ.input ++ sc.flatMap leBytes, remaining := 0 }
         σ' base (pend ++ sc.flatMap leBytes) h₀ p₀ b₀ dm₀ hsrc
-        (fun hf => ?_) ?_ rfl (fun h0 => absurd rfl h0) ⟨hat.1, hat.2⟩ hw hwp hk
+        (fun hf => ?_) ?_ rfl (fun h0 => absurd rfl h0) ⟨hat.1, hat.2⟩ tape hw hwp hk
       · have := hpart (Feed.absorb (s := sc) (b := b) rfl (by rw [ite_eq_right he]; exact hf))
         rwa [← List.append_assoc] at this
       · show σ.input ++ sc.flatMap leBytes = base ++ (pend ++ sc.flatMap leBytes)
         rw [hin, List.append_assoc]
   | draw k ih =>
-    intro h b g σ σ' base pend h₀ p₀ b₀ dm₀ hsrc hpart hin hrem hout hat hw hwp hrun
+    intro h b g σ σ' base pend h₀ p₀ b₀ dm₀ hsrc hpart hin hrem hout hat tape hw hwp hrun
     rw [KP.run, ret_bind] at hrun
     obtain ⟨y, σ₁, hdraw, hk⟩ := hrun
     rcases ret_drawByte hH hdraw with ⟨hz, out, hmem, rfl, rfl⟩ | ⟨hnz, rfl, rfl⟩
@@ -348,7 +392,7 @@ theorem ksim (hE : NoAcc E) (hH : HashIn hash E) (t : Array F) (p : KP Bool) :
       refine ih (out.getD 31 0) (h ++ [KEv.digest out]) ⟨out, 31⟩ none
         { σ with input := out, output := out, remaining := 31 } σ' out [] _ _ _ _
         (Src.edge hr) (fun hf => hf) (List.append_nil _).symm rfl (fun _ => rfl) ⟨hat.1, hat.2⟩
-        (fun r w hm => ?_) ?_ hk
+        (by unfold TranscriptPrefix; rw [msgs_digest]; exact tape) (fun r w hm => ?_) ?_ hk
       · rcases List.mem_append.mp hm with hm | hm
         · exact hw r w hm
         · simp at hm
@@ -358,9 +402,9 @@ theorem ksim (hE : NoAcc E) (hH : HashIn hash E) (t : Array F) (p : KP Bool) :
       rw [hout hb, hrem] at hk
       exact ih _ h ⟨b.out, b.rem - 1⟩ g { σ with output := b.out, remaining := b.rem - 1 } σ'
         base pend h₀ p₀ b₀ dm₀ hsrc (fun hf => hpart (Feed.draw hb hf)) hin rfl
-        (fun _ => rfl) ⟨hat.1, hat.2⟩ hw (hwp _) hk
+        (fun _ => rfl) ⟨hat.1, hat.2⟩ tape hw (hwp _) hk
   | read n k ih =>
-    intro h b g σ σ' base pend h₀ p₀ b₀ dm₀ hsrc hpart hin hrem hout hat hw hwp hrun
+    intro h b g σ σ' base pend h₀ p₀ b₀ dm₀ hsrc hpart hin hrem hout hat tape hw hwp hrun
     rw [KP.run, ret_bind] at hrun
     obtain ⟨l, σ₁, hread, hk⟩ := hrun
     obtain ⟨σ₀, hraw, hσ₁⟩ := ret_readBase_spec hread
@@ -373,7 +417,8 @@ theorem ksim (hE : NoAcc E) (hH : HashIn hash E) (t : Array F) (p : KP Bool) :
       rw [ite_eq_left (List.isEmpty_nil : ([] : List F).isEmpty = true)] at hσ₁
       subst hσ₁
       exact ih [] h b g σ₁ σ' base pend h₀ p₀ b₀ dm₀ hsrc (fun hf => hpart (Feed.read0 hf))
-        (hin₀.trans hin) (hrem₀.trans hrem) (fun hb => hout₀.trans (hout hb)) hat₀ hw (hwp _) hk
+        (hin₀.trans hin) (hrem₀.trans hrem) (fun hb => hout₀.trans (hout hb)) hat₀
+        (by obtain ⟨_, _, _, rfl⟩ := ret_readRaw_spec hraw; simpa [rate] using tape) hw (hwp _) hk
     | succ n =>
       have hne : ¬ l.isEmpty = true := by
         intro he
@@ -384,7 +429,8 @@ theorem ksim (hE : NoAcc E) (hH : HashIn hash E) (t : Array F) (p : KP Bool) :
       refine ih l (h ++ [KEv.read l]) Buf.empty (some (fam.G s (h ++ [KEv.read l]) (k l)))
         { σ₀ with input := σ₀.input ++ l.flatMap leBytes, remaining := 0 } σ'
         base (pend ++ l.flatMap leBytes) h₀ p₀ b₀ dm₀ hsrc (fun hf => ?_) ?_ rfl
-        (fun h0 => absurd rfl h0) ⟨hat₀.1, hat₀.2⟩ (fun r w hm => ?_) ?_ hk
+        (fun h0 => absurd rfl h0) ⟨hat₀.1, hat₀.2⟩
+        (tape.read (σ' := σ₀) hat hraw) (fun r w hm => ?_) ?_ hk
       · have := hpart (Feed.read (b := b) (g := g) l hlen rfl hf)
         rwa [← List.append_assoc] at this
       · show σ₀.input ++ l.flatMap leBytes = base ++ (pend ++ l.flatMap leBytes)
@@ -395,7 +441,7 @@ theorem ksim (hE : NoAcc E) (hH : HashIn hash E) (t : Array F) (p : KP Bool) :
       · rw [kcommitted_read]
         exact hwp _
   | commit k ih =>
-    intro h b g σ σ' base pend h₀ p₀ b₀ dm₀ hsrc hpart hin hrem hout hat hw hwp hrun
+    intro h b g σ σ' base pend h₀ p₀ b₀ dm₀ hsrc hpart hin hrem hout hat tape hw hwp hrun
     rw [KP.run, ret_bind] at hrun
     obtain ⟨root, σ₁, hroot, hk⟩ := hrun
     unfold readRoot at hroot
@@ -415,7 +461,8 @@ theorem ksim (hE : NoAcc E) (hH : HashIn hash E) (t : Array F) (p : KP Bool) :
       (some (fam.G s (h ++ [KEv.commit root (wordIn E root)]) (k root)))
       { σ₀ with input := σ₀.input ++ root.flatMap leBytes, remaining := 0 } σ' base
       (pend ++ root.flatMap leBytes) h₀ p₀ b₀ dm₀ hsrc (fun hf => ?_) ?_ rfl
-      (fun h0 => absurd rfl h0) ⟨hat₀.1, hat₀.2⟩ (fun r w hm => ?_) ?_ hk
+      (fun h0 => absurd rfl h0) ⟨hat₀.1, hat₀.2⟩
+      (tape.commit (σ' := σ₀) hat hraw _) (fun r w hm => ?_) ?_ hk
     · have := hpart (Feed.commit (b := b) (g := g) root hlen hd rfl hf)
       rwa [← List.append_assoc] at this
     · show σ₀.input ++ root.flatMap leBytes = base ++ (pend ++ root.flatMap leBytes)
@@ -428,7 +475,7 @@ theorem ksim (hE : NoAcc E) (hH : HashIn hash E) (t : Array F) (p : KP Bool) :
     · rw [kcommitted_commit]
       exact hwp _
   | opening root lh i pre k ih =>
-    intro h b g σ σ' base pend h₀ p₀ b₀ dm₀ hsrc hpart hin hrem hout hat hw hwp hrun
+    intro h b g σ σ' base pend h₀ p₀ b₀ dm₀ hsrc hpart hin hrem hout hat tape hw hwp hrun
     rw [KP.run] at hrun
     simp only [ret_bind, ret_need] at hrun
     obtain ⟨o, _, hopen, _, σ₁, ⟨hpre, rfl⟩, _, σ₂, hpath, hk⟩ := hrun
@@ -442,32 +489,33 @@ theorem ksim (hE : NoAcc E) (hH : HashIn hash E) (t : Array F) (p : KP Bool) :
       exact wordIn_spec hE hopens
     exact ih o.leafData h b g σ₁ σ' base pend h₀ p₀ b₀ dm₀ hsrc
       (fun hf => hpart (Feed.opening hans hpre hf)) (hin₁.trans hin) (hrem₁.trans hrem)
-      (fun hb => hout₁.trans (hout hb)) ⟨htr₁.trans hat.1, by rw [hoff₁]; exact hat.2⟩ hw
+      (fun hb => hout₁.trans (hout hb)) ⟨htr₁.trans hat.1, by rw [hoff₁]; exact hat.2⟩
+      (by rw [hoff₁]; exact tape) hw
       (hwp.2 _) hk
   | consumed k ih =>
-    intro h b g σ σ' base pend h₀ p₀ b₀ dm₀ hsrc hpart hin hrem hout hat hw hwp hrun
+    intro h b g σ σ' base pend h₀ p₀ b₀ dm₀ hsrc hpart hin hrem hout hat tape hw hwp hrun
     rw [KP.run, ret_bind] at hrun
     obtain ⟨_, σ₁, hc, hk⟩ := hrun
     have := ret_consumed hc
     subst this
     exact ih h b g σ₁ σ' base pend h₀ p₀ b₀ dm₀ hsrc (fun hf => hpart (Feed.consumed hf)) hin
-      hrem hout hat hw hwp hk
+      hrem hout hat tape hw hwp hk
 
 /-- **A run of the verifier's program that accepts is an accepting run in the log**: from the
 session's seed, if the histories whose roots are chunks of the proof and whose words are the
 log's are bad. -/
 theorem kaccepts_of_run (hE : NoAcc E) (hH : HashIn hash E) {σ σ' : KState} {t : Array F}
     (hin : σ.input = fam.seed s) (hrem : σ.remaining = 0) (hat : KReadsAt t σ)
-    (hB : ∀ h, (∀ r w, KEv.commit r w ∈ h → w = wordIn E r ∧ KRootOf t r) → fam.B s h)
+    (hB : ∀ h, OnTranscript t σ.offset (msgs h) → (∀ r w, KEv.commit r w ∈ h → w = wordIn E r ∧ KRootOf t r) → fam.B s h)
     (hrun : Ret ((fam.prog s).run hash) σ true σ') : KAccepts fam E := by
-  obtain ⟨base', h₀', p₀', b₀', dm₀', x, h', g', hsrc, hf, hw⟩ :=
-    ksim (fam := fam) (s := s) hE hH t (fam.prog s) [] Buf.empty none σ σ' (fam.seed s) [] []
+  obtain ⟨base', h₀', p₀', b₀', dm₀', x, h', g', hsrc, hf, tape, hw⟩ :=
+    ksim (fam := fam) (s := s) hE hH t σ.offset (fam.prog s) [] Buf.empty none σ σ' (fam.seed s) [] []
       (fam.prog s) Buf.empty True .seed (fun hf => hf) (by rw [hin, List.append_nil]) hrem
-      (fun h0 => absurd rfl h0) hat (by simp)
+      (fun h0 => absurd rfl h0) hat (fun _ ok => ok) (by simp)
       (by rw [kcommitted_nil]; exact fam.opens s) hrun
   cases hsrc with
-  | seed => exact absurd (hB h' hw) fun hb => no_accept_at_seed fam hf hb
-  | edge hr => exact ⟨s, _, _, x, h', g', hr, hf, hB h' hw⟩
+  | seed => exact absurd (hB h' tape hw) fun hb => no_accept_at_seed fam hf hb
+  | edge hr => exact ⟨s, _, _, x, h', g', hr, hf, hB h' tape hw⟩
 
 end
 

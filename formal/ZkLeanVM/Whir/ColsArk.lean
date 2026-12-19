@@ -47,8 +47,9 @@ theorem card_CAgrF (N : ℕ) (xs : ℕ → EF) (u : ℕ → List EF) (cols : Lis
     exact ⟨⟨j, hj⟩, h, rfl⟩
 
 /-- Two different polynomials of degree below `D` agree at fewer than `D` of the points. -/
-theorem card_eval_eq_le {N D : ℕ} {xs : ℕ → EF} (hinj : ∀ i < N, ∀ j < N, xs i = xs j → i = j)
-    {p q : EF[X]} (hp : p.degree < D) (hq : q.degree < D) (hne : p ≠ q) (S : Finset (Fin N))
+theorem card_eval_eq_le {R : Type} [Field R] {N D : ℕ} {xs : ℕ → R}
+    (hinj : ∀ i < N, ∀ j < N, xs i = xs j → i = j)
+    {p q : R[X]} (hp : p.degree < D) (hq : q.degree < D) (hne : p ≠ q) (S : Finset (Fin N))
     (hS : ∀ j ∈ S, p.eval (xs j) = q.eval (xs j)) : S.card ≤ D - 1 := by
   classical
   have h0 : p - q ≠ 0 := sub_ne_zero.mpr hne
@@ -58,7 +59,8 @@ theorem card_eval_eq_le {N D : ℕ} {xs : ℕ → EF} (hinj : ∀ i < N, ∀ j <
       exact sub_eq_zero.mpr (hS j hj))
     fun i _ j _ hij => Fin.ext (hinj i i.2 j j.2 hij))
     ((Multiset.toFinset_card_le _).trans ((card_roots' _).trans
-      (natDegree_le_of_degree_lt_nat (lt_of_le_of_lt (degree_sub_le _ _) (max_lt hp hq)))))
+      (Nat.le_sub_one_of_lt ((natDegree_lt_iff_degree_lt h0).mpr
+        (lt_of_le_of_lt (degree_sub_le _ _) (max_lt hp hq))))))
 
 theorem degree_C_mul_lt {c : EF} {p : EF[X]} {D : ℕ} (h : p.degree < D) :
     (C c * p).degree < D :=

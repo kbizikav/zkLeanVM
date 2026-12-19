@@ -720,14 +720,14 @@ theorem zk_open {whirConfigs : WhirConfigs} {κ : ℚ} {L : ℕ} (H : ZkWhirSoun
     hall P hP (holds_of_zkHoldsW (H.near_size cfg w P hP) hone
       (fun st hst => hrange _ st hst) hW)
 
-set_option maxHeartbeats 1600000 in
-/-- **The verifier of a masked proof is sound round by round**: its first group of challenges
-is doomed. The hiding opening is sound round by round (`H`); the bus has at most `2^30` cells
-and the ledger at most 55 checks, of the sizes the verifier allows; each group's bad challenges,
-for the at most `L` polynomials the committed word is close to, are few against `ε`; and an
-acceptance is bad only if, for a well-formed program with this bytecode, no execution read off a
-committed word (`plainCand`) is valid on the public input. -/
-theorem zk_root (hε0 : 0 ≤ ε) {κ : ℚ} (hκ : 0 ≤ κ) {L : ℕ}
+def ZkHeader.nVars (d : ZkHeader) (lb : ℕ) : ℕ := d.variables lb zkPadCells
+
+abbrev zkCandidate := firstCandidate ZkHeader.nVars
+abbrev zkMiss := firstMiss ZkHeader.nVars
+
+set_option maxHeartbeats 1800000 in
+/-- Retain the header and commitment from the same run as the extracted execution. -/
+theorem zk_root_with (hε0 : 0 ≤ ε) {κ : ℚ} (hκ : 0 ≤ κ) {L : ℕ}
     (whirConfigs : WhirConfigs) (H : ZkWhirSound whirConfigs ε κ L) (profile : Option Profile)
     (hzk : profile.any (·.zkWhir) = true)
     {bytecode publicInput : List F} (hpub : publicInput.length = publicInputLen)
@@ -737,8 +737,10 @@ theorem zk_root (hε0 : 0 ≤ ε) {κ : ℚ} (hκ : 0 ≤ κ) {L : ℕ}
       / (Fintype.card EF : ℚ) ≤ ε)
     (hε₃ : ((L * (tables.map (·.nConstraints)).sum : ℕ) : ℚ) / (Fintype.card EF : ℚ) ≤ ε)
     (hε₄ : ((L * 11 : ℕ) : ℚ) / (Fintype.card EF : ℚ) ≤ ε)
-    (hε₅ : κ + ((L * (3 + 54) : ℕ) : ℚ) / (Fintype.card EF : ℚ) ≤ ε) :
-    Doomed ε (plainB H.near (bytecode, publicInput)) []
+    (hε₅ : κ + ((L * (3 + 54) : ℕ) : ℚ) / (Fintype.card EF : ℚ) ≤ ε)
+    {B : List Ev → Prop}
+    (miss : ∀ h, B h → zkMiss whirConfigs H.near (bytecode, publicInput) h) :
+    Doomed ε B []
       (zkProg whirConfigs profile (bytecode, publicInput)) := by
   have hDt : ∀ t ∈ tables,
       t.airDegree + 1 ≤ (tables.map fun t : Table => t.airDegree + 1).foldl max 0 := by decide
@@ -822,18 +824,42 @@ theorem zk_root (hε0 : 0 ≤ ε) {κ : ℚ} (hκ : 0 ≤ κ) {L : ℕ}
         (fun pad st hst => hnv' ▸ hrange pad st hst) hcount hall) ?_
   intro Pol hP τ rels gamma alpha beta claims rounds first direction eps value last t sent w pm
     hlogup hbl hz1 heps hrel hclaim hrl hfinal hlen hpml hst hgood h' v' hp
-  show E ε (VP.ret true) (endK (plainB H.near (bytecode, publicInput))) h' v' ≤ 0
+  show E ε (VP.ret true) (endK B) h' v' ≤ 0
   simp only [E, endK, ↓reduceIte]
   split_ifs with hb
-  · obtain ⟨program, hwf, hbyte, hnv⟩ := hb
+  · obtain ⟨program, hwf, hbyte, hnv⟩ := miss h' hb
     subst hbyte
-    have hmem : Ev.commit root word ∈ h' := (hp₂.trans hp).subset (by simp)
     have hval := run_valid_zk_for hwf hlogup hbl hlm'.1 hlm'.2 hh.1.2 hh.2.1.2 hh.2.2.2 hbc hpad
       _ hz1 (fun x hx' => hDt _ (wh3_mem_tables hx')) (wh3_le_max _ _ _) heps hrel hclaim hrl
       hfinal hlen hpml hpub (H.near_base _ _ Pol hP) hst hgood
-    exact absurd (execOf_eq Pol gamma (evalEq beta) _ _ _ _ _ ▸ hval)
-      (hnv root word hmem _ ⟨cfg, _, _, _, _, Pol, hP, rfl⟩)
+    rw [execOf_eq] at hval
+    exfalso
+    exact hnv _ ⟨⟨d0, d1, a, b, c⟩, root, word, cfg, Pol, hp₂.trans hp,
+      decide_eq_true ⟨hlb, hlm', hh⟩, hcfg, hP, rfl⟩ hval
   · exact le_rfl
+
+set_option maxHeartbeats 1600000 in
+/-- **The verifier of a masked proof is sound round by round**: its first group of challenges
+is doomed. The hiding opening is sound round by round (`H`); the bus has at most `2^30` cells
+and the ledger at most 55 checks, of the sizes the verifier allows; each group's bad challenges,
+for the at most `L` polynomials the committed word is close to, are few against `ε`; and an
+acceptance is bad only if, for a well-formed program with this bytecode, no execution read off a
+committed word (`plainCand`) is valid on the public input. -/
+theorem zk_root (hε0 : 0 ≤ ε) {κ : ℚ} (hκ : 0 ≤ κ) {L : ℕ}
+    (whirConfigs : WhirConfigs) (H : ZkWhirSound whirConfigs ε κ L) (profile : Option Profile)
+    (hzk : profile.any (·.zkWhir) = true)
+    {bytecode publicInput : List F} (hpub : publicInput.length = publicInputLen)
+    (hbc : bytecode.length = 2 ^ (Nat.log2 bytecode.length - 4 + 4))
+    (hε₁ : (5 * (L * 2 ^ 30 : ℕ) : ℚ) / (Fintype.card EF : ℚ) ≤ ε)
+    (hε₂ : (6 * (L * (32 + (tables.map (·.nConstraints)).sum) : ℕ) : ℚ)
+      / (Fintype.card EF : ℚ) ≤ ε)
+    (hε₃ : ((L * (tables.map (·.nConstraints)).sum : ℕ) : ℚ) / (Fintype.card EF : ℚ) ≤ ε)
+    (hε₄ : ((L * 11 : ℕ) : ℚ) / (Fintype.card EF : ℚ) ≤ ε)
+    (hε₅ : κ + ((L * (3 + 54) : ℕ) : ℚ) / (Fintype.card EF : ℚ) ≤ ε) :
+    Doomed ε (plainB H.near (bytecode, publicInput)) []
+      (zkProg whirConfigs profile (bytecode, publicInput)) := by
+  refine zk_root_with hε0 hκ whirConfigs H profile hzk hpub hbc hε₁ hε₂ hε₃ hε₄ hε₅ ?_
+  exact fun _ => firstMiss_of_plainB
 
 /-! ## The family of sessions, and knowledge soundness -/
 
@@ -869,15 +895,15 @@ theorem zkWhir_of_valid {profile : Option Profile} (hv : profile.all (·.valid) 
 profile it allows, runs the verification's body, whose first group is doomed (`hroot`); an
 acceptance is bad when, for a well-formed program with the session's bytecode, no execution read
 off a committed word is valid. -/
-def zkFamily (hε0 : 0 ≤ ε) (whirConfigs : WhirConfigs) (profile : Option Profile)
-    (near : WhirConfig → Word → List (List EF))
+abbrev zkFamilyWith (hε0 : 0 ≤ ε) (whirConfigs : WhirConfigs) (profile : Option Profile)
+    (bad : Session → List Ev → Prop)
     (hroot : ∀ s : Session, SessionOk s → profile.all (·.valid) = true →
-      Doomed ε (plainB near s) [] (zkProg whirConfigs profile s)) : Family Session where
+      Doomed ε (bad s) [] (zkProg whirConfigs profile s)) : Family Session where
   prog s := if SessionOk s ∧ profile.all (·.valid) = true then zkProg whirConfigs profile s
     else .fail
   ε := ε
   ε_nonneg := hε0
-  B s := plainB near s
+  B s := bad s
   root s := by
     split
     · next hs => exact hroot s hs.1 hs.2
@@ -895,6 +921,12 @@ def zkFamily (hε0 : 0 ≤ ε) (whirConfigs : WhirConfigs) (profile : Option Pro
   iv_ne := seedIv_ne
   left := seedSteps_left profile
   sep s s' l l' _ hc h := seed_sep profile s s' l l' hc h
+
+def zkFamily (hε0 : 0 ≤ ε) (whirConfigs : WhirConfigs) (profile : Option Profile)
+    (near : WhirConfig → Word → List (List EF))
+    (hroot : ∀ s : Session, SessionOk s → profile.all (·.valid) = true →
+      Doomed ε (plainB near s) [] (zkProg whirConfigs profile s)) : Family Session :=
+  zkFamilyWith hε0 whirConfigs profile (plainB near) hroot
 
 /-- **Knowledge soundness of a masked proof**, in the random-permutation model, for the
 extractor that reads the adversary's log. The hiding opening is sound round by round (`H`): a
@@ -953,7 +985,8 @@ theorem ks_plain_hiding (hε0 : 0 ≤ ε) {κ : ℚ} (hκ : 0 ≤ κ) {L : ℕ}
   ks_plain_of_root hε0 whirConfigs profile hzkP H.near (fun s hs =>
     plain_root hε0 hκ whirConfigs profile H.near H.near_length H.near_base H.near_size
       (fun h => by rw [hzk] at h; exact absurd h (by decide))
-      (fun _ a b cfg hcfg => H.opening_plain a b cfg hcfg) hs.2 hs.1 hε₁ hε₂ hε₃ hε₄ hε₅)
+      (fun _ a b cfg hcfg => H.opening_plain a b cfg hcfg) hs.2 hs.1 hε₁ hε₂ hε₃ hε₄ hε₅
+      (fun _ => firstMiss_of_plainB))
     QV T hsize
 
 /-! ## Every profile -/

@@ -29,7 +29,7 @@ def liftConfig : WhirConfig := ⟨4, 24, 1, 5, 4, 3, 1,
 def stepConfig : WhirConfig := ⟨1, 25, 1, 6, 4, 5, 2,
   [⟨160, 1, 22, 4⟩, ⟨32, 1, 22, 0⟩, ⟨21, 1, 22, 0⟩, ⟨16, 1, 21, 0⟩, ⟨13, 0, 21, 0⟩], 38⟩
 
-private def liftCert : List RoundCert :=
+def liftCert : List RoundCert :=
   [⟨2245865242656, 281474976710656, 2164082, 16, 66, 1452, 1928746718334⟩,
    ⟨2529064650752, 281474976710656, 599652, 4, 72, 1728, 481930333957⟩,
    ⟨300763819532, 281474976710656, 97141, 11, 520, 90326, 33913848611472⟩,
@@ -45,43 +45,14 @@ private def stepCert : List RoundCert :=
 
 private def maskCert : RoundCert := ⟨34477941850494, 281474976710656, 3808, 3, 31, 337, 75243648⟩
 
-/-- A mask or a blinded column can have a dimension other than a power of two. -/
-private def colOk (height dim : ℕ) (c : RoundCert) : Bool :=
-  let n := 2 ^ height
-  let d := dim - 1
-  decide (height ≤ 24 ∧ 2 ≤ dim ∧ dim + 1 ≤ n ∧ 0 < c.u ∧ 0 < c.v ∧ c.u * n ≤ c.a * c.v ∧
-    d * n * c.v ^ 2 ≤ (c.a * c.v - c.u * n) ^ 2 ∧ dim ≤ c.a ∧ n * d < c.a * c.a ∧
-    3 ≤ c.M ∧ d * c.v ^ 2 ≤ 4 * c.u ^ 2 * c.M ^ 2 * n ∧
-    (2 * c.M + 1) ^ 2 * n ≤ 4 * (c.mu + 1) ^ 2 * d ∧
-    (2 * c.M + 1) ^ 2 * n ≤ 12 * (c.h + 1) * d ∧
-    2 * ((2 * c.mu - 1) * c.h * (c.a - d)
-        + (n - d) * (c.h + c.mu + 4 * d * c.mu * c.h)
-        + (n - d - 1) * c.mu * (c.a - d)) ≤ c.e * (c.a - d))
-
-private def colList (height dim : ℕ) (c : RoundCert) : ℕ :=
-  Code.pairwiseJohnsonListBound (2 ^ height) (dim - 1) c.a
-
-private theorem colOk_spec {height dim : ℕ} {c : RoundCert} (h : colOk height dim c = true) :
-    ColCode (2 ^ height) dim (domPt height) c.a (colList height dim c) c.e := by
-  simp only [colOk, decide_eq_true_eq] at h
-  obtain ⟨hl, hd, hn, hu, hv, h1, h2, ha, hp, hm, h3, h4, h5, h6⟩ := h
-  have hsum : c.a * c.v = c.u * 2 ^ height + (c.a * c.v - c.u * 2 ^ height) := by omega
-  have hη : 0 < (c.u : ℝ) / c.v := by positivity
-  obtain ⟨hagree, he⟩ := johnson_of_squares (D := dim - 1) (by omega) hu hv (by positivity)
-    (aD := c.a - (dim - 1)) (by omega) rfl rfl hsum h2 hm h3 h4 h5 h6
-  exact colCode_domPt hl hd hn hη hagree ha hp he
-
 private theorem grind {b : ℕ} {x ε : ℚ} (hx : 0 ≤ x) (h : idxFrac b 1 * x ≤ ε) :
     powFrac b * x ≤ ε := by
-  refine le_trans (mul_le_mul_of_nonneg_right ?_ hx) h
-  unfold powFrac idxFrac
-  rw [one_mul]
-  exact div_le_div_of_nonneg_right (Nat.cast_le.mpr (card_lowBits_le b 0)) (Nat.cast_nonneg _)
+  exact le_trans (mul_le_mul_of_nonneg_right (powFrac_le_idxFrac b) hx) h
 
 def error : ℚ := 1 / 2 ^ 100
 
 set_option maxHeartbeats 1500000 in
-private def liftParams : Params liftConfig error where
+def liftParams : Params liftConfig error where
   a := certA liftCert
   ℓ := certL liftConfig liftCert
   e := certE liftCert
@@ -113,17 +84,17 @@ private def liftParams : Params liftConfig error where
 set_option maxHeartbeats 1800000 in
 private def stepParams : ZkParams stepConfig error where
   a := certA stepCert
-  ℓ := fun i => colList (stepConfig.oracle i).logHeight (zD stepConfig i) stepCert[i]!
+  ℓ := fun i => RoundCert.listBound (stepConfig.oracle i).logHeight (zD stepConfig i) stepCert[i]!
   e := certE stepCert
   am := maskCert.a
-  ℓm := colList stepConfig.maskLogDomain (maskDim stepConfig) maskCert
+  ℓm := RoundCert.listBound stepConfig.maskLogDomain (maskDim stepConfig) maskCert
   em := maskCert.e
   fold_le := by decide +kernel
   code i hi := by
     have ok : ∀ j ≤ stepConfig.nRounds,
-        colOk (stepConfig.oracle j).logHeight (zD stepConfig j) stepCert[j]! = true := by decide +kernel
-    exact colOk_spec (ok i hi)
-  mcode := colOk_spec (c := maskCert) (by decide +kernel)
+        RoundCert.fits (stepConfig.oracle j).logHeight (zD stepConfig j) stepCert[j]! = true := by decide +kernel
+    exact RoundCert.colCode (ok i hi)
+  mcode := RoundCert.colCode (c := maskCert) (by decide +kernel)
   ood_pos := by decide +kernel
   queries_pos := by decide +kernel
   maskQueries_pos := by decide +kernel
@@ -150,7 +121,7 @@ private def stepParams : ZkParams stepConfig error where
 def row (c : WhirConfig) : WhirConfigs := fun a b =>
   if a = c.logInvRate ∧ b = c.numVariables then some c else none
 
-private theorem row_eq {c cfg : WhirConfig} (h : ∃ a b, row c a b = some cfg) : c = cfg := by
+theorem row_eq {c cfg : WhirConfig} (h : ∃ a b, row c a b = some cfg) : c = cfg := by
   obtain ⟨a, b, e⟩ := h
   unfold row at e
   split at e
@@ -160,7 +131,7 @@ private theorem row_eq {c cfg : WhirConfig} (h : ∃ a b, row c a b = some cfg) 
 def κ : ℚ := 1 / 2 ^ 125
 def listBound : ℕ := 256
 
-noncomputable opaque liftOpening : WhirSound (row liftConfig) error κ listBound :=
+noncomputable def liftOpening : WhirSound (row liftConfig) error κ listBound :=
   whirSound _ (fun _ h => (row_eq h) ▸ liftParams)
     (fun _ h => by obtain rfl := row_eq h; change liftParams.ℓ 0 ≤ _; decide +kernel)
     (fun _ h => by obtain rfl := row_eq h; decide +kernel)
@@ -182,6 +153,33 @@ noncomputable opaque stepOpening : ZkWhirSound (row stepConfig) error κ listBou
       rw [card_EF]
       decide +kernel)
 
+def liftAgreement := certA liftCert 0
+
+theorem lift_close {w : Word} {p : List EF} (mem : p ∈ liftOpening.near liftConfig w) :
+    Close0 liftConfig liftAgreement w p := by
+  obtain ⟨_, close⟩ := close0_of_mem (whirConfigs := row liftConfig)
+    (p := fun _ h => (row_eq (c := liftConfig) h) ▸ liftParams) mem
+  exact close
+
+theorem lift_root {s : Session} (hs : SessionOk s) {B : List Ev → Prop}
+    (miss : ∀ h, B h → firstMiss ZkHeader.plainVars (row liftConfig) liftOpening.near s h) :
+    Doomed error B [] (plainProg (row liftConfig) (some liftProfile) s) := by
+  refine plain_root (ε := error) (κ := κ) (by decide +kernel) (by decide +kernel)
+    (row liftConfig) (some liftProfile) _
+    liftOpening.near_length liftOpening.near_base liftOpening.near_size
+    (fun _ a b cfg h => ⟨?_, liftOpening.opening a b cfg h⟩) (fun h => ?_)
+    hs.2 hs.1 ?_ ?_ ?_ ?_ ?_ miss
+  · obtain rfl := row_eq (c := liftConfig) ⟨a, b, h⟩
+    decide +kernel
+  · exact absurd h (by decide)
+  all_goals rw [card_EF]; decide +kernel
+
+/-- Keep the bytecode, dimensions, commitment and polynomial from the same transcript. -/
+noncomputable def liftFamily : Family Session :=
+  plainFamilyWith (ε := error) (by decide +kernel) (row liftConfig) (some liftProfile)
+    (firstMiss ZkHeader.plainVars (row liftConfig) liftOpening.near)
+    (fun _ hs => lift_root hs fun _ h => h)
+
 noncomputable def liftLayer : Layer where
   configs := row liftConfig
   profile := some liftProfile
@@ -189,16 +187,7 @@ noncomputable def liftLayer : Layer where
   near := liftOpening.near
   ε := error
   nonneg := by decide +kernel
-  root s hs := by
-    refine plain_root (ε := error) (κ := κ) (by decide +kernel) (by decide +kernel)
-      (row liftConfig) (some liftProfile) _
-      liftOpening.near_length liftOpening.near_base liftOpening.near_size
-      (fun _ a b cfg h => ⟨?_, liftOpening.opening a b cfg h⟩) (fun h => ?_)
-      hs.2 hs.1 ?_ ?_ ?_ ?_ ?_
-    · obtain rfl := row_eq (c := liftConfig) ⟨a, b, h⟩
-      decide +kernel
-    · exact absurd h (by decide)
-    all_goals rw [card_EF]; decide +kernel
+  root _ hs := lift_root hs fun _ => firstMiss_of_plainB
 
 noncomputable def stepLayer : Layer where
   configs := row stepConfig

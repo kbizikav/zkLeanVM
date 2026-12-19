@@ -6,25 +6,17 @@ public import ZkGuest.Records
 @[expose] public section
 
 /-!
-# A step's program: `main`
+# Step entry point
 
-What a step's `main` does (`rec_aggregation/zkdsl_implem/pcd_step.py`), read off its
-instructions: it reads at most two proofs of itself (`zk_recursion`), each of the hash of an
-info with its own capacity, reduces, if it read one, the claims the children pass on and the
-ones their proofs leave into its own info, and hashes its info into its public input
-(`step_spec`). This is what `Chain.Programs.Spec.step` asks, of a run's calls
-(`ZkGuest/Chain.lean`). The rule too is a call: `main` calls `step_statement` with the count
-of the children, what they state, then zeros, and where what the step states is
-(`StatedAt`). What that function asks is the application's, and is not read here: this
-program's (`terminal/src/lean_vector.rs`) lets a step state anything.
+`step_spec` follows the compiled `pcd_step.py` instructions. A Step reads
+at most two child proofs under its own capacity. The guest bounds the
+child count by checking that both the count and its complement to two
+are memory addresses.
 
-The loop over the children is a function that calls itself (`children`), and that there are at
-most two is a check that the count and what it lacks of two are both addresses of the memory
-(`info`). Of `zk_recursion` and of the reduction only that they return to their caller in the
-run is used, and it is a hypothesis (`Guest.Returns`): it is not proved here.
-
-The second step program differs from this one by a constant its rule keeps, at one instruction:
-`check-all.sh` copies this file for it.
+`StatedAt` describes the call to `step_statement`. Its application-specific
+meaning depends on the rule. The sample rules differ by a salt and share
+this control flow, so `check-all.sh guest` generates the other Step proof
+from this file. `ZkGuest/Programs.lean` proves the return conditions used here.
 -/
 
 namespace ZkGuest.Step0
@@ -37,17 +29,16 @@ theorem size_le : program.code.size ≤ P := by
   rw [size_eq]
   decide
 
-/-- The run read a proof (`zk_recursion`). -/
+/-- The reader frame belongs to the iteration that supplied this child record. -/
 def Verified (e : Execution) (calls : List ((StepInfo BClaim × BClaim) × F))
     (cap : List F) (c : StepInfo BClaim × BClaim) : Prop :=
   ∃ fp, (c, fp) ∈ calls ∧ ReaderFrame permute program 41375 e fp cap (hashStep permute c.1) c.2
 
-/-- The run reduced claims (`reduce_bytecode_claims`). -/
+/-- The Step record supplies the capacity for `reduce_bytecode_claims`. -/
 def Reduced (e : Execution) : List BClaim → BClaim → Prop :=
   ReductionFrame permute program 40819 21 e (cell e.memory (e.fp + 188)) (Step.record e).cap
 
-/-- **`main`'s first frame**: the constants, of which zero and one as extension elements at `8`
-and `32`, and thirty-two ones from `37`. -/
+/-- The verifier uses the extension constants at 8 and 32 and the run of ones at 37. -/
 theorem start {publicInput : List F} {e : Execution} (h : e.Valid permute program publicInput) :
     After permute program e.memory e.steps 66 ⟨66, e.fp⟩ ∧ ef e.memory 8 = 0
       ∧ ef e.memory 32 = 1 ∧ ∀ i < 32, cell e.memory (37 + natToF i) = 1 := by
@@ -67,7 +58,7 @@ theorem start {publicInput : List F} {e : Execution} (h : e.Valid permute progra
     interval_cases i
     exacts [e34, e35, e36, e37, e38, e39, e40, e41, e42, e43, e44, e45, e46, e47, e48, e49, e50, e51, e52, e53, e54, e55, e56, e57, e58, e59, e60, e61, e62, e63, e64, e65]
 
-/-- The padding, and the code that never runs: `runtime_zero` returns zero. -/
+/-- `runtime_zero` rules out the unreachable branch of the padding code. -/
 theorem head {n d : ℕ} {fp : F} (h : After permute program m n d ⟨66, fp⟩) :
     ∃ d', After permute program m n d' ⟨45802, fp⟩ := by
   have s := sem_of_after' permute program m size_le h 6
@@ -90,8 +81,7 @@ theorem head {n d : ℕ} {fp : F} (h : After permute program m n d ⟨66, fp⟩)
     exact absurd h0 one_ne_zero
   · exact ⟨_, s3⟩
 
-/-- The step's info, the count of its children, at most two, and the call of the loop over
-them. -/
+/-- The compiled address checks bound the count before the first child call. -/
 theorem info (hm : m.size ≤ 2 ^ 26) {n d : ℕ} {fp : F}
     (h : After permute program m n d ⟨45802, fp⟩) :
     ∃ d', After permute program m n d' ⟨120, cell m (fp + 178)⟩
@@ -126,9 +116,11 @@ theorem info (hm : m.size ≤ 2 ^ 26) {n d : ℕ} {fp : F}
   rw [h154] at e6
   exact ⟨_, s3, hhead, z136, z137, h17, h154, hk, e2, e3, e4, e5, e6, e7, e8⟩
 
-/-! ## The loop over the children -/
+/-!
+## Child reader frames
+-/
 
-/-- The loop goes on while its counter is not the count. -/
+/-- The child count determines the exit branch, including the zero-child case. -/
 theorem loop_head {n d : ℕ} {fp : F} (h : After permute program m n d ⟨120, fp⟩) :
     (cell m (fp + 2) = cell m (fp + 6) → After permute program m n (d + 5) ⟨125, fp⟩)
       ∧ (cell m (fp + 2) ≠ cell m (fp + 6) →
@@ -151,8 +143,8 @@ theorem loop_head {n d : ℕ} {fp : F} (h : After permute program m n d ⟨120, 
     · exact s
 
 set_option maxRecDepth 8192 in
-/-- A child: its info, with the step's capacity, the info's hash, the claim it passes on among
-the claims to reduce, and the call that reads its proof. -/
+/-- The child's carried claim occupies the first of two slots.
+The verifier reads its proof under the capacity in the parent record. -/
 theorem child (h32 : ef m 32 = 1) {n d : ℕ} {fp : F}
     (h : After permute program m n d ⟨41972, fp⟩) :
     After permute program m n (d + 55) ⟨41375, cell m (fp + 317)⟩
@@ -196,8 +188,8 @@ theorem child (h32 : ef m 32 = 1) {n d : ℕ} {fp : F}
   rw [e14] at e52
   exact ⟨s, hcap, info_in_memory permute m hpos hl, hhash, e48, e49, e50, e51, e52, e53, e39⟩
 
-/-- After a child's proof: the claim it left is among the claims to reduce, what the child
-states among what the children state, and the loop is called for the next. -/
+/-- The reader's claim occupies the second slot. The next frame retains
+the parent's capacity and advances the child index by one. -/
 theorem child_done (h32 : ef m 32 = 1) {n d : ℕ} {fp : F}
     (h : After permute program m n d ⟨47004, fp⟩) :
     After permute program m n (d + 17) ⟨120, cell m (fp + 324)⟩
@@ -218,10 +210,9 @@ theorem child_done (h32 : ef m 32 = 1) {n d : ℕ} {fp : F}
   rw [e3, e2] at hst
   exact ⟨s, e1.trans e0.symm, e9, e10, e11.trans e8, e12, e13, e14, e15, hst⟩
 
-/-- **The loop over the children**, from the `j`-th with `k` left: it returns, having read `k`
-proofs under the step's capacity, of the hashes of infos with that capacity; the claims they
-pass on and the ones their proofs leave are, two by child, the claims to reduce, and what they
-state is, one by one, what the children state. -/
+/-- Starting at index `j`, the loop reads exactly `k` children.
+The frame list keeps each statement and both claims in the same order
+as the reduction inputs. -/
 theorem children (e : Execution) (hrec : Returns permute program e.memory e.steps 41375)
     (h32 : ef e.memory 32 = 1) : ∀ (k j : ℕ) {d : ℕ} {fp : F},
     After permute program e.memory e.steps d ⟨120, fp⟩ → cell e.memory (fp + 2) = natToF j →
@@ -291,10 +282,11 @@ theorem children (e : Execution) (hrec : Returns permute program e.memory e.step
         rw [e1]
         exact hcl i hi'
 
-/-! ## After the children -/
+/-!
+## Rule input, reduction and public digest
+-/
 
-/-- The loop that fills what the children state with zeros goes on while its counter is not
-two. -/
+/-- Padding stops at two slots regardless of the number of proofs read. -/
 theorem zeros_head {n d : ℕ} {fp : F} (h : After permute program m n d ⟨126, fp⟩) :
     (cell m (fp + 2) = natToF 2 → After permute program m n (d + 5) ⟨131, fp⟩)
       ∧ (cell m (fp + 2) ≠ natToF 2 → After permute program m n (d + 5) ⟨42029, fp⟩) := by
@@ -316,8 +308,7 @@ theorem zeros_head {n d : ℕ} {fp : F} (h : After permute program m n d ⟨126,
       exact absurd h0 one_ne_zero
     · exact s
 
-/-- That loop, from the `j`-th child with `k` left to two: it returns, and what those state
-is zeros. -/
+/-- Each of the `k` unused slots starting at `j` contains eight zero cells. -/
 theorem zeros (h8 : ef m 8 = 0) (h32 : ef m 32 = 1) {n : ℕ} : ∀ (k j : ℕ) {d : ℕ} {fp : F},
     After permute program m n d ⟨126, fp⟩ → cell m (fp + 2) = natToF j → j + k = 2 →
     ∃ d', After permute program m n d' ⟨cell m fp, cell m (fp + 1)⟩
@@ -351,8 +342,7 @@ theorem zeros (h8 : ef m 8 = 0) (h32 : ef m 32 = 1) {n : ℕ} : ∀ (k j : ℕ) 
       rw [e1]
       exact hzs i (by omega)
 
-/-- What the children that are not state is zeros, and the rule is asked what the step
-states. -/
+/-- The rule receives the actual child count and a zero-padded statement array. -/
 theorem stated (h8 : ef m 8 = 0) (h32 : ef m 32 = 1) {n d : ℕ} {fp : F}
     (hk : (cell m (fp + 155)).val ≤ 2) (h : After permute program m n d ⟨49004, fp⟩) :
     ∃ d' d'' G, After permute program m n d' ⟨49017, fp⟩
@@ -379,7 +369,7 @@ theorem stated (h8 : ef m 8 = 0) (h32 : ef m 32 = 1) {n d : ℕ} {fp : F}
   rw [e1, e2] at s3
   exact ⟨_, _, _, s3, s2, e3, e4, g4, hz⟩
 
-/-- With a child, the claims are reduced into the step's info. -/
+/-- Only a nonempty child list supplies the two or four claims required by the reduction. -/
 theorem reduce {n : ℕ}
     (hred : ∀ d fp, After permute program m n d ⟨40819, fp⟩ →
       (∃ K, 2 ≤ K ∧ K ≤ 4 ∧ cell m (fp + 3) = natToF K) →
@@ -417,7 +407,7 @@ theorem reduce {n : ℕ}
     exact ⟨_, s4, fun _ => ⟨_, s2, e4, e5.trans e0, e6.trans e1, e7⟩⟩
 
 set_option maxRecDepth 8192 in
-/-- The step's info is hashed into the public input. -/
+/-- The public input covers the entire 136-cell Step record. -/
 theorem publish (h32 : ef m 32 = 1) {n d : ℕ} {fp : F} (hhead : cells m (fp + 18) 8 = stepHead)
     (z136 : cell m (fp + 136) = 0) (z137 : cell m (fp + 137) = 0)
     (h : After permute program m n d ⟨45837, fp⟩) :
@@ -445,12 +435,8 @@ theorem publish (h32 : ef m 32 = 1) {n d : ℕ} {fp : F} (hhead : cells m (fp + 
 
 /-! ## `main` -/
 
-/-- **What a step's `main` does**, as `Chain.Programs.Spec.step` asks it, of a run's calls: its
-public input is the hash of its info; it reads at most two proofs under its info's capacity, of
-the hashes of infos with that capacity; it asks its rule what it states, of what the children
-state; and with a child, it reduces the claims the children pass on and the ones their proofs
-leave to the one its info has. The two functions that are not read here return to their
-caller in the run (`hrec`; `hred`: the reduction, on the two or four claims it is given). -/
+/-- A Step with children reduces two claims per child, one from the child
+record and one from its proof. A leaf makes no such reduction. -/
 theorem step_spec {x : List F} {e : Execution}
     (hrec : Returns permute program e.memory e.steps 41375)
     (hred : ∀ d fp, After permute program e.memory e.steps d ⟨40819, fp⟩ →

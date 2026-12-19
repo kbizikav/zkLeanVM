@@ -20,20 +20,24 @@ def whirCells : ℕ := turnTotal 0 4 + lastCells
 
 theorem whir_cells : whirCells = 624 := by decide +kernel
 
+def liftOpenings (m : Memory) (fp : F) : List MerkleOpening :=
+  let frame := openingFrame m fp
+  roundOpenings m (cell m (frame + 45)) 0 4 ++ lastOpenings m (cell m (frame + 67))
+
 theorem whir_read {m : Memory} {fp : F} {x : List F}
     {heights : List (ℕ × ℕ × ℕ × F)} {op : PlainOpens heights}
     (post : Rec.Spec Poseidon.permute m (OpenedAt m op) fp)
     (input : cells m (cell m (fp + 2)) 8 = x) (zero : cells m 8 8 = List.replicate 8 0)
     (h8 : ef m 8 = 0) (h32 : ef m 32 = 1) (table : HeightsOk heights) :
-    WithPaths m (cell m (fp + 4812)) (cell m (openingFrame m fp + 9)) false false whirCells
-      (verifyWhir Poseidon.permute liftConfig (commitmentAt m fp false) (stack m fp x)) () := by
+    WithOpenings m (cell m (fp + 4812)) (cell m (openingFrame m fp + 9)) false false whirCells
+      (liftOpenings m fp) (verifyWhir Poseidon.permute liftConfig (commitmentAt m fp false) (stack m fp x)) () := by
   have eq := final_equation post h8 h32 x
   have call := opening_call post
-  obtain ⟨combs, rands, points, stirs, carry, starts, oodw, init, weights, gr, gg, ge, gs, gf,
+  obtain ⟨combs, rands, points, stirs, carry, starts, oodw, init, weights, gg, ge, gf,
     gp, gc, gl, go, gd, gw, loop, fold, coeffs, queries, evals, plain, concat, first, rest,
     val⟩ := call.run
   let a : Arrays := ⟨combs, rands, points, stirs, carry⟩
-  obtain ⟨src, s, reads, ready⟩ := opening_rounds (a := a) post input zero table gr loop
+  obtain ⟨src, s, reads, ready⟩ := opening_rounds (a := a) post input zero table _ loop
   have finish := last_read ready zero table fold coeffs queries evals plain val
     (fun _ saved => checked_output (a := a) call concat first rest eq saved)
   rw [whir_eq]

@@ -25,6 +25,34 @@ def chunks8 (xs : List F) : List (List F) :=
 termination_by xs.length
 decreasing_by simp [rate] at *; omega
 
+/-- Traverse each bytecode cell once. Computing the length of every remaining
+suffix would make chunking quadratic on the compiled reader programs. -/
+def chunks8.reverseAux : List F → List (List F) → List (List F)
+  | [], acc => acc.reverse
+  | x :: xs, acc => chunks8.reverseAux (xs.drop (rate - 1)) ((x :: xs.take (rate - 1)) :: acc)
+termination_by xs _ => xs.length
+decreasing_by simp; omega
+
+private theorem chunks8.reverseAux_eq (xs : List F) (acc : List (List F)) :
+    chunks8.reverseAux xs acc = acc.reverse ++ chunks8 xs := by
+  induction xs, acc using chunks8.reverseAux.induct with
+  | case1 acc => rw [chunks8.reverseAux, chunks8]; simp [rate]
+  | case2 x xs acc ih =>
+    rw [chunks8.reverseAux, ih, List.reverse_cons, List.append_assoc, List.singleton_append]
+    conv => rhs; rw [chunks8]
+    split
+    · rename_i small
+      have le : xs.length ≤ rate - 1 := by simp only [List.length_cons] at small; omega
+      rw [List.take_of_length_le le, List.drop_eq_nil_of_le le, chunks8]
+      rfl
+    · rfl
+
+def chunks8TR (xs : List F) : List (List F) := chunks8.reverseAux xs []
+
+@[csimp] theorem chunks8_eq_chunks8TR : chunks8 = chunks8TR := by
+  funext xs
+  exact (chunks8.reverseAux_eq xs []).symm
+
 /-- The overwrite sponge on chunks of 8: the capacity starts as the number of elements. -/
 def spongeHash (chunks : List (List F)) : VerifierM m (List F) := do
   let total := (chunks.map List.length).foldl (· + ·) 0

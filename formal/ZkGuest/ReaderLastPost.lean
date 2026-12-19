@@ -23,6 +23,9 @@ theorem final_ch (m : Memory) (a : Arrays) :
     List.flatMap_append, List.flatMap_singleton]
   rfl
 
+def lastOpenings (m : Memory) (gs : F) : List MerkleOpening :=
+  queryOpenings m gs (heightAt 4) (factorAt 4) false (paramsAt 4).numQueries
+
 theorem last_read (h : AtRound m a first 4 src s)
     (zero : cells m 8 8 = List.replicate 8 0) (table : HeightsOk heights)
     (fold : Open.LastFold Poseidon.permute m 4 liftShape a.carry a.rands gg)
@@ -34,7 +37,8 @@ theorem last_read (h : AtRound m a first 4 src s)
     (ok : ∀ history, List.Forall₂ (recorded m a) (List.range 4) history →
       CheckedWeight (first :: history) (finalChallenges m a)
         (ef m (cell m (fp + 12))) (ef m (cell m (fp + 13)))) :
-    WithPaths m src (cell m (fp + 9)) false false lastCells (whirLast liftConfig s) () := by
+    WithOpenings m src (cell m (fp + 9)) false false lastCells (lastOpenings m gs)
+      (whirLast liftConfig s) () := by
   obtain ⟨dom, ch, weights, history, prep, eq, saved⟩ := h
   obtain ⟨start, count, tgt, gr, rand⟩ := fold
   obtain ⟨arg, recv, pad⟩ := coeffs

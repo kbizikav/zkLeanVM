@@ -13,9 +13,12 @@ open ZkStatement ZkStatement.Verifier ZkLeanVM ZkLeanVM.Guest
 variable {m : Memory} {i : ℕ} {s : Whir.St} {src fp : F}
   {weights : List EF} {heights : List (ℕ × ℕ × ℕ × F)}
 
-def TurnReads (m : Memory) (i : ℕ) (src next : F) (s t : Whir.St)
+def turnOpenings (m : Memory) (i : ℕ) (fp : F) : List MerkleOpening :=
+  queryOpenings m (cell m (fp + 27)) (heightAt i) (factorAt i) (i == 0) (paramsAt i).numQueries
+
+def TurnReads (m : Memory) (i : ℕ) (fp src next : F) (s t : Whir.St)
     (weights : List EF) (state root target coeff ch pt qs : F) : Prop :=
-  WithPaths m src next false false (turnCells i) (whirTurn liftConfig i s) (.yield t) ∧
+  WithOpenings m src next false false (turnCells i) (turnOpenings m i fp) (whirTurn liftConfig i s) (.yield t) ∧
   Prepared m t (i + 1) next state root target (efs m coeff ((paramsAt i).numQueries + 1)) ∧
   t.2.2.2.2.2.1 = s.2.2.2.2.2.1 ++ [(weights, s.2.2.2.1)] ∧
   t.2.2.2.2.2.2 = s.2.2.2.2.2.2 ++ efs m ch (factorAt i) ∧
@@ -31,14 +34,14 @@ theorem turn_reads (lt : i < 4) (zero : cells m 8 8 = List.replicate 8 0)
       (factorAt i) (paramsAt i).numQueries fp)
     (post : WhirRound.Spec Poseidon.permute m heights (paramsAt i).foldingPowBits 1
       (paramsAt i).numQueries fp) :
-    ∃ next t, TurnReads m i src next s t weights (cell m (fp + 13)) (cell m (fp + 16))
+    ∃ next t, TurnReads m i fp src next s t weights (cell m (fp + 13)) (cell m (fp + 16))
       (cell m (fp + 19)) (cell m (fp + 18)) (cell m (fp + 14))
       (cell m (fp + 15)) (cell m (fp + 17)) := by
-  obtain ⟨s1, s2, s3, ev, folds, claim, g, pw, sc, commit,
+  obtain ⟨s1, s2, s3, ev, folds, claim, pw, sc, commit,
     ⟨stir, start, count, leaf, fact, width, log, root, ch, bits, finish, points, values⟩,
     perm, ptr, addr, pow, sum⟩ := post
   obtain ⟨_, ht, size, _⟩ := turn_dimensions lt
-  have pass : QueryArgs m g (paramsAt i) (heightAt i) (factorAt i) (i == 0) := by
+  have pass : QueryArgs m (cell m (fp + 27)) (paramsAt i) (heightAt i) (factorAt i) (i == 0) := by
     refine ⟨ht, args.hkf, args.hbq, ⟨args.nq1, lt_trans args.nq400 (by decide)⟩,
       count.trans args.queries, ?_, fact.trans args.fold, width.trans args.width, ?_,
       bits.trans args.bitsq⟩

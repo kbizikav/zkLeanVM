@@ -128,7 +128,8 @@ theorem terminal_chain {ε : ℚ} (hε0 : 0 ≤ ε) (hε1 : ε < 1)
           >>= fun D => A (encode240 D))
           (tVerify whirConfig profile bytecodeLog)))
         (fun o => o.2.2 = true ∧ (∃ spark lift, NodeInput N bytecodeLog cap o.1.1 spark lift)
-          ∧ ¬ ∃ e, NodeWitness C N bytecodeLog cap o.1.1 e)
+          ∧ ¬ ∃ e, NodeWitness C N bytecodeLog cap o.1.1 e ∧
+            TraceFrom whirConfig profile bytecodeLog p o.1.1 o.2.1 e)
       ≤ ((Q + nodeQV N bytecodeLog cap.length CW : ℕ) : ℚ)
         * (kfsDelta ε (Q + nodeQV N bytecodeLog cap.length CW)
           + nodeT N bytecodeLog cap.length CW / 256 ^ 30) :=

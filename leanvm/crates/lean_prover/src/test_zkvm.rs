@@ -400,37 +400,36 @@ fn lean_whir_config(config: &WhirConfig<EF>, max_send: usize, mask_queries: usiz
 #[test]
 #[ignore]
 fn dump_profile_vectors_for_lean() {
-    use crate::{WhirExecutionProfile, prove_execution::prove_execution_with_profile};
     use crate::verify_execution::verify_execution_with_profile;
+    use crate::{WhirExecutionProfile, prove_execution::prove_execution_with_profile};
 
     let out_dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../..")
         .join(std::env::var("CARGO_TARGET_DIR").unwrap_or_else(|_| "target".into()))
         .join("lean_profile_vectors");
     let _ = std::fs::remove_dir_all(&out_dir);
-    // The application layer's profile (prover/profiles/upstream_100_zk.json, "direct"), with
-    // less grinding.
-    let plain = WhirExecutionProfile {
-        security_bits: 100,
+    let profiles =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../prover/profiles/upstream_100_zk.json");
+    let profiles: serde_json::Value = serde_json::from_slice(&std::fs::read(profiles).unwrap()).unwrap();
+    let direct: WhirExecutionProfile = serde_json::from_value(profiles["direct"].clone()).unwrap();
+    assert!(direct.zk);
+    let masked = WhirExecutionProfile {
         grinding_bits: 16,
-        first_folding_factor: 6,
-        subsequent_folding_factor: 4,
-        rs_domain_initial_reduction_factor: 2,
-        max_num_variables_to_send_coeffs: 5,
-        log_inv_rate: 1,
-        zk: false,
+        ..direct
     };
-    let masked = WhirExecutionProfile { zk: true, ..plain };
+    let plain = WhirExecutionProfile { zk: false, ..masked };
     let f = |x: F| x.as_canonical_u32();
     let fe = |xs: &[F]| xs.iter().map(|&x| f(x)).collect::<Vec<_>>();
-    for (index, profile) in [plain, masked].iter().enumerate() {
-        let (ext_len, bytecode_pad) = (2, [0, 300][index]);
+    for (index, profile) in [plain, masked, direct].iter().enumerate() {
+        let (ext_len, bytecode_pad) = (2, if index == 0 { 0 } else { 300 });
         let bytecode = compile_program_with_flags(
             &ProgramSource::Raw(ALL_PRECOMPILES_PROGRAM.to_string()),
             sweep_flags(200, 4, ext_len, bytecode_pad),
         );
         let (public_input, witness) = all_precompiles_witness(ext_len, &bytecode);
-        let proof = prove_execution_with_profile(&bytecode, &public_input, &witness, profile, false).unwrap().proof;
+        let proof = prove_execution_with_profile(&bytecode, &public_input, &witness, profile, false)
+            .unwrap()
+            .proof;
         let (_details, raw) = verify_execution_with_profile(&bytecode, &public_input, proof, profile).unwrap();
 
         let max_send = profile.max_num_variables_to_send_coeffs;
@@ -446,7 +445,11 @@ fn dump_profile_vectors_for_lean() {
             .collect();
         let dir = out_dir.join(index.to_string());
         std::fs::create_dir_all(&dir).unwrap();
-        let mle: Vec<u8> = bytecode.instructions_multilinear().iter().flat_map(|&v| f(v).to_le_bytes()).collect();
+        let mle: Vec<u8> = bytecode
+            .instructions_multilinear()
+            .iter()
+            .flat_map(|&v| f(v).to_le_bytes())
+            .collect();
         std::fs::write(dir.join("proof.bytecode_mle.bin"), mle).unwrap();
         let opening = |o: &MerkleOpening<F>| serde_json::json!({ "leaf_data": fe(&o.leaf_data), "path": o.path.iter().map(|d| d.map(f)).collect::<Vec<_>>() });
         let json = serde_json::json!({
@@ -622,7 +625,17 @@ def fixed_address():
     };
     let region = PublicMemoryRegion {
         start: 4096,
-        values: (0..32).map(|i| F::from_usize(if i == 0 { 7 } else if i < 5 { 0 } else { i })).collect(),
+        values: (0..32)
+            .map(|i| {
+                F::from_usize(if i == 0 {
+                    7
+                } else if i < 5 {
+                    0
+                } else {
+                    i
+                })
+            })
+            .collect(),
     };
     let n_vars = bytecode.cumulated_n_vars() + 2;
     let mut fixed_values = vec![F::ZERO; 1 << n_vars];
@@ -638,7 +651,11 @@ def fixed_address():
         log_inv_rate: 1,
         zk: false,
     };
-    let grinding = WhirExecutionProfile { security_bits: 60, grinding_bits: 12, ..no_grinding };
+    let grinding = WhirExecutionProfile {
+        security_bits: 60,
+        grinding_bits: 12,
+        ..no_grinding
+    };
     let out_dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../..")
         .join(std::env::var("CARGO_TARGET_DIR").unwrap_or_else(|_| "target".into()))
@@ -647,7 +664,8 @@ def fixed_address():
     for (index, profile) in [no_grinding, grinding].into_iter().enumerate() {
         let fixed = MleOwned::<EF>::Base(ArenaVec::from_iter(fixed_values.clone()));
         let preprocessed =
-            preprocess_two_commitment_whir_secondary(&fixed, 1 << n_vars, &profile, ProofHashProfile::Keccak240).unwrap();
+            preprocess_two_commitment_whir_secondary(&fixed, 1 << n_vars, &profile, ProofHashProfile::Keccak240)
+                .unwrap();
         let statements = vec![SparseStatement::unique_value(n_vars, 0, EF::from_usize(7))];
         let bindings = vec![TwoCommitmentWhirStatementBinding {
             public_memory_offset: 0,

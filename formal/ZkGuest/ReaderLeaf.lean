@@ -13,6 +13,16 @@ open ZkStatement ZkStatement.Verifier ZkLeanVM ZkLeanVM.Guest
 
 variable {m : Memory} {a digest : F} {n : ℕ}
 
+private theorem chunks_prepend {xs : List F} (hx : xs.length = 8) (ys : List F) :
+    chunks8 (xs ++ ys) = xs :: chunks8 ys := by
+  cases ys with
+  | nil =>
+    have hn : xs.isEmpty = false := List.isEmpty_eq_false_iff.mpr (by rintro rfl; contradiction)
+    rw [List.append_nil, chunks8, dite_eq_left (show xs.length ≤ rate from hx.le), hn, chunks8]
+    rfl
+  | cons y ys =>
+    rw [chunks8, dite_eq_right (by simp [hx, rate]), rate, List.take_left' hx, List.drop_left' hx]
+
 theorem cells_chunks (m : Memory) (a : F) (n : ℕ) :
     chunks8 (cells m a (8 * n)) = siblings m a n := by
   induction n generalizing a with

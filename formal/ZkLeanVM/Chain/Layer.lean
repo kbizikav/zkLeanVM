@@ -155,9 +155,9 @@ private theorem replay {E : Edges} {P : Program} {x : List F} {p : Proof}
     simpa only [zkFamily, ite_eq_left (sessionOk_of_accepts_zk hz h)] using hr
   · next hz =>
     have hn := Bool.eq_false_iff.mpr hz
-    obtain ⟨e, σ, σ', hs, hsp, hf, hat, hr⟩ := verifier_plain (permIn_oracle E) hn h
+    obtain ⟨e, σ, σ', hs, hsp, hf, hat, _, hr⟩ := verifier_plain (permIn_oracle E) hn h
     refine ⟨e, σ, σ', hs, hsp, hf, hat, ?_⟩
-    simpa only [plainFamily, ite_eq_left (sessionOk_of_accepts hn h)] using hr
+    simpa only [plainFamily, plainFamilyWith, ite_eq_left (sessionOk_of_accepts hn h)] using hr
 
 /-- Extraction decreases the log length strictly. It needs no hypothesis
 on the number of layers or a rank supplied by the prover. -/
