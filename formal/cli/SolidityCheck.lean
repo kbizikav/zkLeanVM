@@ -51,10 +51,34 @@ def checkVector (k : Key) (b : Submission) (out : Proof) (path : System.FilePath
     throw (IO.userError s!"{path} differs from the ABI replay")
   IO.println s!"  Rust input and every reconstructed path match {path}"
 
+/-- The Forge codec test also sends the proof before the program and adds a trailing word. -/
+def checkCalldata (k : Key) (data : ByteArray) : IO Unit := do
+  let some p := Calldata.offset data 4 0 | throw (IO.userError "missing program offset")
+  let some q := Calldata.offset data 4 1 | throw (IO.userError "missing proof offset")
+  unless p == 68 && p < q do throw (IO.userError "expected a canonical fixture")
+  let proofTail := data.extract q data.size
+  let programTail := data.extract p q
+  let head := Calldata.selector ++ beOfNat 32 (64 + proofTail.size) ++ beOfNat 32 64
+  let swapped := head.toByteArray ++ proofTail ++ programTail ++ (beOfNat 32 0xdead).toByteArray
+  unless (Calldata.matchesKey swapped k).isSome && Calldata.returned k swapped do
+    throw (IO.userError "reordered ABI tails were rejected")
+  let badKey := {k with bytecodeLog := k.bytecodeLog + 1}
+  if (Calldata.matchesKey data badKey).isSome then
+    throw (IO.userError "different program matched the fixture key")
+  if Calldata.returned k (data.extract 0 (q + 14 * 32)) then
+    throw (IO.userError "truncated proof head accepted")
+  let pos := q + 15 * 32 - 1
+  let badLane := data.set! pos 1
+  if Calldata.returned k badLane then
+    throw (IO.userError "nonzero unused bits in rootValue accepted")
+  IO.println "  ABI tail permutation accepted, wrong key, truncated head and bad packing rejected"
+
 def check (path : System.FilePath) (vector : Option System.FilePath) : IO Unit := do
   let data ← IO.FS.readBinFile path
   let some k := fixtureKey data | throw (IO.userError s!"{path} has no fixture program")
   let some b := Calldata.decode k data | throw (IO.userError s!"{path} ABI did not decode")
+  unless Calldata.returned k data do
+    throw (IO.userError s!"{path} claim forwarding or return check failed")
   let some out := trace keccak256 k b | throw (IO.userError s!"{path} Solidity model rejected")
   let table : ConfigTable := fun rate n =>
     if rate == k.cfg.logInvRate && n == k.cfg.numVariables then some k.cfg else none
@@ -63,6 +87,7 @@ def check (path : System.FilePath) (vector : Option System.FilePath) : IO Unit :
       b.applicationRoot (b.region k) (b.fixed k) out) do
     throw (IO.userError s!"{path} Lean verifier rejected replay")
   IO.println s!"{path} accepted by both models, {out.transcript.size} words and {out.openings.length} individual paths from {b.openings.length} opening bytes"
+  if vector.isNone then checkCalldata k data
   if let some file := vector then checkVector k b out file
 
 end SolidityCheck

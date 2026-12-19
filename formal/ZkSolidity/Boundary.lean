@@ -1,6 +1,6 @@
 module
 
-public import ZkSolidity.Calldata
+public import ZkSolidity.Forward
 public import ZkSolidity.Verify
 
 @[expose] public section
@@ -20,12 +20,14 @@ theorem returned_implies_verifyTerminal {k : Key} {data : ByteArray}
       verifyTerminal (hashK keccak256) table profile k.initialCapacity k.bytecodeLog
         b.applicationRoot (b.region k) (b.fixed k) out = true := by
   unfold returned at ok
-  cases h : (proof data).bind RawProof.decode with
+  cases h : ((forward data).bind claimProof).bind RawProof.decode with
   | none => simp [h] at ok
   | some b =>
     rw [h] at ok
     obtain ⟨out, replay, same, accepted⟩ := accepted_implies_verifyTerminal pin (b := b) ok
-    obtain ⟨raw, hp, read⟩ := Option.bind_eq_some_iff.mp h
+    obtain ⟨raw, claim, read⟩ := Option.bind_eq_some_iff.mp h
+    obtain ⟨msg, sent, claim⟩ := Option.bind_eq_some_iff.mp claim
+    have hp := (forward_exact sent claim).1
     refine ⟨b, out, by rw [RawProof.exact read, hp], ?_, replay, same, accepted⟩
     rw [decode, program, hp]
     exact read

@@ -275,8 +275,46 @@ def finished (s : State) : Bool :=
   s.tr.offset == s.tr.transcript.size && s.bytes.isEmpty"""
 
 
+def forwarding(d: Deployment) -> str:
+    f = d.functions[TERMINAL + "claimProof"]
+    target, selector, assembly = f.body
+    check(f.compact(target) == "addresstarget=address(EXECUTION_CLAIMS)" and
+          f.compact(selector) == "bytes4selector=ILeanVmExecutionClaims.claimProof.selector",
+          "unexpected claims callee")
+    start, tag, left, right, copy, call = assembly["AST"]["statements"][:6]
+    check(f.compact(start) == "letraw:=mload(0x40)" and f.compact(tag) == "mstore(raw,selector)",
+          "unexpected claims selector store")
+    words = []
+    for slot, s in enumerate((left, right)):
+        match = re.fullmatch(r"mstore\(add\(raw,(\d+)\),add\((\d+),(\w+)\)\)", f.compact(s))
+        if not match or int(match[1]) != 4 + 32 * slot:
+            raise f.error(s, "unexpected forward pointer store")
+        param = {"pinned": "program", "proof": "proofPtr"}[match[3]]
+        words.append(f"beOfNat 32 ({match[2]} + {param})")
+    check(f.compact(copy) == "calldatacopy(add(raw,68),0,calldatasize())" and
+          f.compact(call["condition"]) ==
+          "iszero(staticcall(gas(),target,raw,add(68,calldatasize()),0,0))" and
+          call["body"]["statements"][-1]["expression"]["functionName"]["name"] == "revert",
+          "unexpected claimProof calldata or error forwarding")
+    return f"""/-- The private helper copies the entire call after the new 68-byte head. -/
+def claimHead (program proofPtr : Nat) : ByteArray :=
+  ⟨(claimSelector ++ {' ++ '.join(words)}).toArray⟩
+
+def forward (data : ByteArray) : Option ByteArray := do
+  guard ((← bytes data 0 4) == selector)
+  let p ← offset data 4 0
+  let q ← offset data 4 1
+  pure (claimHead p q ++ data)
+
+def claimProof (message : ByteArray) : Option RawProof := do
+  guard ((← bytes message 0 4) == claimSelector)
+  let _ ← offset message 4 0
+  proofAt message (← offset message 4 1)"""
+
+
 def abi(d: Deployment) -> str:
     selector = bytes.fromhex(d.selectors[TERMINAL + "verify"])
+    claims = bytes.fromhex(d.selectors[CLAIMS + "claimProof"])
     fields = []
     slot = 0
     for field in d.layouts[TERMINAL + "Proof"]:
@@ -300,11 +338,17 @@ def abi(d: Deployment) -> str:
     check(params == ["pinned", "proof"], "unexpected verify signature")
     return f"""def selector : List UInt8 := [{', '.join(f'0x{b:02x}' for b in selector)}]
 
+def claimSelector : List UInt8 := [{', '.join(f'0x{b:02x}' for b in claims)}]
+
+def proofAt (data : ByteArray) (p : Nat) : Option RawProof := do
+  pure {{
+  {block(fields)} }}
+
 def proof (data : ByteArray) : Option RawProof := do
   guard ((← bytes data 0 4) == selector)
-  let p ← offset data 4 {params.index('proof')}
-  pure {{
-  {block(fields)} }}"""
+  proofAt data (← offset data 4 {params.index('proof')})
+
+{forwarding(d)}"""
 
 
 def update(module: str, code: str, compare: bool) -> bool:
