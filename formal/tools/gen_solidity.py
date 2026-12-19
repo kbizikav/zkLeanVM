@@ -22,6 +22,7 @@ from solidity_merkle import stride
 from solidity_whir import base_eq, sumcheck, whir
 from solidity_ast import Deployment, Function, Node, args, check, literal, matches, nodes
 from solidity_inputs import inputs
+from solidity_layout import layout
 from solidity_program import abi_shapes
 
 TARGET = BASE / "ZkSolidity"
@@ -383,6 +384,7 @@ def main() -> int:
     check(not changed, "review the Lean models before updating source pins: " + ", ".join(changed))
     ok = update("Program", abi_shapes(d)[0], args.check)
     ok &= update("Input", inputs(d), args.check)
+    ok &= update("Layout", layout(d), args.check)
     ok &= update("Air", arithmetic(d), args.check)
     ok &= update("Constants", constants(d), args.check)
     ok &= update("Interchange", codecs(d), args.check)

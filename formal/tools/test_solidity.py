@@ -15,6 +15,7 @@ from gen_solidity import execution
 from solidity_ast import Deployment, Function, nodes
 from solidity_inputs import inputs
 from solidity_merkle import stride
+from solidity_layout import layout
 from solidity_whir import base_eq, begin
 from solidity_wire import claims, declaration
 
@@ -45,6 +46,12 @@ class ExtractionTests(unittest.TestCase):
         d.functions[f.name] = f
         with self.assertRaisesRegex(ValueError, "unexpected transcript operation"):
             begin(d)
+
+    def test_shift_count(self) -> None:
+        d, f = self.variant("LeanVmGroupedLogUp.shifts")
+        width, = (n for n in nodes(f.body) if n.get("value") == "13")
+        width["value"] = "12"
+        self.assertIn("if table = 1 then 12 else 0", layout(d))
 
     def test_pair_exponent(self) -> None:
         d, f = self.variant("LeanVmWhirArithmetic.evaluateBaseEqFrom")

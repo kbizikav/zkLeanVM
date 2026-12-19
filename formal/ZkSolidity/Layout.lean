@@ -49,17 +49,6 @@ def entry (d : Dimensions) (i : Nat) : Section where
     | 4 => [8, 8, 8, 8, 1]
     | _ => [8]
 
-def columns (t : Nat) : Nat := if t = 0 then 20 else if t = 1 then 29 else 110
-
-def shifts (t : Nat) : Nat := if t = 0 then 2 else if t = 1 then 13 else 0
-
-def groups (kind : Nat) : Nat := if kind = 3 then 2 else if kind = 4 then 5 else 1
-
-def helperStart (kind : Nat) : Nat := if kind < 2 then 16 else columns (kind - 2)
-
-def claimCount (kind : Nat) : Nat :=
-  helperStart kind + 5 * groups kind + (if kind < 2 then 0 else shifts (kind - 2))
-
 def assign (acc : List Section × Nat) (s : Section) : List Section × Nat :=
   (acc.1 ++ [{ s with helperOffset := acc.2 }], acc.2 + ((5 * s.groups.length) <<< s.logRows))
 
@@ -81,12 +70,30 @@ def offsets (d : Dimensions) : List (String × Nat) × Nat :=
 def heights (d : Dimensions) : List (Table × Nat) :=
   [(executionTable, d.execution), (extensionTable, d.extension), (poseidonTable, d.poseidon)]
 
+-- BEGIN solc (tools/gen_solidity.py)
+def columns (table : Nat) : Nat :=
+  if table = 0 then 20 else (if table = 1 then 29 else 110)
+
+def shifts (table : Nat) : Nat :=
+  if table = 0 then 2 else (if table = 1 then 13 else 0)
+
+def groups (kind : Nat) : Nat :=
+  if kind = 3 then 2 else (if kind = 4 then 5 else 1)
+
+def helperStart (kind : Nat) : Nat := if kind < 2 then 16 else columns (kind - 2)
+
+def claimCount (kind : Nat) : Nat :=
+  helperStart kind + 5 * groups kind + (if kind < 2 then 0 else shifts (kind - 2))
+
 def valid (d : Dimensions) (n : Nat) : Bool :=
   16 ≤ d.memoryLog && d.memoryLog ≤ 26 && 8 ≤ d.bytecodeLog && d.bytecodeLog ≤ 22 &&
-  8 ≤ d.execution && d.execution ≤ 26 && 8 ≤ d.extension && d.extension ≤ 22 &&
-  8 ≤ d.poseidon && d.poseidon ≤ 22 && max d.maximumTable d.bytecodeLog ≤ d.memoryLog &&
+  8 ≤ d.execution && d.execution ≤ 26 &&
+  8 ≤ d.extension && d.extension ≤ 22 &&
+  8 ≤ d.poseidon && d.poseidon ≤ 22 &&
+  max d.maximumTable d.bytecodeLog ≤ d.memoryLog &&
   0 < n && n < 32 && d.helpers.2 ≤ 1 <<< n &&
   1 <<< (n - 1) < d.offsets.2 && d.offsets.2 ≤ 1 <<< n
+-- END solc
 
 theorem order_perm (d : Dimensions) : d.order.Perm [0,1,2,3,4] := Order.sort_perm ..
 
