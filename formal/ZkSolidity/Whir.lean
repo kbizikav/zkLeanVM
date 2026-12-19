@@ -92,7 +92,7 @@ structure Progress where
   root : List F
 
 /-- Each term uses the suffix starting just after its own folding. -/
-def continuation (cfg : WhirConfig) (i : Nat) (point : List EF) : List Constraints → EF
+def continuation (cfg : Abi.Schedule) (i : Nat) (point : List EF) : List Constraints → EF
   | [] => 0
   | c :: rest =>
     let suffix := point.drop (cfg.factorAt i)
@@ -110,10 +110,10 @@ def initialWeights (initial : Initial) (groups : Groups) (point : List EF) : EF 
   Polynomial.accumulate (weights point initial.ood ++ combined) initial.theta
 
 -- BEGIN solc (tools/gen_solidity.py)
-def beginThree (hash : Hash) (cfg : WhirConfig) (work : Nat) (groups : Groups) :
+def beginThree (hash : Hash) (cfg : Abi.Schedule) (work : Nat) (groups : Groups) :
     Action Initial := do
-  expect (cfg.nRounds != 0 && cfg.commitmentOodSamples != 0)
-  expect (groups.list.all (validInitial cfg.numVariables))
+  expect (cfg.openingsCodec == 1 && cfg.rounds.length != 0 && cfg.commitmentOod != 0)
+  expect (groups.list.all (validInitial cfg.variables))
   duplex
   let gamma ← sample hash
   let cross ← readExtension 6
@@ -121,9 +121,9 @@ def beginThree (hash : Hash) (cfg : WhirConfig) (work : Nat) (groups : Groups) :
   duplex
   let lambda ← sample hash
   duplex
-  let points ← sampleMany hash cfg.commitmentOodSamples
-  let answers ← readExtension cfg.commitmentOodSamples
-  let ood := WhirCommitment.oodsConstraints ⟨cfg.numVariables, [], points, answers⟩
+  let points ← sampleMany hash cfg.commitmentOod
+  let answers ← readExtension cfg.commitmentOod
+  let ood := WhirCommitment.oodsConstraints ⟨cfg.variables, [], points, answers⟩
   duplex
   let theta ← sample hash
   let target := Polynomial.accumulate (answers ++ claims groups gamma lambda cross) theta
@@ -139,9 +139,9 @@ def indices (hash : Hash) (params : Round) : Action (List Nat) := do
   grinding hash params.queryPow
   (List.range params.queries).mapM fun _ => sampleBits hash params.height
 
-def advance (hash : Hash) (cfg : WhirConfig) (roots : Roots) (lambda : EF)
+def advance (hash : Hash) (cfg : Abi.Schedule) (roots : Roots) (lambda : EF)
     (s : Progress) (i : Nat) : Action Progress := do
-  let params := roundAt cfg i
+  let params := (cfg.rounds.getD i cfg.finalRound).params
   let next ← parse hash params
   expect (params.fold == s.last.length)
   let rows ← indices hash params
@@ -151,30 +151,30 @@ def advance (hash : Hash) (cfg : WhirConfig) (roots : Roots) (lambda : EF)
   let gamma ← sample hash
   let c : Constraints := ⟨gamma, next.oodsConstraints ++ queries params rows folds⟩
   let (point, target) ← Polynomial.sumcheck hash (c.combine s.target)
-    cfg.subsequentFoldingFactor 2 params.foldingPow
+    cfg.nextFold 2 params.foldingPow
   pure ⟨s.constraints ++ [c], point, target, s.point ++ point, next.root⟩
 
-def reduce (hash : Hash) (cfg : WhirConfig) (s : Progress) : Action Reduced := do
-  let params := roundAt cfg cfg.nRounds
-  let coefficients ← readExtension (2 ^ params.variables)
+def reduce (hash : Hash) (cfg : Abi.Schedule) (s : Progress) : Action Reduced := do
+  let params := cfg.finalRound.params
+  let coefficients ← readExtension (2 ^ cfg.finalRounds)
   expect (params.fold == s.last.length)
   let rows ← indices hash params
   let folds ← openOne hash params s.root s.last rows
   expect ((List.zip rows folds).all fun (i, value) =>
     Polynomial.horner coefficients (basePoint params i) == value)
-  let (last, target) ← Polynomial.sumcheck hash s.target params.variables 2 0
+  let (last, target) ← Polynomial.sumcheck hash s.target cfg.finalRounds 2 0
   let point := s.point ++ last
-  expect (point.length == cfg.numVariables)
+  expect (point.length == cfg.variables)
   expect (coefficients.length == 2 ^ last.length)
   pure { point, target,
          continuationWeights := continuation cfg 0 point s.constraints,
          finalValue := Polynomial.coefficients coefficients last.reverse }
 
-def threeCommitmentRounds (hash : Hash) (cfg : WhirConfig) (roots : Roots)
+def threeCommitmentRounds (hash : Hash) (cfg : Abi.Schedule) (roots : Roots)
     (target lambda : EF) : Action Reduced := do
-  let (first, claim) ← Polynomial.sumcheck hash target cfg.firstFoldingFactor 2
-    cfg.rounds[0]!.foldingPowBits
-  let s ← (List.range cfg.nRounds).foldlM (advance hash cfg roots lambda)
+  let (first, claim) ← Polynomial.sumcheck hash target cfg.firstFold 2
+    cfg.firstPow
+  let s ← (List.range cfg.rounds.length).foldlM (advance hash cfg roots lambda)
     ⟨[], first, claim, first, []⟩
   reduce hash cfg s
 
@@ -183,7 +183,7 @@ def finishThree (initial : Initial) (groups : Groups) (r : Reduced) : Action Uni
   expect (r.target == evaluated * r.finalValue)
 -- END solc
 
-def verify (hash : Hash) (cfg : WhirConfig) (work : Nat) (roots : Roots) (groups : Groups) :
+def verify (hash : Hash) (cfg : Abi.Schedule) (work : Nat) (roots : Roots) (groups : Groups) :
     Action Unit := do
   let initial ← beginThree hash cfg work groups
   let reduced ← threeCommitmentRounds hash cfg roots initial.target initial.lambda

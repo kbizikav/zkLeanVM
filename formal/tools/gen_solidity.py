@@ -22,6 +22,7 @@ from solidity_merkle import stride
 from solidity_whir import sumcheck, whir
 from solidity_ast import Deployment, Function, Node, args, check, literal, matches, nodes
 from solidity_inputs import inputs
+from solidity_program import abi_shapes
 
 TARGET = BASE / "ZkSolidity"
 PINS = BASE / "tools" / "solidity-sources.json"
@@ -46,7 +47,7 @@ def require(f: Function, s: Node) -> str:
 
 
 def draw(f: Function, s: Node) -> str | None:
-    names = {"l.maximum": "d.maximum", "regionLog": "(Nat.log2 (publicNodeInfo k b).length)",
+    names = {"l.maximum": "d.maximum", "regionLog": "(Nat.log2 (publicNodeInfo p b).length)",
              "oodCount": "cfg.commitmentOodSamples"}
     for op in ("sample", "sampleMany", "duplex", "checkPow"):
         calls = f.calls(s, TRANSCRIPT + op)
@@ -80,13 +81,13 @@ def claim_step(f: Function, s: Node, offset: int) -> str:
         return f"let {root} ← readDigest"
     if f.calls(s, TRANSCRIPT + "readBase"):
         n = literal(f.call(s, TRANSCRIPT + "readBase")["arguments"][1])
-        return f"let dims ← read {n}\n  let d := Dimensions.read k.bytecodeLog dims"
+        return f"let dims ← read {n}\n  let d := Dimensions.read p.root.bytecodeLog dims"
     if f.calls(s, "require"):
         return {
-            "dimensions[0]==config.rate": "expect (d.rate == k.cfg.logInvRate)",
+            "dimensions[0]==config.rate": "expect (d.rate == p.root.rate)",
             "publicMemoryOffset<=memorySize&&publicMemory.length<=memorySize-publicMemoryOffset":
-                f"expect ({offset} ≤ memorySize && (publicNodeInfo k b).length ≤ memorySize - {offset})",
-            "claimed.roots[1]==Transcript.digest(root)": "expect (secondary == k.fixedRoot)",
+                f"expect ({offset} ≤ memorySize && (publicNodeInfo p b).length ≤ memorySize - {offset})",
+            "claimed.roots[1]==Transcript.digest(root)": "expect (secondary == p.fixedPrograms.expectedSecondaryRoot)",
             "evaluate(constraints,l,claims,challenges,point)==value":
                 "let challenges : Grouped.Challenges := ⟨gamma, betaEq, equality, alpha, balance⟩\n"
                 "  expect (Grouped.evaluate d rows challenges point == some value)",
@@ -105,7 +106,7 @@ def claim_step(f: Function, s: Node, offset: int) -> str:
         return ("let values ← readClaims d\n  let slots := storeClaims d values\n"
                 "  let rows := orderedClaims d slots")
     if f.calls(s, "LeanVmGroupedLogUp.layout"):
-        return "expect (d.valid k.cfg.numVariables)"
+        return "expect (d.valid p.root.whir.variables)"
     if f.calls(s, "LeanVmGroupedLogUp.eqValues"):
         return "let betaEq := evalEq beta"
     if f.compact(s) == "uint256memorySize=uint256(1)<<l.memoryLog":
@@ -124,7 +125,7 @@ def claim_step(f: Function, s: Node, offset: int) -> str:
 
 
 def observations(f: Function, offset: int) -> list[str]:
-    lines = ["let info := publicNodeInfo k b"]
+    lines = ["let info := publicNodeInfo p b"]
     for s in f.body:
         if f.calls(s, TRANSCRIPT + "readBase"):
             break
@@ -146,7 +147,7 @@ def observations(f: Function, offset: int) -> list[str]:
                 lines.append("observe info")
             else:
                 f.call(s, "LeanVmTwoCommitmentExecution.twoCommitmentStatementObservation")
-                lines.append("observe (observeClaims k b)")
+                lines.append("observe (observeClaims p b)")
     return lines
 
 
@@ -161,16 +162,17 @@ def opening(d: Deployment) -> list[str]:
     lines = []
     for s in f.body:
         if f.calls(s, GROUPED + "buildStatements"):
-            lines += ["let groups := Statements.build c.dims k.cfg.numVariables c.rows c.point c.beta",
-                      "  c.initial (fixedClaims k b)", f"expect (groups.execution.length == {count})"]
+            lines += ["let groups := Statements.build c.dims p.root.whir.variables p.root.endingPc",
+                      "  c.rows c.point c.beta",
+                      "  c.initial (fixedClaims p b)", f"expect (groups.execution.length == {count})"]
         elif f.calls(s, WHIR + "beginThreeCommitments"):
             work = literal(f.call(s, WHIR + "beginThreeCommitments")["arguments"][3])
-            lines.append(f"let initial ← Whir.beginThree hash k.cfg {work} groups")
+            lines.append(f"let initial ← Whir.beginThree hash p.root.whir {work} groups")
         elif f.calls(s, "ILeanVmWhirRounds.verify"):
             check(args(f, s, "ILeanVmWhirRounds.verify") ==
                   ["transcript", "openings", "claimed.state", "config.whir", "claimed.roots",
                    "initial.target", "initial.polynomialRandomness"], "unexpected rounds arguments")
-            lines.append("let reduced ← Whir.threeCommitmentRounds hash k.cfg c.roots initial.target initial.lambda")
+            lines.append("let reduced ← Whir.threeCommitmentRounds hash p.root.whir c.roots initial.target initial.lambda")
         elif f.calls(s, WHIR + "finishThreeCommitments"):
             check(args(f, s, WHIR + "finishThreeCommitments") ==
                   ["initial", "groups", "reduced"], "unexpected final check")
@@ -186,12 +188,12 @@ def verify(d: Deployment) -> list[str]:
     for s in f.body:
         if f.calls(s, TERMINAL + "claimProof"):
             check(args(f, s, TERMINAL + "claimProof") == ["pinned", "proof"], "claim arguments")
-            lines.append("let claimed ← claimProof hash k b")
+            lines.append("let claimed ← claimProof hash delegated b")
         elif f.calls(s, GROUPED + "open"):
             check(args(f, s, GROUPED + "open") == [
                 "proof.transcript", "proof.openings", "program.root", "program.fixedPrograms",
                 "claims", "claimed", "WHIR_ROUNDS"], "open arguments")
-            lines.append("openClaim hash k b claimed")
+            lines.append("openClaim hash p b claimed")
         elif f.calls(s, "LeanVmTwoCommitmentExecution.FixedProgramClaims"):
             call = f.call(s, "LeanVmTwoCommitmentExecution.FixedProgramClaims")
             check([f.compact(a) for a in call["arguments"]] == ["proof." + n for n in call["names"]],
@@ -237,9 +239,9 @@ def execution(d: Deployment) -> str:
           any(require(rounds, s) == "cursor.offset==openings.length" for s in rounds.body
               if s["nodeType"] == "ExpressionStatement" and rounds.calls(s, "require")),
           "missing transcript or openings exhaustion")
-    return f"""def start (k : Key) (b : Submission) : State where
+    return f"""def start (p : Abi.Program) (b : Submission) : State where
   tr := {{
-    input := {json.dumps(domain)}.toUTF8.toList ++ k.initialCapacity.flatMap leBytes
+    input := {json.dumps(domain)}.toUTF8.toList ++ p.root.capacity.flatMap leBytes
     output := []
     remaining := 0
     transcript := b.transcript
@@ -247,26 +249,27 @@ def execution(d: Deployment) -> str:
     openings := [] }}
   bytes := b.openings
 
-def observeInput (k : Key) (b : Submission) : Action Unit := do
+def observeInput (p : Abi.Program) (b : Submission) : Action Unit := do
   {block(observations(claim, offset))}
 
-def claim (hash : Hash) (k : Key) (b : Submission) : Action Claimed := do
+def claim (hash : Hash) (p : Abi.Program) (b : Submission) : Action Claimed := do
   {block(steps)}
   pure ⟨⟨primary, secondary, helper⟩, d, slots, point, beta,
-    publicStatements k b publicPoint regionPoint⟩
+    publicStatements p b publicPoint regionPoint⟩
 
-def claimProof (hash : Hash) (k : Key) (b : Submission) : Action Claimed := do
-  expect (b.spark.1.length == k.bytecodeLog + 5 && b.lift.1.length == k.bytecodeLog + 4)
+def claimProof (hash : Hash) (p : Abi.Program) (b : Submission) : Action Claimed := do
+  let dimensions := p.fixedPrograms.programDimensions
+  expect (b.spark.1.length == dimensions.getD 0 0 && b.lift.1.length == dimensions.getD 1 0)
   expect (b.applicationRoot.length == 8)
-  expect ((publicNodeInfo k b).length == {size})
-  expect (k.bytecodeLog + 6 ≤ k.cfg.numVariables)
-  observeInput k b
-  claim hash k b
+  expect ((publicNodeInfo p b).length == {size})
+  expect (p.root.bytecodeLog + 6 ≤ p.root.whir.variables)
+  observeInput p b
+  claim hash p b
 
-def openClaim (hash : Hash) (k : Key) (b : Submission) (c : Claimed) : Action Unit := do
+def openClaim (hash : Hash) (p : Abi.Program) (b : Submission) (c : Claimed) : Action Unit := do
   {block(opening(d))}
 
-def run (hash : Hash) (k : Key) (b : Submission) : Action Unit := do
+def run (hash : Hash) (p delegated : Abi.Program) (b : Submission) : Action Unit := do
   {block(verify(d))}
 
 def finished (s : State) : Bool :=
@@ -313,24 +316,7 @@ def claimProof (message : ByteArray) : Option RawProof := do
 def abi(d: Deployment) -> str:
     selector = bytes.fromhex(d.selectors[TERMINAL + "verify"])
     claims = bytes.fromhex(d.selectors[CLAIMS + "claimProof"])
-    fields = []
-    slot = 0
-    for field in d.layouts[TERMINAL + "Proof"]:
-        ty, name = field.split()
-        width = 1
-        if ty == "bytes":
-            value = f"bytesAt data p {slot}"
-        elif ty == "uint256[]":
-            value = f"arrayAt data p {slot}"
-        elif ty == "uint256":
-            value = f"word data p {slot}"
-        elif m := re.fullmatch(r"uint256\[(\d+)\]", ty):
-            width = int(m[1])
-            value = f"words data p {slot} {width}"
-        else:
-            raise ValueError(f"unsupported ABI field {field}")
-        fields.append(f"  {name} := ← {value}")
-        slot += width
+    _, readers = abi_shapes(d)
     args = d.functions[TERMINAL + "verify"].ast["parameters"]["parameters"]
     params = [p["name"] for p in args]
     check(params == ["pinned", "proof"], "unexpected verify signature")
@@ -338,9 +324,7 @@ def abi(d: Deployment) -> str:
 
 def claimSelector : List UInt8 := [{', '.join(f'0x{b:02x}' for b in claims)}]
 
-def proofAt (data : ByteArray) (p : Nat) : Option RawProof := do
-  pure {{
-  {block(fields)} }}
+{readers}
 
 def proof (data : ByteArray) : Option RawProof := do
   guard ((← bytes data 0 4) == selector)
@@ -380,7 +364,8 @@ def main() -> int:
     actual = sources(d)
     changed = [k for k in sorted(expected.keys() | actual.keys()) if expected.get(k) != actual.get(k)]
     check(not changed, "review the Lean models before updating source pins: " + ", ".join(changed))
-    ok = update("Input", inputs(d), args.check)
+    ok = update("Program", abi_shapes(d)[0], args.check)
+    ok &= update("Input", inputs(d), args.check)
     ok &= update("Air", arithmetic(d), args.check)
     ok &= update("Constants", constants(d), args.check)
     ok &= update("Interchange", codecs(d), args.check)

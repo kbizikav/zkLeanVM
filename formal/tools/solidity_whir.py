@@ -96,16 +96,16 @@ def begin(d: Deployment) -> str:
         "state.checkPow(transcript,batchingPowBits)": "grinding hash work",
         "initial.polynomialRandomness=state.sample()": "let lambda ← sample hash",
         "uint256[]memoryoodPoints=state.sampleMany(oodCount)":
-            "let points ← sampleMany hash cfg.commitmentOodSamples",
+            "let points ← sampleMany hash cfg.commitmentOod",
         "uint256[]memoryoodAnswers=state.readExtension(transcript,oodCount)":
-            "let answers ← readExtension cfg.commitmentOodSamples\n"
-            "  let ood := WhirCommitment.oodsConstraints ⟨cfg.numVariables, [], points, answers⟩",
+            "let answers ← readExtension cfg.commitmentOod\n"
+            "  let ood := WhirCommitment.oodsConstraints ⟨cfg.variables, [], points, answers⟩",
         "initial.theta=state.sample()": "let theta ← sample hash",
     })
-    return f"""def beginThree (hash : Hash) (cfg : WhirConfig) (work : Nat) (groups : Groups) :
+    return f"""def beginThree (hash : Hash) (cfg : Abi.Schedule) (work : Nat) (groups : Groups) :
     Action Initial := do
-  expect (cfg.nRounds != 0 && cfg.commitmentOodSamples != 0)
-  expect (groups.list.all (validInitial cfg.numVariables))
+  expect (cfg.openingsCodec == 1 && cfg.rounds.length != 0 && cfg.commitmentOod != 0)
+  expect (groups.list.all (validInitial cfg.variables))
   {draws}
   let target := Polynomial.accumulate (answers ++ claims groups gamma lambda cross) theta
   pure {{ gamma, lambda, theta, ood, target }}"""
@@ -155,9 +155,9 @@ def indices (hash : Hash) (params : Round) : Action (List Nat) := do
 def folding(f: Function, s: Node, target: str) -> str:
     state, tr, claim, count, degree, work = args(f, s, POLY + "sumcheck")
     check((state, tr, claim) == ("state", "transcript", "target"), "unexpected folding claim")
-    rounds = {"config.firstFold": "cfg.firstFoldingFactor", "config.nextFold": "cfg.subsequentFoldingFactor",
-              "config.finalRounds": "params.variables"}[count]
-    bits = {"config.firstPow": "\n    cfg.rounds[0]!.foldingPowBits",
+    rounds = {"config.firstFold": "cfg.firstFold", "config.nextFold": "cfg.nextFold",
+              "config.finalRounds": "cfg.finalRounds"}[count]
+    bits = {"config.firstPow": "\n    cfg.firstPow",
             "params.foldingPow": " params.foldingPow", "0": " 0"}[work]
     check(degree.isdigit(), "expected numeric sumcheck degree")
     sep = "\n    " if len(target) > 10 else " "
@@ -187,9 +187,9 @@ def advance(d: Deployment, f: Function, step: Node) -> str:
         "state.duplex()": "duplex",
         "uint256gamma=state.sample()": "let gamma ← sample hash",
     })
-    return f"""def advance (hash : Hash) (cfg : WhirConfig) (roots : Roots) (lambda : EF)
+    return f"""def advance (hash : Hash) (cfg : Abi.Schedule) (roots : Roots) (lambda : EF)
     (s : Progress) (i : Nat) : Action Progress := do
-  let params := roundAt cfg i
+  let params := (cfg.rounds.getD i cfg.finalRound).params
   let next ← parse hash params
   expect (params.fold == s.last.length)
   let rows ← indices hash params
@@ -218,9 +218,9 @@ def reduce(f: Function, tail: list[Node]) -> str:
     matches(f, result, "reduced.finalValue=Poly.coefficients(coefficients,Poly.reverse(folding[folding.length-1]))")
     # The two cursor checks commute with the subsequent pure computations
     # and are emitted at 'finished', the observer at the outer entry point.
-    return f"""def reduce (hash : Hash) (cfg : WhirConfig) (s : Progress) : Action Reduced := do
-  let params := roundAt cfg cfg.nRounds
-  let coefficients ← readExtension (2 ^ params.variables)
+    return f"""def reduce (hash : Hash) (cfg : Abi.Schedule) (s : Progress) : Action Reduced := do
+  let params := cfg.finalRound.params
+  let coefficients ← readExtension (2 ^ cfg.finalRounds)
   expect (params.fold == s.last.length)
   let rows ← indices hash params
   let folds ← openOne hash params s.root s.last rows
@@ -228,7 +228,7 @@ def reduce(f: Function, tail: list[Node]) -> str:
     Polynomial.horner coefficients (basePoint params i) == value)
   let (last, target) ← {folding(f, sc, "s.target")}
   let point := s.point ++ last
-  expect (point.length == cfg.numVariables)
+  expect (point.length == cfg.variables)
   expect (coefficients.length == 2 ^ last.length)
   pure {{ point, target,
          continuationWeights := continuation cfg 0 point s.constraints,
@@ -265,10 +265,10 @@ def whir(d: Deployment) -> str:
           "unexpected opening profile")
     matches(f, f.body[2], "cursor.codec=1")
     step = advance(d, f, f.body[9])
-    rounds = f"""def threeCommitmentRounds (hash : Hash) (cfg : WhirConfig) (roots : Roots)
+    rounds = f"""def threeCommitmentRounds (hash : Hash) (cfg : Abi.Schedule) (roots : Roots)
     (target lambda : EF) : Action Reduced := do
   let (first, claim) ← {folding(f, f.body[7], "target")}
-  let s ← (List.range cfg.nRounds).foldlM (advance hash cfg roots lambda)
+  let s ← (List.range cfg.rounds.length).foldlM (advance hash cfg roots lambda)
     ⟨[], first, claim, first, []⟩
   reduce hash cfg s"""
     return "\n\n".join([begin(d), queries(d), step, reduce(f, f.body[10:]), rounds, finish(d)])

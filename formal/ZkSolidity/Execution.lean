@@ -38,19 +38,19 @@ def orderedClaims (d : Dimensions) (slots : List (List EF)) : List (List EF) :=
 
 def Claimed.rows (c : Claimed) : List (List EF) := orderedClaims c.dims c.slots
 
-def publicStatements (k : Key) (b : Submission) (publicPoint regionPoint : List EF) :
+def publicStatements (p : Abi.Program) (b : Submission) (publicPoint regionPoint : List EF) :
     List SparseStatement :=
-  let info := publicNodeInfo k b
-  [{ totalNumVariables := k.cfg.numVariables, point := publicPoint,
+  let info := publicNodeInfo p b
+  [{ totalNumVariables := p.root.whir.variables, point := publicPoint,
      values := [(0, evalMultilinearByEvals (b.applicationRoot.map EF.ofBase) publicPoint)] },
-   { totalNumVariables := k.cfg.numVariables, point := regionPoint,
+   { totalNumVariables := p.root.whir.variables, point := regionPoint,
      values := [(4096 >>> Nat.log2 info.length,
        evalMultilinearByEvals (info.map EF.ofBase) regionPoint)] }]
 
 -- BEGIN solc (tools/gen_solidity.py)
-def start (k : Key) (b : Submission) : State where
+def start (p : Abi.Program) (b : Submission) : State where
   tr := {
-    input := "leanvm-keccak240-v1".toUTF8.toList ++ k.initialCapacity.flatMap leBytes
+    input := "leanvm-keccak240-v1".toUTF8.toList ++ p.root.capacity.flatMap leBytes
     output := []
     remaining := 0
     transcript := b.transcript
@@ -58,24 +58,24 @@ def start (k : Key) (b : Submission) : State where
     openings := [] }
   bytes := b.openings
 
-def observeInput (k : Key) (b : Submission) : Action Unit := do
-  let info := publicNodeInfo k b
+def observeInput (p : Abi.Program) (b : Submission) : Action Unit := do
+  let info := publicNodeInfo p b
   observe ([0x474c5531, 1, 8, 3, 5, 11, 4, 0].map natToF)
   observe b.applicationRoot
   observe ([0x50554d31, 4096, info.length, 0, 0, 0, 0, 0].map natToF)
   observe info
-  observe (observeClaims k b)
+  observe (observeClaims p b)
 
-def claim (hash : Hash) (k : Key) (b : Submission) : Action Claimed := do
+def claim (hash : Hash) (p : Abi.Program) (b : Submission) : Action Claimed := do
   let dims ← read 5
-  let d := Dimensions.read k.bytecodeLog dims
-  expect (d.rate == k.cfg.logInvRate)
-  expect (d.valid k.cfg.numVariables)
+  let d := Dimensions.read p.root.bytecodeLog dims
+  expect (d.rate == p.root.rate)
+  expect (d.valid p.root.whir.variables)
   let memorySize := 1 <<< d.memoryLog
-  expect (4096 ≤ memorySize && (publicNodeInfo k b).length ≤ memorySize - 4096)
+  expect (4096 ≤ memorySize && (publicNodeInfo p b).length ≤ memorySize - 4096)
   let primary ← readDigest
   let secondary ← readDigest
-  expect (secondary == k.fixedRoot)
+  expect (secondary == p.fixedPrograms.expectedSecondaryRoot)
   let gamma ← sample hash
   duplex
   let beta ← sampleMany hash 4
@@ -93,42 +93,44 @@ def claim (hash : Hash) (k : Key) (b : Submission) : Action Claimed := do
   expect (Grouped.evaluate d rows challenges point == some value)
   expect ((slots[1]?.bind List.head?) == some b.rootValue)
   let publicPoint ← sampleMany hash 3
-  let regionPoint ← sampleMany hash (Nat.log2 (publicNodeInfo k b).length)
+  let regionPoint ← sampleMany hash (Nat.log2 (publicNodeInfo p b).length)
   pure ⟨⟨primary, secondary, helper⟩, d, slots, point, beta,
-    publicStatements k b publicPoint regionPoint⟩
+    publicStatements p b publicPoint regionPoint⟩
 
-def claimProof (hash : Hash) (k : Key) (b : Submission) : Action Claimed := do
-  expect (b.spark.1.length == k.bytecodeLog + 5 && b.lift.1.length == k.bytecodeLog + 4)
+def claimProof (hash : Hash) (p : Abi.Program) (b : Submission) : Action Claimed := do
+  let dimensions := p.fixedPrograms.programDimensions
+  expect (b.spark.1.length == dimensions.getD 0 0 && b.lift.1.length == dimensions.getD 1 0)
   expect (b.applicationRoot.length == 8)
-  expect ((publicNodeInfo k b).length == 256)
-  expect (k.bytecodeLog + 6 ≤ k.cfg.numVariables)
-  observeInput k b
-  claim hash k b
+  expect ((publicNodeInfo p b).length == 256)
+  expect (p.root.bytecodeLog + 6 ≤ p.root.whir.variables)
+  observeInput p b
+  claim hash p b
 
-def openClaim (hash : Hash) (k : Key) (b : Submission) (c : Claimed) : Action Unit := do
-  let groups := Statements.build c.dims k.cfg.numVariables c.rows c.point c.beta
-    c.initial (fixedClaims k b)
+def openClaim (hash : Hash) (p : Abi.Program) (b : Submission) (c : Claimed) : Action Unit := do
+  let groups := Statements.build c.dims p.root.whir.variables p.root.endingPc
+    c.rows c.point c.beta
+    c.initial (fixedClaims p b)
   expect (groups.execution.length == 11)
-  let initial ← Whir.beginThree hash k.cfg 4 groups
-  let reduced ← Whir.threeCommitmentRounds hash k.cfg c.roots initial.target initial.lambda
+  let initial ← Whir.beginThree hash p.root.whir 4 groups
+  let reduced ← Whir.threeCommitmentRounds hash p.root.whir c.roots initial.target initial.lambda
   Whir.finishThree initial groups reduced
 
-def run (hash : Hash) (k : Key) (b : Submission) : Action Unit := do
-  let claimed ← claimProof hash k b
-  openClaim hash k b claimed
+def run (hash : Hash) (p delegated : Abi.Program) (b : Submission) : Action Unit := do
+  let claimed ← claimProof hash delegated b
+  openClaim hash p b claimed
 
 def finished (s : State) : Bool :=
   s.tr.offset == s.tr.transcript.size && s.bytes.isEmpty
 -- END solc
 
 /-- The return flag reads the two cursors and does not inspect the path log. -/
-def accepts (k : Key) (b : Submission) : Bool :=
-  ((run keccak256 k b).run (start k b)).any fun result => finished result.2
+def accepts (p delegated : Abi.Program) (b : Submission) : Bool :=
+  ((run keccak256 p delegated b).run (start delegated b)).any fun result => finished result.2
 
 /-- The successful trace has the original transcript, with the batches expanded
 to individual paths in the order consumed by the reference verifier. -/
 def trace (hash : Hash) (k : Key) (b : Submission) : Option Proof := do
-  let (_, t) ← (run hash k b).run (start k b)
+  let (_, t) ← (run hash k.program k.program b).run (start k.program b)
   guard (finished t)
   pure { transcript := b.transcript, openings := t.tr.openings }
 

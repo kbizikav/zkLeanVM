@@ -59,18 +59,30 @@ theorem proofAt_shift :
 private theorem shifted_bind {α : Type} (f : Nat → Nat) (a : Option Nat) (g : Nat → Option α) :
     (a.map f >>= g) = (a >>= fun x => g (f x)) := by cases a <;> rfl
 
-theorem whir_shift (cfg : WhirConfig) :
-    checkWhir (head ++ data) (head.size + p) cfg = checkWhir data p cfg := by
-  simp only [checkWhir, offset_shift, words_shift, word_shift, shifted_bind]
+theorem round_shift :
+    roundAt (head ++ data) (head.size + p) = roundAt data p := by
+  simp only [roundAt, word_shift]
 
-theorem fixed_shift (k : Key) :
-    checkFixed (head ++ data) (head.size + p) k = checkFixed data p k := by
-  simp only [checkFixed, words_shift, array_shift]
+theorem rounds_shift :
+    roundsAt (head ++ data) (head.size + p) = roundsAt data p := by
+  simp only [roundsAt, word_shift, ByteArray.size_append, Nat.add_assoc, Nat.add_le_add_iff_left,
+    round_shift]
 
-theorem program_shift (k : Key) :
-    matchesAt (head ++ data) (head.size + p) k = matchesAt data p k := by
-  simp only [matchesAt, offset_shift, words_shift, whir_shift, fixed_shift,
-    shifted_bind]
+theorem schedule_shift :
+    scheduleAt (head ++ data) (head.size + p) = scheduleAt data p := by
+  simp only [scheduleAt, offset_shift, shifted_bind, word_shift, rounds_shift, Nat.add_assoc, round_shift]
+
+theorem root_shift :
+    rootAt (head ++ data) (head.size + p) = rootAt data p := by
+  simp only [rootAt, offset_shift, shifted_bind, word_shift, words_shift, schedule_shift]
+
+theorem fixed_shift :
+    fixedProgramsAt (head ++ data) (head.size + p) = fixedProgramsAt data p := by
+  simp only [fixedProgramsAt, words_shift, word_shift, array_shift]
+
+theorem program_shift :
+    programAt (head ++ data) (head.size + p) = programAt data p := by
+  simp only [programAt, offset_shift, words_shift, root_shift, fixed_shift, shifted_bind]
 
 theorem head_size (q : Nat) : (claimHead p q).size = 68 := by
   change (claimSelector ++ beOfNat 32 (64 + p) ++ beOfNat 32 (64 + q)).toArray.size = 68
@@ -138,7 +150,7 @@ private theorem relocated {m : ByteArray} {slot ptr relative : Nat}
 callee, so it needs no global bound on the length of a Lean byte array. -/
 theorem forward_exact {d msg : ByteArray} {raw : RawProof}
     (sent : forward d = some msg) (read : claimProof msg = some raw) :
-    proof d = some raw ∧ ∀ k, matchesKey msg k = matchesKey d k := by
+    proof d = some raw ∧ program msg = program d := by
   unfold forward at sent
   unfold claimProof at read
   obtain ⟨sel, hs, sent⟩ := Option.bind_eq_some_iff.mp sent
@@ -159,8 +171,6 @@ theorem forward_exact {d msg : ByteArray} {raw : RawProof}
   · rw [proof, hs, hq]
     exact Option.bind_eq_some_iff.mpr ⟨_, rfl, Option.bind_eq_some_iff.mpr
       ⟨_, valid, Option.bind_eq_some_iff.mpr ⟨q, rfl, read⟩⟩⟩
-  intro k
-  rw [matchesKey, matchesKey, hp', hp]
-  exact program_shift (claimHead p q) d p k
+  simp only [program, hp', hp, Option.bind_eq_bind, Option.bind_some, program_shift]
 
 end ZkSolidity.Calldata

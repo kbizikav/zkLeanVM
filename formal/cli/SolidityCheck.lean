@@ -20,14 +20,9 @@ def demoConfig : WhirConfig :=
     rounds := [⟨42,1,28,0⟩, ⟨18,1,28,0⟩, ⟨13,1,28,0⟩, ⟨10,0,28,0⟩] }
 
 def fixtureKey (data : ByteArray) : Option Key := do
-  let p ← Calldata.offset data 4 0
-  let root ← Calldata.offset data p 0
-  let fixed ← Calldata.offset data p 1
-  let initial ← (← Calldata.words data root 3 8).mapM Codec.field
-  let lifted ← (← Calldata.words data p 2 8).mapM Codec.field
-  let expected ← (← Calldata.words data fixed 12 8).mapM Codec.field
-  let k := Node.key initial lifted expected
-  match ← Calldata.word data root 2 with
+  let p ← Calldata.program data
+  let k := Node.key p.root.capacity p.liftedCapacity p.fixedPrograms.expectedSecondaryRoot
+  match p.root.rate with
   | 6 => pure k
   | 3 => pure {k with cfg := demoConfig}
   | _ => none
@@ -55,21 +50,22 @@ def checkVector (k : Key) (b : Submission) (out : Proof) (path : System.FilePath
 def checkCalldata (k : Key) (data : ByteArray) : IO Unit := do
   let some p := Calldata.offset data 4 0 | throw (IO.userError "missing program offset")
   let some q := Calldata.offset data 4 1 | throw (IO.userError "missing proof offset")
-  unless p == 68 && p < q do throw (IO.userError "expected a canonical fixture")
+  -- Only canonical fixtures can be split at the two offsets and reassembled unchanged.
+  unless p == 68 && p < q do return
   let proofTail := data.extract q data.size
   let programTail := data.extract p q
   let head := Calldata.selector ++ beOfNat 32 (64 + proofTail.size) ++ beOfNat 32 64
   let swapped := head.toByteArray ++ proofTail ++ programTail ++ (beOfNat 32 0xdead).toByteArray
-  unless (Calldata.matchesKey swapped k).isSome && Calldata.returned k swapped do
+  unless (Calldata.matchesKey swapped k).isSome && Calldata.returned swapped do
     throw (IO.userError "reordered ABI tails were rejected")
   let badKey := {k with bytecodeLog := k.bytecodeLog + 1}
   if (Calldata.matchesKey data badKey).isSome then
     throw (IO.userError "different program matched the fixture key")
-  if Calldata.returned k (data.extract 0 (q + 14 * 32)) then
+  if Calldata.returned (data.extract 0 (q + 14 * 32)) then
     throw (IO.userError "truncated proof head accepted")
   let pos := q + 15 * 32 - 1
   let badLane := data.set! pos 1
-  if Calldata.returned k badLane then
+  if Calldata.returned badLane then
     throw (IO.userError "nonzero unused bits in rootValue accepted")
   IO.println "  ABI tail permutation accepted, wrong key, truncated head and bad packing rejected"
 
@@ -77,7 +73,7 @@ def check (path : System.FilePath) (vector : Option System.FilePath) : IO Unit :
   let data ← IO.FS.readBinFile path
   let some k := fixtureKey data | throw (IO.userError s!"{path} has no fixture program")
   let some b := Calldata.decode k data | throw (IO.userError s!"{path} ABI did not decode")
-  unless Calldata.returned k data do
+  unless Calldata.returned data do
     throw (IO.userError s!"{path} claim forwarding or return check failed")
   let some out := trace keccak256 k b | throw (IO.userError s!"{path} Solidity model rejected")
   let table : ConfigTable := fun rate n =>

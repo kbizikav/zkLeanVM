@@ -108,6 +108,60 @@ def selector : List UInt8 := [0x48, 0xa7, 0x91, 0xc6]
 
 def claimSelector : List UInt8 := [0x1d, 0xfc, 0xdd, 0x15]
 
+def roundAt (data : ByteArray) (p : Nat) : Option Abi.Round := do
+  pure {
+    variables := ← word data p 0
+    fold := ← word data p 1
+    domainSize := ← word data p 2
+    generator := ← Codec.field (← word data p 3)
+    queries := ← word data p 4
+    ood := ← word data p 5
+    queryPow := ← word data p 6
+    foldingPow := ← word data p 7 }
+
+def roundsAt (data : ByteArray) (p : Nat) : Option (List Abi.Round) := do
+  let count ← word data p 0
+  guard (p + 32 * (1 + 8 * count) ≤ data.size)
+  (List.range count).mapM fun i => roundAt data (p + 32 * (1 + 8 * i))
+
+def scheduleAt (data : ByteArray) (p : Nat) : Option Abi.Schedule := do
+  pure {
+    variables := ← word data p 0
+    firstFold := ← word data p 1
+    nextFold := ← word data p 2
+    commitmentOod := ← word data p 3
+    firstPow := ← word data p 4
+    finalRounds := ← word data p 5
+    rounds := ← roundsAt data (← offset data p 6)
+    finalRound := ← roundAt data (p + 32 * 7)
+    openingsCodec := ← word data p 15 }
+
+def rootAt (data : ByteArray) (p : Nat) : Option Abi.Root := do
+  pure {
+    bytecodeLog := ← word data p 0
+    endingPc := ← word data p 1
+    rate := ← word data p 2
+    capacity := ← (← words data p 3 8).mapM Codec.field
+    whir := ← scheduleAt data (← offset data p 11) }
+
+def fixedProgramsAt (data : ByteArray) (p : Nat) : Option Abi.FixedPrograms := do
+  pure {
+    modeTag := ← word data p 0
+    batchingPowBits := ← word data p 1
+    programDimensions := ← words data p 2 3
+    secondaryActualDataLength := ← word data p 5
+    secondaryStatementPublicMemoryOffsets := ← words data p 6 2
+    secondaryStatementPointPrefixLengths := ← words data p 8 2
+    secondaryStatementPointPrefixes := ← (← arrayAt data p 10).mapM Codec.unpack
+    executionBytecodePointPrefix := ← (← arrayAt data p 11).mapM Codec.unpack
+    expectedSecondaryRoot := ← (← words data p 12 8).mapM Codec.field }
+
+def programAt (data : ByteArray) (p : Nat) : Option Abi.Program := do
+  pure {
+    root := ← rootAt data (← offset data p 0)
+    fixedPrograms := ← fixedProgramsAt data (← offset data p 1)
+    liftedCapacity := ← (← words data p 2 8).mapM Codec.field }
+
 def proofAt (data : ByteArray) (p : Nat) : Option RawProof := do
   pure {
     transcript := ← bytesAt data p 0
@@ -139,58 +193,25 @@ def claimProof (message : ByteArray) : Option RawProof := do
   proofAt message (← offset message 4 1)
 -- END solc
 
-def roundWords (cfg : WhirConfig) (i : Nat) : List Nat :=
-  let r := Whir.roundAt cfg i
-  [r.variables, r.fold, 2 ^ Whir.logDomain cfg i, r.generator.val, r.queries,
-    r.ood, r.queryPow, r.foldingPow]
+def program (data : ByteArray) : Option Abi.Program := do
+  let p ← programAt data (← offset data 4 0)
+  pure p.normalized
 
-def checkWhir (data : ByteArray) (pos : Nat) (cfg : WhirConfig) : Option Unit := do
-  guard ((← words data pos 0 6) == [cfg.numVariables, cfg.firstFoldingFactor,
-    cfg.subsequentFoldingFactor, cfg.commitmentOodSamples, cfg.rounds[0]!.foldingPowBits,
-    Whir.variables cfg cfg.nRounds])
-  guard ((← word data pos 15) == 1)
-  let start ← offset data pos 6
-  guard ((← word data start 0) == cfg.nRounds)
-  for i in [0:cfg.nRounds] do
-    guard ((← words data start (1 + 8*i) 8) == roundWords cfg i)
-  let last ← words data pos 7 8
-  let expected := roundWords cfg cfg.nRounds
-  -- The last query reads neither OOD answers nor a subsequent folding work factor.
-  guard (last.take 5 == expected.take 5 && last[6]? == expected[6]?)
-
-def checkFixed (data : ByteArray) (pos : Nat) (k : Key) : Option Unit := do
-  let spark := k.bytecodeLog + 5
-  let lift := k.bytecodeLog + 4
-  let off := 16 + Transcript.padded ((lift + 1) * 5)
-  guard ((← words data pos 0 10) == [0x32570001, 2, spark, lift, lift,
-    2 ^ spark + 2 ^ lift + 2 ^ lift, off, 8, k.sparkPrefix.length, k.liftPrefix.length])
-  guard ((← arrayAt data pos 10) == (k.sparkPrefix ++ k.liftPrefix).map Codec.pack)
-  let codePrefix := List.replicate k.padding (0 : EF) ++ [1, 1]
-  guard ((← arrayAt data pos 11) == codePrefix.map Codec.pack)
-
-/-- Test a *preselected* key against the program argument. The caller is
-responsible for selecting the initial and lifted capacities and the fixed root. -/
-def matchesAt (data : ByteArray) (p : Nat) (k : Key) : Option Unit := do
-  let root ← offset data p 0
-  let fixed ← offset data p 1
-  guard ((← words data root 0 3) == [k.bytecodeLog, 2 ^ k.bytecodeLog - 1, k.cfg.logInvRate])
-  guard ((← words data root 3 8) == k.initialCapacity.map Fin.val)
-  guard ((← words data p 2 8) == k.liftedCapacity.map Fin.val)
-  guard ((← words data fixed 12 8) == k.fixedRoot.map Fin.val)
-  checkWhir data (← offset data root 11) k.cfg
-  checkFixed data fixed k
-
-def matchesKey (data : ByteArray) (k : Key) : Option Unit := do
-  matchesAt data (← offset data 4 0) k
+/-- A separate check on the caller, outside the contract's return condition. -/
+def matchesKey (data : ByteArray) (k : Key) : Option Unit :=
+  guard (program data = some k.program)
 
 def decode (k : Key) (data : ByteArray) : Option Submission := do
   matchesKey data k
   let raw ← proof data
   raw.decode
 
-/-- The first argument has already been decoded as `k`. The caller checks that
-argument independently with `matchesKey`; the contract does not select the key. -/
-def returned (k : Key) (data : ByteArray) : Bool :=
-  (((forward data).bind claimProof).bind RawProof.decode).any (accepts k)
+/-- The top-level call and its delegate each read their own ABI arguments.
+There is no caller-selected key or reference configuration in this computation. -/
+def returned (data : ByteArray) : Bool :=
+  (program data).any fun p =>
+    (forward data).any fun message =>
+      (program message).any fun delegated =>
+        ((claimProof message).bind RawProof.decode).any (accepts p delegated)
 
 end ZkSolidity.Calldata

@@ -51,7 +51,7 @@ def helper (n : Nat) (point : List EF) (c : Claim) : SparseStatement :=
 def consecutive (start : Nat) (xs : List EF) : List (Nat × EF) :=
   xs.zipIdx.map fun (x, i) => (start + i, x)
 
-def tableColumns (d : Dimensions) (n : Nat) (point : List EF) (cs : List Claim)
+def tableColumns (d : Dimensions) (n endingPc : Nat) (point : List EF) (cs : List Claim)
     (indexed : (Table × Nat) × Nat) : List SparseStatement :=
   let ((t,h),i) := indexed
   let offset := ((d.offsets.1.find? (·.1 == t.name)).map (·.2)).getD 0
@@ -64,7 +64,7 @@ def tableColumns (d : Dimensions) (n : Nat) (point : List EF) (cs : List Claim)
     if i = 0 then
       [{ totalNumVariables := n, point := [], values := [(offset, 0)] },
        { totalNumVariables := n, point := [],
-         values := [(offset + (2 ^ h - 1), const (2 ^ d.bytecodeLog - 1))] }]
+         values := [(offset + (2 ^ h - 1), const endingPc)] }]
     else []
   let next : List SparseStatement :=
     if shifted.isEmpty then []
@@ -72,12 +72,12 @@ def tableColumns (d : Dimensions) (n : Nat) (point : List EF) (cs : List Claim)
   boundary ++ next ++ [{ totalNumVariables := n, point := p,
                           values := consecutive base (row.take t.nColumns) }]
 
-def build (d : Dimensions) (n : Nat) (rows : List (List EF)) (point beta : List EF)
+def build (d : Dimensions) (n endingPc : Nat) (rows : List (List EF)) (point beta : List EF)
     (initial fixed : List SparseStatement) : Whir.Groups :=
   let cs := d.helpers.1.zip rows
   let slices := cs.filterMap (slice n d.memoryLog point)
   let instructions := cs.filterMap (instruction n d.bytecodeLog point beta)
-  let tables := d.heights.zipIdx.flatMap (tableColumns d n point cs)
+  let tables := d.heights.zipIdx.flatMap (tableColumns d n endingPc point cs)
   ⟨initial ++ slices ++ tables, fixed ++ instructions, cs.map (helper n point)⟩
 
 private theorem helper_eq (n : Nat) (d : Dimensions) (point : List EF) (rows : List (List EF)) :
@@ -103,7 +103,7 @@ private theorem boundary (d : Dimensions) {t : Table} {h i : Nat}
 set_option maxRecDepth 4096 in
 theorem build_eq (d : Dimensions) (n : Nat) (rows : List (List EF)) (point beta : List EF)
     (initial fixed : List SparseStatement) :
-    (build d n rows point beta initial fixed).list =
+    (build d n (2 ^ d.bytecodeLog - 1) rows point beta initial fixed).list =
       groupedStatements n d.memoryLog d.bytecodeLog (3 <<< (d.bytecodeLog+4)) d.helpers.1
         rows point beta d.heights initial fixed := by
   rw [build, Whir.Three.list, groupedStatements, d.max_heights, helper_eq]

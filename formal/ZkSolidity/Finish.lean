@@ -141,7 +141,7 @@ theorem readClaims_sim (d : Dimensions) :
     exact fun _ => Sim.pure _
 
 theorem publicStatements_eq {k : Key} {b : Submission} (h : Checked k b)
-    (pub region : List EF) : publicStatements k b pub region =
+    (pub region : List EF) : publicStatements k.program b pub region =
     [{ totalNumVariables := k.cfg.numVariables, point := pub,
        values := [(0, evalMultilinearByEvals (b.applicationRoot.map EF.ofBase) pub)] },
      { totalNumVariables := k.cfg.numVariables, point := region,

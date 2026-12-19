@@ -51,7 +51,7 @@ def public_memory(d: Deployment) -> str:
     matches(f, start, "uint256at=8")
     matches(f, end, 'require(at==info.length,"PUBLIC_MEMORY_LAYOUT")')
     parts = {
-        "for(uint256i;i<8;++i){U.put(info,at++,capacity[i]);}": "k.liftedCapacity",
+        "for(uint256i;i<8;++i){U.put(info,at++,capacity[i]);}": "p.liftedCapacity",
         'for(uint256i;i<8;++i){require(proof.applicationRoot[i]<MODULUS,"PUBLIC_INPUT_RANGE");'
         'U.put(info,at++,proof.applicationRoot[i]);}': "b.applicationRoot",
     }
@@ -64,7 +64,7 @@ def public_memory(d: Deployment) -> str:
   let xs := c.1.flatMap EF.toList ++ c.2.toList
   xs ++ List.replicate (((c.1.length + 1) * 5 + 7) / 8 * 8 - xs.length) 0
 
-def publicNodeInfo (k : Key) (b : Submission) : List F :=
+def publicNodeInfo (p : Abi.Program) (b : Submission) : List F :=
   [{header(f, "info", [tag, n])}, 0, 0, 0, 0, 0, 0].map natToF ++
     {" ++ ".join(order)}"""
 
@@ -102,12 +102,37 @@ def observation(d: Deployment) -> str:
         pieces[f"at=appendExtension(encoded,at,claims.{name}Value)"] = f"b.{name}.2.toList"
     body = " ++\n    ".join(filter(None, (pieces[f.compact(s)] for s in items)))
     body = body.replace("] ++\n    [", ", ")
-    return f"""def observeClaims (k : Key) (b : Submission) : List F :=
-  let n := k.cfg.numVariables
+    return f"""def observeClaims (p : Abi.Program) (b : Submission) : List F :=
+  let n := p.root.whir.variables
   let padding := n - b.spark.1.length - 1
   [{header(f, "encoded", [tag, count])}, 24 + 10 * n, 0].map natToF ++
     {body}"""
 
 
+def fixed(d: Deployment) -> str:
+    f = d.functions[CORE + "prefixedPoint"]
+    _, alloc, copies = f.body
+    matches(f, alloc, "out=newuint256[](length+point.length)")
+    matches(f, copies, "unchecked{for(uint256i;i<length;++i){U.put(out,i,U.at(prefix,start+i));}"
+                       "for(uint256i;i<point.length;++i){U.put(out,length+i,U.at(point,i));}}")
+    f = d.functions["LeanVmGroupedExecution.buildStatements"]
+    length, spark, first, lift, second = f.body[10:]
+    matches(f, length, "uint256sparkPrefixLength=fixedConfig.secondaryStatementPointPrefixLengths[0]")
+    matches(f, spark, "uint256[]memoryspark=Core.prefixedPoint(fixedConfig.secondaryStatementPointPrefixes,"
+                      "0,sparkPrefixLength,fixedClaims.sparkPoint)")
+    matches(f, lift, "uint256[]memorylift=Core.prefixedPoint(fixedConfig.secondaryStatementPointPrefixes,"
+                     "sparkPrefixLength,fixedConfig.secondaryStatementPointPrefixLengths[1],fixedClaims.liftPoint)")
+    matches(f, first, "groups[1][0]=Whir.dense(n,spark,fixedClaims.sparkValue)")
+    matches(f, second, "groups[1][1]=Whir.dense(n,lift,fixedClaims.liftValue)")
+    return """def fixedClaims (p : Abi.Program) (b : Submission) : List SparseStatement :=
+  let n := p.root.whir.variables
+  let lengths := p.fixedPrograms.secondaryStatementPointPrefixLengths
+  let bits := p.fixedPrograms.secondaryStatementPointPrefixes
+  let spark := bits.take (lengths.getD 0 0) ++ b.spark.1
+  let lift := (bits.drop (lengths.getD 0 0)).take (lengths.getD 1 0) ++ b.lift.1
+  [{ totalNumVariables := n, point := spark, values := [(0, b.spark.2)] },
+   { totalNumVariables := n, point := lift, values := [(0, b.lift.2)] }]"""
+
+
 def inputs(d: Deployment) -> str:
-    return public_memory(d) + "\n\n" + observation(d)
+    return "\n\n".join([public_memory(d), observation(d), fixed(d)])

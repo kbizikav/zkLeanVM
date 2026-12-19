@@ -15,38 +15,6 @@ namespace ZkSolidity.Whir
 
 open ZkStatement ZkStatement.Verifier ZkLeanVM.Terminal
 
-def variables (cfg : WhirConfig) (i : Nat) : Nat :=
-  cfg.numVariables - cfg.firstFoldingFactor - i * cfg.subsequentFoldingFactor
-
-def logDomain (cfg : WhirConfig) (i : Nat) : Nat :=
-  cfg.numVariables + cfg.logInvRate -
-    (if i = 0 then 0 else cfg.rsDomainInitialReductionFactor + (i - 1))
-
-def height (cfg : WhirConfig) (i : Nat) : Nat := logDomain cfg i - cfg.factorAt i
-
-def reduction (cfg : WhirConfig) (i : Nat) : Nat :=
-  if i = 0 then cfg.rsDomainInitialReductionFactor else 1
-
-structure Round where
-  variables : Nat
-  fold : Nat
-  height : Nat
-  generator : F
-  queries : Nat
-  ood : Nat
-  queryPow : Nat
-  foldingPow : Nat
-
-def roundAt (cfg : WhirConfig) (i : Nat) : Round where
-  variables := variables cfg i
-  fold := cfg.factorAt i
-  height := height cfg i
-  generator := twoAdicGenerator (height cfg i)
-  queries := cfg.rounds[i]!.numQueries
-  ood := cfg.rounds[i]!.oodSamples
-  queryPow := cfg.rounds[i]!.queryPowBits
-  foldingPow := if i < cfg.nRounds then cfg.rounds[i+1]!.foldingPowBits else 0
-
 theorem variables_zero (cfg : WhirConfig) :
     variables cfg 0 = cfg.numVariables - cfg.factorAt 0 := by
   simp [variables, WhirConfig.factorAt]

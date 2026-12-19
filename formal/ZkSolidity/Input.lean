@@ -1,46 +1,12 @@
 module
 
-public import ZkLeanVM.Chain.Input
-public import ZkLeanVM.Terminal.Keccak
+public import ZkSolidity.Program
 
 @[expose] public section
-
-/-!
-# Inputs to LeanVmGroupedTerminalVerifier.verify
-
-The argument called `pinned` in Solidity goes over the wire. Its configuration must be
-selected by the caller independently of the proof. Only the two evaluation claims, the
-application root, the root value, the transcript and the opening bytes come from the proof.
--/
 
 namespace ZkSolidity
 
 open ZkStatement ZkStatement.Verifier ZkLeanVM.Terminal ZkLeanVM.Chain
-
-abbrev ConfigTable := Nat → Nat → Option WhirConfig
-
-structure Key where
-  cfg : WhirConfig
-  bytecodeLog : Nat
-  initialCapacity : List F
-  liftedCapacity : List F
-  fixedRoot : List F
-
-/-- The checking table and profile authorize this key. All conditions are independent
-of the proof, its dimensions and the actual Fiat–Shamir draws. -/
-structure Key.Pinned (k : Key) (table : ConfigTable) (profile : Profile) : Prop where
-  capacity : k.initialCapacity.length = 8
-  lifted : k.liftedCapacity.length = 8
-  root : k.fixedRoot.length = 8
-  fits : profile.fits k.cfg.numVariables = true
-  valid : (profile.valid && !profile.zkWhir && profile.securityBits ≤ 120) = true
-  tableRow : table profile.logInvRate k.cfg.numVariables = some k.cfg
-  rate : k.cfg.logInvRate = profile.logInvRate
-  first : k.cfg.firstFoldingFactor = profile.firstFoldingFactor
-  subsequent : k.cfg.subsequentFoldingFactor = profile.subsequentFoldingFactor
-  reduction : k.cfg.rsDomainInitialReductionFactor = profile.rsDomainInitialReductionFactor
-  coeffs : k.cfg.maxNumVariablesToSendCoeffs = profile.maxNumVariablesToSendCoeffs
-  rounds : k.cfg.rounds.length = k.cfg.nRounds + 1
 
 /-- Solidity's proof after reading the field and extension elements. The openings
 are transported in batches and have no entry in the Fiat–Shamir transcript. -/
@@ -52,30 +18,18 @@ structure Submission where
   transcript : Array F
   openings : List UInt8
 
-def Key.padding (k : Key) : Nat := k.cfg.numVariables - k.bytecodeLog - 6
-
-def Key.sparkPrefix (k : Key) : List EF := List.replicate (k.padding + 1) 0
-
-def Key.liftPrefix (k : Key) : List EF := List.replicate k.padding 0 ++ [1, 0]
-
-def fixedClaims (k : Key) (b : Submission) : List SparseStatement :=
-  [{ totalNumVariables := k.cfg.numVariables, point := k.sparkPrefix ++ b.spark.1,
-     values := [(0, b.spark.2)] },
-   { totalNumVariables := k.cfg.numVariables, point := k.liftPrefix ++ b.lift.1,
-     values := [(0, b.lift.2)] }]
-
 /-- The public region stores Lift first. The Fiat–Shamir observation starts with Spark. -/
 -- BEGIN solc (tools/gen_solidity.py)
 def flattenClaim (c : BClaim) : List F :=
   let xs := c.1.flatMap EF.toList ++ c.2.toList
   xs ++ List.replicate (((c.1.length + 1) * 5 + 7) / 8 * 8 - xs.length) 0
 
-def publicNodeInfo (k : Key) (b : Submission) : List F :=
+def publicNodeInfo (p : Abi.Program) (b : Submission) : List F :=
   [1313817649, 2, 0, 0, 0, 0, 0, 0].map natToF ++
-    flattenClaim b.lift ++ k.liftedCapacity ++ flattenClaim b.spark ++ b.applicationRoot
+    flattenClaim b.lift ++ p.liftedCapacity ++ flattenClaim b.spark ++ b.applicationRoot
 
-def observeClaims (k : Key) (b : Submission) : List F :=
-  let n := k.cfg.numVariables
+def observeClaims (p : Abi.Program) (b : Submission) : List F :=
+  let n := p.root.whir.variables
   let padding := n - b.spark.1.length - 1
   [0x32574f31, 2, 24 + 10 * n, 0].map natToF ++
     [natToF n, natToF n, 1, 0] ++
@@ -90,6 +44,15 @@ def observeClaims (k : Key) (b : Submission) : List F :=
     b.lift.1.flatMap EF.toList ++
     [0] ++
     b.lift.2.toList
+
+def fixedClaims (p : Abi.Program) (b : Submission) : List SparseStatement :=
+  let n := p.root.whir.variables
+  let lengths := p.fixedPrograms.secondaryStatementPointPrefixLengths
+  let bits := p.fixedPrograms.secondaryStatementPointPrefixes
+  let spark := bits.take (lengths.getD 0 0) ++ b.spark.1
+  let lift := (bits.drop (lengths.getD 0 0)).take (lengths.getD 1 0) ++ b.lift.1
+  [{ totalNumVariables := n, point := spark, values := [(0, b.spark.2)] },
+   { totalNumVariables := n, point := lift, values := [(0, b.lift.2)] }]
 -- END solc
 
 /-- The input handed to the existing Lean verifier. -/
@@ -115,8 +78,20 @@ theorem flattenClaim_eq (c : BClaim) : flattenClaim c = flatClaim c := by
   omega
 
 theorem publicNodeInfo_eq (k : Key) (b : Submission) :
-    publicNodeInfo k b = (b.region k).values := by
+    publicNodeInfo k.program b = (b.region k).values := by
   rw [publicNodeInfo, flattenClaim_eq, flattenClaim_eq]
+  rfl
+
+theorem fixedClaims_eq (k : Key) (b : Submission) :
+    fixedClaims k.program b =
+      [{ totalNumVariables := k.cfg.numVariables, point := k.sparkPrefix ++ b.spark.1,
+         values := [(0, b.spark.2)] },
+       { totalNumVariables := k.cfg.numVariables, point := k.liftPrefix ++ b.lift.1,
+         values := [(0, b.lift.2)] }] := by
+  have s : k.program.fixedPrograms.secondaryStatementPointPrefixLengths.getD 0 0 = k.sparkPrefix.length := rfl
+  have l : k.program.fixedPrograms.secondaryStatementPointPrefixLengths.getD 1 0 = k.liftPrefix.length := rfl
+  have bits : k.program.fixedPrograms.secondaryStatementPointPrefixes = k.sparkPrefix ++ k.liftPrefix := rfl
+  simp only [fixedClaims, s, l, bits, List.take_left, List.drop_left, List.take_length]
   rfl
 
 structure Checked (k : Key) (b : Submission) : Prop where
@@ -144,7 +119,7 @@ theorem lift_size (h : Checked k b) :
   omega
 
 theorem statements (h : Checked k b) :
-    (b.fixed k).statements = fixedClaims k b := by
+    (b.fixed k).statements = fixedClaims k.program b := by
   have e₀ : k.cfg.numVariables - b.spark.1.length - 1 = k.padding := by
     unfold Key.padding
     rw [h.spark]
@@ -155,7 +130,7 @@ theorem statements (h : Checked k b) :
     omega
   have pre : k.sparkPrefix = List.replicate k.padding 0 ++ [0] :=
     List.replicate_succ' ..
-  simp only [Submission.fixed, nodeStatements, e₀, e₁, denseStatement, fixedClaims]
+  simp only [Submission.fixed, nodeStatements, e₀, e₁, denseStatement, fixedClaims_eq]
   rw [show List.replicate k.padding (0 : EF) ++ 0 :: b.spark.1 =
     k.sparkPrefix ++ b.spark.1 by rw [pre, List.append_assoc]; rfl,
     show List.replicate k.padding (0 : EF) ++ 1 :: 0 :: b.lift.1 =
@@ -178,7 +153,7 @@ theorem fixed_valid (h : Checked k b) : (b.fixed k).valid = true := by
   have head : (b.fixed k).programPrefix.take k.padding = List.replicate k.padding 0 := by
     simpa only [List.length_replicate, Submission.fixed] using (List.take_left (l₁ := List.replicate k.padding (0 : EF)) (l₂ := [1, 1]))
   rw [Fixed.valid, h.statements, hp, Nat.add_sub_cancel, head, tail]
-  simp [fixedClaims, h.spark_size, h.lift_size, show (b.fixed k).numVariables = k.cfg.numVariables
+  simp [fixedClaims_eq, h.spark_size, h.lift_size, show (b.fixed k).numVariables = k.cfg.numVariables
     from rfl, show (b.fixed k).bindings.length = 2 from rfl, hn, List.all_replicate]
 
 /-- Taking the unpadded part of a claim recovers exactly the cells checked at its offset. -/
@@ -204,17 +179,17 @@ theorem bound (cap : k.liftedCapacity.length = 8) (h : Checked k b) :
       b.applicationRoot).drop tag.length = _
     simp only [List.append_assoc, List.drop_left]
   rw [Fixed.bound, h.statements]
-  change (List.zip (fixedClaims k b)
+  change (List.zip (fixedClaims k.program b)
     [(16 + (flatClaim b.lift).length, k.sparkPrefix), (8, k.liftPrefix)]).all _ = true
-  simp only [fixedClaims, List.zip_cons_cons, List.zip_nil_left, List.all_cons, List.all_nil,
+  simp only [fixedClaims_eq, List.zip_cons_cons, List.zip_nil_left, List.all_cons, List.all_nil,
     List.map_cons, List.map_nil, List.drop_left, hs, hl, slice_claim,
     Bool.and_eq_true, List.isPrefixOf_iff_prefix, beq_iff_eq]
   simp
 
 theorem observation (h : Checked k b) :
-    statementObservation (b.fixed k).statements = observeClaims k b := by
+    statementObservation (b.fixed k).statements = observeClaims k.program b := by
   rw [h.statements]
-  simp only [statementObservation, fixedClaims, List.flatMap_cons, List.flatMap_nil,
+  simp only [statementObservation, fixedClaims_eq, List.flatMap_cons, List.flatMap_nil,
     h.spark_size, h.lift_size, Bool.false_eq_true, ↓reduceIte, List.append_nil,
     List.length_append, List.length_map, List.length_cons, List.length_nil,
     cells_length, show b.spark.2.toList.length = 5 from rfl,
@@ -223,7 +198,8 @@ theorem observation (h : Checked k b) :
     unfold Key.padding
     rw [h.spark]
     omega
-  simp only [observeClaims, pad, Key.sparkPrefix, Key.liftPrefix, List.flatMap_append,
+  have n : k.program.root.whir.variables = k.cfg.numVariables := rfl
+  simp only [observeClaims, n, pad, Key.sparkPrefix, Key.liftPrefix, List.flatMap_append,
     List.flatMap_cons, List.append_assoc, List.map_cons,
     List.map_nil, List.cons_append, List.nil_append]
   congr 4

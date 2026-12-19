@@ -15,13 +15,14 @@ variable {k : Key} {b : Submission} {table : ConfigTable} {profile : Profile}
 
 theorem open_final (hash : Hash) (key : k.Pinned table profile) (checked : Checked k b)
     (c : Claimed) (code : c.dims.bytecodeLog = k.bytecodeLog) :
-    Final (openClaim hash k b c) (do
+    Final (openClaim hash k.program b c) (do
       verifyWhirMany (hashK hash) k.cfg batchingPowBits c.roots.list
         (groupedStatements k.cfg.numVariables c.dims.memoryLog k.bytecodeLog
           (3 <<< (k.bytecodeLog + 4)) c.dims.helpers.1 c.rows c.point c.beta c.dims.heights
           c.initial (b.fixed k).statements)
       consumed) := by
-  rw [checked.statements, ← code, ← Statements.build_eq]
+  rw [checked.statements, ← code, ← Statements.build_eq, openClaim,
+    show k.program.root.endingPc = 2 ^ c.dims.bytecodeLog - 1 by rw [code]; rfl]
   apply Final.left
   intro _
   exact Final.finish (Whir.verify_sim hash (Whir.schedule_of_pinned key) _ _ _)
@@ -29,10 +30,12 @@ theorem open_final (hash : Hash) (key : k.Pinned table profile) (checked : Check
 set_option maxRecDepth 4096 in
 set_option maxHeartbeats 1000000 in
 theorem claim_final (hash : Hash) (key : k.Pinned table profile) (checked : Checked k b) :
-    Final (claim hash k b >>= openClaim hash k b)
+    Final (claim hash k.program b >>= openClaim hash k.program b)
       (terminalBody (hashK hash) table profile k.bytecodeLog b.applicationRoot
         (b.region k) (b.fixed k)) := by
-  simp only [claim, bind_assoc, pure_bind, terminalBody]
+  simp only [claim, bind_assoc, pure_bind, terminalBody,
+    show k.program.root.bytecodeLog = k.bytecodeLog from rfl,
+    show k.program.root.whir.variables = k.cfg.numVariables from rfl]
   apply Final.bind' (read_sim 5)
   intro s dims t hdims
   let d := Dimensions.read k.bytecodeLog dims
@@ -120,12 +123,12 @@ theorem claim_final (hash : Hash) (key : k.Pinned table profile) (checked : Chec
   rw [publicStatements_eq checked]
   have done := open_final hash key checked
     ⟨⟨primary, secondary, helper⟩, d, storeClaims d rows, point, beta,
-      publicStatements k b pub region⟩ rfl
+      publicStatements k.program b pub region⟩ rfl
   simp only [Claimed.rows, stored, publicStatements_eq checked] at done
   exact done
 
 theorem run_final (hash : Hash) (key : k.Pinned table profile) (b : Submission) :
-    Final (run hash k b) (verifyTerminalM (hashK hash) table profile k.bytecodeLog
+    Final (run hash k.program k.program b) (verifyTerminalM (hashK hash) table profile k.bytecodeLog
       b.applicationRoot (b.region k) (b.fixed k)) := by
   simp only [run, claimProof, observeInput, bind_assoc, verifyTerminalM]
   apply Final.left
@@ -174,21 +177,21 @@ theorem trace_accepted {hash : Hash} (key : k.Pinned table profile) {proof : Pro
     rw [List.nil_append] at eq
     refine ⟨rfl, ?_⟩
     change (runK (verifyTerminalM (hashK hash) table profile k.bytecodeLog b.applicationRoot
-      (b.region k) (b.fixed k)) { (start k b).tr with openings := t.tr.openings }).isSome = true
+      (b.region k) (b.fixed k)) { (start k.program b).tr with openings := t.tr.openings }).isSome = true
     rw [eq, hit]
     rfl
   · simp only [guard, done] at ok
     cases ok
 
-theorem accepts_iff : accepts k b ↔ (trace keccak256 k b).isSome := by
+theorem accepts_iff : accepts k.program k.program b ↔ (trace keccak256 k b).isSome := by
   unfold accepts trace
-  cases (run keccak256 k b).run (start k b) with
+  cases (run keccak256 k.program k.program b).run (start k.program b) with
   | none => simp
   | some result =>
     rcases result with ⟨_, t⟩
     cases h : finished t <;> simp [h, guard]
 
-theorem accepted_implies_verifyTerminal (key : k.Pinned table profile) (ok : accepts k b) :
+theorem accepted_implies_verifyTerminal (key : k.Pinned table profile) (ok : accepts k.program k.program b) :
     ∃ proof, trace keccak256 k b = some proof ∧ proof.transcript = b.transcript ∧
       verifyTerminal (hashK keccak256) table profile k.initialCapacity k.bytecodeLog
         b.applicationRoot (b.region k) (b.fixed k) proof = true := by

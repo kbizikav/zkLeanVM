@@ -157,7 +157,7 @@ private theorem accumulate_tail (cfg : WhirConfig) (rows : List Constraints) (po
     (acc : EF) (i : Nat) (finish : EF → KM Id Unit) :
     (forIn (rows.map Constraints.row) (point, acc, i+1) (accumulate cfg) >>=
         fun s => finish s.2.1) =
-      finish (acc + continuation cfg i point rows) := by
+      finish (acc + continuation (encodeSchedule cfg) i point rows) := by
   induction rows generalizing i point acc with
   | nil => simp [continuation]
   | cons c rest ih =>
@@ -170,7 +170,7 @@ theorem accumulate_all (cfg : WhirConfig) (n : Nat) (groups : Groups) (initial :
     (hood : (values initial.ood).length = n) :
     (forIn (firstRow n groups initial :: rows.map Constraints.row) (point, (0 : EF), 0)
       (accumulate cfg) >>= fun s => finish s.2.1) =
-    finish (continuation cfg 0 point rows + initialWeights initial groups point) := by
+    finish (continuation (encodeSchedule cfg) 0 point rows + initialWeights initial groups point) := by
   rw [List.forIn_cons, bind_assoc, initialWeights_eq groups initial point hood, add_comm]
   simp only [accumulate, Nat.lt_irrefl, ↓reduceIte, pure_bind, zero_add]
   exact accumulate_tail cfg rows point _ 0 finish

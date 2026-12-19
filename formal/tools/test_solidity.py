@@ -50,7 +50,7 @@ class ExtractionTests(unittest.TestCase):
         d, f = self.variant("LeanVmExecutionClaims.publicNodeInfo")
         copies = f.body[6]["statements"]
         copies[0], copies[2] = copies[2], copies[0]
-        self.assertIn("flattenClaim b.spark ++ k.liftedCapacity ++ flattenClaim b.lift", inputs(d))
+        self.assertIn("flattenClaim b.spark ++ p.liftedCapacity ++ flattenClaim b.lift", inputs(d))
 
     def test_wrong_limb(self) -> None:
         d, f = self.variant("LeanVmTwoCommitmentExecution.appendExtension")

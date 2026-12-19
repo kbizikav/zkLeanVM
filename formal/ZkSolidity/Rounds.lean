@@ -8,6 +8,25 @@ namespace ZkSolidity.Whir
 
 open ZkStatement ZkStatement.Verifier ZkLeanVM.Terminal Transcript
 
+theorem round_count (cfg : WhirConfig) :
+    (encodeSchedule cfg).rounds.length = cfg.nRounds := by
+  simp only [encodeSchedule, List.length_map, List.length_range]
+
+theorem loaded_round {cfg : WhirConfig} {i : Nat} (hi : i < cfg.nRounds) :
+    ((encodeSchedule cfg).rounds.getD i (encodeSchedule cfg).finalRound).params =
+      roundAt cfg i := by
+  have within : i < (encodeSchedule cfg).rounds.length := by rwa [round_count]
+  rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem within, Option.getD_some]
+  simp only [encodeSchedule, List.getElem_map, List.getElem_range, encodeRound,
+    Abi.Round.params, Nat.log2_two_pow]
+  rfl
+
+theorem loaded_final (cfg : WhirConfig) :
+    (encodeSchedule cfg).finalRound.params =
+      {roundAt cfg cfg.nRounds with ood := 0, foldingPow := 0} := by
+  simp only [encodeSchedule, encodeRound, Abi.Round.params, Nat.log2_two_pow]
+  rfl
+
 theorem parse_sim (hash : Hash) (p : Round) :
     Sim (parse hash p) (parseCommitment (hashK hash) p.variables p.ood) :=
   readDigest_sim.bind fun _ => (sampleMany_sim _ _).bind fun _ =>
@@ -92,10 +111,10 @@ private theorem dispatch {α β γ : Type} {c : Prop} [Decidable c]
 
 theorem advance_sim (hash : Hash) {cfg : WhirConfig} (valid : Schedule cfg) (roots : Roots)
     (lambda : EF) (first : Row) (i : Nat) (hi : i < cfg.nRounds) (s : Progress) :
-    Sim (advance hash cfg roots lambda s i >>= fun t => pure (.yield (project cfg first (i+1) t)))
+    Sim (advance hash (encodeSchedule cfg) roots lambda s i >>= fun t => pure (.yield (project cfg first (i+1) t)))
       (roundK hash cfg roots lambda i (project cfg first i s)) := by
   have le := Nat.le_of_lt hi
-  simp only [advance, roundK, project]
+  simp only [advance, loaded_round hi, roundK, project]
   rw [bind_assoc]
   apply Sim.requireRight (decide_eq_true (Nat.le_of_lt (valid.factor_lt le)))
   apply (parse_sim hash (roundAt cfg i)).bind
@@ -149,10 +168,10 @@ def finalK (hash : Hash) (cfg : WhirConfig) (s : Acc) : KM Id Unit := do
 theorem reduce_sim (hash : Hash) {cfg : WhirConfig} (valid : Schedule cfg)
     (groups : Groups) (initial : Initial) (s : Progress)
     (hood : (values initial.ood).length = cfg.commitmentOodSamples) :
-    Sim (reduce hash cfg s >>= finishThree initial groups)
+    Sim (reduce hash (encodeSchedule cfg) s >>= finishThree initial groups)
       (finalK hash cfg (project cfg (firstRow cfg.commitmentOodSamples groups initial)
         cfg.nRounds s)) := by
-  simp only [reduce, finalK, project, bind_assoc, pure_bind]
+  simp only [reduce, loaded_final, finalK, project, bind_assoc, pure_bind]
   apply Sim.requireRight (decide_eq_true (Nat.le_of_lt (valid.factor_lt (Nat.le_refl _))))
   apply (readExtension_sim _).bind
   intro coefficients
@@ -192,15 +211,15 @@ def roundsK (hash : Hash) (cfg : WhirConfig) (roots : Roots) (groups : Groups)
 theorem rounds_sim (hash : Hash) {cfg : WhirConfig} (valid : Schedule cfg) (roots : Roots)
     (groups : Groups) (initial : Initial)
     (hood : (values initial.ood).length = cfg.commitmentOodSamples) :
-    Sim (threeCommitmentRounds hash cfg roots initial.target initial.lambda >>=
+    Sim (threeCommitmentRounds hash (encodeSchedule cfg) roots initial.target initial.lambda >>=
         finishThree initial groups)
       (roundsK hash cfg roots groups initial initial.target) := by
-  simp only [threeCommitmentRounds, roundsK, bind_assoc]
+  simp only [threeCommitmentRounds, round_count, roundsK, bind_assoc]
   apply (Polynomial.sumcheck_sim _ _ _ _ _).bind
   intro result
   let row := firstRow cfg.commitmentOodSamples groups initial
   let start : Progress := ⟨[], result.1, result.2, result.1, []⟩
-  have h := Sim.rounds cfg.nRounds (project cfg row) (advance hash cfg roots initial.lambda)
+  have h := Sim.rounds cfg.nRounds (project cfg row) (advance hash (encodeSchedule cfg) roots initial.lambda)
     (roundK hash cfg roots initial.lambda) start (advance_sim hash valid roots initial.lambda row)
   have eq : project cfg row 0 start = ([row], result.1, result.2, result.1,
       cfg.numVariables - cfg.factorAt 0, cfg.numVariables + cfg.logInvRate, []) := by

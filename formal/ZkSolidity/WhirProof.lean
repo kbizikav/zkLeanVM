@@ -52,7 +52,7 @@ set_option maxRecDepth 4096 in
 set_option maxHeartbeats 1200000 in
 theorem verify_sim (hash : Hash) {cfg : WhirConfig} (valid : Schedule cfg) (work : Nat)
     (roots : Roots) (groups : Groups) :
-    Sim (verify hash cfg work roots groups)
+    Sim (verify hash (encodeSchedule cfg) work roots groups)
       (verifyWhirMany (hashK hash) cfg work roots.list groups.list) := by
   unfold verify beginThree verifyWhirMany
   simp only [bind_assoc, pure_bind]
@@ -97,6 +97,7 @@ theorem verify_sim (hash : Hash) {cfg : WhirConfig} (valid : Schedule cfg) (work
   have hood : (values ood).length = cfg.commitmentOodSamples := by
     unfold ood
     rw [ood_count, readExtension_length ha, sampleMany_length hp, Nat.min_self]
+    rfl
   rw [claims_eq groups (readExtension_length ha)]
   exact rounds_sim hash valid roots groups initial hood
 
