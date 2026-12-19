@@ -59,6 +59,12 @@ proves that at q = 0 the joint failure probability equals the public
 acceptance probability. This limitation of the log extractor applies even
 when the proof is valid.
 
+[public_prover_without_trace](ZkGuest/Node/Reduction.lean) extends the
+observation to **every** budget q. For each terminal prover P there is a
+traced prover B with exactly the same public computation. Its observation
+adds an empty local log on every branch. The joint failure probability
+for B equals the acceptance probability for P.
+
 ## What the extractor returns
 
 [produceOneLevel](ZkGuest/Node/Prover.lean) runs the prover once. Erasing
@@ -236,6 +242,18 @@ calls and the three public checks. The VM still runs fixed Poseidon.
 can evaluate the public implementation outside the recorded interface.
 Ordinary collision resistance addresses only the record collision.
 The ideal bound alone gives no security level for a deployed Node.
+
+At Q = q = 2^40, [localGap_without_trace](ZkGuest/Node/Reduction.lean)
+gives a lower bound for the B above under the same Lift capacity equality.
+
+```text
+localGap B > Pr[P is accepted] − 2^-59
+```
+
+Thus a blanket small-gap hypothesis for all traced provers would also bound
+ordinary public acceptance by a tiny probability. This concerns what this
+extractor can observe. It says nothing about the validity of an execution
+behind a proof generated elsewhere.
 
 ### Alternative bound on the fixed log
 

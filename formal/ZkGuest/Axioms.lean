@@ -434,6 +434,16 @@ info: 'ZkGuest.Node.one_level_reduction_40' depends on axioms: [propext, Classic
 #guard_msgs in #print axioms ZkGuest.Node.one_level_reduction_40
 
 /--
+info: 'ZkGuest.Node.public_prover_without_trace' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.public_prover_without_trace
+
+/--
+info: 'ZkGuest.Node.localGap_without_trace' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.localGap_without_trace
+
+/--
 info: 'ZkGuest.Node.Witness.claims_eq' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs in #print axioms ZkGuest.Node.Witness.claims_eq

@@ -264,4 +264,50 @@ theorem one_level_reduction_40 (B : TracedProver (2 ^ 40) (2 ^ 40)) (cap : LiftC
   exact ⟨produceOneLevel_cost B, lt_of_le_of_lt (one_level_failure B cap) risk,
     fun S => lt_of_le_of_lt (one_level_knowledge_soundness B cap S) (add_lt_add_right risk _)⟩
 
+-- The public-view comparison preserves setup without evaluating the compiled tree.
+attribute [local irreducible] setup
+
+/-- The budget is an upper bound. The same public proposal and query tree
+can give an empty local observation on every branch at any budget. -/
+theorem public_prover_without_trace (P : Prover vectorConfig 23 Q) (q : ℕ) :
+    let empty (b : Submission) : Observation q := (b, ⟨[], by simp [Chain.Fixed], Nat.zero_le _⟩)
+    ∃ B : TracedProver Q q, B.forget = P ∧
+      (∀ r, (B.propose r).observe = (P.propose r >>= fun b => pure (empty b))) ∧
+      Pr (trials B) extractionFailure = Pr (experiment vectorProfile P) (accepted 23) := by
+  intro empty
+  let view (p : HComp Submission) : Proposal q := Proposal.after Proposal.send p
+  have keep (p : HComp Submission) :
+      (view p).run = p ∧ (view p).observe = (p >>= fun b => pure (empty b)) := by
+    induction p with
+    | pure => exact ⟨rfl, rfl⟩
+    | query x k ih =>
+      exact ⟨congrArg (Free.query x) (funext fun r => (ih r).1),
+        congrArg (Free.query x) (funext fun r => (ih r).2)⟩
+  let B : TracedProver Q q := {
+    propose := fun r => view (P.propose r)
+    root := fun r e b e' h => P.root r e b e' (by rwa [(keep _).1] at h)
+    budget := by simpa only [fun p => (keep p).1] using P.budget }
+  have same : B.forget = P := by
+    have eq : (fun r => (view (P.propose r)).run) = P.propose := funext fun _ => (keep _).1
+    simp only [TracedProver.forget, B, eq]
+  refine ⟨B, same, fun r => (keep (P.propose r)).2, ?_⟩
+  let p := setup vectorConfig 23 >>= fun d => P.propose (encode240 d)
+  have obs : B.submit = (p >>= fun b => pure (empty b)) := by
+    simp only [p, TracedProver.submit, B, bind_assoc, fun a => (keep a).2]
+  rw [trials, obs, ← public_experiment p empty (fun a => tVerify nodeTable vectorProfile 17 a.1)
+    extractionFailure]
+  simp only [extractionFailure, outcome, empty, attach, extractOneLevel, List.isEmpty_nil,
+    ↓reduceIte, Option.filter_none, and_true]
+  rfl
+
+/-- A uniformly small gap for unrestricted traced provers would force even
+ordinary public acceptance to be rare, for this particular log extractor. -/
+theorem localGap_without_trace (P : Prover vectorConfig 23 (2 ^ 40)) (cap : LiftCapacity) :
+    ∃ B : TracedProver (2 ^ 40) (2 ^ 40), B.forget = P ∧
+      Pr (experiment vectorProfile P) (accepted 23) - 1 / 2 ^ 59 < localGap B := by
+  obtain ⟨B, same, _, miss⟩ := public_prover_without_trace P (2 ^ 40)
+  refine ⟨B, same, ?_⟩
+  rw [← miss, sub_lt_iff_lt_add, add_comm]
+  exact (one_level_reduction_40 B cap).2.1
+
 end ZkGuest.Node
