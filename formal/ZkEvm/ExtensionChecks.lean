@@ -74,12 +74,12 @@ macro "reject_extensions " henv:ident : tactic => `(tactic| (
   exact fun _ => trivial))
 
 theorem rejectExtensions_spec (henv : env.self.funs = funs) :
-    SExecs R env (yesAt fun_readExtension.body 27) l m Q := by
+    SExecs R env (yesAt fun_readExtension_b.body 27) l m Q := by
   yul_run
   reject_extensions henv
 
 theorem rejectExtensions_three_spec (henv : env.self.funs = funs) :
-    SExecs R env (yesAt fun_readExtension_84890.body 20) l m Q := by
+    SExecs R env (yesAt fun_readExtension.body 20) l m Q := by
   yul_run
   reject_extensions henv
 

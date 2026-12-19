@@ -26,7 +26,7 @@ theorem allocate_Queries_spec (henv : env.self.funs = funs) (hf : 128 ≤ free m
     List.nil_append]
   yul_run using henv
   yul_vars
-  refine finalize_allocation_44534_spec fun h1 h2 => ?_
+  refine finalize_allocation_d_spec fun h1 h2 => ?_
   yul_run
   yul_vars
   rename_i _ p hp w hw _ _

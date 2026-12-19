@@ -34,7 +34,7 @@ macro "extension_three_frame " hf:ident : tactic => `(tactic| (
 variable {R : Array UInt8 → Prop} {env : Env} {m m' : Machine} {st off len ending : Word}
   {s : KState} {l : List Word} {Q : Flow → List Word → Machine → Prop}
 
-def pairThreeCode := (fun_readExtension_84890.body.drop 14).take 1
+def pairThreeCode := (fun_readExtension.body.drop 14).take 1
 
 set_option maxRecDepth 4000 in
 set_option maxHeartbeats 1000000 in
@@ -84,7 +84,7 @@ theorem pairThreeCode_spec (henv : env.self.funs = funs)
     · rw [toNat_addLit (by omega)]; omega
     · rw [toNat_addLit (by omega)]; omega
 
-def thirdReadCode := (fun_readExtension_84890.body.drop 15).take 6
+def thirdReadCode := (fun_readExtension.body.drop 15).take 6
 
 set_option maxRecDepth 4000 in
 set_option maxHeartbeats 800000 in
@@ -123,7 +123,7 @@ theorem thirdReadCode_spec (henv : env.self.funs = funs)
     rw [hz] at hbytes
     contradiction
 
-def threeAbsorbCode := fun_readExtension_84890.body.drop 21
+def threeAbsorbCode := fun_readExtension.body.drop 21
 
 set_option maxRecDepth 4000 in
 set_option maxHeartbeats 800000 in
@@ -170,7 +170,7 @@ set_option maxRecDepth 4000 in
 set_option maxHeartbeats 1200000 in
 /-- The deployed specialization implements the same `readEFs` postcondition
 for three values, including the four zero padding bytes. -/
-theorem fun_readExtension_84890_spec (henv : env.self.funs = funs)
+theorem fun_readExtension_spec (henv : env.self.funs = funs)
     (hcd : env.calldata.size < 2 ^ 256)
     {st off len : Word} {s : KState} {Q : List Word → Machine → Prop}
     (ht : TRel env.calldata m st off len s)
@@ -178,9 +178,9 @@ theorem fun_readExtension_84890_spec (henv : env.self.funs = funs)
       TRel env.calldata m' st off len s' → TStep m m' st →
       Arr m' (m.load 64#256) (es.map packed) →
       Held m' (m.load st) (free m) (free m + 32 + 32 * 3) → Q [m.load 64#256] m') :
-    SCall R env fun_readExtension_84890 [st, off, len] m Q := by
+    SCall R env fun_readExtension [st, off, len] m Q := by
   refine SCall.intro ?_
-  simp only [fun_readExtension_84890, Nat.reduceSub, List.reduceReplicate, List.cons_append,
+  simp only [fun_readExtension, Nat.reduceSub, List.reduceReplicate, List.cons_append,
     List.nil_append]
   yul_run
   yul_vars
@@ -193,7 +193,7 @@ theorem fun_readExtension_84890_spec (henv : env.self.funs = funs)
   have hb := tooFar32 (p := m.load 64#256) (by with_reducible assumption)
   have hp : ExtensionPlan env.calldata m st off len 3#256 (m.load (st + 32#256) + 64#256) s :=
     ⟨ht, hcd, hb, by decide, toNat_add_of_noOverflow had, hle⟩
-  refine SExecs.append (a := pairThreeCode) (b := fun_readExtension_84890.body.drop 15) ?_
+  refine SExecs.append (a := pairThreeCode) (b := fun_readExtension.body.drop 15) ?_
   refine pairThreeCode_spec henv hp ⟨Nat.le_refl 23, rfl, rfl, rfl, rfl, rfl, rfl⟩ rfl rfl ?_ ?_
   · refine ExtensionProgress.init hp ?_
     change (m.load 64#256 + 128#256).toNat = (m.load 64#256).toNat + 32 + 32 * 3

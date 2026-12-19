@@ -68,7 +68,7 @@ theorem sum_step (henv : env.self.funs = funs) (hcd : env.calldata.size < 2 ^ 25
   yul_run using henv
   rw [front 0 (by decide), r.state, addr]
   refine fun_sampleExt5Packed_b_spec krel ?_
-  intro O fuel x0 x1 x2 x3 x4 s3 draw rel move
+  intro O x0 x1 x2 x3 x4 s3 draw rel move
   rw [one_one]
   intro x hx
   subst x

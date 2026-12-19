@@ -75,7 +75,7 @@ theorem lookup_store (henv : env.self.funs = funs) {initial : Machine}
   intro v hv same fp next
   rw [andThen_next]
   yul_run using henv
-  refine fun_sub_b_spec ?_
+  refine fun_sub_d_spec ?_
   rw [one_one]
   yul_run
   rw [same 4 (by decide) (by decide) (by decide), same 7 (by decide) (by decide) (by decide),

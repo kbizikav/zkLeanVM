@@ -23,5 +23,5 @@
   "src/leanvm/LeanVmWhirFolding.sol": "2e2b88ec5663d7b1dddfe0923f910cbdf03b2f9d0870425c0d545a59265b239a",
   "src/leanvm/LeanVmWhirRounds.sol": "42c29f7fa9d63052fafb5d2812c7aa654c7013ec151431638b34968abe110fda",
   "src/leanvm/LeanVmWhirWeight.sol": "c746eed9ec4f3c76edf7d76454498612d02fd0272e697994450437b3fe19393c",
-  "src/transcript/KeccakChallenger.sol": "3be16c065936b655172b009e3221e5f2ba3f7d6079a59169d5435b5a6f2909fb"
+  "src/transcript/KeccakChallenger.sol": "00de6758195a186df809d27b0b7eb05e11d26cb89c2108f8fdcf520d5b63ccfd"
 }

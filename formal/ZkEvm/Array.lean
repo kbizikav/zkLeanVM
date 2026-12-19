@@ -48,9 +48,9 @@ theorem array_allocation_size_spec {n : Word} {Q : List Word → Machine → Pro
 /-- The place of a dynamic array's element, its index below the length. -/
 theorem index_dyn_spec {p i : Word} {Q : List Word → Machine → Prop}
     (h : i.toNat < (m.load p).toNat → Q [p + i <<< 5 + 32#256] m) :
-    SCall R env memory_array_index_access_struct_Statement_dyn [p, i] m Q := by
+    SCall R env memory_array_index_access_struct_Statement_dyn_d [p, i] m Q := by
   refine SCall.intro ?_
-  simp only [memory_array_index_access_struct_Statement_dyn, Nat.reduceSub, List.reduceReplicate,
+  simp only [memory_array_index_access_struct_Statement_dyn_d, Nat.reduceSub, List.reduceReplicate,
     List.cons_append, List.nil_append]
   yul_run
   yul_vars
@@ -154,7 +154,7 @@ theorem allocate_zero_spec (henv : env.self.funs = funs) (hcd : env.calldata.siz
   subst hw
   yul_run using henv
   yul_vars
-  refine finalize_allocation_spec fun hA hB => ?_
+  refine finalize_allocation_h_spec fun hA hB => ?_
   replace hA : _ < 2 ^ 64 := Nat.lt_succ_of_le hA
   yul_run using henv
   yul_vars
@@ -177,7 +177,7 @@ theorem allocate_zero_b_spec (henv : env.self.funs = funs) (hcd : env.calldata.s
     List.reduceReplicate, List.cons_append, List.nil_append]
   yul_run using henv
   refine array_allocation_size_spec fun hn => ?_
-  refine allocate_memory_spec fun hA hB => ?_
+  refine allocate_memory_g_spec fun hA hB => ?_
   replace hA : _ < 2 ^ 64 := Nat.lt_succ_of_le hA
   yul_run using henv
   yul_vars
@@ -204,7 +204,7 @@ theorem allocate_zero_d_limit (henv : env.self.funs = funs) (hcd : env.calldata.
   subst hw
   yul_run using henv
   yul_vars
-  refine finalize_allocation_b_spec fun hA hB => ?_
+  refine finalize_allocation_i_spec fun hA hB => ?_
   replace hA : _ < 2 ^ 64 := Nat.lt_succ_of_le hA
   yul_run using henv
   yul_vars
@@ -356,8 +356,8 @@ def coeffs (e : EF) : List F := [e.c0, e.c1, e.c2, e.c3, e.c4]
 theorem fun_sampleMany_spec (henv : env.self.funs = funs) (hcd : env.calldata.size < 2 ^ 256)
     {st ch n : Word} {s : KState} {Q : List Word → Machine → Prop} (hch : m.load st = ch)
     (hr : KRel m ch s) (hh : Held m ch st.toNat (st.toNat + 32))
-    (h : ∀ m' fuel (es : List EF) s', es.length = n.toNat →
-      runK (drawBases fuel (5 * n.toNat)) s = some (es.flatMap coeffs, s') → KRel m' ch s' →
+    (h : ∀ m' (es : List EF) s', es.length = n.toNat →
+      runK (drawBases (2^20) (5 * n.toNat)) s = some (es.flatMap coeffs, s') → KRel m' ch s' →
       Step m m' ch → Arr m' (m.load 64#256) (es.map packed) →
       Held m' ch (free m) (free m + 32 + 32 * n.toNat) → Q [m.load 64#256] m') :
     SCall R env fun_sampleMany [st, n] m Q := by
@@ -375,15 +375,15 @@ theorem fun_sampleMany_spec (henv : env.self.funs = funs) (hcd : env.calldata.si
   yul_vars
   subst_vars
   refine SExecs.loop ?_
-  refine STurns.inv (fun l m1 => ∃ (fuel : ℕ) (es : List EF) (s1 : KState),
+  refine STurns.inv (fun l m1 => ∃ (es : List EF) (s1 : KState),
       l = [st, n, m.load 64#256, BitVec.ofNat 256 es.length] ∧ es.length ≤ n.toNat ∧
-      runK (drawBases fuel (5 * es.length)) s = some (es.flatMap coeffs, s1) ∧
+      runK (drawBases (2^20) (5 * es.length)) s = some (es.flatMap coeffs, s1) ∧
       KRel m1 (m.load st) s1 ∧ Step m m1 (m.load st) ∧
       Held m1 (m.load st) (free m) (free m + 32 + 32 * n.toNat) ∧
       m1.load (m.load 64#256) = n ∧ Elems m1 (m.load 64#256) (es.map packed)) ?_ ?_
-  · exact ⟨0, [], s, rfl, Nat.zero_le _, rfl, hK0, hS0, hH0, hF.len,
+  · exact ⟨[], s, rfl, Nat.zero_le _, rfl, hK0, hS0, hH0, hF.len,
       fun j hj => absurd hj (Nat.not_lt_zero _)⟩
-  rintro l m1 ⟨fuel, es, s1, rfl, hi, hrun, hr1, hst1, hh1, hn1, hel1⟩
+  rintro l m1 ⟨es, s1, rfl, hi, hrun, hr1, hst1, hh1, hn1, hel1⟩
   have hfm : free m = (m.load 64#256).toNat := rfl
   have hFf := hF.free
   have hnlt := n.isLt
@@ -395,7 +395,7 @@ theorem fun_sampleMany_spec (henv : env.self.funs = funs) (hcd : env.calldata.si
       Nat.mod_eq_of_lt (by omega)] at hz
     have hlen : es.length = n.toNat := by omega
     rw [hlen] at hrun
-    refine h m1 fuel es s1 hlen hrun hr1 hst1 ⟨?_, ?_, hel1⟩ hh1
+    refine h m1 es s1 hlen hrun hr1 hst1 ⟨?_, ?_, hel1⟩ hh1
     · rw [hn1, List.length_map, hlen]
     · rw [List.length_map, hlen]; omega
   · yul_vars
@@ -405,7 +405,7 @@ theorem fun_sampleMany_spec (henv : env.self.funs = funs) (hcd : env.calldata.si
       Nat.mod_eq_of_lt (by omega)] at hlt
     rw [Held.load hh hst1]
     refine fun_sampleExt5Packed_b_spec hr1
-      fun m2 fuel2 x0 x1 x2 x3 x4 s2 hrun2 hr2 hst2 => ?_
+      fun m2 x0 x1 x2 x3 x4 s2 hrun2 hr2 hst2 => ?_
     yul_run
     yul_vars
     rename_i w hw
@@ -416,9 +416,8 @@ theorem fun_sampleMany_spec (henv : env.self.funs = funs) (hcd : env.calldata.si
       (q := m.load 64#256 + BitVec.ofNat 256 es.length <<< 5 + 32#256)
       (v := packed ⟨x0, x1, x2, x3, x4⟩) hr2 hh2 (by omega) (by omega) (hst1.trans hst2)
       (Nat.le_refl _)
-    have hrun3 := drawBases_add (drawBases_le (Nat.le_max_left fuel fuel2) _ hrun) 5
-      (drawBases_le (Nat.le_max_right fuel fuel2) 5 hrun2)
-    refine fun _ => ⟨max fuel fuel2, es ++ [⟨x0, x1, x2, x3, x4⟩], s2,
+    have hrun3 := drawBases_add hrun 5 hrun2
+    refine fun _ => ⟨es ++ [⟨x0, x1, x2, x3, x4⟩], s2,
       by rw [List.length_append, List.length_singleton, BitVec.ofNat_add],
       by rw [List.length_append, List.length_singleton]; exact Nat.succ_le_of_lt hlt, ?_, hK3,
       hS3, hH3, ?_, fun j hj => ?_⟩

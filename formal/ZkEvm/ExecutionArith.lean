@@ -26,10 +26,10 @@ theorem execution_arith (henv : env.self.funs = funs)
   refine SExecs.append (a := (airExec.drop 36).take 3) (b := (airExec.drop 39).take 4) ?_
   generalize rest : (airExec.drop 39).take 4 = ss
   yul_run using henv
-  refine usr_addLanes_spec ?_
+  refine usr_addLanes_c_spec ?_
   rw [one_one]
   yul_run using henv
-  refine usr_subLanes_spec ?_
+  refine usr_subLanes_d_spec ?_
   rw [one_one]
   yul_run using henv
   refine fun_mulPacked_spec ?_
@@ -49,7 +49,7 @@ theorem execution_arith (henv : env.self.funs = funs)
   refine fun_mulPacked_spec ?_
   rw [one_one]
   yul_run using henv
-  refine usr_subLanes_spec ?_
+  refine usr_subLanes_d_spec ?_
   rw [one_one]
   yul_run using henv
   refine fun_mulPacked_spec ?_

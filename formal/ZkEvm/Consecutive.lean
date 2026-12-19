@@ -54,7 +54,7 @@ private theorem SeqPrefix.done (a : Fresh m M n) (lim : free M < 2 ^ 64)
 private theorem range_check {start count : Word} {K : Flow → List Word → Machine → Prop}
     (henv : env.self.funs = funs) (ptr : Word)
     (h : ∀ flag, start.toNat + count.toNat ≤ 2 ^ 256 → K .next [start, count, ptr, flag, 0] m) :
-    SExecs R env ((fun_consecutive.body.drop 1).take 2) [start, count, ptr, 0, 0] m K := by
+    SExecs R env ((fun_consecutive_b.body.drop 1).take 2) [start, count, ptr, 0, 0] m K := by
   yul_run using henv
   all_goals yul_vars
   · refine checked_add_spec fun ok => ?_
@@ -74,18 +74,18 @@ private theorem range_check {start count : Word} {K : Flow → List Word → Mac
     subst z count
     exact h 0 (by rw [show (0 : Word).toNat = 0 from rfl]; omega)
 
-theorem fun_consecutive_spec (henv : env.self.funs = funs) (hcd : env.calldata.size < 2 ^ 256)
+theorem fun_consecutive_b_spec (henv : env.self.funs = funs) (hcd : env.calldata.size < 2 ^ 256)
     (hf : 128 ≤ free m) {start count : Word} {Q : List Word → Machine → Prop}
     (h : start.toNat + count.toNat ≤ 2 ^ 256 → ∀ m',
       Arr m' (m.load 64#256) ((List.range count.toNat).map fun i => start + BitVec.ofNat 256 i) →
       free m' = free m + 32 + 32 * count.toNat → free m' < 2 ^ 64 →
       (∀ i, i < free m → ¬(64 ≤ i ∧ i < 96) → m'.byte i = m.byte i) → Q [m.load 64#256] m') :
-    SCall R env fun_consecutive [start, count] m Q := by
+    SCall R env fun_consecutive_b [start, count] m Q := by
   refine SCall.intro ?_
-  simp only [fun_consecutive, Nat.reduceSub, List.reduceReplicate, List.cons_append,
+  simp only [fun_consecutive_b, Nat.reduceSub, List.reduceReplicate, List.cons_append,
     List.nil_append]
-  refine SExecs.append (a := fun_consecutive.body.take 1) (b := fun_consecutive.body.drop 1) ?_
-  generalize tail : fun_consecutive.body.drop 1 = rest
+  refine SExecs.append (a := fun_consecutive_b.body.take 1) (b := fun_consecutive_b.body.drop 1) ?_
+  generalize tail : fun_consecutive_b.body.drop 1 = rest
   yul_run using henv
   refine allocate_zero_spec henv hcd hf fun m0 a lim => ?_
   rw [one_one]
@@ -94,8 +94,8 @@ theorem fun_consecutive_spec (henv : env.self.funs = funs) (hcd : env.calldata.s
   yul_run
   yul_vars
   subst rest
-  refine SExecs.append (a := (fun_consecutive.body.drop 1).take 2)
-    (b := fun_consecutive.body.drop 3) ?_
+  refine SExecs.append (a := (fun_consecutive_b.body.drop 1).take 2)
+    (b := fun_consecutive_b.body.drop 3) ?_
   refine range_check henv _ fun flag bound => ?_
   rw [andThen_next]
   refine SExecs.loop ?_
@@ -118,21 +118,21 @@ theorem fun_consecutive_spec (henv : env.self.funs = funs) (hcd : env.calldata.s
     subst j
     exact fun _ => ⟨i + 1, rfl, more, pre.push hf a lim more⟩
 
-theorem fun_consecutive_44566_spec (henv : env.self.funs = funs)
+theorem fun_consecutive_spec (henv : env.self.funs = funs)
     (hcd : env.calldata.size < 2 ^ 256) (hf : 128 ≤ free m) {start : Word}
     {Q : List Word → Machine → Prop}
     (h : start.toNat + 8 ≤ 2 ^ 256 → ∀ m',
       Arr m' (m.load 64#256) ((List.range 8).map fun i => start + BitVec.ofNat 256 i) →
       free m' = free m + 288 → free m' < 2 ^ 64 →
       (∀ i, i < free m → ¬(64 ≤ i ∧ i < 96) → m'.byte i = m.byte i) → Q [m.load 64#256] m') :
-    SCall R env fun_consecutive_44566 [start] m Q := by
+    SCall R env fun_consecutive [start] m Q := by
   refine SCall.intro ?_
-  simp only [fun_consecutive_44566, Nat.reduceSub, List.reduceReplicate, List.cons_append,
+  simp only [fun_consecutive, Nat.reduceSub, List.reduceReplicate, List.cons_append,
     List.nil_append]
   yul_run using henv
   yul_vars
   subst_vars
-  refine finalize_allocation_44530_spec fun eq lim => ?_
+  refine finalize_allocation_c_spec fun eq lim => ?_
   yul_run
   yul_vars
   subst_vars

@@ -185,17 +185,17 @@ private theorem UniquePrefix.decode (hp : UniquePrefix m m' base front rows rb r
     exact slotAt_shl rows 5 t
 
 /-- The single-tree pass stores an offset with the caller's base and row size. -/
-theorem usr_writeUnique_84913_spec {Q : List Word → Machine → Prop}
+theorem usr_writeUnique_spec {Q : List Word → Machine → Prop}
     (hn : n < 65536) (hrows : rows.toNat + 32 * n ≤ base.toNat)
     (hfront : base.toNat + 32 * n = front.toNat)
     (hspace : front.toNat + 64 * n < 2 ^ 256)
     (hk : Keys m base n a) (ha : ∀ t, t < n → (a t).toNat < 2 ^ 240)
     (h : ∀ m' unique, RowLookup m' front rows rb rs 64 n unique.toNat a →
       RowFrame m m' front rows 64 n → Q [unique] m') :
-    SCall R env usr_writeUnique_84913 [base, front, front - 64#256, rows, rb - rs, rs] m Q := by
+    SCall R env usr_writeUnique [base, front, front - 64#256, rows, rb - rs, rs] m Q := by
   have hl : Layout base front rows 64 n := ⟨hn, by decide, hrows, hfront, hspace⟩
   refine SCall.intro ?_
-  simp only [usr_writeUnique_84913, Nat.reduceSub, List.reduceReplicate, List.cons_append,
+  simp only [usr_writeUnique, Nat.reduceSub, List.reduceReplicate, List.cons_append,
     List.nil_append]
   yul_run
   yul_vars
@@ -248,17 +248,17 @@ theorem usr_writeUnique_84913_spec {Q : List Word → Machine → Prop}
   exact fun _ => ⟨j + 1, u, last, _, _, rfl, step⟩
 
 /-- The three-tree pass stores the ordinal of each row. -/
-theorem usr_writeUnique_spec {Q : List Word → Machine → Prop}
+theorem usr_writeUnique_b_spec {Q : List Word → Machine → Prop}
     (hn : n < 65536) (hrows : rows.toNat + 32 * n ≤ base.toNat)
     (hfront : base.toNat + 32 * n = front.toNat)
     (hspace : front.toNat + 128 * n < 2 ^ 256)
     (hk : Keys m base n a) (ha : ∀ t, t < n → (a t).toNat < 2 ^ 240)
     (h : ∀ m' unique, RowLookup m' front rows 0 1 128 n unique.toNat a →
       RowFrame m m' front rows 128 n → Q [unique] m') :
-    SCall R env usr_writeUnique [base, front, front - 128#256, rows] m Q := by
+    SCall R env usr_writeUnique_b [base, front, front - 128#256, rows] m Q := by
   have hl : Layout base front rows 128 n := ⟨hn, by decide, hrows, hfront, hspace⟩
   refine SCall.intro ?_
-  simp only [usr_writeUnique, Nat.reduceSub, List.reduceReplicate, List.cons_append,
+  simp only [usr_writeUnique_b, Nat.reduceSub, List.reduceReplicate, List.cons_append,
     List.nil_append]
   yul_run
   yul_vars
@@ -427,7 +427,7 @@ theorem stir_sortedUnique_spec (henv : env.self.funs = funs)
   have en : (front + m.load indices <<< 6).toNat = front.toNat + 64 * (m.load indices).toNat := by
     rw [slotAt_shl_word, slotAt_toNat (by omega)]
     rfl
-  refine usr_writeUnique_84913_spec (front := front) hc (by omega) ef.symm (by omega) hk
+  refine usr_writeUnique_spec (front := front) hc (by omega) ef.symm (by omega) hk
     (fun _ _ => index240_lt _) fun m' unique pos hf2 => ?_
   intro v hv
   subst v
@@ -538,7 +538,7 @@ theorem rounds_sortedUnique_spec (henv : env.self.funs = funs)
     exact Machine.load_congr fun b h => hf1 _ (Or.inl (by omega))
   rw [er, Machine.load_store_ne _ _ (by decide), h352,
     show (~~~127#256 : Word) = -128#256 from by decide, ← BitVec.sub_eq_add_neg]
-  refine usr_writeUnique_spec (front := front) hc (by omega) ef.symm (by omega) hk
+  refine usr_writeUnique_b_spec (front := front) hc (by omega) ef.symm (by omega) hk
     (fun _ _ => index240_lt _) fun m' unique pos hf2 => ?_
   yul_run
   yul_locals

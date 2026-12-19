@@ -27,7 +27,7 @@ theorem allocate_Statement_spec (henv : env.self.funs = funs) (hf : 128 ≤ free
     List.reduceReplicate, List.nil_append]
   yul_run using henv
   yul_vars
-  refine finalize_allocation_44529_spec fun h1 h2 => ?_
+  refine finalize_allocation_b_spec fun h1 h2 => ?_
   yul_run
   yul_vars
   rename_i _ p hp w hw _ _ _ _ _
@@ -150,7 +150,7 @@ theorem fun_dense_spec (henv : env.self.funs = funs) (hcd : env.calldata.size < 
       exact ak i hi hn
   clear a0 a32 a64 a96 a128 afr ak
   generalize (ma.store (m.load 64#256) n).store (m.load 64#256 + 32#256) point = mb at *
-  refine finalize_allocation_44534_spec fun hA hB => ?_
+  refine finalize_allocation_d_spec fun hA hB => ?_
   yul_run using henv
   yul_vars
   rename_i w5 _ _ _ _ h5
@@ -196,10 +196,10 @@ theorem fun_dense_spec (henv : env.self.funs = funs) (hcd : env.calldata.size < 
     exact bk i hi hn
   clear F1f F1l F1z F1k b0 b32 b128 bfr bk
   generalize mc.store (m.load 64#256 + 64#256) p1 = md at *
-  refine finalize_allocation_44534_spec fun hA hB => ?_
+  refine finalize_allocation_d_spec fun hA hB => ?_
   yul_run using henv
   yul_vars
-  refine memory_array_index_access_struct_Statement_dyn_44558_spec fun _ => ?_
+  refine memory_array_index_access_struct_Statement_dyn_spec fun _ => ?_
   rw [one_one]
   intro _
   yul_run using henv

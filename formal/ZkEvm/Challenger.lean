@@ -393,14 +393,14 @@ theorem keccak256_length (input : List UInt8) : (Terminal.keccak256 input).lengt
   simp only [Terminal.keccak256, List.length_flatMap, Terminal.bytesOfLane, List.length_map,
     List.length_range, List.map_const', List.sum_replicate, smul_eq_mul]
 
-/-- `finalize_allocation` moves the free memory pointer past what was taken. -/
-theorem finalize_allocation_spec {p size : Word} {Q : List Word → Machine → Prop}
+/-- `finalize_allocation_h` moves the free memory pointer past what was taken. -/
+theorem finalize_allocation_h_spec {p size : Word} {Q : List Word → Machine → Prop}
     (h : (p + ((size + 31#256) &&& 115792089237316195423570985008687907853269984665640564039457584007913129639904#256)).toNat ≤ 18446744073709551615 →
       p.toNat ≤ (p + ((size + 31#256) &&& 115792089237316195423570985008687907853269984665640564039457584007913129639904#256)).toNat →
       Q [] (m.store 64#256 (p + ((size + 31#256) &&& 115792089237316195423570985008687907853269984665640564039457584007913129639904#256)))) :
-    SCall R env finalize_allocation [p, size] m Q := by
+    SCall R env finalize_allocation_h [p, size] m Q := by
   refine SCall.intro ?_
-  simp only [finalize_allocation, Nat.reduceSub, List.reduceReplicate, List.cons_append,
+  simp only [finalize_allocation_h, Nat.reduceSub, List.reduceReplicate, List.cons_append,
     List.nil_append]
   yul_run
   yul_vars
@@ -411,14 +411,14 @@ theorem finalize_allocation_spec {p size : Word} {Q : List Word → Machine → 
     Nat.not_lt] at z1 z2
   exact h z1 z2
 
-/-- `finalize_allocation_b` moves the free memory pointer past what was taken. -/
-theorem finalize_allocation_b_spec {p size : Word} {Q : List Word → Machine → Prop}
+/-- `finalize_allocation_i` moves the free memory pointer past what was taken. -/
+theorem finalize_allocation_i_spec {p size : Word} {Q : List Word → Machine → Prop}
     (h : (p + ((size + 31#256) &&& 115792089237316195423570985008687907853269984665640564039457584007913129639904#256)).toNat ≤ 18446744073709551615 →
       p.toNat ≤ (p + ((size + 31#256) &&& 115792089237316195423570985008687907853269984665640564039457584007913129639904#256)).toNat →
       Q [] (m.store 64#256 (p + ((size + 31#256) &&& 115792089237316195423570985008687907853269984665640564039457584007913129639904#256)))) :
-    SCall R env finalize_allocation_b [p, size] m Q := by
+    SCall R env finalize_allocation_i [p, size] m Q := by
   refine SCall.intro ?_
-  simp only [finalize_allocation_b, Nat.reduceSub, List.reduceReplicate, List.cons_append,
+  simp only [finalize_allocation_i, Nat.reduceSub, List.reduceReplicate, List.cons_append,
     List.nil_append]
   yul_run
   yul_vars
@@ -430,12 +430,12 @@ theorem finalize_allocation_b_spec {p size : Word} {Q : List Word → Machine �
   exact h z1 z2
 
 /-- The free memory pointer moved 96 bytes past a place. -/
-theorem finalize_allocation_44528_spec {p : Word} {Q : List Word → Machine → Prop}
+theorem finalize_allocation_spec {p : Word} {Q : List Word → Machine → Prop}
     (h : (p + 96#256).toNat = p.toNat + 96 → p.toNat + 96 < 2 ^ 64 →
       Q [] (m.store 64#256 (p + 96#256))) :
-    SCall R env finalize_allocation_44528 [p] m Q := by
+    SCall R env finalize_allocation [p] m Q := by
   refine SCall.intro ?_
-  simp only [finalize_allocation_44528, Nat.reduceSub, List.reduceReplicate,
+  simp only [finalize_allocation, Nat.reduceSub, List.reduceReplicate,
     List.cons_append, List.nil_append]
   yul_run
   yul_vars
@@ -452,12 +452,12 @@ theorem finalize_allocation_44528_spec {p : Word} {Q : List Word → Machine →
   exact h e (by omega)
 
 /-- The free memory pointer moved 64 bytes past a place. -/
-theorem finalize_allocation_44534_spec {p : Word} {Q : List Word → Machine → Prop}
+theorem finalize_allocation_d_spec {p : Word} {Q : List Word → Machine → Prop}
     (h : (p + 64#256).toNat = p.toNat + 64 → p.toNat + 64 < 2 ^ 64 →
       Q [] (m.store 64#256 (p + 64#256))) :
-    SCall R env finalize_allocation_44534 [p] m Q := by
+    SCall R env finalize_allocation_d [p] m Q := by
   refine SCall.intro ?_
-  simp only [finalize_allocation_44534, Nat.reduceSub, List.reduceReplicate,
+  simp only [finalize_allocation_d, Nat.reduceSub, List.reduceReplicate,
     List.cons_append, List.nil_append]
   yul_run
   yul_vars
@@ -474,13 +474,13 @@ theorem finalize_allocation_44534_spec {p : Word} {Q : List Word → Machine →
   exact h e (by omega)
 
 /-- Memory taken at the free memory pointer, its size rounded up to whole words. -/
-theorem allocate_memory_spec {size : Word} {Q : List Word → Machine → Prop}
+theorem allocate_memory_g_spec {size : Word} {Q : List Word → Machine → Prop}
     (h : (m.load 64#256 + ((size + 31#256) &&& 115792089237316195423570985008687907853269984665640564039457584007913129639904#256)).toNat ≤ 18446744073709551615 →
       free m ≤ (m.load 64#256 + ((size + 31#256) &&& 115792089237316195423570985008687907853269984665640564039457584007913129639904#256)).toNat →
       Q [m.load 64#256] (m.store 64#256 (m.load 64#256 + ((size + 31#256) &&& 115792089237316195423570985008687907853269984665640564039457584007913129639904#256)))) :
-    SCall R env allocate_memory [size] m Q := by
+    SCall R env allocate_memory_g [size] m Q := by
   refine SCall.intro ?_
-  simp only [allocate_memory, Nat.reduceSub, List.reduceReplicate,
+  simp only [allocate_memory_g, Nat.reduceSub, List.reduceReplicate,
     List.cons_append, List.nil_append]
   yul_run
   yul_vars
@@ -827,7 +827,7 @@ theorem sampleUint32Block_spec (henv : env.self.funs = funs) {self bits : Word} 
   yul_run using henv
   · yul_vars
     subst_vars
-    refine finalize_allocation_44528_spec fun hfp _ => ?_
+    refine finalize_allocation_spec fun hfp _ => ?_
     have hB : (m.load 64#256).toNat ≤ (m.load 64#256 + 96#256).toNat := by omega
     yul_run using henv
     yul_vars

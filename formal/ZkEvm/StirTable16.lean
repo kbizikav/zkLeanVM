@@ -28,13 +28,13 @@ theorem stir_table16 (henv : env.self.funs = funs) {l : List Word} (hl : 65 ≤ 
       PrepRow M (u.getD 21 0) [a, b, c, d] → K .next u M) :
     SExecs R env stirLeaf16 l m K := by
   yul_run using henv
-  refine memory_array_index_access_struct_Statement_dyn_44558_spec fun _ => ?_
+  refine memory_array_index_access_struct_Statement_dyn_spec fun _ => ?_
   yul_run using henv
-  refine memory_array_index_access_struct_Statement_dyn_44560_spec fun _ => ?_
+  refine memory_array_index_access_struct_Statement_dyn_b_spec fun _ => ?_
   yul_run using henv
-  refine memory_array_index_access_struct_Statement_dyn_44570_spec fun _ => ?_
+  refine memory_array_index_access_struct_Statement_dyn_c_spec fun _ => ?_
   yul_run using henv
-  refine memory_array_index_access_uint256_dyn_dyn_40836_spec fun _ => ?_
+  refine memory_array_index_access_uint256_dyn_dyn_spec fun _ => ?_
   yul_run using henv
   yul_locals
   subst_vars

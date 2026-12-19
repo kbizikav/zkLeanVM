@@ -174,13 +174,13 @@ theorem TStep.store {m m1 : Machine} {st q : Word} {s : KState} (v : Word) (hT :
 
 /-- The rounds of a sumcheck as the Lean verifier runs them: a polynomial of `deg + 1`
 coefficients read, `h(0) + h(1)` the running claim, the proof of work, a challenge drawn (with
-some fuel), the claim the polynomial at the challenge. -/
+the verifier's retry limit), the claim the polynomial at the challenge. -/
 inductive SumRun (deg pow : ℕ) : ℕ → EF → KState → List EF → EF → KState → Prop
   | zero (t : EF) (s : KState) : SumRun deg pow 0 t s [] t s
-  | succ {n fuel : ℕ} {t t' : EF} {s s1 s2 s3 s4 : KState} {pt cs : List EF} {x0 x1 x2 x3 x4 : F} :
+  | succ {n : ℕ} {t t' : EF} {s s1 s2 s3 s4 : KState} {pt cs : List EF} {x0 x1 x2 x3 x4 : F} :
       SumRun deg pow n t s pt t' s1 → runK (readEFs (deg + 1)) s1 = some (cs, s2) →
       cs.headD 0 + sum cs = t' → runK (checkPow khash pow) s2 = some ((), s3) →
-      runK (drawBases fuel 5) s3 = some ([x0, x1, x2, x3, x4], s4) →
+      runK (drawBases (2^20) 5) s3 = some ([x0, x1, x2, x3, x4], s4) →
       SumRun deg pow (n + 1) t s (pt ++ [⟨x0, x1, x2, x3, x4⟩])
         (evalUnivariate cs ⟨x0, x1, x2, x3, x4⟩) s4
 
@@ -200,7 +200,7 @@ theorem sum_chal {cd : Array UInt8} {m m1 m2 m3 : Machine} {st off len : Word} {
 there after the round's polynomial is read, the proof of work checked and the challenge drawn
 and put in the array; so is the polynomial. -/
 theorem sum_round {cd : Array UInt8} {m m1 m2 m3 m4 : Machine} {st off len n : Word}
-    {s3 s4 : KState} {pt es : List EF} {fuel : ℕ} {x0 x1 x2 x3 x4 : F}
+    {s3 s4 : KState} {pt es : List EF} {x0 x1 x2 x3 x4 : F}
     (hst : st.toNat + 64 ≤ free m) (hF64 : free m + 32 + 32 * n.toNat < 2 ^ 64)
     (hT1 : TStep m m1 st) (hH1 : Held m1 (m.load st) (free m) (free m + 32 + 32 * n.toNat))
     (hn1 : m1.load (m.load 64#256) = n) (hel1 : Elems m1 (m.load 64#256) (pt.map packed))
@@ -208,7 +208,7 @@ theorem sum_round {cd : Array UInt8} {m m1 m2 m3 m4 : Machine} {st off len n : W
     (hA2 : Arr m2 (m1.load 64#256) (es.map packed))
     (hH2 : Held m2 (m1.load st) (free m1) (free m1 + 32 + 32 * es.length))
     (ht3 : TRel cd m3 st off len s3) (hT3 : TStep m2 m3 st)
-    (hdraw : runK (drawBases fuel 5) s3 = some ([x0, x1, x2, x3, x4], s4))
+    (hdraw : runK (drawBases (2^20) 5) s3 = some ([x0, x1, x2, x3, x4], s4))
     (hK4 : KRel m4 (m.load st) s4) (hS4 : Step m3 m4 (m.load st)) :
     m4.load (m.load 64#256) = n ∧ ∀ m5,
       m5 = m4.store (m.load 64#256 + BitVec.ofNat 256 pt.length <<< 5 + 32#256)
@@ -235,7 +235,7 @@ theorem sum_round {cd : Array UInt8} {m m1 m2 m3 m4 : Machine} {st off len n : W
     (Or.inr (by omega)) (Or.inr (Nat.zero_le _))
   rw [e2] at hE3
   obtain ⟨ht4, hT4⟩ := ht3.keep (by rw [e3]; exact hK4) (by rw [e3]; exact hS4)
-    (drawBases_same fuel 5 hdraw)
+    (drawBases_same (2^20) 5 hdraw)
   have e4 : m4.load st = m.load st := hT4.ptr.trans e3
   obtain ⟨hP4, bP4⟩ := hP3.step hS4
   obtain ⟨hE4, bE4⟩ := hE3.step hS4
@@ -338,7 +338,7 @@ theorem fun_sumcheck_b_spec (henv : env.self.funs = funs) (hcd : env.calldata.si
     · rename_i hlt
       rw [bool_ne_zero, decide_eq_true_iff, BitVec.lt_def, BitVec.toNat_ofNat,
         Nat.mod_eq_of_lt (by omega)] at hlt
-      refine fun_readExtension_84890_spec henv hcd ht1 fun m2 es s2 hrd hlen2 ht2 hT2 hA2 hH2 => ?_
+      refine fun_readExtension_spec henv hcd ht1 fun m2 es s2 hrd hlen2 ht2 hT2 hA2 hH2 => ?_
       rw [one_one]
       intro w hw
       subst hw
@@ -384,7 +384,7 @@ theorem fun_sumcheck_b_spec (henv : env.self.funs = funs) (hcd : env.calldata.si
         obtain ⟨e3, hK3, hh3⟩ := sum_chal hT1 hT2 hT3 ht3
         rw [e3]
         refine fun_sampleExt5Packed_c_spec hK3
-          fun m4 fuel x0 x1 x2 x3 x4 s4 hdraw hK4 hS4 => ?_
+          fun m4 x0 x1 x2 x3 x4 s4 hdraw hK4 hS4 => ?_
         rw [one_one]
         subst hpl
         obtain ⟨hn4, hfin⟩ := sum_round hheld.1 (by omega) hT1 hH1 hn1 hel1 hlt hT2 hA2
@@ -425,7 +425,7 @@ theorem fun_sumcheck_b_spec (henv : env.self.funs = funs) (hcd : env.calldata.si
 set_option maxHeartbeats 1600000 in
 /-- `sumcheck` without a proof of work, of polynomials of three coefficients: the rounds as the Lean
 verifier runs them, the point in a new array, the last claim. -/
-theorem fun_sumcheck_40647_spec (henv : env.self.funs = funs) (hcd : env.calldata.size < 2 ^ 256)
+theorem fun_sumcheck_c_spec (henv : env.self.funs = funs) (hcd : env.calldata.size < 2 ^ 256)
     {st off len target n : Word} {s : KState} {t : EF} {Q : List Word → Machine → Prop}
     (ht : TRel env.calldata m st off len s) (htg : target = packed t)
     (h : ∀ m' pt t' s', SumRun 2 0 n.toNat t s pt t' s' → pt.length = n.toNat →
@@ -433,7 +433,7 @@ theorem fun_sumcheck_40647_spec (henv : env.self.funs = funs) (hcd : env.calldat
       Arr m' (m.load 64#256) (pt.map packed) →
       Held m' (m.load st) (free m) (free m + 32 + 32 * n.toNat) →
       Q [m.load 64#256, packed t'] m') :
-    SCall R env fun_sumcheck_40647 [st, off, len, target, n] m Q := by
+    SCall R env fun_sumcheck_c [st, off, len, target, n] m Q := by
   subst htg
   have hr := ht.chal
   have hc := hr.chal
@@ -441,7 +441,7 @@ theorem fun_sumcheck_40647_spec (henv : env.self.funs = funs) (hcd : env.calldat
   have hhi := hc.hi
   have hheld := ht.held
   refine SCall.intro ?_
-  simp only [fun_sumcheck_40647, Nat.reduceSub, List.reduceReplicate, List.cons_append,
+  simp only [fun_sumcheck_c, Nat.reduceSub, List.reduceReplicate, List.cons_append,
     List.nil_append]
   yul_run using henv
   refine allocate_zero_d_spec henv hcd (by omega) fun m0 hF hF64 => ?_
@@ -489,7 +489,7 @@ theorem fun_sumcheck_40647_spec (henv : env.self.funs = funs) (hcd : env.calldat
     · rename_i hlt
       rw [bool_ne_zero, decide_eq_true_iff, BitVec.lt_def, BitVec.toNat_ofNat,
         Nat.mod_eq_of_lt (by omega)] at hlt
-      refine fun_readExtension_84890_spec henv hcd ht1 fun m2 es s2 hrd hlen2 ht2 hT2 hA2 hH2 => ?_
+      refine fun_readExtension_spec henv hcd ht1 fun m2 es s2 hrd hlen2 ht2 hT2 hA2 hH2 => ?_
       rw [one_one]
       intro w hw
       subst hw
@@ -535,7 +535,7 @@ theorem fun_sumcheck_40647_spec (henv : env.self.funs = funs) (hcd : env.calldat
         obtain ⟨e3, hK3, hh3⟩ := sum_chal hT1 hT2 hT3 ht3
         rw [e3]
         refine fun_sampleExt5Packed_c_spec hK3
-          fun m4 fuel x0 x1 x2 x3 x4 s4 hdraw hK4 hS4 => ?_
+          fun m4 x0 x1 x2 x3 x4 s4 hdraw hK4 hS4 => ?_
         rw [one_one]
         subst hpl
         obtain ⟨hn4, hfin⟩ := sum_round hheld.1 (by omega) hT1 hH1 hn1 hel1 hlt hT2 hA2

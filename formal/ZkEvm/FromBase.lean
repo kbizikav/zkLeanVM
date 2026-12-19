@@ -34,11 +34,11 @@ theorem fun_single_spec (henv : env.self.funs = funs) (hcd : env.calldata.size <
   yul_run using henv
   yul_vars
   subst_vars
-  refine finalize_allocation_44534_spec fun he hb => ?_
+  refine finalize_allocation_d_spec fun he hb => ?_
   yul_run using henv
   yul_vars
   subst_vars
-  refine memory_array_index_access_struct_Statement_dyn_44558_spec fun _ => ?_
+  refine memory_array_index_access_struct_Statement_dyn_spec fun _ => ?_
   yul_run
   yul_vars
   have h1 : (m.load 64#256 + 64#256).toNat < 2 ^ 64 := he ▸ hb
@@ -76,7 +76,7 @@ theorem row_fromBase_spec (henv : env.self.funs = funs) {l : List Word} (hl : 36
          let x := w >>> 224
          x < 2130706433#256 → j.toNat < (m.load p).toNat →
            Q .next ((l.set 34 w).set 35 x) (m.store (p + j <<< 5 + 32#256) (x <<< 224))) :
-    SExecs R env (loopAt fun_foldLeaf_40637.body 5) l m Q := by
+    SExecs R env (loopAt fun_foldLeaf_b.body 5) l m Q := by
   yul_run using henv
   yul_locals
   subst_vars
@@ -104,7 +104,7 @@ theorem constant_fromBase_spec (henv : env.self.funs = funs) {l : List Word} (hl
   subst_vars
   rename_i hz
   simp only [bool_eq_zero, decide_eq_false_iff_not, not_not] at hz
-  refine usr_addLanes_spec ?_
+  refine usr_addLanes_c_spec ?_
   rw [one_one]
   yul_run
   yul_locals

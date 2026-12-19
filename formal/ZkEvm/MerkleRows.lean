@@ -120,7 +120,7 @@ private theorem check_rows {row width out count : Word} {ss : List Stmt}
       l.getD 0 0 = row → l.getD 1 0 = width → l.getD 2 0 = out → l.getD 3 0 = count →
       l.getD 4 0 = bad → (bad = 0#256 → rowOk env.calldata row.toNat (width.toNat * count.toNat)) →
       SExecs R env ss l m fun _ l' m' => Q [l'.getD 4 0] m') :
-    SExecs R env (usr_hashRows.body.take 11 ++ ss)
+    SExecs R env (usr_hashRows_b.body.take 11 ++ ss)
       ([row, width, out, count] ++ List.replicate 30 0) m fun _ l' m' => Q [l'.getD 4 0] m' := by
   let N := width.toNat * count.toNat
   have hN : row.toNat + 4 * N < 2 ^ 256 := by rwa [Nat.mul_assoc] at hC
@@ -234,10 +234,10 @@ private theorem rowOk.each {cd : Array UInt8} {p w n : ℕ} (h : rowOk cd p (w *
 /-- The two Yul bodies differ only in the stride of the output, `2^lg`. The applications below
 check the whole function against each generated definition by definitional equality. -/
 private def rowsCode (lg : ℕ) : Fun :=
-  ⟨4, [4], 34, usr_hashRows.body.take 16 ++
+  ⟨4, [4], 34, usr_hashRows_b.body.take 16 ++
     [.set [33] (.op .add [.var 2, .op .shl [.lit lg, .var 3]]),
       .loop (.op .lt [.var 2, .var 33]) [.set [2] (.op .add [.var 2, .lit (2 ^ lg)])]
-        (loopAt usr_hashRows.body 17)]⟩
+        (loopAt usr_hashRows_b.body 17)]⟩
 
 set_option maxHeartbeats 1600000 in
 private theorem rows_spec (lg : ℕ) (hlg : lg < 2 ^ 256) (hS : 32 ≤ 2 ^ lg)
@@ -359,7 +359,7 @@ private theorem rows_spec (lg : ℕ) (hlg : lg < 2 ^ 256) (hS : 32 ≤ 2 ^ lg)
 
 /-- The rows for three trees: passing the batch check certifies every scalar. The output words
 are precisely the leaf digests and the remaining bytes outside the scratch buffer are preserved. -/
-theorem usr_hashRows_spec {row width buf out count : Word} {Q : List Word → Machine → Prop}
+theorem usr_hashRows_b_spec {row width buf out count : Word} {Q : List Word → Machine → Prop}
     (hbuf : m.load 64#256 = buf)
     (hO : out.toNat + 128 * count.toNat < 2 ^ 256)
     (hC : row.toNat + 4 * width.toNat * count.toNat < 2 ^ 256)
@@ -371,12 +371,12 @@ theorem usr_hashRows_spec {row width buf out count : Word} {Q : List Word → Ma
       (∀ k, k < count.toNat → m'.load (out + BitVec.ofNat 256 (128 * k)) =
         leafW (readBytes env.calldata (row.toNat + 4 * width.toNat * k) (4 * width.toNat))) →
       HFrame m m' buf out width.toNat 128 count.toNat → Q [bad] m') :
-    SCall R env usr_hashRows [row, width, out, count] m Q :=
+    SCall R env usr_hashRows_b [row, width, out, count] m Q :=
   rows_spec 7 (by decide) (by decide) hbuf hO hC hW hBO h
 
 /-- The rows for one tree: passing the batch check certifies every scalar. The output words
 are precisely the leaf digests and the remaining bytes outside the scratch buffer are preserved. -/
-theorem usr_hashRows_40804_spec {row width buf out count : Word} {Q : List Word → Machine → Prop}
+theorem usr_hashRows_spec {row width buf out count : Word} {Q : List Word → Machine → Prop}
     (hbuf : m.load 64#256 = buf)
     (hO : out.toNat + 64 * count.toNat < 2 ^ 256)
     (hC : row.toNat + 4 * width.toNat * count.toNat < 2 ^ 256)
@@ -388,7 +388,7 @@ theorem usr_hashRows_40804_spec {row width buf out count : Word} {Q : List Word 
       (∀ k, k < count.toNat → m'.load (out + BitVec.ofNat 256 (64 * k)) =
         leafW (readBytes env.calldata (row.toNat + 4 * width.toNat * k) (4 * width.toNat))) →
       HFrame m m' buf out width.toNat 64 count.toNat → Q [bad] m') :
-    SCall R env usr_hashRows_40804 [row, width, out, count] m Q :=
+    SCall R env usr_hashRows [row, width, out, count] m Q :=
   rows_spec 6 (by decide) (by decide) hbuf hO hC hW hBO h
 
 end ZkEvm

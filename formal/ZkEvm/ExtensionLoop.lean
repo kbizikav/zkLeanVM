@@ -39,7 +39,7 @@ macro "extension_frame " hf:ident : tactic => `(tactic| (
 variable {R : Array UInt8 → Prop} {env : Env} {m m' : Machine} {st off len n ending : Word}
   {s : KState} {l : List Word} {Q : Flow → List Word → Machine → Prop}
 
-def pairReadCode := (fun_readExtension.body.drop 22).take 1
+def pairReadCode := (fun_readExtension_b.body.drop 22).take 1
 
 set_option maxRecDepth 4000 in
 set_option maxHeartbeats 1000000 in
@@ -95,7 +95,7 @@ theorem pairReadCode_spec (henv : env.self.funs = funs)
     · rw [toNat_addLit (by omega)]; omega
     · rw [toNat_addLit (by omega)]; omega
 
-def oddReadCode := (fun_readExtension.body.drop 23).take 1
+def oddReadCode := (fun_readExtension_b.body.drop 23).take 1
 
 set_option maxRecDepth 4000 in
 theorem oddReadCode_spec (henv : env.self.funs = funs)
@@ -153,7 +153,7 @@ theorem ExtensionPlan.padBytes {cd : Array UInt8} {cur : Word}
   rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by omega))]
   omega
 
-def extensionValidationCode := (fun_readExtension.body.drop 24).take 4
+def extensionValidationCode := (fun_readExtension_b.body.drop 24).take 4
 
 set_option maxRecDepth 4000 in
 set_option maxHeartbeats 800000 in

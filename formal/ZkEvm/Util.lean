@@ -19,12 +19,12 @@ open ZkLeanVM.Evm ZkStatement ZkLeanVM ZkLeanVM.Terminal
 variable {R : Array UInt8 → Prop} {env : Env} {m : Machine}
 
 /-- The free memory pointer moved 160 bytes past a place. -/
-theorem finalize_allocation_44529_spec {p : Word} {Q : List Word → Machine → Prop}
+theorem finalize_allocation_b_spec {p : Word} {Q : List Word → Machine → Prop}
     (h : (p + 160#256).toNat = p.toNat + 160 → p.toNat + 160 < 2 ^ 64 →
       Q [] (m.store 64#256 (p + 160#256))) :
-    SCall R env finalize_allocation_44529 [p] m Q := by
+    SCall R env finalize_allocation_b [p] m Q := by
   refine SCall.intro ?_
-  simp only [finalize_allocation_44529, Nat.reduceSub, List.reduceReplicate,
+  simp only [finalize_allocation_b, Nat.reduceSub, List.reduceReplicate,
     List.cons_append, List.nil_append]
   yul_run
   yul_vars
@@ -41,12 +41,12 @@ theorem finalize_allocation_44529_spec {p : Word} {Q : List Word → Machine →
   exact h e (by omega)
 
 /-- The free memory pointer moved 288 bytes past a place. -/
-theorem finalize_allocation_44530_spec {p : Word} {Q : List Word → Machine → Prop}
+theorem finalize_allocation_c_spec {p : Word} {Q : List Word → Machine → Prop}
     (h : (p + 288#256).toNat = p.toNat + 288 → p.toNat + 288 < 2 ^ 64 →
       Q [] (m.store 64#256 (p + 288#256))) :
-    SCall R env finalize_allocation_44530 [p] m Q := by
+    SCall R env finalize_allocation_c [p] m Q := by
   refine SCall.intro ?_
-  simp only [finalize_allocation_44530, Nat.reduceSub, List.reduceReplicate,
+  simp only [finalize_allocation_c, Nat.reduceSub, List.reduceReplicate,
     List.cons_append, List.nil_append]
   yul_run
   yul_vars
@@ -63,12 +63,12 @@ theorem finalize_allocation_44530_spec {p : Word} {Q : List Word → Machine →
   exact h e (by omega)
 
 /-- The free memory pointer moved 128 bytes past a place. -/
-theorem finalize_allocation_44535_spec {p : Word} {Q : List Word → Machine → Prop}
+theorem finalize_allocation_e_spec {p : Word} {Q : List Word → Machine → Prop}
     (h : (p + 128#256).toNat = p.toNat + 128 → p.toNat + 128 < 2 ^ 64 →
       Q [] (m.store 64#256 (p + 128#256))) :
-    SCall R env finalize_allocation_44535 [p] m Q := by
+    SCall R env finalize_allocation_e [p] m Q := by
   refine SCall.intro ?_
-  simp only [finalize_allocation_44535, Nat.reduceSub, List.reduceReplicate,
+  simp only [finalize_allocation_e, Nat.reduceSub, List.reduceReplicate,
     List.cons_append, List.nil_append]
   yul_run
   yul_vars
@@ -85,12 +85,12 @@ theorem finalize_allocation_44535_spec {p : Word} {Q : List Word → Machine →
   exact h e (by omega)
 
 /-- The free memory pointer moved 256 bytes past a place. -/
-theorem finalize_allocation_44538_spec {p : Word} {Q : List Word → Machine → Prop}
+theorem finalize_allocation_f_spec {p : Word} {Q : List Word → Machine → Prop}
     (h : (p + 256#256).toNat = p.toNat + 256 → p.toNat + 256 < 2 ^ 64 →
       Q [] (m.store 64#256 (p + 256#256))) :
-    SCall R env finalize_allocation_44538 [p] m Q := by
+    SCall R env finalize_allocation_f [p] m Q := by
   refine SCall.intro ?_
-  simp only [finalize_allocation_44538, Nat.reduceSub, List.reduceReplicate,
+  simp only [finalize_allocation_f, Nat.reduceSub, List.reduceReplicate,
     List.cons_append, List.nil_append]
   yul_run
   yul_vars
@@ -107,12 +107,12 @@ theorem finalize_allocation_44538_spec {p : Word} {Q : List Word → Machine →
   exact h e (by omega)
 
 /-- 288 bytes taken at the free memory pointer. -/
-theorem allocate_memory_37063_spec {Q : List Word → Machine → Prop}
+theorem allocate_memory_c_spec {Q : List Word → Machine → Prop}
     (h : (m.load 64#256 + 288#256).toNat = free m + 288 → free m + 288 < 2 ^ 64 →
       Q [m.load 64#256] (m.store 64#256 (m.load 64#256 + 288#256))) :
-    SCall R env allocate_memory_37063 [] m Q := by
+    SCall R env allocate_memory_c [] m Q := by
   refine SCall.intro ?_
-  simp only [allocate_memory_37063, Nat.reduceSub, List.reduceReplicate, List.nil_append]
+  simp only [allocate_memory_c, Nat.reduceSub, List.reduceReplicate, List.nil_append]
   yul_run
   yul_vars
   subst_vars
@@ -129,12 +129,12 @@ theorem allocate_memory_37063_spec {Q : List Word → Machine → Prop}
   exact h e (by omega)
 
 /-- Sixty-four bytes taken at the free memory pointer. -/
-theorem allocate_memory_37153_spec {Q : List Word → Machine → Prop}
+theorem allocate_memory_e_spec {Q : List Word → Machine → Prop}
     (h : (m.load 64#256 + 64#256).toNat = free m + 64 → free m + 64 < 2 ^ 64 →
       Q [m.load 64#256] (m.store 64#256 (m.load 64#256 + 64#256))) :
-    SCall R env allocate_memory_37153 [] m Q := by
+    SCall R env allocate_memory_e [] m Q := by
   refine SCall.intro ?_
-  simp only [allocate_memory_37153, Nat.reduceSub, List.reduceReplicate, List.nil_append]
+  simp only [allocate_memory_e, Nat.reduceSub, List.reduceReplicate, List.nil_append]
   yul_run
   yul_vars
   subst_vars
@@ -183,11 +183,11 @@ theorem memory_array_index_access_uint256_spec {p i : Word} {Q : List Word → M
   exact h hz
 
 /-- The place of the first element of a dynamic array that is not empty. -/
-theorem memory_array_index_access_struct_Statement_dyn_44558_spec {p : Word}
+theorem memory_array_index_access_struct_Statement_dyn_spec {p : Word}
     {Q : List Word → Machine → Prop} (h : 0 < (m.load p).toNat → Q [p + 32#256] m) :
-    SCall R env memory_array_index_access_struct_Statement_dyn_44558 [p] m Q := by
+    SCall R env memory_array_index_access_struct_Statement_dyn [p] m Q := by
   refine SCall.intro ?_
-  simp only [memory_array_index_access_struct_Statement_dyn_44558, Nat.reduceSub, List.reduceReplicate,
+  simp only [memory_array_index_access_struct_Statement_dyn, Nat.reduceSub, List.reduceReplicate,
     List.cons_append, List.nil_append]
   yul_run
   yul_vars
@@ -197,11 +197,11 @@ theorem memory_array_index_access_struct_Statement_dyn_44558_spec {p : Word}
   exact h (Nat.pos_of_ne_zero fun e => hz (BitVec.eq_of_toNat_eq e))
 
 /-- The place of element 1 of a dynamic array that has it. -/
-theorem memory_array_index_access_struct_Statement_dyn_44560_spec {p : Word} {Q : List Word → Machine → Prop}
+theorem memory_array_index_access_struct_Statement_dyn_b_spec {p : Word} {Q : List Word → Machine → Prop}
     (h : 1 < (m.load p).toNat → Q [p + 64#256] m) :
-    SCall R env memory_array_index_access_struct_Statement_dyn_44560 [p] m Q := by
+    SCall R env memory_array_index_access_struct_Statement_dyn_b [p] m Q := by
   refine SCall.intro ?_
-  simp only [memory_array_index_access_struct_Statement_dyn_44560, Nat.reduceSub, List.reduceReplicate,
+  simp only [memory_array_index_access_struct_Statement_dyn_b, Nat.reduceSub, List.reduceReplicate,
     List.cons_append, List.nil_append]
   yul_run
   yul_vars
@@ -212,11 +212,11 @@ theorem memory_array_index_access_struct_Statement_dyn_44560_spec {p : Word} {Q 
   exact h hz
 
 /-- The place of element 2 of a dynamic array that has it. -/
-theorem memory_array_index_access_struct_Statement_dyn_44570_spec {p : Word} {Q : List Word → Machine → Prop}
+theorem memory_array_index_access_struct_Statement_dyn_c_spec {p : Word} {Q : List Word → Machine → Prop}
     (h : 2 < (m.load p).toNat → Q [p + 96#256] m) :
-    SCall R env memory_array_index_access_struct_Statement_dyn_44570 [p] m Q := by
+    SCall R env memory_array_index_access_struct_Statement_dyn_c [p] m Q := by
   refine SCall.intro ?_
-  simp only [memory_array_index_access_struct_Statement_dyn_44570, Nat.reduceSub, List.reduceReplicate,
+  simp only [memory_array_index_access_struct_Statement_dyn_c, Nat.reduceSub, List.reduceReplicate,
     List.cons_append, List.nil_append]
   yul_run
   yul_vars
@@ -227,11 +227,11 @@ theorem memory_array_index_access_struct_Statement_dyn_44570_spec {p : Word} {Q 
   exact h hz
 
 /-- The place of element 3 of a dynamic array that has it. -/
-theorem memory_array_index_access_uint256_dyn_dyn_40836_spec {p : Word} {Q : List Word → Machine → Prop}
+theorem memory_array_index_access_uint256_dyn_dyn_spec {p : Word} {Q : List Word → Machine → Prop}
     (h : 3 < (m.load p).toNat → Q [p + 128#256] m) :
-    SCall R env memory_array_index_access_uint256_dyn_dyn_40836 [p] m Q := by
+    SCall R env memory_array_index_access_uint256_dyn_dyn [p] m Q := by
   refine SCall.intro ?_
-  simp only [memory_array_index_access_uint256_dyn_dyn_40836, Nat.reduceSub, List.reduceReplicate,
+  simp only [memory_array_index_access_uint256_dyn_dyn, Nat.reduceSub, List.reduceReplicate,
     List.cons_append, List.nil_append]
   yul_run
   yul_vars
@@ -242,11 +242,11 @@ theorem memory_array_index_access_uint256_dyn_dyn_40836_spec {p : Word} {Q : Lis
   exact h hz
 
 /-- The place of element 4 of a dynamic array that has it. -/
-theorem memory_array_index_access_uint256_dyn_dyn_40837_spec {p : Word} {Q : List Word → Machine → Prop}
+theorem memory_array_index_access_uint256_dyn_dyn_b_spec {p : Word} {Q : List Word → Machine → Prop}
     (h : 4 < (m.load p).toNat → Q [p + 160#256] m) :
-    SCall R env memory_array_index_access_uint256_dyn_dyn_40837 [p] m Q := by
+    SCall R env memory_array_index_access_uint256_dyn_dyn_b [p] m Q := by
   refine SCall.intro ?_
-  simp only [memory_array_index_access_uint256_dyn_dyn_40837, Nat.reduceSub, List.reduceReplicate,
+  simp only [memory_array_index_access_uint256_dyn_dyn_b, Nat.reduceSub, List.reduceReplicate,
     List.cons_append, List.nil_append]
   yul_run
   yul_vars
@@ -260,7 +260,7 @@ theorem memory_array_index_access_uint256_dyn_dyn_40837_spec {p : Word} {Q : Lis
 for which solc no longer emits a separate specialization. -/
 theorem index_const_spec {p : Word} {i : ℕ} {Q : List Word → Machine → Prop} (hi : i < 2 ^ 256)
     (h : i < (m.load p).toNat → Q [p + BitVec.ofNat 256 (32 * (i + 1))] m) :
-    SCall R env memory_array_index_access_struct_Statement_dyn [p, BitVec.ofNat 256 i] m Q := by
+    SCall R env memory_array_index_access_struct_Statement_dyn_d [p, BitVec.ofNat 256 i] m Q := by
   refine index_dyn_spec fun hlt => ?_
   rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hi] at hlt
   rw [show p + BitVec.ofNat 256 i <<< 5 + 32#256 = p + BitVec.ofNat 256 (32 * (i + 1)) from by

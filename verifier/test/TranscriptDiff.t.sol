@@ -29,6 +29,30 @@ contract TranscriptDiffTest is Test {
         return (values, state.offset, Ref.sample(state));
     }
 
+    function testRejectionsBetweenPackedLanes() external pure {
+        New.State memory state;
+        // Lanes are consumed from the low end. P and the two masked values above P are skipped.
+        state.challenger.outputBlock =
+            0x000000058000000400000003ff0000027f00000000000001ffffffff7f000001;
+        state.challenger.outputIndex = 32;
+        uint256 expected = 0x000000017f000000000000030000000400000005000000000000000000000000;
+        assertEq(New.sample(state), expected);
+        assertEq(state.challenger.outputIndex, 0);
+    }
+
+    function testRejectionsAcrossDigestBoundary() external pure {
+        uint256[8] memory capacity;
+        New.State memory current = New.initialize(capacity);
+        Ref.State memory referenceState = Ref.initialize(capacity);
+        current.challenger.outputIndex = 32;
+        referenceState.challenger.outputIndex = 32;
+        current.challenger.outputBlock = bytes32(type(uint256).max);
+        referenceState.challenger.outputBlock = current.challenger.outputBlock;
+        assertEq(New.sample(current), Ref.sample(referenceState));
+        assertEq(current.challenger.outputIndex, referenceState.challenger.outputIndex);
+        assertEq(current.challenger.outputBlock, referenceState.challenger.outputBlock);
+    }
+
     function testFuzzReadersMatchReference(uint256 seed) external view {
         bool extension = seed & 1 == 1;
         uint256 count = (seed >> 1) % 14;

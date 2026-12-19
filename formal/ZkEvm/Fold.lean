@@ -78,80 +78,80 @@ theorem fun_computeDim4EqWeights_spec (henv : env.self.funs = funs) {p0 p1 p2 p3
   refine fun_mulPacked_spec ?_
   intro x1 e1
   yul_run using henv
-  refine fun_sub_b_spec ?_
+  refine fun_sub_d_spec ?_
   intro x2 e2
   yul_run using henv
-  refine fun_sub_b_spec ?_
+  refine fun_sub_d_spec ?_
   intro x3 e3
   yul_run using henv
-  refine fun_sub_40650_spec ?_
+  refine fun_sub_e_spec ?_
   rw [one_one]
-  refine fun_sub_b_spec ?_
+  refine fun_sub_d_spec ?_
   intro x4 e4
   yul_run using henv
   refine fun_mulPacked_spec ?_
   intro x5 e5
   yul_run using henv
-  refine fun_sub_b_spec ?_
+  refine fun_sub_d_spec ?_
   intro x6 e6
   yul_run using henv
   refine fun_mulPacked_spec ?_
   intro x7 e7
   yul_run using henv
-  refine fun_sub_b_spec ?_
+  refine fun_sub_d_spec ?_
   intro x8 e8
   yul_run using henv
   refine fun_mulPacked_spec ?_
   intro x9 e9
   yul_run using henv
-  refine fun_sub_b_spec ?_
+  refine fun_sub_d_spec ?_
   intro x10 e10
   yul_run using henv
   refine fun_mulPacked_spec ?_
   intro x11 e11
   yul_run using henv
-  refine fun_sub_b_spec ?_
+  refine fun_sub_d_spec ?_
   intro x12 e12
   yul_run using henv
   refine fun_mulPacked_spec ?_
   intro x13 e13
   yul_run using henv
-  refine fun_sub_b_spec ?_
+  refine fun_sub_d_spec ?_
   yul_run using henv
   refine fun_mulPacked_spec ?_
   intro x14 e14
   yul_run using henv
-  refine fun_sub_b_spec ?_
+  refine fun_sub_d_spec ?_
   yul_run using henv
   refine fun_mulPacked_spec ?_
   intro x15 e15
   yul_run using henv
-  refine fun_sub_b_spec ?_
+  refine fun_sub_d_spec ?_
   yul_run using henv
   refine fun_mulPacked_spec ?_
   intro x16 e16
   yul_run using henv
-  refine fun_sub_b_spec ?_
+  refine fun_sub_d_spec ?_
   yul_run using henv
   refine fun_mulPacked_spec ?_
   intro x17 e17
   yul_run using henv
-  refine fun_sub_b_spec ?_
+  refine fun_sub_d_spec ?_
   yul_run using henv
   refine fun_mulPacked_spec ?_
   intro x18 e18
   yul_run using henv
-  refine fun_sub_b_spec ?_
+  refine fun_sub_d_spec ?_
   yul_run using henv
   refine fun_mulPacked_spec ?_
   intro x19 e19
   yul_run using henv
-  refine fun_sub_b_spec ?_
+  refine fun_sub_d_spec ?_
   yul_run using henv
   refine fun_mulPacked_spec ?_
   intro x20 e20
   yul_run using henv
-  refine fun_sub_b_spec ?_
+  refine fun_sub_d_spec ?_
   yul_run using henv
   yul_vars
   rename_i t1 w0 hw0 t3 f0 f1 f2 f3 f4 f5 f6 f7 f8 f9 f10 f11 f12 f13 f14 f15

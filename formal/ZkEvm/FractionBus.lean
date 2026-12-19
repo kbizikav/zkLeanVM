@@ -65,7 +65,7 @@ theorem fractions_bus (henv : env.self.funs = funs) {l : List Word} (hl : 71 ≤
   refine bus_terms hl k ha a fun u hu same num fp isExec => ?_
   rw [andThen_next]
   yul_run using henv
-  refine fun_sub_b_spec ?_
+  refine fun_sub_d_spec ?_
   rw [one_one]
   yul_run
   rw [same 6 (by decide), same 7 (by decide), same 4 (by decide), fp, num]

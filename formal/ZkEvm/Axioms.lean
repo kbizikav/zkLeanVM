@@ -11,6 +11,7 @@ import ZkEvm.Transcript
 import ZkEvm.Stream
 import ZkEvm.SampleLanes
 import ZkEvm.Sampling
+import ZkEvm.Solidity
 import ZkEvm.Array
 import ZkEvm.Reader
 import ZkEvm.ObservationLanes
@@ -105,41 +106,41 @@ Each theorem below depends on Lean's standard axioms and nothing else: the build
 /-- info: 'ZkEvm.fun_add_b_spec' depends on axioms: [propext, Quot.sound] -/
 #guard_msgs in #print axioms ZkEvm.fun_add_b_spec
 
+/-- info: 'ZkEvm.fun_sub_d_spec' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.fun_sub_d_spec
+
 /-- info: 'ZkEvm.fun_sub_b_spec' depends on axioms: [propext, Quot.sound] -/
 #guard_msgs in #print axioms ZkEvm.fun_sub_b_spec
 
-/-- info: 'ZkEvm.fun_sub_44974_spec' depends on axioms: [propext, Quot.sound] -/
-#guard_msgs in #print axioms ZkEvm.fun_sub_44974_spec
+/-- info: 'ZkEvm.fun_sub_e_spec' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.fun_sub_e_spec
 
-/-- info: 'ZkEvm.fun_sub_40650_spec' depends on axioms: [propext, Quot.sound] -/
-#guard_msgs in #print axioms ZkEvm.fun_sub_40650_spec
+/-- info: 'ZkEvm.fun_add_c_spec' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.fun_add_c_spec
 
-/-- info: 'ZkEvm.fun_add_40651_spec' depends on axioms: [propext, Quot.sound] -/
-#guard_msgs in #print axioms ZkEvm.fun_add_40651_spec
+/-- info: 'ZkEvm.fun_sub_c_spec' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.fun_sub_c_spec
 
-/-- info: 'ZkEvm.fun_sub_44604_spec' depends on axioms: [propext, Quot.sound] -/
-#guard_msgs in #print axioms ZkEvm.fun_sub_44604_spec
+/-- info: 'ZkEvm.usr_addLanes_c_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.usr_addLanes_c_spec
+
+/-- info: 'ZkEvm.usr_subLanes_d_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.usr_subLanes_d_spec
 
 /-- info: 'ZkEvm.usr_addLanes_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms ZkEvm.usr_addLanes_spec
 
+/-- info: 'ZkEvm.usr_addLanes_b_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.usr_addLanes_b_spec
+
 /-- info: 'ZkEvm.usr_subLanes_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms ZkEvm.usr_subLanes_spec
 
-/-- info: 'ZkEvm.usr_addLanes_47638_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs in #print axioms ZkEvm.usr_addLanes_47638_spec
+/-- info: 'ZkEvm.usr_subLanes_b_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.usr_subLanes_b_spec
 
-/-- info: 'ZkEvm.usr_addLanes_71144_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs in #print axioms ZkEvm.usr_addLanes_71144_spec
-
-/-- info: 'ZkEvm.usr_subLanes_47609_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs in #print axioms ZkEvm.usr_subLanes_47609_spec
-
-/-- info: 'ZkEvm.usr_subLanes_47641_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs in #print axioms ZkEvm.usr_subLanes_47641_spec
-
-/-- info: 'ZkEvm.usr_subLanes_71156_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs in #print axioms ZkEvm.usr_subLanes_71156_spec
+/-- info: 'ZkEvm.usr_subLanes_c_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.usr_subLanes_c_spec
 
 /-- info: 'ZkEvm.scalarW_toNat' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms ZkEvm.scalarW_toNat
@@ -171,8 +172,8 @@ Each theorem below depends on Lean's standard axioms and nothing else: the build
 /-- info: 'ZkEvm.fun_mulAdd_spec' depends on axioms: [propext, Quot.sound] -/
 #guard_msgs in #print axioms ZkEvm.fun_mulAdd_spec
 
-/-- info: 'ZkEvm.fun_mulAdd_44605_spec' depends on axioms: [propext, Quot.sound] -/
-#guard_msgs in #print axioms ZkEvm.fun_mulAdd_44605_spec
+/-- info: 'ZkEvm.fun_mulAdd_b_spec' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.fun_mulAdd_b_spec
 
 /-- info: 'ZkEvm.fun_eq_spec' depends on axioms: [propext, Quot.sound] -/
 #guard_msgs in #print axioms ZkEvm.fun_eq_spec
@@ -250,8 +251,8 @@ Each theorem below depends on Lean's standard axioms and nothing else: the build
 /-- info: 'ZkEvm.fun_ensureCapacity_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms ZkEvm.fun_ensureCapacity_spec
 
-/-- info: 'ZkEvm.allocate_memory_spec' depends on axioms: [propext, Quot.sound] -/
-#guard_msgs in #print axioms ZkEvm.allocate_memory_spec
+/-- info: 'ZkEvm.allocate_memory_g_spec' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.allocate_memory_g_spec
 
 /-- info: 'ZkEvm.sampleUint32Block_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms ZkEvm.sampleUint32Block_spec
@@ -276,6 +277,12 @@ Each theorem below depends on Lean's standard axioms and nothing else: the build
 
 /-- info: 'ZkEvm.reverseLanes_packed' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms ZkEvm.reverseLanes_packed
+
+/-- info: 'ZkEvm.unpack_valid' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.unpack_valid
+
+/-- info: 'ZkEvm.sampler_matches_source' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.sampler_matches_source
 
 /-- info: 'ZkEvm.sampleSuffix_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms ZkEvm.sampleSuffix_spec
@@ -418,8 +425,8 @@ Each theorem below depends on Lean's standard axioms and nothing else: the build
 /-- info: 'ZkEvm.extensionAbsorbCode_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms ZkEvm.extensionAbsorbCode_spec
 
-/-- info: 'ZkEvm.fun_readExtension_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs in #print axioms ZkEvm.fun_readExtension_spec
+/-- info: 'ZkEvm.fun_readExtension_b_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.fun_readExtension_b_spec
 
 /-- info: 'ZkEvm.pairThreeCode_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms ZkEvm.pairThreeCode_spec
@@ -430,8 +437,8 @@ Each theorem below depends on Lean's standard axioms and nothing else: the build
 /-- info: 'ZkEvm.threeAbsorbCode_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms ZkEvm.threeAbsorbCode_spec
 
-/-- info: 'ZkEvm.fun_readExtension_84890_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs in #print axioms ZkEvm.fun_readExtension_84890_spec
+/-- info: 'ZkEvm.fun_readExtension_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.fun_readExtension_spec
 
 /-! ## Merkle openings -/
 
@@ -441,17 +448,17 @@ Each theorem below depends on Lean's standard axioms and nothing else: the build
 /-- info: 'ZkEvm.usr_sortKeys_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms ZkEvm.usr_sortKeys_spec
 
+/-- info: 'ZkEvm.usr_hashRows_b_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.usr_hashRows_b_spec
+
 /-- info: 'ZkEvm.usr_hashRows_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms ZkEvm.usr_hashRows_spec
 
-/-- info: 'ZkEvm.usr_hashRows_40804_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs in #print axioms ZkEvm.usr_hashRows_40804_spec
-
-/-- info: 'ZkEvm.usr_writeUnique_84913_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs in #print axioms ZkEvm.usr_writeUnique_84913_spec
-
 /-- info: 'ZkEvm.usr_writeUnique_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms ZkEvm.usr_writeUnique_spec
+
+/-- info: 'ZkEvm.usr_writeUnique_b_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.usr_writeUnique_b_spec
 
 /-- info: 'ZkEvm.stir_sortedUnique_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms ZkEvm.stir_sortedUnique_spec
@@ -655,8 +662,8 @@ Each theorem below depends on Lean's standard axioms and nothing else: the build
 /-- info: 'ZkEvm.fun_sumcheck_b_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms ZkEvm.fun_sumcheck_b_spec
 
-/-- info: 'ZkEvm.fun_sumcheck_40647_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs in #print axioms ZkEvm.fun_sumcheck_40647_spec
+/-- info: 'ZkEvm.fun_sumcheck_c_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.fun_sumcheck_c_spec
 
 /-- info: 'ZkEvm.fun_sumcheck_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms ZkEvm.fun_sumcheck_spec
@@ -696,17 +703,17 @@ Each theorem below depends on Lean's standard axioms and nothing else: the build
 /-- info: 'ZkEvm.fun_single_b_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms ZkEvm.fun_single_b_spec
 
+/-- info: 'ZkEvm.fun_consecutive_b_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.fun_consecutive_b_spec
+
 /-- info: 'ZkEvm.fun_consecutive_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms ZkEvm.fun_consecutive_spec
 
-/-- info: 'ZkEvm.fun_consecutive_44566_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs in #print axioms ZkEvm.fun_consecutive_44566_spec
+/-- info: 'ZkEvm.fun_appendExtension_b_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms ZkEvm.fun_appendExtension_b_spec
 
 /-- info: 'ZkEvm.fun_appendExtension_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms ZkEvm.fun_appendExtension_spec
-
-/-- info: 'ZkEvm.fun_appendExtension_37076_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs in #print axioms ZkEvm.fun_appendExtension_37076_spec
 
 /-- info: 'ZkEvm.fun_matchPublicMemoryExtension_spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms ZkEvm.fun_matchPublicMemoryExtension_spec

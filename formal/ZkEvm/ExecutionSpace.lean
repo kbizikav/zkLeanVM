@@ -42,7 +42,7 @@ theorem air_space (henv : env.self.funs = funs) {l : List Word}
   have fm := frame.free_eq (by omega)
   have size' := (frame.read (addr := 512#256) (by omega) (by omega)).trans size
   yul_run using henv
-  refine allocate_memory_68348_spec fun cap => ?_
+  refine allocate_memory_f_spec fun cap => ?_
   intro p hp
   subst p
   yul_run using henv
@@ -52,7 +52,7 @@ theorem air_space (henv : env.self.funs = funs) {l : List Word}
   generalize first : Machine.write _ _ _ = N at g1 ⊢
   have fn := g1.free_eq (by omega)
   have size'' := (g1.read (addr := 512#256) (by omega) (by omega)).trans size'
-  refine allocate_memory_68348_spec fun cap' => ?_
+  refine allocate_memory_f_spec fun cap' => ?_
   intro q hq
   subst q
   yul_run

@@ -1162,8 +1162,7 @@ library KeccakChallenger {
     }
 
     /// @dev Five sampleBase() results c0..c4 packed as c0 << 224 | c1 << 192 | ... | c4 << 96:
-    /// the same _sampleUint32 calls, rejections and flushes as five sampleBase() calls, and the
-    /// same final state, for every state (including a non-multiple-of-4 or > 32 outputIndex).
+    /// each coefficient follows sampleBase() with the retry bound used by the Lean verifier.
     function sampleExt5Packed(State memory self) internal pure returns (uint256 value) {
         assembly ("memory-safe") {
             // _flush: absorb the pending input, keep the digest as the only input and output.
@@ -1187,7 +1186,11 @@ library KeccakChallenger {
             let digest := mload(add(self, 0x40))
             // Accepted coefficient i (in sampling order) is lane i (bits 32i) of `lanes`.
             let lanes := 0
-            for { let pending := 5 } pending { } {
+            // The last permitted draw may succeed. Only rejections of the current lane count.
+            for {
+                let pending := 5
+                let rejected := 0
+            } pending { } {
                 if iszero(index) {
                     digest := flush(self)
                     index := 32
@@ -1215,6 +1218,7 @@ library KeccakChallenger {
                             pending := sub(pending, t)
                             index := sub(index, shl(2, t))
                             taken := 1
+                            rejected := 0
                         }
                     }
                 }
@@ -1222,10 +1226,14 @@ library KeccakChallenger {
                     // one _sampleUint32 call, masked by sampleBase, then its rejection test
                     let candidate := and(shr(shl(3, and(sub(32, index), 0xff)), digest), 0x7fffffff)
                     index := sub(index, 4)
-                    if lt(candidate, 0x7f000001) {
-                        lanes := or(lanes, shl(shl(5, sub(5, pending)), candidate))
-                        pending := sub(pending, 1)
+                    if iszero(lt(candidate, 0x7f000001)) {
+                        rejected := add(rejected, 1)
+                        if eq(rejected, 0x100000) { revert(0, 0) }
+                        continue
                     }
+                    rejected := 0
+                    lanes := or(lanes, shl(shl(5, sub(5, pending)), candidate))
+                    pending := sub(pending, 1)
                 }
             }
             // Reverse the eight 32-bit lanes: coefficient i moves to bits 224 - 32i.

@@ -109,9 +109,9 @@ theorem EntrySpace.hashOne_spec (hs : EntrySpace m first 64 count.toNat)
     (h : ∀ M bad, (bad = 0#256 → ∀ k, k < count.toNat →
         rowOk env.calldata (row.toNat + 4 * width.toNat * k) width.toNat) →
       HashColumn m M first 64 count.toNat 32 (rowDigest env.calldata row width) → Q [bad] M) :
-    SCall R env usr_hashRows_40804 [row, width, first + 32#256, count] m Q := by
+    SCall R env usr_hashRows [row, width, first + 32#256, count] m Q := by
   obtain ⟨-, ho, sep⟩ := hs.out (j := 32) (by decide) (by decide)
-  refine usr_hashRows_40804_spec rfl ho hc hw (fun k hk => Or.inr (sep k hk)) ?_
+  refine usr_hashRows_spec rfl ho hc hw (fun k hk => Or.inr (sep k hk)) ?_
   exact fun M bad ok hv hf => h M bad ok (hs.column (by decide) (by decide) hv hf)
 
 /-- The same code fills each of the three columns, at offsets 32, 64 and 96. -/
@@ -122,9 +122,9 @@ theorem EntrySpace.hashThree_spec (hs : EntrySpace m first 128 count.toNat)
     (h : ∀ M bad, (bad = 0#256 → ∀ k, k < count.toNat →
         rowOk env.calldata (row.toNat + 4 * width.toNat * k) width.toNat) →
       HashColumn m M first 128 count.toNat j (rowDigest env.calldata row width) → Q [bad] M) :
-    SCall R env usr_hashRows [row, width, first + BitVec.ofNat 256 j, count] m Q := by
+    SCall R env usr_hashRows_b [row, width, first + BitVec.ofNat 256 j, count] m Q := by
   obtain ⟨-, ho, sep⟩ := hs.out hj (by decide)
-  refine usr_hashRows_spec rfl ho hc hw (fun k hk => Or.inr (sep k hk)) ?_
+  refine usr_hashRows_b_spec rfl ho hc hw (fun k hk => Or.inr (sep k hk)) ?_
   exact fun M bad ok hv hf => h M bad ok (hs.column hj (by decide) hv hf)
 
 variable {d d0 d1 d2 : ℕ → Word}

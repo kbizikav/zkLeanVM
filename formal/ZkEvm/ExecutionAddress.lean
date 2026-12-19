@@ -27,10 +27,10 @@ theorem execution_address (henv : env.self.funs = funs)
     SExecs R env (loopAt airExec 35) l M K := by
   have hl := r.len
   yul_run using henv
-  refine usr_addLanes_spec ?_
+  refine usr_addLanes_c_spec ?_
   rw [one_one]
   yul_run using henv
-  refine usr_subLanes_spec ?_
+  refine usr_subLanes_d_spec ?_
   rw [one_one]
   yul_run using henv
   refine fun_mulPacked_spec ?_

@@ -205,7 +205,7 @@ theorem foldLeaf_tail (henv : env.self.funs = funs)
       have hjeq : j = ps.length := by omega
       subst hjeq
       rw [Nat.sub_self, pow_zero] at hl'
-      refine memory_array_index_access_struct_Statement_dyn_44558_spec fun _ => ?_
+      refine memory_array_index_access_struct_Statement_dyn_spec fun _ => ?_
       rw [one_one]
       intro _ w hw
       yul_run
@@ -291,7 +291,7 @@ theorem foldLeaf_tail (henv : env.self.funs = funs)
         rw [one_one]
         intro _ w26 h26
         yul_run using henv
-        refine fun_sub_b_spec ?_
+        refine fun_sub_d_spec ?_
         rw [one_one]
         yul_run using henv
         refine fun_mulPacked_spec ?_

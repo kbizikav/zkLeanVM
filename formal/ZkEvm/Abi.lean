@@ -70,7 +70,7 @@ theorem abi_decode_available_length_array_uint256_dyn_spec (henv : env.self.funs
   yul_vars
   rename_i _ w5 hw5
   subst hw5
-  refine finalize_allocation_spec fun ha1 ha2 => ?_
+  refine finalize_allocation_h_spec fun ha1 ha2 => ?_
   have hfm : free m = (m.load 64#256).toNat := rfl
   have n64 : (64#256 : Word).toNat = 64 := rfl
   have e5 : (n <<< 5).toNat = 32 * n.toNat := by
@@ -196,7 +196,7 @@ theorem abi_decode_t_array_t_uint256_spec (henv : env.self.funs = funs)
   yul_vars
   subst_vars
 
-  refine finalize_allocation_44534_spec fun ha1 ha2 => ?_
+  refine finalize_allocation_d_spec fun ha1 ha2 => ?_
   have hfm : free m = (m.load 64#256).toNat := rfl
   have n64 : (64#256 : Word).toNat = 64 := rfl
   have hnf : (m.load 64#256 + 64#256).toNat = free m + 64 := toNat_addLit (by omega)
@@ -275,7 +275,7 @@ theorem abi_decode_array_uint256_spec (henv : env.self.funs = funs)
   yul_vars
   subst_vars
 
-  refine finalize_allocation_44538_spec fun ha1 ha2 => ?_
+  refine finalize_allocation_f_spec fun ha1 ha2 => ?_
   have hfm : free m = (m.load 64#256).toNat := rfl
   have n64 : (64#256 : Word).toNat = 64 := rfl
   have hnf : (m.load 64#256 + 256#256).toNat = free m + 256 := toNat_addLit (by omega)
@@ -351,7 +351,7 @@ theorem abi_decode_available_length_array_uint256_spec (henv : env.self.funs = f
   simp only [abi_decode_available_length_array_uint256, Nat.reduceSub, List.reduceReplicate,
     List.cons_append, List.nil_append]
   yul_run using henv
-  refine allocate_memory_37067_spec fun ha2 => ?_
+  refine allocate_memory_d_spec fun ha2 => ?_
   have hfm : free m = (m.load 64#256).toNat := rfl
   have n64 : (64#256 : Word).toNat = 64 := rfl
   have hnf : (m.load 64#256 + 256#256).toNat = free m + 256 := toNat_addLit (by omega)
@@ -415,7 +415,7 @@ theorem abi_decode_available_length_array_uint256_spec (henv : env.self.funs = f
       exact hel j (by omega)
 
 set_option maxHeartbeats 2000000 in
-/-- `n` words of the calldata from `src`, as a new array (the allocation by `allocate_memory`). -/
+/-- `n` words of the calldata from `src`, as a new array (the allocation by `allocate_memory_g`). -/
 theorem abi_decode_available_length_array_uint256_dyn_b_spec (henv : env.self.funs = funs)
     {src n e : Word} {Q : List Word → Machine → Prop} (hf : 128 ≤ free m)
     (hs : src.toNat < 2 ^ 128)
@@ -430,7 +430,7 @@ theorem abi_decode_available_length_array_uint256_dyn_b_spec (henv : env.self.fu
   yul_run using henv
   yul_vars
   refine array_allocation_size_array_struct_Round_dyn_spec fun hn => ?_
-  refine allocate_memory_spec fun ha1 ha2 => ?_
+  refine allocate_memory_g_spec fun ha1 ha2 => ?_
   have hfm : free m = (m.load 64#256).toNat := rfl
   have n64 : (64#256 : Word).toNat = 64 := rfl
   have e5 : (n <<< 5).toNat = 32 * n.toNat := by
@@ -517,7 +517,7 @@ theorem abi_decode_available_length_array_uint256_dyn_b_spec (henv : env.self.fu
       exact hel j (by omega)
 
 /-- A `uint256[]` of the calldata at `off` (its length, then its words), as a new array
-(the allocation by `allocate_memory`). -/
+(the allocation by `allocate_memory_g`). -/
 theorem abi_decode_array_uint256_dyn_b_spec (henv : env.self.funs = funs)
     {off e : Word} {Q : List Word → Machine → Prop} (hf : 128 ≤ free m)
     (ho : off.toNat < 2 ^ 127)
@@ -566,7 +566,7 @@ theorem abi_decode_struct_Round_spec (henv : env.self.funs = funs)
   yul_run using henv
   yul_vars
   subst_vars
-  refine finalize_allocation_44538_spec fun ha1 ha2 => ?_
+  refine finalize_allocation_f_spec fun ha1 ha2 => ?_
   yul_run using henv
   yul_vars
   subst_vars

@@ -31,7 +31,7 @@ theorem allocate_Cache_spec (henv : env.self.funs = funs) (hf : 128 ≤ free m)
     List.reduceReplicate, List.nil_append]
   yul_run using henv
   yul_vars
-  refine finalize_allocation_44534_spec fun h1 h2 => ?_
+  refine finalize_allocation_d_spec fun h1 h2 => ?_
   yul_run
   yul_vars
   rename_i _ p hp w hw _ _
@@ -60,7 +60,7 @@ theorem allocate_Constraints_spec (henv : env.self.funs = funs) (hf : 128 ≤ fr
     List.reduceReplicate, List.nil_append]
   yul_run using henv
   yul_vars
-  refine finalize_allocation_44528_spec fun h1 h2 => ?_
+  refine finalize_allocation_spec fun h1 h2 => ?_
   yul_run
   yul_vars
   rename_i _ p hp w hw _ _ _
@@ -91,7 +91,7 @@ theorem allocate_Commitment_spec (henv : env.self.funs = funs) (hf : 128 ≤ fre
     List.reduceReplicate, List.nil_append]
   yul_run using henv
   yul_vars
-  refine finalize_allocation_44528_spec fun h1 h2 => ?_
+  refine finalize_allocation_spec fun h1 h2 => ?_
   yul_run
   yul_vars
   rename_i _ p hp w hw _ _ _
@@ -123,7 +123,7 @@ theorem allocate_Reduced_spec (henv : env.self.funs = funs) (hf : 128 ≤ free m
     List.reduceReplicate, List.nil_append]
   yul_run using henv
   yul_vars
-  refine finalize_allocation_44535_spec fun h1 h2 => ?_
+  refine finalize_allocation_e_spec fun h1 h2 => ?_
   yul_run
   yul_vars
   rename_i _ p hp w hw _ _ _ _
@@ -158,7 +158,7 @@ theorem allocate_TwoCommitmentInitial_spec (henv : env.self.funs = funs) (hf : 1
     List.reduceReplicate, List.nil_append]
   yul_run using henv
   yul_vars
-  refine finalize_allocation_44529_spec fun h1 h2 => ?_
+  refine finalize_allocation_b_spec fun h1 h2 => ?_
   yul_run
   yul_vars
   rename_i _ p hp w hw _ _ _ _ _
@@ -241,36 +241,36 @@ theorem allocationLimit {p : Word} {k : ℕ} (hk : k < 2 ^ 64)
   rw [toNat_addLit (by omega)] at z1
   omega
 
-theorem allocate_memory_37062_spec {Q : List Word → Machine → Prop}
+theorem allocate_memory_b_spec {Q : List Word → Machine → Prop}
     (h : free m + 160 < 2 ^ 64 →
       Q [m.load 64#256] (m.store 64#256 (m.load 64#256 + 160#256))) :
-    SCall R env allocate_memory_37062 [] m Q := by
+    SCall R env allocate_memory_b [] m Q := by
   refine SCall.intro ?_
-  simp only [allocate_memory_37062, Nat.reduceSub, List.reduceReplicate, List.nil_append]
+  simp only [allocate_memory_b, Nat.reduceSub, List.reduceReplicate, List.nil_append]
   yul_run
   yul_vars
   subst_vars
   rename_i hz
   exact h (allocationLimit (k := 160) (by decide) hz)
 
-theorem allocate_memory_68348_spec {Q : List Word → Machine → Prop}
+theorem allocate_memory_f_spec {Q : List Word → Machine → Prop}
     (h : free m + 96 < 2 ^ 64 →
       Q [m.load 64#256] (m.store 64#256 (m.load 64#256 + 96#256))) :
-    SCall R env allocate_memory_68348 [] m Q := by
+    SCall R env allocate_memory_f [] m Q := by
   refine SCall.intro ?_
-  simp only [allocate_memory_68348, Nat.reduceSub, List.reduceReplicate, List.nil_append]
+  simp only [allocate_memory_f, Nat.reduceSub, List.reduceReplicate, List.nil_append]
   yul_run
   yul_vars
   subst_vars
   rename_i hz
   exact h (allocationLimit (k := 96) (by decide) hz)
 
-theorem allocate_memory_37067_spec {Q : List Word → Machine → Prop}
+theorem allocate_memory_d_spec {Q : List Word → Machine → Prop}
     (h : free m + 256 < 2 ^ 64 →
       Q [m.load 64#256] (m.store 64#256 (m.load 64#256 + 256#256))) :
-    SCall R env allocate_memory_37067 [] m Q := by
+    SCall R env allocate_memory_d [] m Q := by
   refine SCall.intro ?_
-  simp only [allocate_memory_37067, Nat.reduceSub, List.reduceReplicate, List.nil_append]
+  simp only [allocate_memory_d, Nat.reduceSub, List.reduceReplicate, List.nil_append]
   yul_run
   yul_vars
   subst_vars

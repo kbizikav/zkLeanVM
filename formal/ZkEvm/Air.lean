@@ -237,10 +237,10 @@ theorem reduceQuintic_spec (henv : env.self.funs = funs) {l : List Word} (hl : 4
       not_not, BitVec.lt_def, hidx, BitVec.toNat_ofNat, show (5#256).toNat = 5 by rfl] at hz
     rw [show i = 4 by omega]
     exact h _ hl' hkeep
-  refine usr_addLanes_spec ?_
+  refine usr_addLanes_c_spec ?_
   rw [one_one]
   yul_run using henv
-  refine usr_subLanes_spec ?_
+  refine usr_subLanes_d_spec ?_
   rw [one_one]
   yul_run using henv
   yul_locals

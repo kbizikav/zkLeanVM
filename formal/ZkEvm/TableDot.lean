@@ -200,7 +200,7 @@ theorem fun_foldLeaf_base16_spec {row len off point ptr : Word}
     {Q : List Word → Machine → Prop}
     (h : off.toNat ≤ len.toNat → 64 ≤ len.toNat - off.toNat →
       Q [tableOut env.calldata m (row + off) ptr 2] m) :
-    SCall R env fun_foldLeaf_40637 [row, len, off, 16#256, point, ptr] m Q := by
+    SCall R env fun_foldLeaf_b [row, len, off, 16#256, point, ptr] m Q := by
   refine SCall.intro ?_
   refine fold_width (w := 16) rfl ?_
   refine SExecs.append (a := foldGuard 7 64) (b := tableDotCode 8 2) ?_
@@ -218,7 +218,7 @@ theorem fun_foldLeaf_base32_spec {row len off point ptr : Word}
     {Q : List Word → Machine → Prop}
     (h : off.toNat ≤ len.toNat → 128 ≤ len.toNat - off.toNat →
       Q [tableOut env.calldata m (row + off) ptr 4] m) :
-    SCall R env fun_foldLeaf_40637 [row, len, off, 32#256, point, ptr] m Q := by
+    SCall R env fun_foldLeaf_b [row, len, off, 32#256, point, ptr] m Q := by
   refine SCall.intro ?_
   refine skip_width (w := 16) (show (32#256 : Word) ≠ 16#256 by decide) ?_
   refine fold_width (w := 32) rfl ?_

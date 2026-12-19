@@ -242,7 +242,7 @@ theorem fun_foldLeaf_base16_packed (ht : BaseTable m ptr (fun i => packed (w i))
     (hspan : row.toNat + len.toNat < 2 ^ 256)
     (h : off.toNat ≤ len.toNat → 64 ≤ len.toNat - off.toNat →
       Q [packed (baseDot env.calldata (row.toNat + off.toNat) w 16)] m) :
-    SCall R env fun_foldLeaf_40637 [row, len, off, 16#256, point, ptr] m Q := by
+    SCall R env fun_foldLeaf_b [row, len, off, 16#256, point, ptr] m Q := by
   refine fun_foldLeaf_base16_spec fun hle hneed => ?_
   rw [tableOut_rowOk ht hs (by decide) hspan hle hneed]
   exact h hle hneed
@@ -253,7 +253,7 @@ theorem fun_foldLeaf_base32_packed (ht : BaseTable m ptr (fun i => packed (w i))
     (hspan : row.toNat + len.toNat < 2 ^ 256)
     (h : off.toNat ≤ len.toNat → 128 ≤ len.toNat - off.toNat →
       Q [packed (baseDot env.calldata (row.toNat + off.toNat) w 32)] m) :
-    SCall R env fun_foldLeaf_40637 [row, len, off, 32#256, point, ptr] m Q := by
+    SCall R env fun_foldLeaf_b [row, len, off, 32#256, point, ptr] m Q := by
   refine fun_foldLeaf_base32_spec fun hle hneed => ?_
   rw [tableOut_rowOk ht hs (by decide) hspan hle hneed]
   exact h hle hneed

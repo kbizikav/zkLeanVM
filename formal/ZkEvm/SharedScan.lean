@@ -23,7 +23,7 @@ theorem allocate_shared (henv : env.self.funs = funs) (hf : 128 ≤ free m)
     List.reduceReplicate, List.nil_append]
   yul_run using henv
   yul_vars
-  refine finalize_allocation_44535_spec fun _ fit => ?_
+  refine finalize_allocation_e_spec fun _ fit => ?_
   yul_run
   yul_vars
   subst_vars

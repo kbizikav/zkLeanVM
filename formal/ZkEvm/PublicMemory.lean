@@ -22,7 +22,7 @@ private theorem five_fit {pos len : Word} (le : Evm.bool (decide (Evm.bool (deci
   omega
 
 set_option maxHeartbeats 600000 in
-theorem fun_appendExtension_spec (henv : env.self.funs = funs) {encoded pos value : Word}
+theorem fun_appendExtension_b_spec (henv : env.self.funs = funs) {encoded pos value : Word}
     {ws : List Word} {Q : List Word → Machine → Prop} (hA : Arr m encoded ws)
     (h : ∀ e : EF, value = packed e → pos.toNat + 5 ≤ ws.length → ∀ m',
       Arr m' encoded (ws.take pos.toNat ++ (e.toList.map fun x => BitVec.ofNat 256 x.val) ++
@@ -30,9 +30,9 @@ theorem fun_appendExtension_spec (henv : env.self.funs = funs) {encoded pos valu
       (∀ i, ¬(encoded.toNat + 32 + 32 * pos.toNat ≤ i ∧
         i < encoded.toNat + 32 + 32 * (pos.toNat + 5)) → m'.byte i = m.byte i) →
       Q [pos + 5#256] m') :
-    SCall R env fun_appendExtension [encoded, pos, value] m Q := by
+    SCall R env fun_appendExtension_b [encoded, pos, value] m Q := by
   refine SCall.intro ?_
-  simp only [fun_appendExtension, Nat.reduceSub, List.reduceReplicate, List.cons_append,
+  simp only [fun_appendExtension_b, Nat.reduceSub, List.reduceReplicate, List.cons_append,
     List.nil_append]
   yul_run using henv
   refine fun_validatePacked_spec fun hval => ?_
@@ -52,16 +52,16 @@ theorem fun_appendExtension_spec (henv : env.self.funs = funs) {encoded pos valu
   rw [e0, e1, e2, e3, e4] at arr kept ⊢
   exact h e rfl fit _ arr kept
 
-theorem fun_appendExtension_37076_spec {encoded pos : Word}
+theorem fun_appendExtension_spec {encoded pos : Word}
     {ws : List Word} {Q : List Word → Machine → Prop} (hA : Arr m encoded ws)
     (h : pos.toNat + 5 ≤ ws.length → ∀ m',
       Arr m' encoded (ws.take pos.toNat ++ List.replicate 5 0 ++ ws.drop (pos.toNat + 5)) →
       (∀ i, ¬(encoded.toNat + 32 + 32 * pos.toNat ≤ i ∧
         i < encoded.toNat + 32 + 32 * (pos.toNat + 5)) → m'.byte i = m.byte i) →
       Q [pos + 5#256] m') :
-    SCall R env fun_appendExtension_37076 [encoded, pos] m Q := by
+    SCall R env fun_appendExtension [encoded, pos] m Q := by
   refine SCall.intro ?_
-  simp only [fun_appendExtension_37076, Nat.reduceSub, List.reduceReplicate, List.cons_append,
+  simp only [fun_appendExtension, Nat.reduceSub, List.reduceReplicate, List.cons_append,
     List.nil_append]
   yul_run
   all_goals yul_vars

@@ -46,7 +46,7 @@ theorem quinticDomain_spec (henv : env.self.funs = funs)
       Q .next l' m) :
     SExecs R env (((noAt (yesAt airDispatch 13) 2).drop 15).take 14) l m Q := by
   yul_run using henv
-  repeat' (refine usr_addLanes_spec ?_; rw [one_one]; yul_run using henv)
+  repeat' (refine usr_addLanes_c_spec ?_; rw [one_one]; yul_run using henv)
   yul_locals
   subst_vars
   refine h _ (by simp) (fun i hi => ?_) ?_
@@ -92,10 +92,10 @@ theorem executionFlags_spec (henv : env.self.funs = funs)
   yul_run using henv
   repeat' (
     first
-    | refine usr_addLanes_spec ?_
+    | refine usr_addLanes_c_spec ?_
+    | refine usr_subLanes_d_spec ?_
+    | refine usr_subLanes_b_spec ?_
     | refine usr_subLanes_spec ?_
-    | refine usr_subLanes_47641_spec ?_
-    | refine usr_subLanes_47609_spec ?_
     | refine fun_squarePacked_spec ?_
     | refine fun_mulPacked_spec ?_
     rw [one_one]
@@ -131,10 +131,10 @@ theorem derefAddress_spec (henv : env.self.funs = funs) {l : List Word}
         (subW (l.getD 363 0) (addW (l.getD 364 0) (m.load (m.load 640#256 + 320#256))))))) :
     SExecs R env (((noAt airDispatch 13).drop 45).take 1) l m Q := by
   yul_run using henv
-  refine usr_addLanes_spec ?_
+  refine usr_addLanes_c_spec ?_
   rw [one_one]
   yul_run using henv
-  refine usr_subLanes_spec ?_
+  refine usr_subLanes_d_spec ?_
   rw [one_one]
   yul_run using henv
   refine fun_mulPacked_spec ?_
@@ -152,7 +152,7 @@ theorem derefValue_spec (henv : env.self.funs = funs) {l : List Word}
         (subW (l.getD 365 0) (m.load (l.getD 332 0 + 64#256)))))) :
     SExecs R env (((noAt airDispatch 13).drop 47).take 1) l m Q := by
   yul_run using henv
-  refine usr_subLanes_spec ?_
+  refine usr_subLanes_d_spec ?_
   rw [one_one]
   yul_run using henv
   refine fun_mulPacked_spec ?_

@@ -186,9 +186,9 @@ theorem fun_mulAdd_spec {x y z : Word} {Q : List Word → Machine → Prop}
     BitVec.add_comm (_ + _) (_ &&& _)]
   exact fused_order _ _ _ _
 
-theorem fun_mulAdd_44605_spec {x y : Word} {Q : List Word → Machine → Prop}
-    (h : Q [mulAddW x y (packed 1)] m) : SCall R env fun_mulAdd_44605 [x, y] m Q := by
-  mul_add_run fun_mulAdd_44605 h x y Q m
+theorem fun_mulAdd_b_spec {x y : Word} {Q : List Word → Machine → Prop}
+    (h : Q [mulAddW x y (packed 1)] m) : SCall R env fun_mulAdd_b [x, y] m Q := by
+  mul_add_run fun_mulAdd_b h x y Q m
   rw [show packed 1 >>> 224 = 1#256 from rfl,
     show packed 1 >>> 32 &&& 1461501636990620551361974531748726005743998730240#256 =
       0#256 from rfl,

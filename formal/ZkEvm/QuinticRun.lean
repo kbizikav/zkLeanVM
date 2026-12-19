@@ -149,8 +149,8 @@ private theorem combine_product (henv : env.self.funs = funs) {l : List Word} (h
   yul_run using henv
   repeat
     first
-    | refine usr_addLanes_spec ?_
-    | refine usr_subLanes_spec ?_
+    | refine usr_addLanes_c_spec ?_
+    | refine usr_subLanes_d_spec ?_
     | refine fun_mulPacked_spec ?_
     rw [one_one]
     yul_run using henv

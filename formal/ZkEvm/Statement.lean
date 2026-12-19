@@ -241,7 +241,7 @@ theorem fun_statementCommon_spec (henv : env.self.funs = funs)
       yul_vars
       refine fun_add_spec ?_
       rw [one_one, addW_packed]
-      refine fun_sub_44974_spec ?_
+      refine fun_sub_b_spec ?_
       rw [one_one, ← packed_one, subW_packed]
       yul_run using henv
       yul_vars

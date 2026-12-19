@@ -96,7 +96,7 @@ theorem low_write (henv : env.self.funs = funs) {l : List Word} (hl : 71 ≤ l.l
         (lowNum fs) (lowDen kind height pt fs bs γ) → K .next u M) :
     SExecs R env (lowBody.drop 3) l m K := by
   yul_run using henv
-  refine fun_sub_b_spec ?_
+  refine fun_sub_d_spec ?_
   rw [one_one]
   yul_run using henv
   refine fun_add_b_spec ?_

@@ -28,13 +28,13 @@ theorem stir_table32 (henv : env.self.funs = funs) {l : List Word} (hl : 65 ≤ 
     SExecs R env stirLeaf32 l m K := by
   refine SExecs.append (a := stirLeaf32.take 6) (b := stirLeaf32.drop 6) ?_
   yul_run using henv
-  refine memory_array_index_access_struct_Statement_dyn_44560_spec fun _ => ?_
+  refine memory_array_index_access_struct_Statement_dyn_b_spec fun _ => ?_
   yul_run using henv
-  refine memory_array_index_access_struct_Statement_dyn_44570_spec fun _ => ?_
+  refine memory_array_index_access_struct_Statement_dyn_c_spec fun _ => ?_
   yul_run using henv
-  refine memory_array_index_access_uint256_dyn_dyn_40836_spec fun _ => ?_
+  refine memory_array_index_access_uint256_dyn_dyn_spec fun _ => ?_
   yul_run using henv
-  refine memory_array_index_access_uint256_dyn_dyn_40837_spec fun _ => ?_
+  refine memory_array_index_access_uint256_dyn_dyn_b_spec fun _ => ?_
   yul_run using henv
   yul_locals
   subst_vars
@@ -52,7 +52,7 @@ theorem stir_table32 (henv : env.self.funs = funs) {l : List Word} (hl : 65 ≤ 
   have addr : (m.load 64#256).toNat = free m := rfl
   yul_run using henv
   yul_locals
-  refine memory_array_index_access_struct_Statement_dyn_44558_spec fun _ => ?_
+  refine memory_array_index_access_struct_Statement_dyn_spec fun _ => ?_
   intro _ vp hvp
   have head : (l.getD 8 0 + 32#256).toNat = (l.getD 8 0).toNat + 32 :=
     toNat_addLit (by omega)

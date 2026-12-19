@@ -217,7 +217,7 @@ theorem fun_bus_spec (henv : env.self.funs = funs) {e V beta mult dom a b c : Wo
   rw [one_one, mulW_packed]
   yul_run using henv
   yul_vars
-  refine usr_addLanes_spec ?_
+  refine usr_addLanes_c_spec ?_
   rw [one_one, addW_packed]
   intro w8 hw8
   subst hw8
@@ -228,7 +228,7 @@ theorem fun_bus_spec (henv : env.self.funs = funs) {e V beta mult dom a b c : Wo
   rw [one_one, mulW_packed]
   yul_run using henv
   yul_vars
-  refine usr_addLanes_spec ?_
+  refine usr_addLanes_c_spec ?_
   rw [one_one, addW_packed]
   intro w9 hw9
   subst hw9
@@ -239,7 +239,7 @@ theorem fun_bus_spec (henv : env.self.funs = funs) {e V beta mult dom a b c : Wo
   rw [one_one, mulW_packed]
   yul_run using henv
   yul_vars
-  refine usr_addLanes_spec ?_
+  refine usr_addLanes_c_spec ?_
   rw [one_one, addW_packed]
   yul_run using henv
   yul_vars

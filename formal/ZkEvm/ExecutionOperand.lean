@@ -49,27 +49,27 @@ theorem execution_operand (henv : env.self.funs = funs) {l : List Word} (hl : 37
   refine execution_column hl hi idx fun u hu same aux => ?_
   rw [andThen_next]
   yul_run using henv
-  refine usr_subLanes_47609_spec ?_
-  rw [one_one]
   refine usr_subLanes_spec ?_
   rw [one_one]
-  yul_run using henv
-  refine fun_mulPacked_spec ?_
+  refine usr_subLanes_d_spec ?_
   rw [one_one]
   yul_run using henv
   refine fun_mulPacked_spec ?_
   rw [one_one]
   yul_run using henv
-  refine usr_addLanes_spec ?_
+  refine fun_mulPacked_spec ?_
   rw [one_one]
   yul_run using henv
-  refine usr_addLanes_spec ?_
+  refine usr_addLanes_c_spec ?_
+  rw [one_one]
+  yul_run using henv
+  refine usr_addLanes_c_spec ?_
   rw [one_one]
   yul_run using henv
   refine fun_mulPacked_spec ?_
   rw [one_one]
   yul_run using henv
-  refine usr_addLanes_spec ?_
+  refine usr_addLanes_c_spec ?_
   rw [one_one]
   yul_run using henv
   yul_locals

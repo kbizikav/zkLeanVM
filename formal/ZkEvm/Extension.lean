@@ -21,7 +21,7 @@ open ZkLeanVM.Evm ZkStatement ZkLeanVM ZkLeanVM.Terminal
 variable {R : Array UInt8 → Prop} {env : Env} {m m' : Machine}
   {st off len n ending : Word} {s : KState} {l : List Word} {Q : List Word → Machine → Prop}
 
-def extensionAbsorbCode := fun_readExtension.body.drop 28
+def extensionAbsorbCode := fun_readExtension_b.body.drop 28
 
 set_option maxRecDepth 4000 in
 set_option maxHeartbeats 800000 in
@@ -36,7 +36,7 @@ theorem extensionAbsorbCode_spec (henv : env.self.funs = funs)
   refine SExecs.ite (SEval1.pure1 (fun _ => rfl) (SEval1.var ?_))
   refine ⟨fun hnz => ?_, fun hz => ?_⟩
   · rw [hf.emptyAt, bool_ne_zero, decide_eq_true_iff, bool_eq_zero, decide_eq_false_iff_not] at hnz
-    refine SExecs.append (a := (yesAt fun_readExtension.body 28).take 3)
+    refine SExecs.append (a := (yesAt fun_readExtension_b.body 28).take 3)
       (b := observeCalldataCode) ?_
     generalize hc : observeCalldataCode = ss
     yul_run
@@ -77,16 +77,16 @@ set_option maxRecDepth 4000 in
 set_option maxHeartbeats 1600000 in
 /-- The full Yul function reads `n` extension elements, checks each coefficient
 and the padding, allocates the packed array and implements `readEFs`. -/
-theorem fun_readExtension_spec (henv : env.self.funs = funs) (hcd : env.calldata.size < 2 ^ 256)
+theorem fun_readExtension_b_spec (henv : env.self.funs = funs) (hcd : env.calldata.size < 2 ^ 256)
     {st off len n : Word} {s : KState} {Q : List Word → Machine → Prop}
     (ht : TRel env.calldata m st off len s)
     (h : ∀ m' es s', runK (readEFs n.toNat) s = some (es, s') → es.length = n.toNat →
       TRel env.calldata m' st off len s' → TStep m m' st →
       Arr m' (m.load 64#256) (es.map packed) →
       Held m' (m.load st) (free m) (free m + 32 + 32 * n.toNat) → Q [m.load 64#256] m') :
-    SCall R env fun_readExtension [st, off, len, n] m Q := by
+    SCall R env fun_readExtension_b [st, off, len, n] m Q := by
   refine SCall.intro ?_
-  simp only [fun_readExtension, Nat.reduceSub, List.reduceReplicate, List.cons_append, List.nil_append]
+  simp only [fun_readExtension_b, Nat.reduceSub, List.reduceReplicate, List.cons_append, List.nil_append]
   yul_run using henv
   yul_vars
   subst_vars
@@ -104,7 +104,7 @@ theorem fun_readExtension_spec (henv : env.self.funs = funs) (hcd : env.calldata
     refine ⟨ht, hcd, tooFar32 hheader, hn, ?_, hle⟩
     rw [← extSpan_size hn]
     exact hadd
-  refine SExecs.append (a := pairReadCode) (b := fun_readExtension.body.drop 23) ?_
+  refine SExecs.append (a := pairReadCode) (b := fun_readExtension_b.body.drop 23) ?_
   refine pairReadCode_spec henv hp
     ⟨Nat.le_refl 31, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ rfl rfl ?_ ?_
   · intro hn
@@ -116,7 +116,7 @@ theorem fun_readExtension_spec (henv : env.self.funs = funs) (hcd : env.calldata
     omega
   intro l' m1 hf hi
   rw [andThen_next]
-  refine SExecs.append (a := oddReadCode) (b := fun_readExtension.body.drop 24) ?_
+  refine SExecs.append (a := oddReadCode) (b := fun_readExtension_b.body.drop 24) ?_
   refine oddReadCode_spec henv hp hf hi ?_
   intro l'' m2 hf' hi'
   rw [andThen_next]

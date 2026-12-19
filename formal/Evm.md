@@ -56,8 +56,10 @@ dependencies of the main results.
   and cursor to the Lean Keccak transcript. [Sampling](ZkEvm/Sampling.lean)
   covers rejection, batched draws, the single-coefficient fallback and
   the final cursor write. [`fun_sampleMany_spec`](ZkEvm/Array.lean) gives
-  five draws per array element. The sampling argument uses sufficient
-  fuel. The Lean verifier caps rejection at `2^20` draws.
+  five coefficients per array element. Both implementations cap sampling at
+  `2^20` draws per coefficient. [`sampler_matches_source`](ZkEvm/Solidity.lean)
+  proves that all three emitted loops agree with the typed Solidity operation
+  on a normal return, under the challenger memory invariant.
 - [Proof reads](ZkEvm/Reader.lean) track the calldata cursor, bounds,
   padding and transcript updates. [Absorption](ZkEvm/Observe.lean)
   handles batches of eight and the final partial batch. The

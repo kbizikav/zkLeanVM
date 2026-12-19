@@ -36,7 +36,7 @@ theorem air_init (henv : env.self.funs = funs) {l : List Word} (hl : 376 ≤ l.l
       Evl M (m.load 64#256) (airValues m) 14 [] → K .next u M) :
     SExecs R env ((airExec.drop 6).take 9) l m K := by
   yul_run using henv
-  refine allocate_memory_37153_spec fun a1 a2 => ?_
+  refine allocate_memory_e_spec fun a1 a2 => ?_
   intro e he
   subst e
   yul_run

@@ -42,7 +42,7 @@ theorem cube_low (henv : env.self.funs = funs) (hcd : env.calldata.size < 2 ^ 25
   subst p
   yul_run using henv
   yul_locals
-  refine memory_array_index_access_struct_Statement_dyn_44558_spec fun _ => ?_
+  refine memory_array_index_access_struct_Statement_dyn_spec fun _ => ?_
   yul_run
   rename_i e1 _ e0
   subst e1 e0 ss

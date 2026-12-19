@@ -71,13 +71,13 @@ theorem prepareLeaf16_spec (henv : env.self.funs = funs) {a b c d : EF} (hl : 14
   yul_run using henv
   rename_i hlen _
   rw [bool_bool_zero, decide_eq_true_eq] at hlen
-  refine memory_array_index_access_struct_Statement_dyn_44558_spec fun _ => ?_
+  refine memory_array_index_access_struct_Statement_dyn_spec fun _ => ?_
   yul_run using henv
-  refine memory_array_index_access_struct_Statement_dyn_44560_spec fun _ => ?_
+  refine memory_array_index_access_struct_Statement_dyn_b_spec fun _ => ?_
   yul_run using henv
-  refine memory_array_index_access_struct_Statement_dyn_44570_spec fun _ => ?_
+  refine memory_array_index_access_struct_Statement_dyn_c_spec fun _ => ?_
   yul_run using henv
-  refine memory_array_index_access_uint256_dyn_dyn_40836_spec fun _ => ?_
+  refine memory_array_index_access_uint256_dyn_dyn_spec fun _ => ?_
   yul_run using henv
   yul_locals
   subst_vars
@@ -211,7 +211,7 @@ theorem expandLeaf32_spec (site : LeafExpansion) (henv : env.self.funs = funs) {
     refine fun_mulPacked_spec ?_
     intro prod eprod
     yul_run using henv
-    refine fun_sub_b_spec ?_
+    refine fun_sub_d_spec ?_
     intro diff ediff
     yul_run using henv
     yul_locals
@@ -247,13 +247,13 @@ theorem prepareLeaf32_spec (henv : env.self.funs = funs) {a b c d : EF} (hl : 12
   yul_run using henv
   rename_i hlen _
   rw [bool_bool_zero, decide_eq_true_eq] at hlen
-  refine memory_array_index_access_struct_Statement_dyn_44560_spec fun _ => ?_
+  refine memory_array_index_access_struct_Statement_dyn_b_spec fun _ => ?_
   yul_run using henv
-  refine memory_array_index_access_struct_Statement_dyn_44570_spec fun _ => ?_
+  refine memory_array_index_access_struct_Statement_dyn_c_spec fun _ => ?_
   yul_run using henv
-  refine memory_array_index_access_uint256_dyn_dyn_40836_spec fun _ => ?_
+  refine memory_array_index_access_uint256_dyn_dyn_spec fun _ => ?_
   yul_run using henv
-  refine memory_array_index_access_uint256_dyn_dyn_40837_spec fun _ => ?_
+  refine memory_array_index_access_uint256_dyn_dyn_b_spec fun _ => ?_
   yul_run using henv
   yul_locals
   subst_vars
@@ -270,7 +270,7 @@ theorem prepareLeaf32_spec (henv : env.self.funs = funs) {a b c d : EF} (hl : 12
   have hm := a₁.free_eq (by omega)
   have haddr : (m.load 64#256).toNat = free m := rfl
   yul_run using henv
-  refine memory_array_index_access_struct_Statement_dyn_44558_spec fun _ => ?_
+  refine memory_array_index_access_struct_Statement_dyn_spec fun _ => ?_
   intro _ vp hvp
   -- Solc postpones the first coordinate load until the suffix allocation has completed.
   have hhead : (m.load 640#256 + 32#256).toNat = (m.load 640#256).toNat + 32 :=

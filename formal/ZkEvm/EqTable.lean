@@ -51,7 +51,7 @@ theorem fun_eqTable_spec (henv : env.self.funs = funs) (hcd : env.calldata.size 
   subst p
   yul_run using henv
   yul_vars
-  refine memory_array_index_access_struct_Statement_dyn_44558_spec fun _ => ?_
+  refine memory_array_index_access_struct_Statement_dyn_spec fun _ => ?_
   yul_run
   yul_vars
   rename_i e1 _ e0

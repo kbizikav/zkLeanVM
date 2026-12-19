@@ -83,7 +83,7 @@ theorem observeBytesCode_spec (henv : env.self.funs = funs) {self data : Word} {
   simp (disch := omega) only [getD_set_ne]
 
 /-- Bytes before padding, copied by the extension reader. -/
-def observeCalldataCode : List Stmt := (yesAt fun_readExtension.body 28).drop 3
+def observeCalldataCode : List Stmt := (yesAt fun_readExtension_b.body 28).drop 3
 
 set_option maxRecDepth 4000 in
 set_option maxHeartbeats 500000 in

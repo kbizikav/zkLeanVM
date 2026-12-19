@@ -232,7 +232,7 @@ theorem selector_tail (henv : env.self.funs = funs) {cache point index count : W
       have : (0 : Word).toNat = 0 := rfl
       omega
     rw [ite_eq_right hb0] at hs
-    refine fun_sub_44974_spec ?_
+    refine fun_sub_b_spec ?_
     rw [one_one, ← packed_one, subW_packed]
     intro w21 h21
     subst h21
@@ -454,7 +454,7 @@ theorem selector_block (henv : env.self.funs = funs) {cache point index count N 
         rw [h1] at hb
         exact absurd hb (by decide)
       rw [ite_eq_right hb0] at hs
-      refine fun_sub_44974_spec ?_
+      refine fun_sub_b_spec ?_
       rw [one_one, ← packed_one, subW_packed]
       intro w16 h16
       subst h16

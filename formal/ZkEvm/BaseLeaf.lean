@@ -126,7 +126,7 @@ theorem fun_foldLeaf_base_mle {q : List EF} {row len off point ptr : Word}
     (h : off.toNat ≤ len.toNat → 4 * 2 ^ q.length ≤ len.toNat - off.toNat →
       Q [packed (evalMultilinearByEvals (rowValues env.calldata (row.toNat + off.toNat)
         (2 ^ q.length)) q)] m) :
-    SCall R env fun_foldLeaf_40637
+    SCall R env fun_foldLeaf_b
       [row, len, off, BitVec.ofNat 256 (2 ^ q.length), point, ptr] m Q := by
   rw [← baseDot_eq] at h
   rcases hq with hq | hq

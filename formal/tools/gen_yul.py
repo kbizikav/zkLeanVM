@@ -293,8 +293,9 @@ set_option maxRecDepth 65536
                 lean = CALL.sub(lambda c: f"(.call {number(int(c.group(1)))} [", listed(stmts))
                 texts[k] = f"⟨{params}, {rets}, {nvars},\n    {wrapped(lean)}⟩"
                 if texts[k] not in funs:
-                    base = re.sub(r"\W", "_", name)
-                    lean_name = next(n for n in [base] + [f"{base}_{c}" for c in "bcdefgh"]
+                    # Optimizer-generated IDs change even for unrelated source edits.
+                    base = re.sub(r"_\d{4,}$", "", re.sub(r"\W", "_", name))
+                    lean_name = next(n for n in [base] + [f"{base}_{c}" for c in "bcdefghijklmnopqrstuvwxyz"]
                                      if n not in taken)
                     taken.add(lean_name)
                     funs[texts[k]] = (len(funs), name, lean_name)

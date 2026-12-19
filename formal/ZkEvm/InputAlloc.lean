@@ -21,7 +21,7 @@ theorem allocate_array_five (henv : env.self.funs = funs) (hf : 800 ≤ free m)
   simp only [allocate_and_zero_memory_array_array_array_uint256_dyn, Nat.reduceSub,
     List.reduceReplicate, List.nil_append]
   yul_run using henv
-  refine allocate_memory_37062_spec fun fit => ?_
+  refine allocate_memory_b_spec fun fit => ?_
   rw [one_one]
   yul_run
   yul_vars
@@ -63,8 +63,8 @@ private theorem allocate_layout (henv : env.self.funs = funs) {l : List Word} (h
   rw [base]
   repeat
     first
-    | refine allocate_memory_37062_spec fun _ => ?_
-    | refine allocate_memory_68348_spec fun _ => ?_
+    | refine allocate_memory_b_spec fun _ => ?_
+    | refine allocate_memory_f_spec fun _ => ?_
     rw [one_one]
     simp (disch := first | decide | exact Or.inl (by decide)) only
       [Machine.load_store, Machine.load_store_ne, Machine.load_write_ne]
@@ -90,7 +90,7 @@ private theorem allocate_inputs (henv : env.self.funs = funs) {l : List Word} (h
       m'.load 64#256 = 2176#256 → m'.load 544#256 = m.load 544#256 → K .next l' m') :
     SExecs R env ((consBody.drop 35).take 12) l m K := by
   yul_run using henv
-  refine allocate_memory_37153_spec fun _ _ => ?_
+  refine allocate_memory_e_spec fun _ _ => ?_
   rw [one_one, base]
   intro p hp
   subst hp

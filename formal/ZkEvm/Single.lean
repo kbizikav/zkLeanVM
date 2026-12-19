@@ -59,13 +59,13 @@ theorem fun_single_b_spec (henv : env.self.funs = funs) (hcd : env.calldata.size
   refine SCall.intro ?_
   simp only [fun_single_b, Nat.reduceSub, List.reduceReplicate, List.cons_append, List.nil_append]
   yul_run using henv
-  refine allocate_memory_37153_spec fun eq lim => ?_
+  refine allocate_memory_e_spec fun eq lim => ?_
   rw [one_one]
   intro p hp
   subst p
   yul_run using henv
   yul_vars
-  refine memory_array_index_access_struct_Statement_dyn_44558_spec fun _ => ?_
+  refine memory_array_index_access_struct_Statement_dyn_spec fun _ => ?_
   rw [one_one]
   intro _
   yul_run

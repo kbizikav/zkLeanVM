@@ -46,7 +46,7 @@ theorem shared_step (henv : env.self.funs = funs) {l : List Word} (hl : 30 ≤ l
   yul_run using henv
   repeat
     first | refine fun_sub_spec ?_ | refine fun_add_spec ?_ | refine fun_mulPacked_spec ?_
-          | refine fun_mulAdd_spec ?_ | refine fun_sub_44974_spec ?_
+          | refine fun_mulAdd_spec ?_ | refine fun_sub_b_spec ?_
     rw [one_one]
     yul_run using henv
   yul_locals

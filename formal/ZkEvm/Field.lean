@@ -791,38 +791,38 @@ theorem fun_add_b_spec {x y : Word} {Q : List Word → Machine → Prop}
   field_run fun_add_b
   exact h
 
-theorem fun_sub_b_spec {x y : Word} {Q : List Word → Machine → Prop}
+theorem fun_sub_d_spec {x y : Word} {Q : List Word → Machine → Prop}
     (h : Q [subW x y] m) :
-    SCall R env fun_sub_b [x, y] m Q := by
-  field_run fun_sub_b
+    SCall R env fun_sub_d [x, y] m Q := by
+  field_run fun_sub_d
   rw [sub_corrected] at h
   exact h
 
-theorem fun_sub_44974_spec {x : Word} {Q : List Word → Machine → Prop}
+theorem fun_sub_b_spec {x : Word} {Q : List Word → Machine → Prop}
     (h : Q [subW 26959946667150639794667015087019630673637144422540572481103610249216#256 x] m) :
-    SCall R env fun_sub_44974 [x] m Q := by
-  field_run fun_sub_44974
+    SCall R env fun_sub_b [x] m Q := by
+  field_run fun_sub_b
   rw [sub_corrected, BitVec.sub_sub] at h
   exact h
 
-theorem fun_sub_40650_spec {x : Word} {Q : List Word → Machine → Prop}
+theorem fun_sub_e_spec {x : Word} {Q : List Word → Machine → Prop}
     (h : Q [subW 26959946667150639794667015087019630673637144422540572481103610249216#256 x] m) :
-    SCall R env fun_sub_40650 [x] m Q := by
-  field_run fun_sub_40650
+    SCall R env fun_sub_e [x] m Q := by
+  field_run fun_sub_e
   rw [sub_corrected, BitVec.sub_sub] at h
   exact h
 
-theorem fun_add_40651_spec {x : Word} {Q : List Word → Machine → Prop}
+theorem fun_add_c_spec {x : Word} {Q : List Word → Machine → Prop}
     (h : Q [addW x 26959946667150639794667015087019630673637144422540572481103610249216#256] m) :
-    SCall R env fun_add_40651 [x] m Q := by
-  field_run fun_add_40651
+    SCall R env fun_add_c [x] m Q := by
+  field_run fun_add_c
   rw [addW, BitVec.add_assoc, corrected, ← sub_add_swap] at h
   exact h
 
-theorem fun_sub_44604_spec {x : Word} {Q : List Word → Machine → Prop}
+theorem fun_sub_c_spec {x : Word} {Q : List Word → Machine → Prop}
     (h : Q [subW x 26959946667150639794667015087019630673637144422540572481103610249216#256] m) :
-    SCall R env fun_sub_44604 [x] m Q := by
-  field_run fun_sub_44604
+    SCall R env fun_sub_c [x] m Q := by
+  field_run fun_sub_c
   rw [subW, sub_bias, sub_bias, corrected, ← sub_add_swap] at h
   exact h
 
@@ -836,52 +836,52 @@ local macro "lane_exit " h:ident : tactic => `(tactic| (
   · rw [corrected_mask] at $h:ident
     exact $h))
 
-theorem usr_addLanes_spec {x y : Word} {Q : List Word → Machine → Prop}
+theorem usr_addLanes_c_spec {x y : Word} {Q : List Word → Machine → Prop}
     (h : Q [addW x y] m) :
-    SCall R env usr_addLanes [x, y] m Q := by
-  field_run usr_addLanes
+    SCall R env usr_addLanes_c [x, y] m Q := by
+  field_run usr_addLanes_c
   all_goals rw [addW] at h
   lane_exit h
 
-theorem usr_subLanes_spec {x y : Word} {Q : List Word → Machine → Prop}
+theorem usr_subLanes_d_spec {x y : Word} {Q : List Word → Machine → Prop}
     (h : Q [subW x y] m) :
-    SCall R env usr_subLanes [x, y] m Q := by
+    SCall R env usr_subLanes_d [x, y] m Q := by
+  field_run usr_subLanes_d
+  all_goals rw [subW] at h
+  lane_exit h
+
+theorem usr_addLanes_spec {x : Word} {Q : List Word → Machine → Prop}
+    (h : Q [addW x 26959946667150639794667015087019630673637144422540572481103610249216#256] m) :
+    SCall R env usr_addLanes [x] m Q := by
+  field_run usr_addLanes
+  all_goals rw [addW, BitVec.add_assoc] at h
+  lane_exit h
+
+theorem usr_addLanes_b_spec {x : Word} {Q : List Word → Machine → Prop}
+    (h : Q [addW x 80879840001451919384001045261058892020911433267621717443310830747648#256] m) :
+    SCall R env usr_addLanes_b [x] m Q := by
+  field_run usr_addLanes_b
+  all_goals rw [addW, BitVec.add_assoc] at h
+  lane_exit h
+
+theorem usr_subLanes_spec {x : Word} {Q : List Word → Machine → Prop}
+    (h : Q [subW 26959946667150639794667015087019630673637144422540572481103610249216#256 x] m) :
+    SCall R env usr_subLanes [x] m Q := by
   field_run usr_subLanes
   all_goals rw [subW] at h
   lane_exit h
 
-theorem usr_addLanes_47638_spec {x : Word} {Q : List Word → Machine → Prop}
-    (h : Q [addW x 26959946667150639794667015087019630673637144422540572481103610249216#256] m) :
-    SCall R env usr_addLanes_47638 [x] m Q := by
-  field_run usr_addLanes_47638
-  all_goals rw [addW, BitVec.add_assoc] at h
-  lane_exit h
-
-theorem usr_addLanes_71144_spec {x : Word} {Q : List Word → Machine → Prop}
-    (h : Q [addW x 80879840001451919384001045261058892020911433267621717443310830747648#256] m) :
-    SCall R env usr_addLanes_71144 [x] m Q := by
-  field_run usr_addLanes_71144
-  all_goals rw [addW, BitVec.add_assoc] at h
-  lane_exit h
-
-theorem usr_subLanes_47609_spec {x : Word} {Q : List Word → Machine → Prop}
-    (h : Q [subW 26959946667150639794667015087019630673637144422540572481103610249216#256 x] m) :
-    SCall R env usr_subLanes_47609 [x] m Q := by
-  field_run usr_subLanes_47609
-  all_goals rw [subW] at h
-  lane_exit h
-
-theorem usr_subLanes_47641_spec {x : Word} {Q : List Word → Machine → Prop}
+theorem usr_subLanes_b_spec {x : Word} {Q : List Word → Machine → Prop}
     (h : Q [subW x 26959946667150639794667015087019630673637144422540572481103610249216#256] m) :
-    SCall R env usr_subLanes_47641 [x] m Q := by
-  field_run usr_subLanes_47641
+    SCall R env usr_subLanes_b [x] m Q := by
+  field_run usr_subLanes_b
   all_goals rw [subW, sub_bias, sub_bias] at h
   lane_exit h
 
-theorem usr_subLanes_71156_spec {x : Word} {Q : List Word → Machine → Prop}
+theorem usr_subLanes_c_spec {x : Word} {Q : List Word → Machine → Prop}
     (h : Q [subW x 134799733335753198973335075435098153368185722112702862405518051246080#256] m) :
-    SCall R env usr_subLanes_71156 [x] m Q := by
-  field_run usr_subLanes_71156
+    SCall R env usr_subLanes_c [x] m Q := by
+  field_run usr_subLanes_c
   all_goals rw [subW, sub_bias, sub_bias] at h
   lane_exit h
 

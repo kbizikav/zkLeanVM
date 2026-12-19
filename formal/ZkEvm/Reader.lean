@@ -695,7 +695,7 @@ theorem fun_readBase_spec (henv : env.self.funs = funs) (hcd : env.calldata.size
   have hin : Evm.bool (decide (len < m.load (st + 32#256) + 32#256)) = 0 := by
     with_reducible assumption
   rw [bool_eq_zero, decide_eq_false_iff_not, BitVec.lt_def, Nat.not_lt] at hin
-  refine allocate_memory_37063_spec fun h288 hlt => ?_
+  refine allocate_memory_c_spec fun h288 hlt => ?_
   yul_run
   yul_vars
   subst_vars
@@ -730,7 +730,7 @@ theorem checkPow_readBase_spec (henv : env.self.funs = funs) (hcd : env.calldata
   have hin : Evm.bool (decide (len < m.load (st + 32#256) + 32#256)) = 0 := by
     with_reducible assumption
   rw [bool_eq_zero, decide_eq_false_iff_not, BitVec.lt_def, Nat.not_lt] at hin
-  refine finalize_allocation_44534_spec fun h64 hlt => ?_
+  refine finalize_allocation_d_spec fun h64 hlt => ?_
   yul_run
   yul_vars
   subst_vars

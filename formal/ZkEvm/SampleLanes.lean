@@ -77,23 +77,46 @@ theorem drawBases_split {fuel a : Nat} {s : KState} :
         rw [hq, ← h.2]
         rfl
 
-theorem drawBases_first {fuel : Nat} {s t : KState}
-    (hfirst : ∀ x u, runK (drawBaseFuel khash fuel) t = some (x, u) →
-        runK (drawBaseFuel khash (fuel + 1)) s = some (x, u)) {n : Nat}
-    (hn : 0 < n) {xs : List F} {u : KState} (h : runK (drawBases fuel n) t = some (xs, u)) :
-    runK (drawBases (fuel + 1) n) s = some (xs, u) := by
-  rw [show n = 1 + (n - 1) by omega] at h ⊢
-  obtain ⟨ys, zs, v, hy, hz, rfl⟩ := drawBases_split (n - 1) h
-  refine drawBases_add ?_ _ (drawBases_le (Nat.le_succ _) _ hz)
-  rw [runK_drawBases_succ] at hy
-  change (runK (drawBaseFuel khash fuel) t).map _ = _ at hy
-  cases hd : runK (drawBaseFuel khash fuel) t with
-  | none => rw [hd] at hy; exact absurd hy (by simp)
-  | some q =>
-    rw [hd] at hy
-    simp only [Option.map_some, Option.some.injEq, Prod.mk.injEq] at hy
-    rw [← hy.1, ← hy.2]
-    exact drawBases_one (hfirst _ _ hd)
+/-- Only the first coefficient may already have used part of its retry budget. -/
+def Remaining (s : KState) (r : Word) (n : Nat) (ys : List F) (u : KState) : Prop :=
+  ∃ xs zs v, runK (drawBases (2^20 - r.toNat) (min 1 n)) s = some (xs, v) ∧
+    runK (drawBases (2^20) (n-1)) v = some (zs, u) ∧ ys = xs ++ zs
+
+theorem Remaining.full {s u : KState} {n : Nat} {ys : List F} :
+    Remaining s 0 n ys u ↔ runK (drawBases (2^20) n) s = some (ys, u) := by
+  have eq : min 1 n + (n-1) = n := by omega
+  constructor
+  · rintro ⟨xs, zs, v, hx, hz, rfl⟩
+    change runK (drawBases (2^20) (min 1 n)) s = _ at hx
+    simpa only [eq] using drawBases_add hx _ hz
+  intro h
+  rw [← eq] at h
+  exact drawBases_split _ h
+
+theorem Remaining.first {s t u : KState} {r r' : Word} {n : Nat} {ys : List F}
+    (hn : 0 < n) (h : Remaining t r' n ys u)
+    (transfer : ∀ x v, runK (drawBaseFuel khash (2^20 - r'.toNat)) t = some (x, v) →
+      runK (drawBaseFuel khash (2^20 - r.toNat)) s = some (x, v)) : Remaining s r n ys u := by
+  obtain ⟨xs, zs, v, hx, hz, rfl⟩ := h
+  refine ⟨xs, zs, v, ?_, hz, rfl⟩
+  rw [Nat.min_eq_left hn] at hx ⊢
+  rw [runK_drawBases_succ] at hx
+  change (runK (drawBaseFuel khash (2^20 - r'.toNat)) t).map _ = _ at hx
+  obtain ⟨⟨x, w⟩, hd, he⟩ := Option.map_eq_some_iff.mp hx
+  cases he
+  exact drawBases_one (transfer x w hd)
+
+theorem Remaining.prepend {s t u : KState} {r : Word} {n k : Nat} {xs ys : List F}
+    (hr : r.toNat < 2^20) (hn : 0 < n) (h : runK (drawBases 1 n) s = some (xs, t))
+    (rest : Remaining t 0 k ys u) : Remaining s r (n + k) (xs ++ ys) u := by
+  rw [Remaining.full] at rest
+  rw [show n = 1 + (n-1) by omega] at h
+  obtain ⟨first, tail, v, hf, ht, rfl⟩ := drawBases_split (n-1) h
+  refine ⟨first, tail ++ ys, v, ?_, ?_, List.append_assoc ..⟩
+  · rw [Nat.min_eq_left (by omega)]
+    exact drawBases_le (by omega) _ hf
+  rw [show n+k-1 = n-1+k by omega]
+  exact drawBases_add (drawBases_le (by decide) _ ht) _ rest
 
 theorem packN_append (xs ys : List F) :
     packN (xs ++ ys) = packN xs * 2 ^ (32 * ys.length) + packN ys := by
@@ -104,73 +127,77 @@ theorem packN_append (xs ys : List F) :
       List.length_singleton, Nat.mul_add, Nat.mul_one, pow_add]
     ring
 
-/-- The loop accumulates from the low end. The continuation accounts for rejected
-candidates before the next successful draw, which may need more fuel. -/
-structure SampleProgress (result : List F → KState → Prop) (t : KState) (acc pending : Word) : Prop where
+/-- The counter starts again at zero after every accepted coefficient. -/
+structure SampleProgress (result : List F → KState → Prop) (t : KState)
+    (acc pending rejected : Word) : Prop where
+  limit : rejected.toNat < 2^20
   draws : ∃ xs : List F, acc.toNat = packN xs.reverse ∧ xs.length + pending.toNat = 5 ∧
-    ∀ fuel ys u, runK (drawBases fuel pending.toNat) t = some (ys, u) →
-      result (xs ++ ys) u
+    ∀ ys u, Remaining t rejected pending.toNat ys u → result (xs ++ ys) u
 
 def sampleResult (s : KState) (xs : List F) (u : KState) : Prop :=
-  ∃ f, runK (drawBases f 5) s = some (xs, u)
+  runK (drawBases (2^20) 5) s = some (xs, u)
 
-theorem SampleProgress.init (s : KState) : SampleProgress (sampleResult s) s 0 5 :=
-  ⟨[], rfl, rfl, fun f _ _ h => ⟨f, h⟩⟩
+theorem SampleProgress.init (s : KState) : SampleProgress (sampleResult s) s 0 5 0 :=
+  ⟨by decide, [], rfl, rfl, fun _ _ h => Remaining.full.mp h⟩
 
-/-- Entering the same loop with only one coefficient left gives the scalar
-sampler. Previously accepted lanes are independent of the current draw. -/
+/-- Starting with four packed lanes leaves precisely one scalar draw. -/
 def lastResult (s : KState) (x0 x1 x2 x3 : F) (xs : List F) (u : KState) : Prop :=
-  ∃ f x, xs = [x0, x1, x2, x3, x] ∧ runK (drawBaseFuel khash f) s = some (x, u)
+  ∃ x, xs = [x0, x1, x2, x3, x] ∧ runK (drawBase khash) s = some (x, u)
 
 def firstFour (x0 x1 x2 x3 : F) : Word :=
   BitVec.ofNat 256 (packN [x3, x2, x1, x0])
 
 theorem SampleProgress.last (s : KState) (x0 x1 x2 x3 : F) :
-    SampleProgress (lastResult s x0 x1 x2 x3) s (firstFour x0 x1 x2 x3) 1 := by
-  refine ⟨[x0, x1, x2, x3], ?_, rfl, fun fuel ys u h => ?_⟩
+    SampleProgress (lastResult s x0 x1 x2 x3) s (firstFour x0 x1 x2 x3) 1 0 := by
+  refine ⟨by decide, [x0, x1, x2, x3], ?_, rfl, fun ys u h => ?_⟩
   · have hlt : packN [x3, x2, x1, x0] < 2 ^ 128 := packN_lt _
     rw [firstFour, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
     rfl
-  · change runK (drawBases fuel 1) s = _ at h
-    rw [runK_drawBases_succ] at h
-    change (runK (drawBaseFuel khash fuel) s).map _ = _ at h
-    cases hd : runK (drawBaseFuel khash fuel) s with
-    | none => rw [hd] at h; exact absurd h (by simp)
-    | some p =>
-      rw [hd] at h
-      simp only [Option.map_some, Option.some.injEq, Prod.mk.injEq] at h
-      exact ⟨fuel, p.1, by rw [← h.1]; rfl, by rw [← h.2]; exact hd⟩
+  · have hd := Remaining.full.mp h
+    change runK (drawBases (2^20) 1) s = _ at hd
+    rw [runK_drawBases_succ] at hd
+    change (runK (drawBase khash) s).map _ = _ at hd
+    obtain ⟨⟨x, v⟩, hx, he⟩ := Option.map_eq_some_iff.mp hd
+    cases he
+    exact ⟨x, rfl, hx⟩
 
-variable {s t u : KState} {acc pending : Word} {result : List F → KState → Prop}
+variable {s t u : KState} {acc pending rejected : Word} {result : List F → KState → Prop}
 
-theorem SampleProgress.small (hp : SampleProgress result t acc pending) : pending.toNat ≤ 5 := by
+theorem SampleProgress.small (hp : SampleProgress result t acc pending rejected) :
+    pending.toNat ≤ 5 := by
   obtain ⟨xs, -, hl, -⟩ := hp.draws
   omega
 
-theorem SampleProgress.next (hp : SampleProgress result t acc pending) (hn : pending ≠ 0)
-    (hfirst : ∀ fuel x v, runK (drawBaseFuel khash fuel) u = some (x, v) →
-      runK (drawBaseFuel khash (fuel + 1)) t = some (x, v)) : SampleProgress result u acc pending := by
+theorem SampleProgress.next (hp : SampleProgress result t acc pending rejected)
+    (hn : pending ≠ 0) {r : Word} (limit : r.toNat < 2^20)
+    (first : ∀ x v, runK (drawBaseFuel khash (2^20 - r.toNat)) u = some (x, v) →
+      runK (drawBaseFuel khash (2^20 - rejected.toNat)) t = some (x, v)) :
+    SampleProgress result u acc pending r := by
   obtain ⟨xs, ha, hl, h⟩ := hp.draws
-  have hn' : 0 < pending.toNat := Nat.pos_of_ne_zero fun e => hn (BitVec.eq_of_toNat_eq e)
-  exact ⟨xs, ha, hl, fun fuel ys v hy => h _ ys v (drawBases_first (hfirst fuel) hn' hy)⟩
+  have pos : 0 < pending.toNat := Nat.pos_of_ne_zero fun e => hn (BitVec.eq_of_toNat_eq e)
+  exact ⟨limit, xs, ha, hl, fun ys v hy => h ys v (Remaining.first pos hy first)⟩
 
-theorem SampleProgress.refresh (hp : SampleProgress result t acc pending) (hn : pending ≠ 0)
-    (hd : runK (drawU32 khash) t = runK (drawU32 khash) u) : SampleProgress result u acc pending := by
-  refine hp.next hn fun fuel x v h => ?_
-  rw [runK_drawBaseFuel_succ, hd, ← runK_drawBaseFuel_succ]
-  exact drawBaseFuel_mono _ _ _ h
+theorem SampleProgress.refresh (hp : SampleProgress result t acc pending rejected)
+    (hn : pending ≠ 0) (hd : runK (drawU32 khash) t = runK (drawU32 khash) u) :
+    SampleProgress result u acc pending rejected := by
+  refine hp.next hn hp.limit fun x v h => ?_
+  have := hp.limit
+  obtain ⟨n, he⟩ := Nat.exists_eq_succ_of_ne_zero (show 2^20 - rejected.toNat ≠ 0 by omega)
+  rw [he, runK_drawBaseFuel_succ] at h ⊢
+  rw [hd]
+  exact h
 
 def addCandidates (acc pending chunk : Word) : Word :=
   acc ||| chunk <<< ((5#256 - pending) <<< 5).toNat
 
-theorem SampleProgress.advance (hp : SampleProgress result t acc pending) {chunk n : Word}
-    {fuel : Nat} {ys : List F} (hn : n.toNat ≤ pending.toNat) (hl : ys.length = n.toNat)
-    (hc : chunk.toNat = packN ys.reverse) (hd : runK (drawBases fuel n.toNat) t = some (ys, u)) :
-    SampleProgress result u (addCandidates acc pending chunk) (pending - n) := by
+theorem SampleProgress.advance (hp : SampleProgress result t acc pending rejected) {chunk n : Word}
+    {ys : List F} (pos : 0 < n.toNat) (hn : n.toNat ≤ pending.toNat) (hl : ys.length = n.toNat)
+    (hc : chunk.toNat = packN ys.reverse) (hd : runK (drawBases 1 n.toNat) t = some (ys, u)) :
+    SampleProgress result u (addCandidates acc pending chunk) (pending - n) 0 := by
   obtain ⟨xs, ha, hx, h⟩ := hp.draws
   have hn' : (pending - n).toNat = pending.toNat - n.toNat := by
     rw [BitVec.toNat_sub]; omega
-  refine ⟨xs ++ ys, ?_, by rw [List.length_append, hn', hl]; omega, ?_⟩
+  refine ⟨by decide, xs ++ ys, ?_, by rw [List.length_append, hn', hl]; omega, ?_⟩
   · have hs : ((5#256 - pending) <<< 5).toNat = 32 * xs.reverse.length := by
       rw [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, BitVec.toNat_sub, List.length_reverse]
       change ((2 ^ 256 - pending.toNat + 5) % 2 ^ 256 * 2 ^ 5) % 2 ^ 256 = _
@@ -184,12 +211,11 @@ theorem SampleProgress.advance (hp : SampleProgress result t acc pending) {chunk
     rw [addCandidates, BitVec.toNat_or, ha, BitVec.toNat_shiftLeft, hs, hc, Nat.shiftLeft_eq,
       Nat.mod_eq_of_lt hmul, Nat.or_comm, Nat.mul_comm, or_disj _ _ _ (packN_lt xs.reverse),
       List.reverse_append, packN_append, Nat.mul_comm]
-  · intro f zs v hz
-    have hw := drawBases_add (drawBases_le (le_max_left fuel f) _ hd) _
-      (drawBases_le (le_max_right fuel f) _ hz)
+  · intro zs v hz
+    have hw := Remaining.prepend hp.limit pos hd hz
     rw [hn', Nat.add_sub_of_le hn] at hw
     rw [List.append_assoc]
-    exact h _ _ _ hw
+    exact h _ _ hw
 
 /-- A repeated 32-bit lane constant, starting at the low end. -/
 def repeatLane (x : Nat) : Nat → Nat
@@ -350,23 +376,25 @@ structure Ready (s : KState) : Prop where
   high : s.remaining ≤ 32
   low : 4 ≤ s.remaining
 
-theorem SampleProgress.batch (hp : SampleProgress result t acc pending) (hr : Ready t)
-    {n chunk : Word} (hn : n.toNat ≤ pending.toNat) (hl : 4 * n.toNat ≤ t.remaining)
+theorem SampleProgress.batch (hp : SampleProgress result t acc pending rejected)
+    (hr : Ready t)
+    {n chunk : Word} (pos : 0 < n.toNat) (hn : n.toNat ≤ pending.toNat) (hl : 4 * n.toNat ≤ t.remaining)
     (hc : chunk = chunkWord (wordOfBytes t.output) (BitVec.ofNat 256 t.remaining) n)
     (hg : chunkGood chunk) :
-    SampleProgress result (consume t n.toNat) (addCandidates acc pending chunk) (pending - n) := by
+    SampleProgress result (consume t n.toNat) (addCandidates acc pending chunk) (pending - n) 0 := by
   have h5 := hn.trans hp.small
   have he := congrArg BitVec.toNat hc
   rw [chunkWord_toNat hr.high h5] at he
   obtain ⟨ys, hy, hv, hd⟩ :=
     runK_candidates hr.output hr.div4 hr.high hl h5 (chunkGood_check h5 he hg)
-  exact hp.advance hn hy (he.trans hv) hd
+  exact hp.advance pos hn hy (he.trans hv) hd
 
-theorem SampleProgress.accept (hp : SampleProgress result t acc pending) (hr : Ready t)
+theorem SampleProgress.accept (hp : SampleProgress result t acc pending rejected)
+    (hr : Ready t)
     (hn : pending ≠ 0) {x : Word}
     (hx : x = singleWord (wordOfBytes t.output) (BitVec.ofNat 256 t.remaining))
     (hl : x < 2130706433#256) :
-    SampleProgress result (consume t 1) (addCandidates acc pending x) (pending - 1) := by
+    SampleProgress result (consume t 1) (addCandidates acc pending x) (pending - 1) 0 := by
   have he := congrArg BitVec.toNat hx
   rw [singleWord_toNat hr.output hr.div4 hr.high hr.low] at he
   rw [BitVec.lt_def, he] at hl
@@ -376,19 +404,31 @@ theorem SampleProgress.accept (hp : SampleProgress result t acc pending) (hr : R
       some (natToF (u32At t.output t.remaining % 2 ^ 31), consume t 1) := by
     rw [runK_drawBaseFuel_succ, runK_drawU32_keep hr.low]
     exact ite_eq_left hlt
-  refine hp.advance (n := 1) hn' rfl ?_ (drawBases_one hd)
+  refine hp.advance (n := 1) (by decide) hn' rfl ?_ (drawBases_one hd)
   simp only [packN, List.reverse_singleton, List.foldl_cons, List.foldl_nil, Nat.zero_mul, Nat.zero_add]
   exact he.trans (Nat.mod_eq_of_lt hlt).symm
 
-theorem SampleProgress.reject (hp : SampleProgress result t acc pending) (hr : Ready t)
+theorem SampleProgress.reject (hp : SampleProgress result t acc pending rejected)
+    (hr : Ready t)
     (hn : pending ≠ 0) {x : Word}
     (hx : x = singleWord (wordOfBytes t.output) (BitVec.ofNat 256 t.remaining))
-    (hl : ¬ x < 2130706433#256) : SampleProgress result (consume t 1) acc pending := by
+    (hl : ¬ x < 2130706433#256) (limit : rejected + 1 ≠ 1048576#256) :
+    SampleProgress result (consume t 1) acc pending (rejected + 1) := by
   have he := congrArg BitVec.toNat hx
   rw [singleWord_toNat hr.output hr.div4 hr.high hr.low] at he
   rw [BitVec.lt_def, he] at hl
   have hge : ¬ u32At t.output t.remaining % 2 ^ 31 < P := hl
-  refine hp.next hn fun fuel y v h => ?_
+  have count := hp.limit
+  have step : (rejected + 1).toNat = rejected.toNat + 1 := by
+    rw [BitVec.toNat_add, show (1 : Word).toNat = 1 by rfl, Nat.mod_eq_of_lt (by omega)]
+  have hlimit : (rejected + 1).toNat < 2^20 := by
+    by_contra h
+    apply limit
+    apply BitVec.eq_of_toNat_eq
+    change _ = 1048576
+    omega
+  refine hp.next hn hlimit fun y v h => ?_
+  rw [show 2^20 - rejected.toNat = 2^20 - (rejected + 1).toNat + 1 by omega]
   rw [runK_drawBaseFuel_succ, runK_drawU32_keep hr.low, Option.bind_some, ite_eq_right hge]
   exact h
 
@@ -442,11 +482,11 @@ theorem reverseLanes_packed {x0 x1 x2 x3 x4 : F}
   all_goals simp only [toNat_and32, BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
   all_goals omega
 
-theorem SampleProgress.done (hp : SampleProgress result t acc 0) :
+theorem SampleProgress.done (hp : SampleProgress result t acc 0 rejected) :
     ∃ x0 x1 x2 x3 x4, result [x0, x1, x2, x3, x4] t ∧
       reverseLanes acc = packed ⟨x0, x1, x2, x3, x4⟩ := by
   obtain ⟨xs, ha, hl, h⟩ := hp.draws
-  have hd := h 0 [] t rfl
+  have hd := h [] t ⟨[], [], t, rfl, rfl, rfl⟩
   rw [List.append_nil] at hd
   change xs.length = 5 at hl
   rcases xs with _ | ⟨x0, _ | ⟨x1, _ | ⟨x2, _ | ⟨x3, _ | ⟨x4, _ | ⟨x5, t⟩⟩⟩⟩⟩⟩ <;>

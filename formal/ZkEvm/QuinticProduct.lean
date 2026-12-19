@@ -69,7 +69,7 @@ private theorem low_product (henv : env.self.funs = funs) (hf : 128 ≤ free m)
       Q .next l' m') :
     SExecs R env (fun_quinticProduct.body.take 19) l m Q := by
   yul_run using henv
-  refine allocate_memory_37062_spec fun fit => ?_
+  refine allocate_memory_b_spec fun fit => ?_
   rw [one_one]
   yul_run using henv
   yul_locals
@@ -138,7 +138,7 @@ private theorem high_product (henv : env.self.funs = funs) (hf : 128 ≤ free m)
   have A := r.block ha hA
   have B := r.block hb hB
   repeat
-    refine usr_addLanes_spec ?_
+    refine usr_addLanes_c_spec ?_
     rw [one_one]
     yul_run using henv
   yul_locals
