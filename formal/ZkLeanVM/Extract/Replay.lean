@@ -101,19 +101,25 @@ theorem run_eq (n : ℕ) (r : Registers) (work : ℕ) :
       split <;> simp [*]
     · rfl
 
-theorem work_le (wf : p.WellFormed) (n : ℕ) (r : Registers) (work : ℕ) :
-    (run p m n r work).1 ≤ work + 2^24 * n := by
+theorem work_le_of {k : ℕ} (positive : 0 < k)
+    (limit : ∀ i (h : i < p.code.size), charge p.code[i] ≤ k)
+    (n : ℕ) (r : Registers) (work : ℕ) :
+    (run p m n r work).1 ≤ work + k * n := by
   induction n generalizing r work with
   | zero => simp [run]
   | succ n ih =>
     rw [run, Nat.mul_succ]
     split
     · next h =>
-      have bound := charge_le (wf _ h)
+      have bound := limit _ h
       dsimp only
       split
       · dsimp only; omega
       · exact le_trans (ih _ _) (by omega)
     · dsimp only; omega
+
+theorem work_le (wf : p.WellFormed) (n : ℕ) (r : Registers) (work : ℕ) :
+    (run p m n r work).1 ≤ work + 2^24 * n :=
+  work_le_of p m (Nat.two_pow_pos _) (fun i h => charge_le (wf i h)) n r work
 
 end ZkLeanVM.Extract.Replay

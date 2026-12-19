@@ -269,25 +269,27 @@ theorem terminal_chain_sound {ε : ℚ} (hε0 : 0 ≤ ε) (hε1 : ε < 1)
     Pr (hrun (kexperiment A (tVerify whirConfig profile bytecodeLog)))
         (fun o => o.2.2 = true ∧ FixedIn whirConfig profile o.1.1 o.2.1 Q₀
           ∧ (∃ spark lift, NodeInput N bytecodeLog cap o.1.1 spark lift)
-          ∧ ¬ ∃ e, NodeWitness C N bytecodeLog cap o.1.1 e)
+          ∧ ¬ ∃ e, NodeWitness C N bytecodeLog cap o.1.1 e ∧
+            TraceFrom whirConfig profile bytecodeLog p o.1.1 o.2.1 e)
       ≤ ((Q + QV : ℕ) : ℚ) * (kfsDelta ε (Q + QV) + T / 256 ^ 30) := by
   refine le_trans (pr_mono _ fun o ho => ?_)
-    (terminal_sound_fixed hε0 hε1 whirConfig profile bytecodeLog p hL hagr hlh hε₁ hε₂ hε₃ hε₄
+    (terminal_extract_fixed hε0 hε1 whirConfig profile bytecodeLog p hL hagr hlh hε₁ hε₂ hε₃ hε₄
       QV T (fun b => ∃ spark lift, NodeInput N bytecodeLog cap b spark lift) hsize Q₀ A Q hQ)
   obtain ⟨hok, hfix, ⟨spark, lift, hNv, hsl, hll, hst, hpre, hregion⟩, hno⟩ := ho
   refine ⟨hok, ⟨spark, lift, hNv, hsl, hll, hst, hpre, hregion⟩, ?_, hfix,
     fun hg => hno ?_⟩
   · rw [hst]
     simp [nodeStatements, denseStatement, rhsVals]
-  obtain ⟨fo, hfo, hstm, hprog⟩ := hg
+  obtain ⟨fo, hfo, e, source, hstm, hprog⟩ := hg
   rw [hNv, hpre] at hfo
-  obtain ⟨e, hval, hcells⟩ := hprog C.node hwf hcode (by rw [node_offset hfo]; exact hnode)
+  obtain ⟨hval, hcells⟩ := hprog C.node hwf hcode (by rw [node_offset hfo]; exact hnode)
   obtain ⟨hnl, hnp⟩ := hreg e _ lift spark hval hll hsl (hregion ▸ hcells)
   rw [hst] at hstm
   obtain ⟨hsv, hlv⟩ := nodeStatements_hold hQ₀ (by omega) (by omega) hstm
   have hl : C.TrueOf C.lift (C.nodeLift e) := hnl ▸ hlift lift hll (by rw [← hll]; exact hlv)
   have hp : C.TrueOf C.pair (C.nodePair e) := hnp ▸ hpair spark hsl (by rw [← hsl]; exact hsv)
-  refine ⟨e, ⟨hval, hl, hp, fun _ _ hI hE => chain_sound C hS hI hE hval hl hp⟩, ?_, hcells⟩
+  refine ⟨e, ⟨⟨hval, hl, hp, fun _ _ hI hE => chain_sound C hS hI hE hval hl hp⟩, ?_, hcells⟩,
+    source⟩
   rw [hnl, hnp]
   exact ⟨hNv, hsl, hll, hst, hpre, hregion⟩
 

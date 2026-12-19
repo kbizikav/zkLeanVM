@@ -47,7 +47,7 @@ theorem ret_seedObs (hπ : PermIn π E) {profile : Option Profile}
       else observeMany π publicInput >>= fun _ => rest) (State.start (dig e₁) proof) a s') :
     ∃ e σ, Chain E iv c ((seedObs profile publicInput).tail.reverse.map absStep ++
         (⟨.dig, true, (seedObs profile publicInput).headD []⟩ :: steps)) e ∧
-      σ.sponge = e.2.toList ∧ σ.rateFresh = true ∧ ReadsAt proof.transcript σ ∧
+      σ.sponge = e.2.toList ∧ σ.rateFresh = true ∧ ReadsAt proof.transcript σ ∧ σ.offset = 0 ∧
       Ret rest σ a s' := by
   by_cases hw : profile.any (·.zkWhir) = true
   · rw [ite_eq_left hw, ret_bind] at h
@@ -56,7 +56,7 @@ theorem ret_seedObs (hπ : PermIn π E) {profile : Option Profile}
     obtain ⟨_, _, ho₂, h⟩ := h
     obtain ⟨ea, hea, hxa, rfl⟩ := ret_observe_start hπ (by decide) ho₁
     obtain ⟨eb, heb, hxb, rfl⟩ := ret_observe_edge hπ hpub rfl (ret_observeMany_eight hpub ho₂)
-    refine ⟨eb, _, ?_, rfl, rfl, ⟨rfl, rfl⟩, h⟩
+    refine ⟨eb, _, ?_, rfl, rfl, ⟨rfl, rfl⟩, rfl, h⟩
     have hobs : seedObs profile publicInput = [zkWhirModeObservation, publicInput] := by
       simp [seedObs, hw, hzk]
     rw [hobs]
@@ -64,7 +64,7 @@ theorem ret_seedObs (hπ : PermIn π E) {profile : Option Profile}
   · rw [ite_eq_right hw, ret_bind] at h
     obtain ⟨_, _, ho, h⟩ := h
     obtain ⟨ea, hea, hxa, rfl⟩ := ret_observe_start hπ hpub ho
-    refine ⟨ea, _, ?_, rfl, rfl, ⟨rfl, rfl⟩, h⟩
+    refine ⟨ea, _, ?_, rfl, rfl, ⟨rfl, rfl⟩, rfl, h⟩
     have hobs : seedObs profile publicInput = [publicInput] := by
       simp [seedObs, hw, hzk]
     rw [hobs]
@@ -91,7 +91,7 @@ theorem ret_seed_plain (hπ : PermIn π E)
     (h : Ret (verifyExecutionM π whirConfig profile bytecode publicInput proof) s u s') :
     ∃ e σ, Chain E (seedIv (bytecode, publicInput)) (seedC (bytecode, publicInput))
         (seedSteps profile (bytecode, publicInput)) e ∧
-      σ.sponge = e.2.toList ∧ σ.rateFresh = true ∧ ReadsAt proof.transcript σ ∧
+      σ.sponge = e.2.toList ∧ σ.rateFresh = true ∧ ReadsAt proof.transcript σ ∧ σ.offset = 0 ∧
       Ret (plainBody π whirConfig profile bytecode publicInput) σ u s' := by
   unfold verifyExecutionM at h
   simp only [hzk, Bool.false_eq_true, ↓reduceIte] at h
@@ -131,8 +131,8 @@ theorem ret_seed_plain (hπ : PermIn π E)
     obtain ⟨_, _, hset, h⟩ := h
     rw [ret_set] at hset
     subst hset
-    obtain ⟨e, σ, hch, hs, hf, hat, h⟩ := ret_seedObs hπ hzk hpub hch₁ h
-    refine ⟨e, σ, ?_, hs, hf, hat, by unfold plainBody; simp only []; exact h⟩
+    obtain ⟨e, σ, hch, hs, hf, hat, off, h⟩ := ret_seedObs hπ hzk hpub hch₁ h
+    refine ⟨e, σ, ?_, hs, hf, hat, off, by unfold plainBody; simp only []; exact h⟩
     convert hch using 1
     simp [seedSteps, hck]
   | some p =>
@@ -145,9 +145,9 @@ theorem ret_seed_plain (hπ : PermIn π E)
     obtain ⟨_, _, hset, h⟩ := h
     rw [ret_set] at hset
     subst hset
-    obtain ⟨e, σ, hch, hs, hf, hat, h⟩ := ret_seedObs hπ hzk hpub
+    obtain ⟨e, σ, hch, hs, hf, hat, off, h⟩ := ret_seedObs hπ hzk hpub
       (.step (st := ⟨.dig, true, p.encoding⟩) hch₁ he₂ hx₂) h
-    refine ⟨e, σ, ?_, hs, hf, hat, by unfold plainBody; simp only []; exact h⟩
+    refine ⟨e, σ, ?_, hs, hf, hat, off, by unfold plainBody; simp only []; exact h⟩
     convert hch using 1
     simp [seedSteps, hck]
 
@@ -164,15 +164,15 @@ theorem verifier_plain [LawfulMonad m] (hπ : PermIn π E) {whirConfigs : WhirCo
     (h : MonadSupport.mayReturn (verifier π whirConfigs profile program publicInput proof) true) :
     ∃ e σ σ', Chain E (seedIv (program.bytecode, publicInput)) (seedC (program.bytecode, publicInput))
         (seedSteps profile (program.bytecode, publicInput)) e ∧
-      σ.sponge = e.2.toList ∧ σ.rateFresh = true ∧ ReadsAt proof.transcript σ ∧
+      σ.sponge = e.2.toList ∧ σ.rateFresh = true ∧ ReadsAt proof.transcript σ ∧ σ.offset = 0 ∧
       Ret ((plainProg whirConfigs profile (program.bytecode, publicInput)).run π) σ true σ' := by
   unfold verifier verifyExecution at h
   rw [MonadSupport.mayReturn_bind] at h
   obtain ⟨r, hr, hpure⟩ := h
   rw [MonadSupport.mayReturn_pure] at hpure
   obtain ⟨⟨u, s'⟩, rfl⟩ := Option.isSome_iff_exists.mp hpure.symm
-  obtain ⟨e, σ, hch, hs, hf, hat, hb⟩ := ret_seed_plain hπ hzk hr
-  refine ⟨e, σ, s', hch, hs, hf, hat, ?_⟩
+  obtain ⟨e, σ, hch, hs, hf, hat, off, hb⟩ := ret_seed_plain hπ hzk hr
+  refine ⟨e, σ, s', hch, hs, hf, hat, off, ?_⟩
   rw [plainProg, VP.run_bind, ← (Reified.plainBody whirConfigs profile _ _).run_eq, ret_bind]
   exact ⟨u, s', hb, by simp [VP.run, ret_pure]⟩
 

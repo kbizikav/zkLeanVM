@@ -9,8 +9,7 @@ public import ZkLeanVM.Extract.Interpolation
 /-!
 # Dimensions and work of the reference decoder
 
-Here n is the number of evaluation points in one column. The reference
-implementation uses a matrix with at most 32 rows and 32 columns of univariate
+Here n is the number of evaluation points in one column. The direct masked profile uses a matrix with at most 32 rows and 32 columns of univariate
 polynomials, followed by a full Roth–Ruckenstein search.
 -/
 
@@ -105,31 +104,6 @@ theorem workspace {r : ProfileRow} (mem : r ∈ directRows) (ys : List EF) (step
     rw [cpoly_size_eq_natDegree_succ_of_ne_zero z]
     exact (Nat.succ_le_succ (le_trans (Nat.le_add_right _ _) le)).trans area
 
-theorem search {r : ProfileRow} (mem : r ∈ directRows) (ys : List EF)
-    {Q : CBivariate K}
-    (hit : koalaBearLeeDirectInterpContext.interpolate (points r ys) (parameters r).interp = some Q) :
-    let n := 2 ^ (r.cfg.oracle 0).logHeight
-    let k := (parameters r).interp.messageDegree
-    Prefixes.visits koalaBearFieldRootContext k Q ≤ n * 31 ∧
-      (transformedRothRuckensteinRootPrefixes koalaBearFieldRootContext Q k).size ≤ 31 := by
-  obtain ⟨positive, k, lim, _⟩ := capacity mem
-  obtain ⟨calls, len⟩ := Prefixes.search Prefixes.canonical_unique
-    (koalaBearLeeDirectInterpContext.sound _ _ _ hit) positive
-  exact ⟨calls.trans (Nat.mul_le_mul k lim), len.trans lim⟩
-
-/-- Before deduplication. Every word, including a dishonest one, has this bound. -/
-theorem candidate_count {r : ProfileRow} (mem : r ∈ directRows) (ys : List EF) :
-    (decodeWithParams reference (parameters r)
-      (Decoder.receive (r.cfg.oracle 0).logHeight ys)).size ≤ 31 := by
-  change (gsFilteredCore (points r ys) koalaBearLeeDirectInterpContext koalaBearRothRootContext
-    (parameters r).interp (parameters r).radius).size ≤ 31
-  refine Array.size_filter_le.trans ?_
-  unfold gsCore
-  split
-  · exact Nat.zero_le _
-  · next Q hit =>
-    exact Array.size_filter_le.trans (search mem ys hit).2
-
 private theorem length_of_support {F : Type} [Semiring F] [BEq F] [LawfulBEq F] [Nontrivial F]
     {p : CPolynomial F} {D : ℕ} (h : ∀ i, p.coeff i ≠ 0 → i ≤ D) :
     p.val.size ≤ D + 1 := by
@@ -163,6 +137,74 @@ private theorem path {Q : CBivariate K} {D L : ℕ}
       show D + (rest.length * L + L) = D + L + rest.length * L by omega]
     exact ih (fit.next a)
 
+/-- The same root finder handles masked and plain columns. This bound includes
+the branches that never produce a candidate and the finite-field splitter. -/
+def SearchBound (ps : Array (K × K)) (p : GSInterpParams) (n limit space : ℕ) : Prop :=
+  ∀ {Q : CBivariate K}, koalaBearLeeDirectInterpContext.interpolate ps p = some Q →
+    let k := p.messageDegree
+    (Prefixes.visits koalaBearFieldRootContext k Q ≤ n * limit ∧
+      (transformedRothRuckensteinRootPrefixes koalaBearFieldRootContext Q k).size ≤ limit) ∧
+    ∀ (branch : List K), branch.length ≤ k →
+    let B := branch.foldl Prefixes.child Q
+    let P := initialCoefficientPolynomial B.stripXAdicFactor
+    B.val.size ≤ limit + 1 ∧ (∀ j, (B.val.coeff j).val.size ≤ space) ∧
+    P.toPoly.natDegree ≤ limit ∧
+    (P ≠ 0 →
+      Splitting.nodes CPolynomial.Raw.MulContext.naive CPolynomial.Raw.ModContext.naive
+        24 1 KoalaBear.primitiveRoot (Splitting.live P) ≤ 25 * limit ∧
+      (koalaBearSmoothCyclicRootContext.splitLinearFactorsWith
+        CPolynomial.Raw.MulContext.naive CPolynomial.Raw.ModContext.naive
+        (CPolynomial.Roots.FiniteField.finiteFieldRootProduct koalaBearFiniteFieldContext P)).size ≤
+          1 + 127 * limit)
+
+theorem search_bound (ps : Array (K × K)) {p : GSInterpParams} {n limit space : ℕ}
+    (positive : 1 < p.messageDegree) (k : p.messageDegree ≤ n)
+    (lim : p.weightedDegreeBound / yWeight p ≤ limit)
+    (area : p.weightedDegreeBound + p.messageDegree * (p.weightedDegreeBound / yWeight p) + 1 ≤ space) :
+    SearchBound ps p n limit space := by
+  intro Q hit
+  obtain ⟨calls, len⟩ := Prefixes.search Prefixes.canonical_unique
+    (koalaBearLeeDirectInterpContext.sound _ _ _ hit) positive
+  refine ⟨⟨calls.trans (Nat.mul_le_mul k lim), len.trans lim⟩, ?_⟩
+  intro branch depth
+  have fit := path (Prefixes.fits_of_witness (koalaBearLeeDirectInterpContext.sound _ _ _ hit) positive) branch
+  obtain ⟨y, x⟩ := storage fit
+  have deg := fit.width_le.trans lim
+  refine ⟨y.trans (Nat.succ_le_succ lim), fun j => (x j).trans ?_, deg, ?_⟩
+  · exact le_trans (Nat.succ_le_succ (Nat.add_le_add_left (Nat.mul_le_mul_right _ depth) _)) area
+  · intro nz
+    obtain ⟨num, len⟩ := Splitting.field_work nz
+    exact ⟨num.trans (Nat.mul_le_mul_left 25 deg), len.trans
+      (Nat.add_le_add_left (Nat.mul_le_mul_left 127 deg) 1)⟩
+
+private theorem direct_search {r : ProfileRow} (mem : r ∈ directRows) (ys : List EF) :
+    let n := 2 ^ (r.cfg.oracle 0).logHeight
+    SearchBound (points r ys) (parameters r).interp n 31 (32 * n) := by
+  obtain ⟨positive, k, lim, area⟩ := capacity mem
+  exact search_bound _ positive k lim area
+
+theorem search {r : ProfileRow} (mem : r ∈ directRows) (ys : List EF)
+    {Q : CBivariate K}
+    (hit : koalaBearLeeDirectInterpContext.interpolate (points r ys) (parameters r).interp = some Q) :
+    let n := 2 ^ (r.cfg.oracle 0).logHeight
+    let k := (parameters r).interp.messageDegree
+    Prefixes.visits koalaBearFieldRootContext k Q ≤ n * 31 ∧
+      (transformedRothRuckensteinRootPrefixes koalaBearFieldRootContext Q k).size ≤ 31 :=
+  (direct_search mem ys hit).1
+
+/-- Before deduplication. Every word, including a dishonest one, has this bound. -/
+theorem candidate_count {r : ProfileRow} (mem : r ∈ directRows) (ys : List EF) :
+    (decodeWithParams reference (parameters r)
+      (Decoder.receive (r.cfg.oracle 0).logHeight ys)).size ≤ 31 := by
+  change (gsFilteredCore (points r ys) koalaBearLeeDirectInterpContext koalaBearRothRootContext
+    (parameters r).interp (parameters r).radius).size ≤ 31
+  refine Array.size_filter_le.trans ?_
+  unfold gsCore
+  split
+  · exact Nat.zero_le _
+  · next Q hit =>
+    exact Array.size_filter_le.trans (search mem ys hit).2
+
 /-- Even a prefix that does not extend to a root has bounded coefficient arrays.
 The bounds include the operands of the field solver before the array filters. -/
 theorem residual {r : ProfileRow} (mem : r ∈ directRows) (ys : List EF)
@@ -180,16 +222,7 @@ theorem residual {r : ProfileRow} (mem : r ∈ directRows) (ys : List EF)
       (koalaBearSmoothCyclicRootContext.splitLinearFactorsWith
         CPolynomial.Raw.MulContext.naive CPolynomial.Raw.ModContext.naive
         (CPolynomial.Roots.FiniteField.finiteFieldRootProduct koalaBearFiniteFieldContext P)).size ≤
-          3938) := by
-  obtain ⟨positive, _, lim, area⟩ := capacity mem
-  have fit := path (Prefixes.fits_of_witness (koalaBearLeeDirectInterpContext.sound _ _ _ hit) positive) branch
-  obtain ⟨y, x⟩ := storage fit
-  have deg := fit.width_le.trans lim
-  refine ⟨y.trans (Nat.succ_le_succ lim), fun j => (x j).trans ?_, deg, ?_⟩
-  · exact le_trans (Nat.succ_le_succ (Nat.add_le_add_left (Nat.mul_le_mul_right _ depth) _)) area
-  · intro nz
-    obtain ⟨num, len⟩ := Splitting.field_work nz
-    exact ⟨num.trans (Nat.mul_le_mul_left 25 deg), len.trans
-      (Nat.add_le_add_left (Nat.mul_le_mul_left 127 deg) 1)⟩
+          3938) :=
+  (direct_search mem ys hit).2 branch depth
 
 end ZkLeanVM.Extract.Reference

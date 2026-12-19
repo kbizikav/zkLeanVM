@@ -24,7 +24,7 @@ elements: the theorem is for inputs whose sizes are below `2^30` (`TSmall`).
 namespace ZkLeanVM.Terminal
 
 open ZkStatement ZkStatement.Verifier ZkLeanVM.Air ZkLeanVM.Logup ZkLeanVM.Vm
-open ZkLeanVM.Fs (Word)
+open ZkLeanVM.Fs (Word ZkHeader)
 open ZkStatement.Rpm (Pr)
 open ZkLeanVM.Whir
 
@@ -442,7 +442,7 @@ theorem terminalB_msgs (whirConfig : (logInvRate numVariables : ℕ) → Option 
   have key : ∀ r w, KEv.commit r w ∈ h ↔ KEv.commit r w ∈ h' := fun r w => by
     rw [← mem_msgs_commit, hm, mem_msgs_commit]
   unfold terminalB
-  simp only [key]
+  simp only [key, hm]
 
 /-- **A session's program**: the verification from the proof's first element on, for a session
 the seed is the seed of. -/
@@ -559,7 +559,7 @@ theorem tVerify_run (whirConfig : (logInvRate numVariables : ℕ) → Option Whi
     (hacc : HMayIn E (tVerify whirConfig profile bytecodeLog b) true) :
     letI := hsupportIn E
     ∃ σ σ' : KState, σ.input = tSeed (tSess b) ∧ σ.remaining = 0
-      ∧ KReadsAt b.1.proof.transcript σ
+      ∧ KReadsAt b.1.proof.transcript σ ∧ σ.offset = 0
       ∧ Ret ((tProg whirConfig profile bytecodeLog (tSess b)).run queryHash) σ true σ' := by
   let _ := hsupportIn E
   obtain ⟨⟨cap, pub, region, fixed, proof⟩, hcap, hnv, hcnt, hvals⟩ := b
@@ -592,7 +592,8 @@ theorem tVerify_run (whirConfig : (logInvRate numVariables : ℕ) → Option Whi
   have hok : TOk bytecodeLog (cap, pub, region, { fixed with bindings := [] }) :=
     ⟨hcap, beq_iff_eq.mp hpub, hchk.1.2, rfl, prefix_canon (fixed := fixed) hchk.1.1 (ret_body_offset hbody'),
       hcnt, fun st hst => stmtSmall_of_valid (fixed := fixed) hchk.1.1 hnv hst (hvals st hst)⟩
-  refine ⟨σ₅, σ', ?_, r5, ⟨by rw [t5, t4, t3, t2, t1]; rfl, by rw [o5, o4, o3, o2, o1]; rfl⟩, ?_⟩
+  refine ⟨σ₅, σ', ?_, r5, ⟨by rw [t5, t4, t3, t2, t1]; rfl, by rw [o5, o4, o3, o2, o1]; rfl⟩,
+    by rw [o5, o4, o3, o2, o1]; rfl, ?_⟩
   · rw [i5, i4, i3, i2, i1]
     simp only [tSeed, tSeedF, tSess, KState.start, tName, List.flatMap_append,
       List.append_assoc]
@@ -609,13 +610,32 @@ theorem tVerify_challenge {whirConfig : (logInvRate numVariables : ℕ) → Opti
     (accepted : HMayIn E (tVerify whirConfig profile bytecodeLog b) true) :
     b.1.fixed.root.length = 8 ∧ ∃ entry ∈ E, 32 ≤ entry.1.length := by
   let _ := hsupportIn E
-  obtain ⟨_, _, _, _, _, h⟩ := tVerify_run whirConfig profile bytecodeLog E b accepted
+  obtain ⟨_, _, _, _, _, _, h⟩ := tVerify_run whirConfig profile bytecodeLog E b accepted
   unfold tProg at h
   split at h
   · obtain ⟨_, _, body, _⟩ := ret_run_bind h
     have checks := ret_body_checks body
     exact ⟨checks.2.1, checks.2.2 (hashIn_queryHash E)⟩
   exact absurd h (not_ret_failure _ _ _)
+
+/-- Both the dimensions and the root refer to the submitted proof, at fixed offsets. -/
+def Committed (cfg : WhirConfig) (a lb : ℕ) (t : Array F) (W : List F → Word) (e : Execution) :
+    Prop :=
+  ∃ (d : ZkHeader) (P : List EF), d.bounded lb = true ∧ 16 ≤ t.size ∧ d.cells = (t.extract 0 8).toList.take 5 ∧
+    Close0 cfg a (W (t.extract 8 16).toList) P ∧ e = d.recover lb P
+
+private theorem committed_of_events {cfg : WhirConfig} {a lb : ℕ} {t : Array F} {W : List F → Word}
+    {h : List KEv} {d : ZkHeader} {r : List F} {v : Word} {P : List EF}
+    (tape : OnTranscript t 0 (msgs h)) (words : ∀ r w, KEv.commit r w ∈ h → w = W r)
+    (bounds : d.bounded lb = true) (pre : [KEv.read d.cells, KEv.commit r v] <+: msgs h)
+    (close : Close0 cfg a v P) : Committed cfg a lb t W (d.recover lb P) := by
+  have eq := words r v (mem_msgs_commit.mp (pre.subset (by simp)))
+  obtain ⟨tail, htail⟩ := pre
+  simp only [← htail, List.cons_append, List.nil_append, OnTranscript] at tape
+  rw [show d.cells.length = 5 by rfl, show Fs.padded 5 = 8 by decide] at tape
+  change d.cells = (t.extract 0 8).toList.take 5 ∧ 16 ≤ t.size ∧
+    r = (t.extract 8 16).toList ∧ OnTranscript t 16 tail at tape
+  exact ⟨d, P, bounds, tape.2.1, tape.1, by rw [← tape.2.2.1, ← eq]; exact close, rfl⟩
 
 /-- **What an accepted input should give**: the fixed commitment's statements have more than
 `Mf` values, or some polynomial close to the word the log holds under the fixed root satisfies
@@ -631,7 +651,8 @@ def TGood {ε : ℚ} (whirConfig : (logInvRate numVariables : ℕ) → Option Wh
       fixedProgramOffset b.fixed.numVariables bytecodeLog b.fixed.programPrefix = some fixedOffset
         ∧ ∃ Q, Close (2 ^ lh cfg 0) (nv cfg 1) (cfg.factorAt 0) (domPt (lh cfg 0))
             ((p cfg ⟨_, _, hc⟩).a 0) (tableOf (W b.fixed.root) (lh cfg 0) true (cfg.factorAt 0)) Q
-          ∧ TConcl b.publicInput b.region b.fixed.statements bytecodeLog fixedOffset Q
+          ∧ ∃ e, Committed cfg ((p cfg ⟨_, _, hc⟩).a 0) bytecodeLog b.proof.transcript W e ∧
+            TraceConcl b.publicInput b.region b.fixed.statements bytecodeLog fixedOffset Q e
 
 /-- **The terminal verifier is sound in the random-oracle model**, for what an input good on
 the words of a log gives of the log (`hgood`), the log part of one without accidents. -/
@@ -663,9 +684,9 @@ theorem terminal_sound_of {ε : ℚ} (hε0 : 0 ≤ ε) (hε1 : ε < 1)
           grouped_values (by simp [initialStatements, rhsVals]) hMf hcl) hε₁ hε₂ hε₃ hε₄ (fun _ _ => mendK_nonneg _ _ _)
         (fun _ _ => mendK_le_one _ _ _) (fun _ _ hB => mendK_of_not hB _))
     QV T (tVerify whirConfig profile bytecodeLog) tSess (fun b => b.1.proof.transcript)
-    (fun b log => good b.1 log)
+    (fun _ off => off = 0) (fun b log => good b.1 log)
     (tVerify_run whirConfig profile bytecodeLog) hsize ?_ A Q hQ
-  intro b log E h hE hsub hng' hW'
+  intro b log E h hE hsub hng' _ rfl tape hW'
   have hng : ¬ TGood whirConfig profile bytecodeLog p Mf b.1 (wordIn log) := fun hg =>
     hng' (hgood b.1 log E hE hsub hg)
   obtain ⟨W, hWe⟩ : ∃ W, W = wordIn log := ⟨_, rfl⟩
@@ -674,9 +695,10 @@ theorem terminal_sound_of {ε : ℚ} (hε0 : 0 ≤ ε) (hε1 : ε < 1)
   refine ⟨not_lt.mp fun hlt => hng (Or.inl hlt), ?_⟩
   intro cfg fo (hc : whirConfig profile.logInvRate b.1.fixed.numVariables = some cfg)
     (hfo : fixedProgramOffset b.1.fixed.numVariables bytecodeLog b.1.fixed.programPrefix
-      = some fo) w (hw : KEv.commit b.1.fixed.root w ∈ h) Q' hQ' hcl
+      = some fo) w (hw : KEv.commit b.1.fixed.root w ∈ h) Q' hQ' d r v bounds pre P close hcl
   obtain rfl : w = W b.1.fixed.root := hW _ _ hw
-  exact hng (Or.inr ⟨cfg, fo, hc, hfo, Q', hQ', hcl⟩)
+  exact hng (Or.inr ⟨cfg, fo, hc, hfo, Q', hQ', _,
+    committed_of_events tape hW bounds pre close, hcl⟩)
 /-- **The terminal verifier is sound in the random-oracle model.** An adversary hashing at most
 `Q` gives an input of sizes below `2^30` and a proof; the verifier, which hashes at most `QV`
 more and reads at most `8 T` elements when it accepts (`hsize`), accepts while the input is not
@@ -756,6 +778,74 @@ theorem wordIn_of_opens {log E : HLog} (hE : NoAcc E) (hsub : ∀ e ∈ log, e �
   | some leaf' =>
     exact congrArg some (opens_unique hE ((opens_of_wordIn hx).mono hsub) (h.mono hsub))
 
+/-- The recorded log may contain duplicates. Its entries lie in a collision-free oracle
+table, so the executable inverse index and the logical Merkle word agree. -/
+def TraceFrom {ε : ℚ} (configs : ℕ → ℕ → Option WhirConfig)
+    (profile : Profile) (lb : ℕ)
+    (params : ∀ cfg, (∃ a b, configs a b = some cfg) → MParams cfg ε 3 batchingPowBits)
+    (b : TInput) (log : HLog) (e : Execution) : Prop :=
+  (∃ E, NoAcc E ∧ ∀ edge ∈ log, edge ∈ E) ∧
+    ∃ (cfg : WhirConfig) (hc : configs profile.logInvRate b.fixed.numVariables = some cfg),
+      Committed cfg ((params cfg ⟨_, _, hc⟩).a 0) lb b.proof.transcript (wordIn log) e
+
+/-- The same execution satisfies the program, region and commitment constraints. -/
+theorem terminal_extract_fixed {ε : ℚ} (hε0 : 0 ≤ ε) (hε1 : ε < 1)
+    (whirConfig : (logInvRate numVariables : ℕ) → Option WhirConfig) (profile : Profile)
+    (bytecodeLog : ℕ)
+    (p : ∀ cfg, (∃ a b, whirConfig a b = some cfg) → MParams cfg ε 3 batchingPowBits)
+    {L Mf : ℕ} (hL : ∀ cfg h, (p cfg h).ℓ 0 ≤ L)
+    (hagr : ∀ cfg h, 2 ^ nv cfg 1 ≤ (p cfg h).a 0)
+    (hlh : ∀ cfg, (∃ a b, whirConfig a b = some cfg) → lh cfg 0 ≤ 24)
+    (hε₁ : ((5 * (L ^ 2 * 2 ^ 30) : ℕ) : ℚ) / (Fintype.card EF : ℚ) ≤ ε)
+    (hε₂ : ((26 * (L ^ 3 * tNcons) + L ^ 3 * tNcons + L ^ 3 * 1 : ℕ) : ℚ)
+      / (Fintype.card EF : ℚ) ≤ ε)
+    (hε₃ : ((L ^ 3 * 11 : ℕ) : ℚ) / (Fintype.card EF : ℚ) ≤ ε)
+    (hε₄ : ((L ^ 3 * (tValues Mf - 1) + (3 + 26) * L ^ 3 : ℕ) : ℚ) / (Fintype.card EF : ℚ) ≤ ε)
+    (QV T : ℕ)
+    (ok : TInput → Prop)
+    (hsize : ∀ (b : {b : TInput // b.Small}) (E₁ E : HLog), ok b.1 →
+      (∀ e ∈ E₁, e.2.length = 32) → HRuns (tVerify whirConfig profile bytecodeLog b) E₁ true E →
+      logSize E ≤ logSize E₁ + QV ∧ b.1.proof.transcript.size ≤ 8 * T)
+    (Q₀ : List EF)
+    (A : HComp {b : TInput // b.Small}) (Q : ℕ) (hQ : A.QueryCostAtMost hashCost Q) :
+    Pr (hrun (kexperiment A (tVerify whirConfig profile bytecodeLog)))
+        (fun o => o.2.2 = true ∧ ok o.1.1 ∧ (rhsVals o.1.1.fixed.statements).length ≤ Mf
+          ∧ FixedIn whirConfig profile o.1.1 o.2.1 Q₀
+          ∧ ¬ ∃ fo, fixedProgramOffset o.1.1.fixed.numVariables bytecodeLog
+              o.1.1.fixed.programPrefix = some fo
+            ∧ ∃ e, TraceFrom whirConfig profile bytecodeLog p o.1.1 o.2.1 e ∧
+              TraceConcl o.1.1.publicInput o.1.1.region o.1.1.fixed.statements bytecodeLog fo Q₀ e)
+      ≤ ((Q + QV : ℕ) : ℚ) * (kfsDelta ε (Q + QV) + T / 256 ^ 30) := by
+  refine le_trans (pr_mono _ (q := fun o => o.2.2 = true
+      ∧ ¬ (ok o.1.1 → (rhsVals o.1.1.fixed.statements).length ≤ Mf
+        → FixedIn whirConfig profile o.1.1 o.2.1 Q₀
+        → ∃ fo, fixedProgramOffset o.1.1.fixed.numVariables bytecodeLog
+              o.1.1.fixed.programPrefix = some fo
+            ∧ ∃ e, TraceFrom whirConfig profile bytecodeLog p o.1.1 o.2.1 e ∧
+              TraceConcl o.1.1.publicInput o.1.1.region o.1.1.fixed.statements bytecodeLog fo Q₀ e))
+      fun o ho => ⟨ho.1, fun hg => ho.2.2.2.2 (hg ho.2.1 ho.2.2.1 ho.2.2.2.1)⟩)
+    (terminal_sound_of hε0 hε1 whirConfig profile bytecodeLog p hL hagr hε₁ hε₂ hε₃ hε₄ QV T
+      (fun b log => ok b → (rhsVals b.fixed.statements).length ≤ Mf
+        → FixedIn whirConfig profile b log Q₀
+        → ∃ fo, fixedProgramOffset b.fixed.numVariables bytecodeLog b.fixed.programPrefix
+              = some fo
+            ∧ ∃ e, TraceFrom whirConfig profile bytecodeLog p b log e ∧
+              TraceConcl b.publicInput b.region b.fixed.statements bytecodeLog fo Q₀ e)
+      (fun b log E₁ E hng => hsize b E₁ E (Classical.byContradiction fun hn =>
+        hng fun hk => absurd hk hn))
+      (fun b log E hE hsub hg _ hMf hfix => ?_) A Q hQ)
+  rcases hg with hlt | ⟨cfg, fo, hc, hfo, Q', hQ', e, src, hcl⟩
+  · omega
+  · obtain ⟨hl, hu⟩ := hfix cfg hc
+    obtain rfl : Q' = Q₀ :=
+      eq_of_close_codeword (domPt_inj (hlh cfg ⟨_, _, hc⟩)) (hagr cfg ⟨_, _, hc⟩) hl
+        (fun j hj => by
+          obtain ⟨data, hop, hd⟩ := hu j hj
+          have hlen : data.length = 2 ^ cfg.factorAt 0 := by
+            rw [← List.length_map (f := EF.ofBase), hd, length_encLeaf]
+          simp [tableOf, leafOf, wordIn_of_opens hE hsub hop, hlen, hd]) hQ'
+    exact ⟨fo, hfo, e, ⟨⟨E, hE, hsub⟩, cfg, hc, src⟩, hcl⟩
+
 /-- **The terminal verifier is sound for a given fixed polynomial.** With the hypotheses of
 `terminal_sound` and trees of height at most 24: the verifier accepts an input whose fixed
 commitment the adversary's log opens as the polynomial's, with at most `Mf` values in its
@@ -790,32 +880,11 @@ theorem terminal_sound_fixed {ε : ℚ} (hε0 : 0 ≤ ε) (hε1 : ε < 1)
               o.1.1.fixed.programPrefix = some fo
             ∧ TConcl o.1.1.publicInput o.1.1.region o.1.1.fixed.statements bytecodeLog fo Q₀)
       ≤ ((Q + QV : ℕ) : ℚ) * (kfsDelta ε (Q + QV) + T / 256 ^ 30) := by
-  refine le_trans (pr_mono _ (q := fun o => o.2.2 = true
-      ∧ ¬ (ok o.1.1 → (rhsVals o.1.1.fixed.statements).length ≤ Mf
-        → FixedIn whirConfig profile o.1.1 o.2.1 Q₀
-        → ∃ fo, fixedProgramOffset o.1.1.fixed.numVariables bytecodeLog
-              o.1.1.fixed.programPrefix = some fo
-            ∧ TConcl o.1.1.publicInput o.1.1.region o.1.1.fixed.statements bytecodeLog fo Q₀))
-      fun o ho => ⟨ho.1, fun hg => ho.2.2.2.2 (hg ho.2.1 ho.2.2.1 ho.2.2.2.1)⟩)
-    (terminal_sound_of hε0 hε1 whirConfig profile bytecodeLog p hL hagr hε₁ hε₂ hε₃ hε₄ QV T
-      (fun b log => ok b → (rhsVals b.fixed.statements).length ≤ Mf
-        → FixedIn whirConfig profile b log Q₀
-        → ∃ fo, fixedProgramOffset b.fixed.numVariables bytecodeLog b.fixed.programPrefix
-              = some fo
-            ∧ TConcl b.publicInput b.region b.fixed.statements bytecodeLog fo Q₀)
-      (fun b log E₁ E hng => hsize b E₁ E (Classical.byContradiction fun hn =>
-        hng fun hk => absurd hk hn))
-      (fun b log E hE hsub hg _ hMf hfix => ?_) A Q hQ)
-  rcases hg with hlt | ⟨cfg, fo, hc, hfo, Q', hQ', hcl⟩
-  · omega
-  · obtain ⟨hl, hu⟩ := hfix cfg hc
-    obtain rfl : Q' = Q₀ :=
-      eq_of_close_codeword (domPt_inj (hlh cfg ⟨_, _, hc⟩)) (hagr cfg ⟨_, _, hc⟩) hl
-        (fun j hj => by
-          obtain ⟨data, hop, hd⟩ := hu j hj
-          have hlen : data.length = 2 ^ cfg.factorAt 0 := by
-            rw [← List.length_map (f := EF.ofBase), hd, length_encLeaf]
-          simp [tableOf, leafOf, wordIn_of_opens hE hsub hop, hlen, hd]) hQ'
-    exact ⟨fo, hfo, hcl⟩
+  refine le_trans (pr_mono _ ?_) (terminal_extract_fixed hε0 hε1 whirConfig profile bytecodeLog p
+    hL hagr hlh hε₁ hε₂ hε₃ hε₄ QV T ok hsize Q₀ A Q hQ)
+  rintro o ⟨accept, valid, count, fixed, bad⟩
+  refine ⟨accept, valid, count, fixed, ?_⟩
+  rintro ⟨fo, offset, e, _, result⟩
+  exact bad ⟨fo, offset, result.forget⟩
 
 end ZkLeanVM.Terminal

@@ -1,6 +1,7 @@
 module
 
 public import ZkLeanVM.Fs.Experiment
+public import Std.Data.HashSet
 
 @[expose] public section
 
@@ -139,10 +140,53 @@ theorem padded (xs : List F) :
   simp only [permute, show List.range 4 = [0, 1, 2, 3] from rfl, List.foldl_cons, first, x]
 
 end Permutation
-def Fixed (E : Edges) : Prop :=
-  ∀ e ∈ E, e.2.toList = Poseidon.permute e.1.toList
 
 open ZkLeanVM.Fs
+def permuteState (x : PoseidonState) : PoseidonState :=
+  ⟨(Poseidon.permute x.toList).toArray, by simp [Permutation.length]⟩
+
+@[simp] theorem permuteState_eq (x : PoseidonState) :
+    (permuteState x).toList = Poseidon.permute x.toList := by
+  simp [permuteState]
+
+def permuteEdge (xs : List F) : Edge :=
+  let x := Vector.ofFn fun i : Fin 16 => xs.getD i.val 0
+  (x, permuteState x)
+
+theorem permuteEdge_input {xs : List F} (len : xs.length = 16) :
+    (permuteEdge xs).1.toList = xs := by
+  apply List.ext_getElem (by simp [len])
+  intro i _ hi
+  simp [permuteEdge, List.getD_eq_getElem?_getD, hi]
+
+local instance : Hashable Edge where
+  hash e := hash (e.1.toArray, e.2.toArray)
+
+def uniqueCalls.insert (e : Edge) (s : Std.HashSet Edge × Edges) : Std.HashSet Edge × Edges :=
+  if e ∈ s.1 then s else (s.1.insert e, e :: s.2)
+
+/-- The newest-first log retains the earliest use of each edge. -/
+def uniqueCalls (es : Edges) : Edges :=
+  (es.foldr uniqueCalls.insert (∅, [])).2
+
+theorem uniqueCalls_eq (es : Edges) : uniqueCalls es = es.dedup := by
+  suffices (∀ e, e ∈ (es.foldr uniqueCalls.insert (∅, [])).1 ↔ e ∈ es) ∧ uniqueCalls es = es.dedup from this.2
+  unfold uniqueCalls
+  induction es with
+  | nil => simp
+  | cons e es ih =>
+    rw [List.foldr_cons, uniqueCalls.insert, List.dedup_cons]
+    by_cases mem : e ∈ es
+    · rw [ite_eq_left ((ih.1 e).mpr mem), ite_eq_left mem]
+      refine ⟨fun x => ?_, ih.2⟩
+      rw [ih.1, List.mem_cons, or_iff_right_of_imp (fun eq => eq.symm ▸ mem)]
+    · rw [ite_eq_right (mt (ih.1 e).mp mem), ite_eq_right mem]
+      refine ⟨fun x => ?_, congrArg (e :: ·) ih.2⟩
+      simp only [Std.HashSet.mem_insert, beq_iff_eq, ih.1, List.mem_cons]
+      rw [eq_comm]
+
+def Fixed (E : Edges) : Prop :=
+  ∀ e ∈ E, e.2.toList = Poseidon.permute e.1.toList
 
 private theorem fresh_possible {used : List PoseidonState} {y : PoseidonState} (hy : y ∉ used) :
     May (freshState used) y := by
@@ -157,20 +201,23 @@ private theorem fresh_possible {used : List PoseidonState} {y : PoseidonState} (
 
 /-- Extending a fixed trace with a forward call preserves the support
 of the lazy permutation experiment, including on repeated inputs. -/
-theorem Fixed.oracle {E : Edges} (h : Fixed E) (xs : List F) :
-    ∃ E', Fixed E' ∧ Runs (oraclePermutation xs) E (Poseidon.permute xs) E' := by
+theorem Fixed.oracle_step {E : Edges} (h : Fixed E) (xs : List F) :
+    let e := permuteEdge xs
+    Runs (oraclePermutation xs) E (Poseidon.permute xs) (if e ∈ E then E else e :: E) := by
   let x := Vector.ofFn (fun i : Fin 16 => xs.getD i.val 0)
-  let y : PoseidonState := ⟨(permute x.toList).toArray, by simp [Permutation.length]⟩
-  have hy : y.toList = permute x.toList := by simp [y]
-  suffices ∃ E', Fixed E' ∧ StepTo (.permutation (.forward x)) E y E' by
-    obtain ⟨E', hf, hs⟩ := this
-    refine ⟨E', hf, (runs_query _ _ _ _ _).mpr ⟨y, E', hs, ?_⟩⟩
-    exact (runs_pure _ _ _ _).mpr ⟨(hy.trans (Permutation.padded xs)).symm, rfl⟩
+  let y := permuteState x
+  have hy : y.toList = permute x.toList := permuteState_eq x
+  let E' := if (x,y) ∈ E then E else (x,y) :: E
+  refine (runs_query _ _ _ _ _).mpr ⟨y, E', ?_, (runs_pure _ _ _ _).mpr
+    ⟨(hy.trans (Permutation.padded xs)).symm, rfl⟩⟩
+  change StepTo (.permutation (.forward x)) E y E'
+  unfold E'
   cases hl : List.lookup x E with
   | some z =>
     have hz : z = y := Vector.toList_inj.mp ((h (x, z) (mem_of_lookup hl)).trans hy.symm)
     subst z
-    exact ⟨E, h, by simp only [StepTo, lazyPermutation, hl]; exact May.pure _⟩
+    simp only [mem_of_lookup hl, ↓reduceIte, StepTo, lazyPermutation, hl]
+    exact May.pure _
   | none =>
     have fresh : y ∉ E.map Prod.snd := by
       intro mem
@@ -179,12 +226,24 @@ theorem Fixed.oracle {E : Edges} (h : Fixed E) (xs : List F) :
         ((h (a, y) ha).symm.trans hy))
       subst a
       simpa using List.lookup_eq_none_iff.mp hl _ ha
-    refine ⟨(x, y) :: E, ?_, ?_⟩
-    · intro e mem
-      rcases List.mem_cons.mp mem with rfl | he
-      · exact hy
-      · exact h _ he
-    · simp only [StepTo, lazyPermutation, hl]
-      exact (may_map _ _ _).mpr ⟨y, fresh_possible fresh, rfl⟩
+    have ne : (x, y) ∉ E := fun h => fresh (List.mem_map_of_mem h)
+    simp only [ne, ↓reduceIte, StepTo, lazyPermutation, hl]
+    exact (may_map _ _ _).mpr ⟨y, fresh_possible fresh, rfl⟩
+
+theorem Fixed.cons {E : Edges} (h : Fixed E) (xs : List F) : Fixed (permuteEdge xs :: E) := by
+  intro e mem
+  rcases List.mem_cons.mp mem with rfl | he
+  · exact permuteState_eq _
+  · exact h _ he
+
+theorem Fixed.dedup {E : Edges} (h : Fixed E) : Fixed E.dedup :=
+  fun e mem => h e (List.mem_dedup.mp mem)
+
+theorem Fixed.oracle {E : Edges} (h : Fixed E) (xs : List F) :
+    ∃ E', Fixed E' ∧ Runs (oraclePermutation xs) E (Poseidon.permute xs) E' := by
+  refine ⟨_, ?_, h.oracle_step xs⟩
+  split
+  · exact h
+  · exact h.cons xs
 
 end ZkLeanVM.Chain

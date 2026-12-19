@@ -16,6 +16,8 @@ import ZkLeanVM.Fs.Zk
 import ZkLeanVM.Fs.Size
 import ZkLeanVM.Extract.Reduction
 import ZkLeanVM.Extract.Reference
+import ZkLeanVM.Extract.Source
+import ZkLeanVM.Extract.Observe
 import ZkLeanVM.Weights
 import ZkLeanVM.Whir.Open
 import ZkLeanVM.Whir.ZkOpen
@@ -512,6 +514,11 @@ info: 'ZkLeanVM.Fs.verifier_size_for' depends on axioms: [propext, Classical.cho
 #guard_msgs in #print axioms ZkLeanVM.Fs.verifier_size_for
 
 /--
+info: 'ZkLeanVM.Fs.verifier_path_size' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkLeanVM.Fs.verifier_path_size
+
+/--
 info: 'ZkLeanVM.Fs.knowledge_soundness' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs in #print axioms ZkLeanVM.Fs.knowledge_soundness
@@ -706,6 +713,11 @@ info: 'ZkLeanVM.Terminal.terminal_sound' depends on axioms: [propext, Classical.
 #guard_msgs in #print axioms ZkLeanVM.Terminal.terminal_sound
 
 /--
+info: 'ZkLeanVM.Terminal.terminal_extract_fixed' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkLeanVM.Terminal.terminal_extract_fixed
+
+/--
 info: 'ZkLeanVM.Terminal.terminal_sound_fixed' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs in #print axioms ZkLeanVM.Terminal.terminal_sound_fixed
@@ -886,6 +898,36 @@ info: 'ZkLeanVM.Chain.Permutation.injective' depends on axioms: [propext, Classi
 #guard_msgs in #print axioms ZkLeanVM.Chain.Permutation.injective
 
 /--
+info: 'ZkStatement.Verifier.chunks8_eq_chunks8TR' depends on axioms: [propext, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkStatement.Verifier.chunks8_eq_chunks8TR
+
+/--
+info: 'ZkStatement.Verifier.foldPairs_eq_foldPairsTR' depends on axioms: [propext, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkStatement.Verifier.foldPairs_eq_foldPairsTR
+
+/--
+info: 'ZkLeanVM.Chain.uniqueCalls_eq' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkLeanVM.Chain.uniqueCalls_eq
+
+/--
+info: 'ZkLeanVM.Chain.Fixed.verifier_log' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkLeanVM.Chain.Fixed.verifier_log
+
+/--
+info: 'ZkLeanVM.Chain.Fixed.verifier_log_empty' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkLeanVM.Chain.Fixed.verifier_log_empty
+
+/--
+info: 'ZkLeanVM.Chain.Fixed.verifier_path' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkLeanVM.Chain.Fixed.verifier_path
+
+/--
 info: 'ZkLeanVM.Chain.Fixed.verifier_run' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs in #print axioms ZkLeanVM.Chain.Fixed.verifier_run
@@ -1005,6 +1047,57 @@ info: 'ZkLeanVM.Extract.extract_valid' depends on axioms: [propext, Classical.ch
 -/
 #guard_msgs in #print axioms ZkLeanVM.Extract.extract_valid
 
+
+/--
+info: 'ZkLeanVM.Extract.extract_source' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkLeanVM.Extract.extract_source
+
+/--
+info: 'ZkLeanVM.Extract.HashLog.word_eq' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkLeanVM.Extract.HashLog.word_eq
+
+/--
+info: 'ZkLeanVM.Extract.HashLog.lookups' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkLeanVM.Extract.HashLog.lookups
+
+/--
+info: 'ZkLeanVM.Extract.HashLog.read_eq' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkLeanVM.Extract.HashLog.read_eq
+
+/--
+info: 'ZkLeanVM.Extract.terminalCandidates_eq' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkLeanVM.Extract.terminalCandidates_eq
+
+/--
+info: 'ZkLeanVM.Extract.Plain.complete' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkLeanVM.Extract.Plain.complete
+
+/--
+info: 'ZkLeanVM.Extract.plainExecutions_source' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkLeanVM.Extract.plainExecutions_source
+
+/--
+info: 'ZkLeanVM.Extract.terminalExecution_complete' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkLeanVM.Extract.terminalExecution_complete
+
+/--
+info: 'ZkLeanVM.Extract.recorded_size' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkLeanVM.Extract.recorded_size
+
+/--
+info: 'ZkLeanVM.Extract.withHashes_marginal' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkLeanVM.Extract.withHashes_marginal
+
 /--
 info: 'ZkLeanVM.Extract.nonrecursive_knowledge_soundness' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
@@ -1019,6 +1112,11 @@ info: 'ZkLeanVM.Extract.witness_reduction' depends on axioms: [propext, Classica
 info: 'ZkLeanVM.Extract.produceWitness_straight_line' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs in #print axioms ZkLeanVM.Extract.produceWitness_straight_line
+
+/--
+info: 'ZkLeanVM.Extract.produceWitness_sound' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkLeanVM.Extract.produceWitness_sound
 
 /--
 info: 'ZkLeanVM.Extract.produceWitness_query_bound' depends on axioms: [propext, Classical.choice, Quot.sound]

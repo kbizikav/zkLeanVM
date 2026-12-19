@@ -1,6 +1,7 @@
 module
 
 public import ZkLeanVM.Terminal.Grouped
+public import ZkStatement.Encoding
 
 @[expose] public section
 
@@ -20,6 +21,20 @@ open ZkStatement ZkStatement.Verifier ZkLeanVM.Terminal
 
 /-- A claim of a program: a point, and the value there of its bytecode's polynomial. -/
 abbrev BClaim : Type := List EF × EF
+
+/-- A program's table, in the extension. -/
+def progTable (P : Program) : List EF := P.bytecode.map EF.ofBase
+
+theorem length_progTable (P : Program) : (progTable P).length = P.bytecode.length := by
+  simp [progTable]
+
+/-- **A claim of a program is true**: its point is of the table's size, and its value is the
+table's multilinear extension there. -/
+def trueOf (P : Program) (c : BClaim) : Prop :=
+  P.bytecode.length = 2 ^ c.1.length ∧ evalMultilinearByEvals (progTable P) c.1 = c.2
+
+/-- A claim of a step program as one of the two as one: at 0 or 1, then its point. -/
+def halfClaim (i : Fin 2) (c : BClaim) : BClaim := ((if i = 0 then 0 else 1) :: c.1, c.2)
 
 /-- `SparseStatement::dense`. -/
 def denseStatement (point : List EF) (value : EF) : SparseStatement :=

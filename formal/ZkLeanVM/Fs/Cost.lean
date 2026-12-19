@@ -11,7 +11,7 @@ public import ZkLeanVM.Fs.Prog
 An accepting verifier makes few calls of the permutation and reads a short proof. A program's
 cost is counted on the tree (`VP.costs`): an absorption is a call, reading `n` elements is a call
 by chunk of 8, a Merkle opening a call by chunk of 8 of the leaf and one by level. The count
-bounds the edges a run on the model adds and, eight times, the elements it reads (`run_costs`),
+bounds all calls including repeats and, eight times, the elements read (`run_costs`),
 since every chunk read is absorbed.
 
 The transcript's operations make at most so many calls whatever they are answered
@@ -250,34 +250,89 @@ theorem chunks8_length_le : ∀ (n : ℕ) (xs : List F), xs.length ≤ n →
       simp only [rate, List.length_drop, List.length_cons] at this ⊢
       omega
 
-/-! ## A run on the model -/
+/-! ## Counting a verifier path -/
 
-/-- **A verifier's computation runs on the model** from the state `σ` and the edges `E₀`: it
-returns `a` in the state `σ'`, the edges then `E₁`. -/
+/-- The permutation table remembers distinct edges. For work bounds we
+also allow a log which records every repeated call. Either accounting
+preserves earlier answers and appends at most one edge per paid query. -/
+def CallPath : Comp α → Edges → α → Edges → Prop
+  | .pure a, E, b, H => b = a ∧ H = E
+  | .query q k, E, b, H =>
+    ∃ r G, (AnsIn G q r ∧ (∀ e ∈ E, e ∈ G) ∧ G.length ≤ E.length + permutationCallCost q) ∧
+      CallPath (k r) G b H
+
+namespace CallPath
+
+variable {E H : Edges} {a : α} {b : β}
+
+theorem of_runs {x : Comp α} (run : Runs x E a H) : CallPath x E a H := by
+  induction x generalizing E with
+  | pure => exact (runs_pure _ _ _ _).mp run
+  | query q k ih =>
+    obtain ⟨r, G, step, rest⟩ := (runs_query _ _ _ _ _).mp run
+    exact ⟨r, G, stepTo_facts step, ih r rest⟩
+
+theorem bind {x : Comp α} {f : α → Comp β} (h : CallPath (x >>= f) E b H) :
+    ∃ a G, CallPath x E a G ∧ CallPath (f a) G b H := by
+  induction x generalizing E with
+  | pure a => exact ⟨a, E, ⟨rfl, rfl⟩, h⟩
+  | query q k ih =>
+    obtain ⟨r, G, step, rest⟩ := h
+    obtain ⟨a, M, first, last⟩ := ih r rest
+    exact ⟨a, M, ⟨r, G, step, first⟩, last⟩
+
+theorem support {x : Comp α} (h : CallPath x E a H) : (∀ e ∈ E, e ∈ H) ∧ MayIn H x a := by
+  induction x generalizing E with
+  | pure =>
+    obtain ⟨rfl, rfl⟩ := h
+    exact ⟨fun _ he => he, rfl⟩
+  | query q k ih =>
+    obtain ⟨r, G, ⟨ans, sub, _⟩, rest⟩ := h
+    obtain ⟨grow, ret⟩ := ih r rest
+    refine ⟨fun e he => grow e (sub e he), r, ?_, ret⟩
+    cases q with
+    | coin => trivial
+    | permutation p => cases p <;> exact grow _ ans
+
+theorem length {x : Comp α} {n : ℕ} (h : CallPath x E a H)
+    (cost : x.QueryCostAtMost permutationCallCost n) : H.length ≤ E.length + n := by
+  induction x generalizing E n with
+  | pure =>
+    obtain ⟨_, rfl⟩ := h
+    exact Nat.le_add_right _ _
+  | query q k ih =>
+    obtain ⟨r, G, ⟨_, _, step⟩, rest⟩ := h
+    have bound := ih r rest (cost.2 r)
+    have := cost.1
+    omega
+
+end CallPath
+
+/-- The verifier returns successfully on this path, with the indicated final state. -/
 def RunsV (x : VerifierM Comp α) (σ : State) (E₀ : Edges) (a : α) (σ' : State) (E₁ : Edges) :
     Prop :=
-  Runs (x.run σ).run E₀ (some (a, σ')) E₁
+  CallPath (x.run σ).run E₀ (some (a, σ')) E₁
 
 theorem runsV_bind {x : VerifierM Comp α} {f : α → VerifierM Comp β} {σ σ' : State}
     {E₀ E₂ : Edges} {b : β} (h : RunsV (x >>= f) σ E₀ b σ' E₂) :
     ∃ a σ₁ E₁, RunsV x σ E₀ a σ₁ E₁ ∧ RunsV (f a) σ₁ E₁ b σ' E₂ := by
   unfold RunsV at h
   simp only [StateT.run_bind, OptionT.run_bind, Option.elimM] at h
-  obtain ⟨o, E₁, h1, h2⟩ := (runs_bind _ _ _ _ _).mp h
+  obtain ⟨o, E₁, h1, h2⟩ := CallPath.bind h
   cases o with
-  | none => exact absurd ((runs_pure _ _ _ _).mp h2).1 (by simp)
+  | none => exact (Option.some_ne_none _ h2.1).elim
   | some p => exact ⟨p.1, p.2, E₁, h1, h2⟩
 
-/-- A run on the model is one answered from the edges it ends with. -/
+/-- Every query along the path can be answered from its final log. -/
 theorem runsV_ret {x : VerifierM Comp α} {σ σ' : State} {E₀ E₁ : Edges} {a : α}
     (h : RunsV x σ E₀ a σ' E₁) :
     let _ := supportIn E₁
     Ret x σ a σ' :=
-  runs_mayIn _ h fun _ he => he
+  CallPath.support h |>.2
 
 theorem runsV_len {x : VerifierM Comp α} {n : ℕ} (hc : CostV x n) {σ σ' : State}
     {E₀ E₁ : Edges} {a : α} (h : RunsV x σ E₀ a σ' E₁) : E₁.length ≤ E₀.length + n :=
-  runs_length _ (hc σ) h
+  CallPath.length h (hc σ)
 
 /-! ## The cost of a program -/
 
@@ -327,14 +382,14 @@ theorem run_costs (z : ℕ) (p : VP α) : ∀ {Q : α → ℕ → Prop} {c : ℕ
   induction p with
   | ret a₀ =>
     intro Q c σ E₀ a σ' E₁ hp hz h
-    obtain ⟨hr, rfl⟩ := (runs_pure _ _ _ _).mp h
+    obtain ⟨hr, rfl⟩ := h
     obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj hr)
     exact ⟨c, hp, le_rfl, hz⟩
   | fail =>
     intro Q c σ E₀ a σ' E₁ hp hz h
     unfold RunsV VP.run at h
     simp only [StateT.run_failure, OptionT.run_failure] at h
-    exact absurd ((runs_pure _ _ _ _).mp h).1 (by simp)
+    exact (Option.some_ne_none _ h.1).elim
   | absorb ch k ih =>
     intro Q c σ E₀ a σ' E₁ hp hz h
     obtain ⟨u, σ₁, E', h1, h2⟩ := runsV_bind h

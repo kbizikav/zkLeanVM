@@ -17,22 +17,6 @@ namespace ZkLeanVM.Extract
 open ZkStatement ZkStatement.Verifier ZkStatement.Rpm ZkLeanVM.Fs ZkLeanVM.Whir
 open ZkLeanVM.Terminal
 
-theorem selectRow_spec {rows : List ProfileRow} {lb : ℕ} {t : Array F} {d : ZkHeader} {r : ProfileRow}
-    (h : selectRow rows lb t = some (d, r)) :
-    r ∈ rows ∧ d.bounded lb = true ∧ r.cfg.numVariables = d.nVars lb := by
-  cases hh : readHeader t with
-  | none => simp [selectRow, hh] at h
-  | some c =>
-    cases hb : c.bounded lb with
-    | false => simp [selectRow, hh, hb] at h
-    | true =>
-      cases hs : findRow rows c.invRate.val (c.nVars lb) with
-      | none => simp [selectRow, hh, hb, hs] at h
-      | some a =>
-        simp [selectRow, hh, hb, hs] at h
-        obtain ⟨rfl, rfl⟩ := h
-        exact ⟨List.mem_of_find?_eq_some hs, hb, (findRow_key hs).2⟩
-
 /-- Sizes used for the first opening. No bounds on the contents of the log or proof. -/
 def rowBounds (r : ProfileRow) : Bool :=
   let o := r.cfg.oracle 0
@@ -75,7 +59,7 @@ theorem candidate_bounds (p : Program) (log : Log) (b : Proof) :
       obtain ⟨hr, size, _⟩ := selectRow_spec hit
       simp only [ZkHeader.bounded, decide_eq_true_eq] at size
       constructor
-      · simp only [decodeRow, List.length_map]
+      · simp only [decodeRow, decodeTables, List.length_map]
         split
         · simp
         · rw [Masked.tables, List.length_map]
@@ -119,26 +103,8 @@ table entries, even for an adversarially chosen word. -/
 theorem decoded_table_size {r : ProfileRow} (hr : r ∈ directRows) {w : Word} {tab : List EF}
     (mem : tab ∈ decodeRow backend r w) :
     tab.length = 2 ^ (r.cfg.oracle 0).fold * 2 ^ (r.cfg.oracle 1).vars := by
-  simp only [decodeRow] at mem
-  split at mem
-  · next msg yes =>
-      obtain rfl := List.mem_singleton.mp mem
-      unfold Transform.tryTable at yes
-      split at yes
-      case isFalse => contradiction
-      dsimp only at yes
-      split at yes
-      case isFalse => contradiction
-      cases yes
-      simp only [List.length_flatMap, Transform.messageColumn, length_evalsOf, List.map_const',
-        List.length_map, List.length_range, List.sum_replicate, smul_eq_mul]
-  · obtain ⟨cs, ok, rfl⟩ := List.mem_map.mp mem
-    have g := List.all_eq_true.mp direct_decoder_checked r hr
-    have pos := lt_of_lt_of_le (Nat.two_pow_pos _) (decoder_complete backend g).2.1
-    have width := (Masked.sound pos ok).2.1
-    rw [List.length_map] at width
-    simp only [List.length_flatMap, length_evalsOf, List.map_const', width,
-      List.sum_replicate, smul_eq_mul]
+  have g := List.all_eq_true.mp direct_decoder_checked r hr
+  exact decodeTables_size (lt_of_lt_of_le (Nat.two_pow_pos _) (decoder_complete backend g).2.1) mem
 
 /-- The header cannot name a short row and request a disproportionately long replay. -/
 private theorem trace_room (d : ZkHeader) (lb : ℕ) :

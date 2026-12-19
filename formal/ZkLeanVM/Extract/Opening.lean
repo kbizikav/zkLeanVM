@@ -60,15 +60,57 @@ theorem decoder_length {r : ProfileRow} (ok : decoderChecks r = true) (ys : ℕ 
   obtain ⟨hk, hm, space, good, _, small, _, pos, limit⟩ := ok
   exact Decoder.scalar_length backend small (Decoder.certified hk hm space good) pos limit ys
 
+def decodeTables (scalar : Masked.Scalar) (h k m s a : ℕ) (rows : Masked.ColumnTable) :
+    List (List EF) :=
+  let u := Masked.row (Masked.cache (2 ^ h) rows)
+  match Transform.tryTable h k m s u with
+  | some tab => [tab]
+  | none => Masked.tables scalar (2 ^ h) k m s (domPt h) a u
+
+theorem decodeTables_size {scalar : Masked.Scalar} {h k m s a : ℕ} {u : Masked.ColumnTable}
+    {tab : List EF} (pos : 0 < k) (mem : tab ∈ decodeTables scalar h k m s a u) :
+    tab.length = 2 ^ s * 2 ^ m := by
+  simp only [decodeTables] at mem
+  split at mem
+  · next msg yes =>
+      obtain rfl := List.mem_singleton.mp mem
+      unfold Transform.tryTable at yes
+      split at yes
+      case isFalse => contradiction
+      dsimp only at yes
+      split at yes
+      case isFalse => contradiction
+      cases yes
+      simp only [List.length_flatMap, Transform.messageColumn, length_evalsOf, List.map_const',
+        List.length_map, List.length_range, List.sum_replicate, smul_eq_mul]
+  · obtain ⟨cs, ok, rfl⟩ := List.mem_map.mp mem
+    have width := (Masked.sound pos ok).2.1
+    rw [List.length_map] at width
+    simp only [List.length_flatMap, length_evalsOf, List.map_const', width,
+      List.sum_replicate, smul_eq_mul]
+
+theorem decodeTables_complete {scalar : Masked.Scalar} {h k m s a : ℕ}
+    {u : Masked.ColumnTable} {cols : List (Polynomial EF)}
+    (small : h ≤ 24) (threshold : k ≤ a)
+    (full : Masked.Complete (2 ^ h) k (domPt h) a scalar) (size : 2 ^ m ≤ k)
+    (field : 2 ^ m ≤ Fintype.card EF) (baseRows : ∀ j < 2 ^ h, (u j).map frob = u j)
+    (close : CClose (2 ^ h) k (2 ^ s) (domPt h) a u cols) :
+    colTable m cols ∈ decodeTables scalar h k m s a u := by
+  have pos := lt_of_lt_of_le (Nat.two_pow_pos _) size
+  have base := base_of_cclose (domPt_inj small) threshold pos
+    (fun _ _ => frob_ofBase _) baseRows close
+  have cached := CClose.congr (fun j hj => (Masked.cache_eq _ j hj).symm) close
+  simp only [decodeTables]
+  split
+  · next tab ok =>
+      exact List.mem_singleton.mpr (Transform.tryTable_eq threshold size field base cached ok).symm
+  · exact Masked.includes full size field base cached
+
 def decodeRow (r : ProfileRow) (w : Word) : List (List EF) :=
   let h := (r.cfg.oracle 0).logHeight
   let s := (r.cfg.oracle 0).fold
-  let k := zD r.cfg 0
-  let m := (r.cfg.oracle 1).vars
-  let u := Masked.row (Masked.cache (2 ^ h) (zkTable w h (2 ^ s) true))
-  match Transform.tryTable h k m s u with
-  | some tab => [tab]
-  | none => Masked.tables (decoder backend r) (2 ^ h) k m s (domPt h) (certA r.certificates 0) u
+  decodeTables (decoder backend r) h (zD r.cfg 0) (r.cfg.oracle 1).vars s
+    (certA r.certificates 0) (zkTable w h (2 ^ s) true)
 
 variable {rows : List ProfileRow} {ε : ℚ} {cw : ℕ}
 
@@ -89,14 +131,7 @@ theorem decodeRow_complete (hc : checkRows rows ε cw = true) (hg : rows.all dec
   obtain ⟨full, size, field⟩ := decoder_complete backend (List.all_eq_true.mp hg r (List.mem_of_find?_eq_some hr))
   let spec := CheckedRow.ofChecks (cs := r.certificates) (mask := r.maskCert)
     (List.all_eq_true.mp hc r (List.mem_of_find?_eq_some hr))
-  have pos := lt_of_lt_of_le (Nat.two_pow_pos _) size
-  have base := base_of_cclose (domPt_inj spec.height) spec.dimension pos
-    (fun _ _ => frob_ofBase _) (fun _ _ => zkTable_base _ _ _ _) close'
-  have cached := CClose.congr (fun j hj => (Masked.cache_eq _ j hj).symm) close'
-  simp only [decodeRow]
-  split
-  · next tab ok =>
-      exact List.mem_singleton.mpr (Transform.tryTable_eq spec.dimension size field base cached ok).symm
-  · exact Masked.includes full size field base cached
+  exact decodeTables_complete spec.height spec.dimension full size field
+    (fun _ _ => zkTable_base _ _ _ _) close'
 
 end ZkLeanVM.Extract

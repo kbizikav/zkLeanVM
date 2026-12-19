@@ -3,6 +3,7 @@ module
 public import ZkLeanVM.Terminal.Statements
 public import ZkLeanVM.Terminal.Run
 public import ZkLeanVM.Sound
+public import ZkLeanVM.Fs.Cand
 
 @[expose] public section
 
@@ -337,9 +338,9 @@ theorem terminal_valid_for {program : Program} (hwf : program.WellFormed)
       fixed).getD 2 [], st.Holds H) :
     GoodT P Q H gamma alpha weight beta eqPoint logMemory lb fixedOffset program.bytecode
       (wh3 he hx hp) secs rounds publicPoint regionPoint publicInput region →
-    ∃ e : Execution, e.Valid Poseidon.permute program publicInput
-      ∧ ∀ i, (hi : i < region.values.length) →
-        e.memory.cell (region.start + i) = region.values[i] := by
+    let e := Fs.execOf P logMemory lb he hx hp
+    e.Valid Poseidon.permute program publicInput ∧ ∀ i, (hi : i < region.values.length) →
+      e.memory.cell (region.start + i) = region.values[i] := by
   rintro ⟨g1, g2, g3, g4, g5, g6, g7⟩
   have hwh : ∀ x ∈ wh3 he hx hp, x.1 ∈ tables := by
     intro x hx'
@@ -451,7 +452,8 @@ theorem terminal_valid_for {program : Program} (hwf : program.WellFormed)
       (hinit _ (List.mem_cons_self ..) _ (List.mem_singleton.mpr rfl)).symm
   have hcell := region_cells hregion hrp
     (hinit _ (List.mem_cons_of_mem _ (List.mem_singleton.mpr rfl))) g7
-  refine ⟨_, stacked_valid hwf hbase hlog hlog' hlbm hhe hhx hhp hpad hsize hair hbal hfirst hlast
+  rw [← Fs.execOf_eq P gamma (evalEq beta)]
+  refine ⟨stacked_valid hwf hbase hlog hlog' hlbm hhe hhx hhp hpad hsize hair hbal hfirst hlast
     hpub (fun i hi => ?_), fun i hi => ?_⟩
   · have hi8 : i < 2 ^ publicPoint.length := by
       rw [hpm]
@@ -572,7 +574,7 @@ theorem terminal_valid {whirConfig : (logInvRate numVariables : Nat) → Option 
       refine ⟨_, d1.val, he.val, hx.val, hp.val, fixedOffset, gamma, alpha, weight, beta, eqPoint,
         publicPoint, regionPoint, claims, rounds, cfg, primary, helper, s15, s16, hoffset, hopen,
         fun P Q H hbase hP hQ hH program hwf hsize hprog hgood => ?_⟩
-      exact terminal_valid_for hwf hb4 hlm.1 hlm.2 (by omega) (le_trans (le_max_right _ _) hmax')
+      exact ⟨_, terminal_valid_for hwf hb4 hlm.1 hlm.2 (by omega) (le_trans (le_max_right _ _) hmax')
         hh.1.2 hh.2.1.2 hh.2.2.2
         (fun y hy => le_trans (le_trans (wh3_le_max _ _ _ y hy) (le_max_left _ _)) hmax')
         hsize hoff hprog (layout_core _ _ _) hF.length_eq.symm
@@ -581,7 +583,7 @@ theorem terminal_valid {whirConfig : (logInvRate numVariables : Nat) → Option 
           rw [heq']
           exact (le_foldl_max _ 0).2 _ (List.mem_map_of_mem hs))
         hclaim hrounds (eq_of_beq hfinal) hpm (eq_of_beq hpub) hvalid.1.2 hrp'
-        (of_decide_eq_true hfit) hbase hP hQ hH hgood
+        (of_decide_eq_true hfit) hbase hP hQ hH hgood⟩
     · exact absurd hrest (not_ret_failure _ _ _)
   · exact absurd hrest (not_ret_failure _ _ _)
 

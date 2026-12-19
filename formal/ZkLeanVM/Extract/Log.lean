@@ -139,9 +139,10 @@ structure IndexData where
   rate : Std.TreeMap (List F) Edge
   digest : Std.TreeMap (List F) Edge
 
-def index (log : Log) : IndexData :=
-  let es := edgesOf log
+def indexEdges (es : Edges) : IndexData :=
   ⟨buildIndex .capY es, buildIndex .rateY es, buildIndex .dig es⟩
+
+def index (log : Log) : IndexData := indexEdges (edgesOf log)
 
 def IndexData.get (m : IndexData) : Index := fun s v =>
   match s with
@@ -149,10 +150,23 @@ def IndexData.get (m : IndexData) : Index := fun s v =>
   | .rateY => m.rate[v]?
   | .dig => m.digest[v]?
 
-theorem index_eq (log : Log) : (index log).get = first (recorded log).reverse := by
-  rw [recorded, dedup_first, List.reverse_nil, List.nil_append]
+theorem indexEdges_eq (edges : Edges) : (indexEdges edges).get = first edges := by
   funext s v
   cases s <;> exact build_eq _ _ _
+
+theorem indexEdges_dedup (es : Edges) :
+    (indexEdges es.dedup.reverse).get = (indexEdges es.reverse).get := by
+  have eq : es.reverse.foldl insertEdge [] = es.dedup := by
+    induction es with
+    | nil => rfl
+    | cons e es ih =>
+      rw [List.reverse_cons, List.foldl_append, ih, List.foldl_cons, List.foldl_nil,
+        insertEdge, List.dedup_cons']
+      by_cases he : e ∈ es.dedup <;> simp only [he, ↓reduceIte]
+  rw [indexEdges_eq, indexEdges_eq, ← eq, dedup_first, List.reverse_nil, List.nil_append]
+
+theorem index_eq (log : Log) : (index log).get = first (recorded log).reverse := by
+  rw [recorded, dedup_first, List.reverse_nil, List.nil_append, index, indexEdges_eq]
 
 private theorem build_size (s : Sel) (es : Edges) : (buildIndex s es).size ≤ es.length := by
   induction es with
@@ -161,6 +175,14 @@ private theorem build_size (s : Sel) (es : Edges) : (buildIndex s es).size ≤ e
     change ((buildIndex s es).insert (s.get e) e).size ≤ es.length + 1
     exact Std.TreeMap.size_insert_le.trans (Nat.add_le_add_right ih 1)
 
+theorem indexEdges_size {es : Edges} {Q : ℕ} (count : es.length ≤ Q) :
+    let m := indexEdges es
+    m.cap.size + m.rate.size + m.digest.size ≤ 3 * Q := by
+  simp only [indexEdges]
+  have hi (s : Sel) := (build_size s _).trans count
+  rw [show 3 * Q = Q + Q + Q by omega]
+  exact Nat.add_le_add (Nat.add_le_add (hi .capY) (hi .rateY)) (hi .dig)
+
 /-- Size of the three maps, including logs with repeated queries and free coins. -/
 theorem index_size_le (x : Comp α) {l : Log} {es endLog : Edges} {a : α} {Q : ℕ}
     (cost : x.QueryCostAtMost permutationCallCost Q)
@@ -168,9 +190,6 @@ theorem index_size_le (x : Comp α) {l : Log} {es endLog : Edges} {a : α} {Q : 
     let m := index l
     m.cap.size + m.rate.size + m.digest.size ≤ 3 * Q := by
   have count : (edgesOf l).length ≤ Q := by simpa [edgesOf] using edge_count x cost run
-  simp only [index]
-  have hi (s : Sel) := (build_size s _).trans count
-  rw [show 3 * Q = Q + Q + Q by omega]
-  exact Nat.add_le_add (Nat.add_le_add (hi .capY) (hi .rateY)) (hi .dig)
+  exact indexEdges_size count
 
 end ZkLeanVM.Extract

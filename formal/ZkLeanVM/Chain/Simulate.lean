@@ -19,8 +19,39 @@ open ZkStatement ZkStatement.Verifier ZkStatement.Rpm ZkLeanVM.Fs
 
 variable {α β γ : Type}
 
+/-- The compiled verifier only issues forward queries. Record repeats in
+constant time and keep the first occurrence when the run has finished. -/
+def record : Comp α → Edges → Option (α × Edges)
+  | .pure a, E => some (a, E)
+  | .query (.permutation (.forward x)) k, E =>
+    let y := permuteState x
+    record (k y) ((x, y) :: E)
+  | .query (.permutation (.inverse _)) _, _ | .query (.coin _) _, _ => none
+
+private theorem record_bind (p : Comp α) (f : α → Comp β) (E : Edges) :
+    record (p >>= f) E = (record p E).bind fun v => record (f v.1) v.2 := by
+  induction p generalizing E with
+  | pure => rfl
+  | query q _ ih =>
+    cases q with
+    | coin => rfl
+    | permutation t =>
+      cases t with
+      | inverse => rfl
+      | forward x => exact ih (permuteState x) ((x, permuteState x) :: E)
+
+private def Recorded (p : Comp α) (E : Edges) (a : α) (H : Edges) : Prop :=
+  Runs p E.dedup a H.dedup ∧ record p E = some (a, H)
+
+private theorem Recorded.bind {p : Comp α} {f : α → Comp β} {E G H : Edges} {a : α} {b : β}
+    (h : Recorded p E a G) (k : Recorded (f a) G b H) : Recorded (p >>= f) E b H :=
+  ⟨(runs_bind _ _ _ _ _).mpr ⟨_, _, h.1, k.1⟩, by rw [record_bind, h.2]; exact k.2⟩
+
+private theorem returned (E : Edges) (a : α) : Recorded (pure a) E a E :=
+  ⟨(runs_pure _ _ _ _).mpr ⟨rfl, rfl⟩, rfl⟩
+
 private def Sim (x : VerifierM Comp α) (y : VerifierM Id α) : Prop :=
-  ∀ s E, Fixed E → ∃ E', Fixed E' ∧ Runs (x.run s).run E (y.run s).run E'
+  ∀ s E, Fixed E → ∃ E', Fixed E' ∧ Recorded (x.run s).run E (y.run s).run E'
 
 private theorem bind {x : VerifierM Comp α} {y : VerifierM Id α}
     {f : α → VerifierM Comp β} {g : α → VerifierM Id β}
@@ -30,18 +61,19 @@ private theorem bind {x : VerifierM Comp α} {y : VerifierM Id α}
   simp only [StateT.run_bind, OptionT.run_bind, Option.elimM]
   cases r : (y.run s).run with
   | none =>
-    exact ⟨E', he', (runs_bind _ _ _ _ _).mpr
-      ⟨none, E', r ▸ hx, (runs_pure _ _ _ _).mpr ⟨rfl, rfl⟩⟩⟩
+    rw [r] at hx
+    exact ⟨E', he', hx.bind (returned _ _)⟩
   | some p =>
     obtain ⟨H, hh, hf⟩ := k p.1 p.2 E' he'
-    exact ⟨H, hh, (runs_bind _ _ _ _ _).mpr ⟨some p, E', r ▸ hx, hf⟩⟩
+    rw [r] at hx
+    exact ⟨H, hh, hx.bind hf⟩
 
 private theorem quiet {x : VerifierM Comp α} {y : VerifierM Id α}
     (h : ∀ s, (x.run s).run = pure (y.run s).run) : Sim x y := by
   intro s E he
   refine ⟨E, he, ?_⟩
   rw [h]
-  exact (runs_pure _ _ _ _).mpr ⟨rfl, rfl⟩
+  exact returned _ _
 
 private theorem fail : Sim (failure : VerifierM Comp α) failure :=
   quiet (fun _ => by simp only [StateT.run_failure, OptionT.run_failure]; rfl)
@@ -55,11 +87,18 @@ private theorem check (b : Bool) : Sim (require b) (require b) := by
 private theorem call (xs : List F) :
     Sim (liftM (oraclePermutation xs)) (liftM (m := Id) (Poseidon.permute xs)) := by
   intro s E he
-  obtain ⟨H, hh, ho⟩ := he.oracle xs
-  refine ⟨H, hh, ?_⟩
-  change Runs (oraclePermutation xs >>= fun y => pure (some (y, s))) E
-    (some (Poseidon.permute xs, s)) H
-  exact (runs_bind _ _ _ _ _).mpr ⟨_, H, ho, (runs_pure _ _ _ _).mpr ⟨rfl, rfl⟩⟩
+  have valid : Recorded (oraclePermutation xs) E (Poseidon.permute xs) (permuteEdge xs :: E) := by
+    refine ⟨?_, ?_⟩
+    · rw [List.dedup_cons]
+      by_cases mem : permuteEdge xs ∈ E <;>
+        simpa only [List.mem_dedup, mem, ↓reduceIte] using he.dedup.oracle_step xs
+    · let x := Vector.ofFn fun i : Fin 16 => xs.getD i.val 0
+      change some ((permuteState x).toList, permuteEdge xs :: E) = _
+      rw [permuteState_eq, Permutation.padded]
+  refine ⟨_, he.cons xs, ?_⟩
+  change Recorded (oraclePermutation xs >>= fun y => pure (some (y, s))) E
+    (some (Poseidon.permute xs, s)) _
+  exact valid.bind (returned _ _)
 
 private theorem fold {f : α → γ → VerifierM Comp α} {g : α → γ → VerifierM Id α}
     (h : ∀ a c, Sim (f a c) (g a c)) (l : List γ) (a : α) :
@@ -178,13 +217,66 @@ private theorem execution (cfg : WhirConfigs) (p : Profile)
     simp only [hw, ↓reduceIte] at masked
     exact masked
 
+/-- Only a successful replay contributes calls. -/
+def verifierLog (cfg : WhirConfigs) (p : Profile) (P : Program) (x : List F) (proof : Proof) :
+    Edges :=
+  match record (verifier oraclePermutation cfg (some p) P x proof) [] with
+  | some (true, E) => uniqueCalls E
+  | _ => []
+
+private theorem verifier_record (cfg : WhirConfigs) (p : Profile) (P : Program) (x : List F)
+    (proof : Proof) :
+    ∃ E, Fixed E ∧ Recorded (verifier oraclePermutation cfg (some p) P x proof) []
+      (verifier (m := Id) Poseidon.permute cfg (some p) P x proof) E := by
+  obtain ⟨E, he, h⟩ := execution cfg p P.bytecode x proof (State.start [] proof) [] (by simp [Fixed])
+  unfold verifier verifyExecution
+  exact ⟨E, he, h.bind (returned _ _)⟩
+
+private theorem record_path {x : Comp α} {E H : Edges} {a : α}
+    (h : record x E = some (a, H)) : CallPath x E a H := by
+  induction x generalizing E with
+  | pure =>
+    obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj h)
+    exact ⟨rfl, rfl⟩
+  | query q k ih =>
+    cases q with
+    | coin => contradiction
+    | permutation p =>
+      cases p with
+      | inverse => contradiction
+      | forward x =>
+        exact ⟨permuteState x, (x, permuteState x) :: E, ⟨List.mem_cons_self,
+          fun _ he => List.mem_cons_of_mem _ he, le_rfl⟩, ih _ h⟩
+
+/-- Keep repeated calls when bounding the work of a fixed verification. -/
+theorem verifier_path {cfg : WhirConfigs} {p : Profile} {P : Program} {x : List F} {proof : Proof}
+    (ha : verifier (m := Id) Poseidon.permute cfg (some p) P x proof = true) :
+    let v := verifier oraclePermutation cfg (some p) P x proof
+    ∃ E, record v [] = some (true, E) ∧ CallPath v [] true E := by
+  obtain ⟨E, _, run⟩ := verifier_record cfg p P x proof
+  rw [ha] at run
+  exact ⟨E, run.2, record_path run.2⟩
+
+theorem verifier_log {cfg : WhirConfigs} {p : Profile} {P : Program} {x : List F} {proof : Proof}
+    (ha : verifier (m := Id) Poseidon.permute cfg (some p) P x proof = true) :
+    let E := verifierLog cfg p P x proof
+    Fixed E ∧ Runs (verifier oraclePermutation cfg (some p) P x proof) [] true E := by
+  obtain ⟨E, he, run⟩ := verifier_record cfg p P x proof
+  rw [ha] at run
+  simp only [verifierLog, run.2, uniqueCalls_eq]
+  exact ⟨he.dedup, run.1⟩
+
+theorem verifier_log_empty {cfg : WhirConfigs} {p : Profile} {P : Program} {x : List F} {proof : Proof}
+    (ha : verifier (m := Id) Poseidon.permute cfg (some p) P x proof ≠ true) :
+    verifierLog cfg p P x proof = [] := by
+  obtain ⟨_, _, run⟩ := verifier_record cfg p P x proof
+  simp only [verifierLog, run.2, Bool.eq_false_iff.mpr ha]
+
 /-- A proof accepted by the concrete verifier admits a supporting
 permutation log. No lower bound on the log's probability is used. -/
 theorem verifier_run {cfg : WhirConfigs} {p : Profile} {P : Program} {x : List F} {proof : Proof}
     (ha : verifier (m := Id) Poseidon.permute cfg (some p) P x proof = true) :
-    ∃ E, Fixed E ∧ Runs (verifier oraclePermutation cfg (some p) P x proof) [] true E := by
-  obtain ⟨E, he, h⟩ := execution cfg p P.bytecode x proof (State.start [] proof) [] (by simp [Fixed])
-  unfold verifier verifyExecution
-  exact ⟨E, he, (runs_bind _ _ _ _ _).mpr ⟨_, E, h, (runs_pure _ _ _ _).mpr ⟨ha.symm, rfl⟩⟩⟩
+    ∃ E, Fixed E ∧ Runs (verifier oraclePermutation cfg (some p) P x proof) [] true E :=
+  ⟨_, verifier_log ha⟩
 
 end ZkLeanVM.Chain.Fixed

@@ -286,15 +286,16 @@ and an acceptance is bad on a history whose words are those of a log that is not
 part of one without accidents. Then an adversary hashing at most `Q` is accepted, its log not
 good, with probability at most `N (ε + 4N/256^30 + T/256^30)`, `N = Q + QV`. -/
 theorem ks_of_kfamily_log (fam : KFamily S) (QV T : ℕ) (verify : β → HComp Bool) (sess : β → S)
-    (tr : β → Array F) (good : β → HLog → Prop)
+    (tr : β → Array F) (starts : β → ℕ → Prop) (good : β → HLog → Prop)
     (hverif : ∀ (E : HLog) (b : β), HMayIn E (verify b) true →
       letI := hsupportIn E
       ∃ σ σ' : KState, σ.input = fam.seed (sess b) ∧ σ.remaining = 0 ∧ KReadsAt (tr b) σ ∧
-        Ret ((fam.prog (sess b)).run queryHash) σ true σ')
+        starts b σ.offset ∧ Ret ((fam.prog (sess b)).run queryHash) σ true σ')
     (hsize : ∀ (b : β) (log E₁ E : HLog), ¬ good b log → (∀ e ∈ E₁, e.2.length = 32) →
       HRuns (verify b) E₁ true E → logSize E ≤ logSize E₁ + QV ∧ (tr b).size ≤ 8 * T)
     (hB : ∀ (b : β) (log E : HLog) (h : List KEv), NoAcc E → (∀ e ∈ log, e ∈ E) →
-      ¬ good b log → (∀ r w, KEv.commit r w ∈ h → w = wordIn log r) → fam.B (sess b) h)
+      ¬ good b log → (∀ off, starts b off → OnTranscript (tr b) off (msgs h) →
+        (∀ r w, KEv.commit r w ∈ h → w = wordIn log r) → fam.B (sess b) h))
     (A : HComp β) (Q : ℕ) (hQ : A.QueryCostAtMost hashCost Q) :
     Pr (hrun (kexperiment A verify)) (fun o => o.2.2 = true ∧ ¬ good o.1 o.2.1)
       ≤ ((Q + QV : ℕ) : ℚ) * (kfsDelta fam.ε (Q + QV) + T / 256 ^ 30) := by
@@ -316,9 +317,9 @@ theorem ks_of_kfamily_log (fam : KFamily S) (QV T : ℕ) (verify : β → HComp 
   have hsub : ∀ e ∈ E₁, e ∈ E := hruns_sub _ hver
   have hlog : ∀ e, e ∈ E₁ ↔ e ∈ log := hruns_record A hadv (by simp)
   let _ := hsupportIn E
-  obtain ⟨σ, σ', hin, hrem, hat, hret⟩ := hverif E b (hruns_mayIn _ hver fun _ he => he)
-  refine kaccepts_of_run hE (hashIn_queryHash E) hin hrem hat (fun h hh => ?_) hret
-  refine hB b log E h hE (fun e he => hsub e ((hlog e).mpr he)) hno fun r w hrw => ?_
+  obtain ⟨σ, σ', hin, hrem, hat, start, hret⟩ := hverif E b (hruns_mayIn _ hver fun _ he => he)
+  refine kaccepts_of_run hE (hashIn_queryHash E) hin hrem hat (fun h tape hh => ?_) hret
+  refine hB b log E h hE (fun e he => hsub e ((hlog e).mpr he)) hno _ start tape fun r w hrw => ?_
   obtain ⟨rfl, hroot⟩ := hh r w hrw
   -- the root holds after the verifier the word it held in the adversary's log
   have hw₁ : wordIn log r = wordIn E₁ r := wordIn_congr fun lh idx leaf =>
@@ -344,7 +345,8 @@ theorem ks_of_kfamily (fam : KFamily S) (QV T : ℕ) (verify : β → HComp Bool
     (A : HComp β) (Q : ℕ) (hQ : A.QueryCostAtMost hashCost Q) :
     Pr (hrun (kexperiment A verify)) (fun o => o.2.2 = true ∧ ¬ good o.1 (wordIn o.2.1))
       ≤ ((Q + QV : ℕ) : ℚ) * (kfsDelta fam.ε (Q + QV) + T / 256 ^ 30) :=
-  ks_of_kfamily_log fam QV T verify sess tr (fun b log => good b (wordIn log)) hverif hsize
-    (fun b log _ h _ _ hno hW => hB b (wordIn log) h hno hW) A Q hQ
+  ks_of_kfamily_log fam QV T verify sess tr (fun _ _ => True)
+    (fun b log => good b (wordIn log)) (fun E b h => by simpa using hverif E b h) hsize
+    (fun b log _ h _ _ hno _ _ _ hW => hB b (wordIn log) h hno hW) A Q hQ
 
 end ZkLeanVM.Terminal

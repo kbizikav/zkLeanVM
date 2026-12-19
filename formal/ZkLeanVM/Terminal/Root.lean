@@ -2,7 +2,7 @@ module
 
 public import ZkLeanVM.Terminal.Opening
 public import ZkLeanVM.Terminal.Kept
-public import ZkLeanVM.Whir.Base
+public import ZkLeanVM.Whir.Open
 public import ZkLeanVM.Range
 
 @[expose] public section
@@ -19,7 +19,7 @@ satisfies the statements, or the program the fixed polynomial holds has a valid 
 namespace ZkLeanVM.Terminal
 
 open ZkStatement ZkStatement.Verifier ZkLeanVM.Air ZkLeanVM.Logup ZkLeanVM.Vm
-open ZkLeanVM.Fs (Word avg avgList avgList_le_seq exists_bad_all exists_bad_some SumcheckKept sumcheckKept_nil
+open ZkLeanVM.Fs (ZkHeader Word avg avgList avgList_le_seq exists_bad_all exists_bad_some SumcheckKept sumcheckKept_nil
   sumcheckKept_snoc GammaOk BetaKept gammaOk_step betaKept_nil betaKept_step)
 open ZkLeanVM.Whir
 
@@ -406,16 +406,30 @@ theorem bcOf_eq {lb fixedOffset : ℕ} {Q : List EF} {bc : List F}
 
 /-! ## The sessions -/
 
-/-- **What a fixed polynomial gives**: the statements given on it hold, and a well-formed
-program it holds has a valid execution on the public input, with the region in its memory. -/
-def TConcl (publicInput : List F) (region : Region) (stmts : List SparseStatement)
-    (lb fixedOffset : ℕ) (Q : List EF) : Prop :=
+/-- Check the supplied statements and each program in the bytecode block. -/
+def FixedConcl (stmts : List SparseStatement) (lb fixedOffset : ℕ) (Q : List EF)
+    (runs : Program → Prop) : Prop :=
   (∀ st ∈ stmts, st.Holds Q) ∧
   ∀ program : Program, program.WellFormed → program.code.size = 2 ^ lb →
     blockAt Q (lb + 4) (fixedOffset >>> (lb + 4)) = program.bytecode.map EF.ofBase →
-    ∃ e : Execution, e.Valid Poseidon.permute program publicInput
-      ∧ ∀ i, (hi : i < region.values.length) →
-        e.memory.cell (region.start + i) = region.values[i]
+    runs program
+
+def RegionRun (publicInput : List F) (region : Region) (program : Program) (e : Execution) : Prop :=
+  e.Valid Poseidon.permute program publicInput ∧
+    ∀ i, (hi : i < region.values.length) → e.memory.cell (region.start + i) = region.values[i]
+
+def TConcl (publicInput : List F) (region : Region) (stmts : List SparseStatement)
+    (lb fixedOffset : ℕ) (Q : List EF) : Prop :=
+  FixedConcl stmts lb fixedOffset Q fun p => ∃ e, RegionRun publicInput region p e
+
+/-- The first commitment determines the same execution for every applicable program. -/
+def TraceConcl (publicInput : List F) (region : Region) (stmts : List SparseStatement)
+    (lb fixedOffset : ℕ) (Q : List EF) (e : Execution) : Prop :=
+  FixedConcl stmts lb fixedOffset Q fun p => RegionRun publicInput region p e
+
+theorem TraceConcl.forget {input region stmts lb fo Q e}
+    (h : TraceConcl input region stmts lb fo Q e) : TConcl input region stmts lb fo Q :=
+  ⟨h.1, fun p wf size block => ⟨e, h.2 p wf size block⟩⟩
 
 /-- A session of the terminal verifier: the public input, the region, the fixed commitment. -/
 abbrev TSession : Type := List F × Region × Fixed
@@ -430,10 +444,11 @@ def terminalB (whirConfig : (logInvRate numVariables : ℕ) → Option WhirConfi
     ∧ ∀ (cfg : WhirConfig) (fixedOffset : ℕ)
       (hc : whirConfig profile.logInvRate s.2.2.numVariables = some cfg),
       fixedProgramOffset s.2.2.numVariables bytecodeLog s.2.2.programPrefix = some fixedOffset →
-      ∀ w, KEv.commit s.2.2.root w ∈ h → ∀ Q,
-        Close (2 ^ lh cfg 0) (nv cfg 1) (cfg.factorAt 0) (domPt (lh cfg 0))
-          ((p cfg ⟨_, _, hc⟩).a 0) (tableOf w (lh cfg 0) true (cfg.factorAt 0)) Q →
-        ¬ TConcl s.1 s.2.1 s.2.2.statements bytecodeLog fixedOffset Q
+      ∀ w, KEv.commit s.2.2.root w ∈ h → ∀ Q, Close0 cfg ((p cfg ⟨_, _, hc⟩).a 0) w Q →
+      ∀ (d : ZkHeader) r v, d.bounded bytecodeLog = true →
+        [KEv.read d.cells, KEv.commit r v] <+: msgs h →
+        ∀ P, Close0 cfg ((p cfg ⟨_, _, hc⟩).a 0) v P →
+        ¬ TraceConcl s.1 s.2.1 s.2.2.statements bytecodeLog fixedOffset Q (d.recover bytecodeLog P)
 
 theorem mendK_of_not {B : List KEv → Prop} {h : List KEv} (hB : ¬ B h) (b : Bool) :
     mendK B b h ≤ 0 := by
@@ -497,7 +512,7 @@ theorem terminal_root_of (hε0 : 0 ≤ ε)
   obtain ⟨d0, d1, a, b, c, rfl⟩ : ∃ d0 d1 a b c, dims = [d0, d1, a, b, c] := by
     match dims, hd with
     | [a, b, c, d, e], _ => exact ⟨a, b, c, d, e, rfl⟩
-  generalize ([] : List KEv) ++ _ = h₁
+  generalize hfirst : ([] : List KEv) ++ _ = h₁
   simp only [mE_seq, mE_needP]
   generalize log2Ceil _ = nVars
   refine ite_le_of (fun hc1 => ?_) hε0
@@ -515,21 +530,27 @@ theorem terminal_root_of (hε0 : 0 ≤ ε)
   refine ite_le_of (fun hvars => ?_) hε0
   refine ite_le_of (fun _ => ?_) hε0
   refine ite_le_of (fun hlh => ?_) hε0
-  refine (mE_readRootP fun primary wP₀ _ _ => ?_).le.trans hε0
+  refine (mE_readRootP fun primary wP _ _ => ?_).le.trans hε0
   refine ite_le_of (fun hnvf => ?_) hε0
   refine (mE_readRootP fun fixedRoot wQ₀ _ _ => ?_).le.trans hε0
   refine ite_le_of (fun hroot => ?_) hε0
   obtain rfl : nVars = fixed.numVariables := beq_iff_eq.mp hnvf
   obtain rfl : fixedRoot = fixed.root := eq_of_beq hroot
   -- the words under the two roots
-  have hwP := kwordOf_commit h₁ primary wP₀
-  generalize (kwordOf (h₁ ++ [KEv.commit primary wP₀]) primary).getD wP₀ = wP at hwP
-  generalize h₁ ++ [KEv.commit primary wP₀] = h₂ at hwP ⊢
+  let d : ZkHeader := ⟨d0, d1, a, b, c⟩
+  have hstart : h₁ = [KEv.read d.cells] := hfirst.symm
+  have hwP : kwordOf (h₁ ++ [KEv.commit primary wP]) primary = some wP := by
+    rw [hstart]
+    simp [kwordOf]
+  generalize hsecond : h₁ ++ [KEv.commit primary wP] = h₂ at hwP ⊢
   have hwQ := kwordOf_commit h₂ fixed.root wQ₀
   generalize (kwordOf (h₂ ++ [KEv.commit fixed.root wQ₀]) fixed.root).getD wQ₀ = wQ at hwQ
   have hwP₃ : kwordOf (h₂ ++ [KEv.commit fixed.root wQ₀]) primary = some wP :=
     kwordOf_mono (List.prefix_append _ _) hwP
-  generalize h₂ ++ [KEv.commit fixed.root wQ₀] = h₃ at hwQ hwP₃ ⊢
+  generalize hthird : h₂ ++ [KEv.commit fixed.root wQ₀] = h₃ at hwQ hwP₃ ⊢
+  have head : [KEv.read d.cells, KEv.commit primary wP] <+: msgs h₃ := by
+    rw [← hthird, ← hsecond, hstart, msgs_commit, msgs_commit]
+    exact List.prefix_append _ _
   -- the configuration
   have hex : ∃ a b, whirConfig a b = some cfg := ⟨_, _, hcfg⟩
   have hc' : whirConfig profile.logInvRate fixed.numVariables = some cfg := by
@@ -621,15 +642,17 @@ theorem terminal_root_of (hε0 : 0 ≤ ε)
   refine (mE_readRootP fun helper wH₀ _ _ => ?_).le
   have hwH := kwordOf_commit h₃ helper wH₀
   generalize (kwordOf (h₃ ++ [KEv.commit helper wH₀]) helper).getD wH₀ = wH at hwH
-  by_cases hgood : ∃ Q, Close (2 ^ lh cfg 0) (nv cfg 1) (cfg.factorAt 0) (domPt (lh cfg 0))
-      (pc.a 0) (tableOf wQ (lh cfg 0) true (cfg.factorAt 0)) Q
-      ∧ TConcl publicInput region fixed.statements bytecodeLog fo Q
-  · -- a polynomial close to the fixed word gives what it should: no acceptance is bad
-    obtain ⟨Q, hQ, hQc⟩ := hgood
+  by_cases hgood : ∃ Q, Close0 cfg (pc.a 0) wQ Q ∧ ∃ P, Close0 cfg (pc.a 0) wP P ∧
+      TraceConcl publicInput region fixed.statements bytecodeLog fo Q (d.recover bytecodeLog P)
+  · obtain ⟨Q, hQ, P, hP, result⟩ := hgood
+    have bounds : d.bounded bytecodeLog = true := decide_eq_true ⟨hlb'.2, hlm', hh⟩
     refine (mE_le_const le_rfl hε0 _ _ fun _ h' hp' => hKb _ _ fun hB => ?_).trans hε0
-    exact hB.2 cfg fo hc' hfo wQ
-      (hp'.subset (List.mem_append_left _ (kwordOf_mem hwQ))) Q (hpc ▸ hQ) hQc
-  -- none does: each holds a program that has no valid execution
+    refine hB.2 cfg fo hc' hfo wQ
+      (hp'.subset (List.mem_append_left _ (kwordOf_mem hwQ))) Q (hpc ▸ hQ)
+      d primary wP bounds ?_ P (hpc ▸ hP) result
+    obtain ⟨tail, rfl⟩ := hp'
+    rw [msgs_append, msgs_append]
+    exact (head.trans (List.prefix_append _ _)).trans (List.prefix_append _ _)
   have hoff : 2 ^ (bytecodeLog + 4) ∣ fo := by
     have h' := hfo
     unfold fixedProgramOffset at h'
@@ -678,10 +701,8 @@ theorem terminal_root_of (hε0 : 0 ≤ ε)
   -- the program the fixed polynomial holds
   have hnc : ¬ ∀ program : Program, program.WellFormed → program.code.size = 2 ^ bytecodeLog →
       blockAt Q (bytecodeLog + 4) (fo >>> (bytecodeLog + 4)) = program.bytecode.map EF.ofBase →
-      ∃ e : Execution, e.Valid Poseidon.permute program publicInput
-        ∧ ∀ i, (hi : i < region.values.length) →
-          e.memory.cell (region.start + i) = region.values[i] :=
-    fun hc => hgood ⟨Q, hQc, hfix, hc⟩
+      RegionRun publicInput region program (d.recover bytecodeLog P) :=
+    fun hc => hgood ⟨Q, hQc, P, hPc, hfix, hc⟩
   obtain ⟨program, h1⟩ := Classical.not_forall.mp hnc
   obtain ⟨hwf, h2⟩ := Classical.not_imp.mp h1
   obtain ⟨hsize, h3⟩ := Classical.not_imp.mp h2

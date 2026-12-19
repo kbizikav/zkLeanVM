@@ -342,32 +342,50 @@ private theorem found (good : NoFail E) (path : PathIn E root height idx leaf)
   simp only [Option.bind_some, finish, List.reverse_reverse, chunks, ↓reduceIte]
   rw [← shape, chunks8_flatten]
 
-/-- Only leaves of the verifier's specified width can contribute a row. -/
-def word (get : Index) (root : List F) (width : ℕ) : Word :=
-  fun h i => (read get (h + leafWidth width / 8) root h i).2
+def wordAtWidth (get : Index) (root : List F) (cells : ℕ) : Word :=
+  fun h i => (read get (h + cells / 8) root h i).2
 
-open ZkLeanVM.Whir in
+def word (get : Index) (root : List F) (width : ℕ) : Word :=
+  wordAtWidth get root (leafWidth width)
+
+private theorem at_width {α : Type} (good : NoFail E) (root : List F) (h j cells : ℕ)
+    (consume : Option (List F) → α)
+    (wrong : ∀ l : List F, l.length ≠ cells → consume (some l) = consume none) :
+    consume (wordAtWidth (first E.reverse) root cells h j) = consume (wordIn E root h j) := by
+  unfold wordAtWidth
+  cases hit : (read (first E.reverse) (h + cells / 8) root h j).2 with
+  | some leaf =>
+    rw [wordIn_eq_some good ((sound hit).mono fun _ h => List.mem_reverse.mp h)]
+  | none =>
+    cases eq : wordIn E root h j with
+    | none => rfl
+    | some leaf =>
+      refine (wrong leaf fun len => ?_).symm
+      have path : PathIn E root h j leaf := by
+        unfold wordIn at eq
+        split at eq
+        · next existsPath => cases eq; exact Classical.epsilon_spec existsPath
+        · contradiction
+      have ok := found good path (fuel := h + cells / 8) (by rw [len])
+      rw [ok] at hit
+      contradiction
+
+open ZkLeanVM.Whir
+
 theorem table_eq (good : NoFail E) (root : List F) (h width : ℕ) :
     zkTable (word (first E.reverse) root width) h width true =
       zkTable (wordIn E root) h width true := by
   funext j
-  unfold zkTable zkRow word
-  cases eq : (read (first E.reverse) (h + leafWidth width / 8) root h j).2 with
-  | some leaf =>
-    rw [wordIn_eq_some good ((sound eq).mono fun _ h => List.mem_reverse.mp h)]
-  | none =>
-    simp only [wordIn, ↓reduceIte]
-    split
-    · next existsPath =>
-      let leaf := Classical.epsilon (fun l => PathIn E root h j l)
-      have wrong : leaf.length ≠ leafWidth width := by
-        intro len
-        have ok := found good (leaf := leaf) (Classical.epsilon_spec existsPath)
-          (fuel := h + leafWidth width / 8) (by rw [len])
-        rw [ok] at eq
-        contradiction
-      dsimp only [leaf] at wrong
-      simp [wrong]
-    · rfl
+  exact at_width good root h j (leafWidth width)
+    (fun xs => zkTable (fun _ _ => xs) h width true j)
+    (fun l ne => by simp [zkTable, zkRow, ne])
+
+theorem plain_table_eq (good : NoFail E) (root : List F) (h s : ℕ) :
+    tableOf (wordAtWidth (first E.reverse) root (2 ^ s)) h true s =
+      tableOf (wordIn E root) h true s := by
+  funext j
+  exact at_width good root h j (2 ^ s)
+    (fun xs => tableOf (fun _ _ => xs) h true s j)
+    (fun l ne => by simp [tableOf, leafOf, ne])
 
 end ZkLeanVM.Extract.Merkle

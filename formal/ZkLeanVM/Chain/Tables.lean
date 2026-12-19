@@ -23,20 +23,6 @@ namespace ZkLeanVM.Chain
 open ZkStatement ZkStatement.Verifier ZkLeanVM.Whir ZkLeanVM.Terminal ZkLeanVM.Fs
 open ZkStatement.Rpm
 
-/-- A program's table, in the extension. -/
-def progTable (P : Program) : List EF := P.bytecode.map EF.ofBase
-
-theorem length_progTable (P : Program) : (progTable P).length = P.bytecode.length := by
-  simp [progTable]
-
-/-- **A claim of a program is true**: its point is of the table's size, and its value is the
-table's multilinear extension there. -/
-def trueOf (P : Program) (c : BClaim) : Prop :=
-  P.bytecode.length = 2 ^ c.1.length ∧ evalMultilinearByEvals (progTable P) c.1 = c.2
-
-/-- A claim of a step program as one of the two as one: at 0 or 1, then its point. -/
-def halfClaim (i : Fin 2) (c : BClaim) : BClaim := ((if i = 0 then 0 else 1) :: c.1, c.2)
-
 /-- Two programs as one, the first in the lower half (`pair_bytecode`). -/
 def pairProgram (a b : Program) : Program := ⟨a.code ++ b.code⟩
 
@@ -202,7 +188,8 @@ theorem terminal_chain_tables {ε : ℚ} (hε0 : 0 ≤ ε) (hε1 : ε < 1)
           >>= fun D => A (encode240 D))
           (tVerify whirConfig profile bytecodeLog)))
         (fun o => o.2.2 = true ∧ (∃ spark lift, NodeInput N bytecodeLog cap o.1.1 spark lift)
-          ∧ ¬ ∃ e, NodeWitness C N bytecodeLog cap o.1.1 e)
+          ∧ ¬ ∃ e, NodeWitness C N bytecodeLog cap o.1.1 e ∧
+            TraceFrom whirConfig profile bytecodeLog p o.1.1 o.2.1 e)
       ≤ ((Q + QV : ℕ) : ℚ) * (kfsDelta ε (Q + QV) + T / 256 ^ 30) := by
   have hlen := length_fixedTable hp hl hn hN
   refine terminal_chain_committed hε0 hε1 whirConfig profile bytecodeLog p hL hagr hlh hε₁ hε₂ hε₃

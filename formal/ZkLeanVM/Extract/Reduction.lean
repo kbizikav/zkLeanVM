@@ -89,6 +89,23 @@ theorem produceWitness_eq (A : RandomPermutationAdversary) :
   obtain ⟨⟨⟨p,x⟩,b⟩,l⟩ := v
   simp only [List.reverse_reverse, attachWitness, extract, executionCandidates, index, (paid_edges l).1]
 
+/-- A return certifies both VM validity and recovery from the very log of
+the submitted program, input and proof, independently of acceptance. -/
+theorem produceWitness_sound (A : RandomPermutationAdversary) {E E' : Edges} {w : Witness}
+    (run : Runs (produceWitness backend A) E (some w) E') :
+    w.program.WellFormed ∧ w.execution.Valid Poseidon.permute w.program w.input ∧
+    ∃ log, Runs ((A.interp recordQuery).run []) E (((w.program, w.input), w.proof), log) E' ∧
+      extract backend directRows w.program w.input log w.proof = some w.execution := by
+  rw [produceWitness_eq, runs_bind] at run
+  obtain ⟨⟨⟨⟨p, x⟩, b⟩, log⟩, _, recorded, ret⟩ := run
+  obtain ⟨eq, rfl⟩ := (runs_pure _ _ _ _).mp ret
+  obtain ⟨e, found, rfl⟩ := Option.map_eq_some_iff.mp eq.symm
+  refine ⟨(program_iff p).mp ?_, extract_valid backend found, log, recorded, found⟩
+  unfold extract at found
+  split at found
+  · next ok => exact ((Bool.and_eq_true _ _).mp ok).1
+  · contradiction
+
 /-- Erasing the result leaves exactly the prover's adaptive query tree,
 including each coin flip and both directions of the permutation. -/
 theorem produceWitness_straight_line (A : RandomPermutationAdversary) :

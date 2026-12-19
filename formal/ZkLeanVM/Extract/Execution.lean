@@ -85,6 +85,22 @@ def selectRow (rows : List ProfileRow) (lb : ℕ) (t : Array F) : Option (ZkHead
   let r ← findRow rows d.invRate.val (d.nVars lb)
   return (d, r)
 
+theorem selectRow_spec {rows : List ProfileRow} {lb : ℕ} {t : Array F} {d : ZkHeader} {r : ProfileRow}
+    (h : selectRow rows lb t = some (d, r)) :
+    r ∈ rows ∧ d.bounded lb = true ∧ r.cfg.numVariables = d.nVars lb := by
+  cases hh : readHeader t with
+  | none => simp [selectRow, hh] at h
+  | some c =>
+    cases hb : c.bounded lb with
+    | false => simp [selectRow, hh, hb] at h
+    | true =>
+      cases hs : findRow rows c.invRate.val (c.nVars lb) with
+      | none => simp [selectRow, hh, hb, hs] at h
+      | some a =>
+        simp [selectRow, hh, hb, hs] at h
+        obtain ⟨rfl, rfl⟩ := h
+        exact ⟨List.mem_of_find?_eq_some hs, hb, (findRow_key hs).2⟩
+
 open ZkLeanVM.Vm ZkLeanVM.Air
 
 /-- Keep only the base-field memory and the initial frame pointer. Materializing each

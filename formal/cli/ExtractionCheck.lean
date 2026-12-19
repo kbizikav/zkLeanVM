@@ -1,7 +1,9 @@
 import ZkLeanVM.Extract.Reduction
+import ZkLeanVM.Extract.Terminal
+import ZkLeanVM.Terminal.Keccak
 import Lean.Data.Json
 
-/-! Cross-check the masked direct instance against the Rust prover and exercise the extractor. -/
+/-! Check the Rust direct profile, both commitment encodings and executable extraction. -/
 
 open ZkStatement ZkStatement.Verifier ZkStatement.Rpm ZkLeanVM.Whir ZkLeanVM.Extract
 open Lean (Json toJson)
@@ -92,6 +94,56 @@ private def testReplay : IO Unit := do
       (Replay.run p {memory with size := 5*n-1} 1 ⟨0, 0⟩ 0).2.isNone &&
       programOK ⟨#[ext (2^24-1)]⟩ && !(programOK ⟨#[ext (2^24)]⟩) do
     throw (IO.userError "incorrect extension replay, accounting or bounds")
+
+section
+open ZkLeanVM.Terminal ZkLeanVM.Chain
+
+private def answerHash : (q : HQuery) → Id q.Answer
+  | .coin _ => 0
+  | .hash input => keccak256 input
+
+private def testPlain : IO Unit := do
+  let cfg : WhirConfig := ⟨2, 3, 1, 2, 1, 1, 1, [], 0⟩
+  let want := ([1, 2, 3, 5, 8, 13, 21, 34] : List F).map EF.ofBase
+  let row := fun i => (encLeaf 1 2 want (domPt 3 i)).map EF.c0
+  let (digest, log) := Id.run (((treeDigest row 3 0).interp hrecord).run [] |>.interp answerHash)
+  let root := encode240 digest
+  let idx := HashLog.index log
+  let read := HashLog.word idx root
+  unless (List.range 8).all (fun i => HashLog.read 4 idx root 3 i == (4, some (row i))) &&
+      (HashLog.read 5 idx root 3 0).2.isNone &&
+      (HashLog.leafAtWidth 4 (List.replicate (2 ^ 18) 0)).isNone do
+    throw (IO.userError "Wrong lookup budget or accepted a malformed terminal leaf")
+  unless log.length == 15 && (List.range 8).all (fun i => read 3 i == some (row i)) &&
+      (read 3 8).isNone && (HashLog.word (HashLog.index log.tail) root 3 0).isNone do
+    throw (IO.userError "incorrect terminal leaf, sibling order, or path length")
+  let damaged : Word := fun h i =>
+    if i == 2 then (read h i).map (·.modify 1 (· + 1)) else read h i
+  unless Plain.checks cfg 7 1 && Plain.decode Decoder.reference cfg 7 1 read == [want] &&
+      Plain.decode Decoder.reference cfg 7 1 damaged == [want] do
+    throw (IO.userError "plain word or one-error list decoding disagrees with the message")
+  let h : Array F := #[2, 16, 8, 8, 8, 0, 0, 0]
+  let candidates := fun t => plainExecutions Decoder.reference cfg 7 1 8 t
+    (HashLog.wordAtWidth 4 idx)
+  let t := h ++ root.toArray
+  let [e] := candidates t | throw (IO.userError "missing execution under first commitment")
+  unless (List.range 8).map e.memory.cell == want.map EF.c0 &&
+      (candidates (t.extract 0 15)).isEmpty && (candidates (t.set! 1 27)).isEmpty do
+    throw (IO.userError "unexpected execution cells or accepted malformed dimensions")
+  let encoded := childBytes digest
+  unless HashLog.children (1 :: encoded ++ encoded) == some (root, root) &&
+      (HashLog.children (1 :: encoded ++ encoded.set 31 1)).isNone &&
+      (HashLog.leaf (0 :: beOfNat 4 P)).isNone && (HashLog.leaf [0, 0]).isNone do
+    throw (IO.userError "noncanonical Keccak commitment encoding")
+
+example :
+    let p : Program := ⟨Array.replicate 2 (.computation .add (.constant 2) (.constant 3) (.constant 5))⟩
+    let e : Execution := ⟨⟨2 ^ 16, fun i => if i = 4097 then 9 else 0⟩, 0, 1⟩
+    let b : TInput := ⟨[], List.replicate 8 0, ⟨4096, [0, 9]⟩, ⟨0, [], [], [], []⟩, ⟨#[], []⟩⟩
+    checkRegion p b e = true ∧ checkRegion p {b with region.values := [0, 8]} e = false := by
+  decide +kernel
+
+end
 
 private def testLog : IO Unit := do
   let x : PoseidonState := Vector.replicate 16 1
@@ -203,5 +255,6 @@ def main (args : List String) : IO Unit := do
   testLog
   testDecode
   testReplay
+  testPlain
   testExtract
-  IO.println "permutation log, inverse NTT, both list decoders and execution extraction passed"
+  IO.println "Poseidon and Keccak logs, NTT, list decoding, region and execution checks passed"

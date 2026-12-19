@@ -20,10 +20,15 @@ namespace ZkLeanVM.Chain
 open ZkStatement ZkStatement.Verifier ZkLeanVM.Whir ZkLeanVM.Terminal ZkLeanVM.Fs
 open ZkStatement.Rpm
 
-/-- **The node's table**, as the verifier looks a configuration up. -/
+def nodeEntry (logInvRate numVariables : ℕ) :=
+  nodeEntries.find? fun e => e.1.logInvRate == logInvRate && e.1.numVariables == numVariables
+
 def nodeTable (logInvRate numVariables : ℕ) : Option WhirConfig :=
-  (nodeEntries.find? fun e =>
-    e.1.logInvRate == logInvRate && e.1.numVariables == numVariables).map (·.1)
+  (nodeEntry logInvRate numVariables).map (·.1)
+
+/-- The decoder must use the agreement of the very row selected by the verifier. -/
+def nodeCert (cfg : WhirConfig) : List RoundCert :=
+  ((nodeEntry cfg.logInvRate cfg.numVariables).map (·.2)).getD []
 
 /-- A bound of the bytes counted for an opening of the table. -/
 def nodeCW : ℕ := 36847541540
@@ -39,8 +44,25 @@ theorem nodeEntries_cost :
 
 theorem nodeTable_mem {a b : ℕ} {cfg : WhirConfig} (h : nodeTable a b = some cfg) :
     ∃ e ∈ nodeEntries, e.1 = cfg := by
+  unfold nodeTable at h
   obtain ⟨e, he, rfl⟩ := Option.map_eq_some_iff.mp h
+  unfold nodeEntry at he
   exact ⟨e, List.mem_of_find?_eq_some he, rfl⟩
+
+theorem nodeCert_ok (cfg : WhirConfig) (present : ∃ a b, nodeTable a b = some cfg) :
+    cfgOk cfg (nodeCert cfg) nodeBits nodeList 3 batchingPowBits = true := by
+  obtain ⟨a, b, h⟩ := present
+  unfold nodeTable at h
+  obtain ⟨e, he, rfl⟩ := Option.map_eq_some_iff.mp h
+  unfold nodeEntry at he
+  have key : e.1.logInvRate = a ∧ e.1.numVariables = b := by
+    simpa only [Bool.and_eq_true, beq_iff_eq] using List.find?_some he
+  rw [nodeCert, key.1, key.2, show nodeEntry a b = some e from he]
+  exact List.all_eq_true.mp nodeEntries_ok e (List.mem_of_find?_eq_some he)
+
+noncomputable def nodeParams (cfg : WhirConfig) (h : ∃ a b, nodeTable a b = some cfg) :
+    MParams cfg (1 / 2 ^ nodeBits) 3 batchingPowBits :=
+  MParams.ofOk (nodeCert_ok cfg h)
 
 /-- The checked table discharges the numerical hypotheses for node evidence at
 `ε = 1 / 2 ^ nodeBits`. This bound concerns the terminal verifier in the random-oracle
@@ -73,21 +95,17 @@ theorem terminal_chain_node (profile : Profile) (bytecodeLog : ℕ)
           >>= fun D => A (encode240 D))
           (tVerify nodeTable profile bytecodeLog)))
         (fun o => o.2.2 = true ∧ (∃ spark lift, NodeInput N bytecodeLog cap o.1.1 spark lift)
-          ∧ ¬ ∃ e, NodeWitness C N bytecodeLog cap o.1.1 e)
+          ∧ ¬ ∃ e, NodeWitness C N bytecodeLog cap o.1.1 e ∧
+            TraceFrom nodeTable profile bytecodeLog nodeParams o.1.1 o.2.1 e)
       ≤ ((Q + nodeQV N bytecodeLog cap.length nodeCW : ℕ) : ℚ)
         * (kfsDelta (1 / 2 ^ nodeBits) (Q + nodeQV N bytecodeLog cap.length nodeCW)
           + nodeT N bytecodeLog cap.length nodeCW / 256 ^ 30) := by
-  have hok : ∀ cfg, (∃ a b, nodeTable a b = some cfg) →
-      ∃ cs, cfgOk cfg cs nodeBits nodeList 3 batchingPowBits = true := by
-    rintro cfg ⟨a, b, h⟩
-    obtain ⟨e, he, rfl⟩ := nodeTable_mem h
-    exact ⟨e.2, List.all_eq_true.mp nodeEntries_ok e he⟩
   obtain ⟨h1, h2, h3, h4⟩ := termOk_spec node_termOk
   exact terminal_chain (ε := 1 / 2 ^ nodeBits) (by positivity)
     (by rw [div_lt_one (by positivity)]; exact one_lt_pow₀ (by norm_num) (by decide))
-    nodeTable profile bytecodeLog (fun cfg h => MParams.ofOk (Classical.choose_spec (hok cfg h)))
+    nodeTable profile bytecodeLog nodeParams
     (fun cfg h => MParams.ofOk_list _) (fun cfg h => MParams.ofOk_agr _)
-    (fun cfg h => cfgOk_height (Classical.choose_spec (hok cfg h))) h1 h2 h3 h4 nodeCW
+    (fun cfg h => cfgOk_height (nodeCert_ok cfg h)) h1 h2 h3 h4 nodeCW
     (fun a b cfg h => by
       obtain ⟨e, he, rfl⟩ := nodeTable_mem h
       exact of_decide_eq_true (List.all_eq_true.mp nodeEntries_cost e he))

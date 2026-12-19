@@ -720,52 +720,10 @@ theorem zk_open {whirConfigs : WhirConfigs} {κ : ℚ} {L : ℕ} (H : ZkWhirSoun
     hall P hP (holds_of_zkHoldsW (H.near_size cfg w P hP) hone
       (fun st hst => hrange _ st hst) hW)
 
-/-- The five values in the first padded read of a masked proof. -/
-structure ZkHeader where
-  invRate : F
-  memory : F
-  execution : F
-  extension : F
-  poseidon : F
+def ZkHeader.nVars (d : ZkHeader) (lb : ℕ) : ℕ := d.variables lb zkPadCells
 
-namespace ZkHeader
-
-def cells (d : ZkHeader) : List F :=
-  [d.invRate, d.memory, d.execution, d.extension, d.poseidon]
-
-/-- Check the logarithms before forming any powers of two from untrusted input. -/
-def bounded (d : ZkHeader) (lb : ℕ) : Bool :=
-  decide (lb ≤ 22 ∧ (16 ≤ d.memory.val ∧ d.memory.val ≤ 26) ∧
-    (8 ≤ d.execution.val ∧ d.execution.val ≤ 26) ∧
-    (8 ≤ d.extension.val ∧ d.extension.val ≤ 22) ∧
-    (8 ≤ d.poseidon.val ∧ d.poseidon.val ≤ 22))
-
-/-- The table index from `zkBodyP`, before the opening is read. -/
-def nVars (d : ZkHeader) (lb : ℕ) : ℕ :=
-  let heights := [d.execution.val, d.extension.val, d.poseidon.val]
-  let withHeights := List.zip tables heights
-  let entries := 2 * 2 ^ d.memory.val + 2 ^ max lb (heights.foldl max 0)
-    + (withHeights.map fun (t, h) => t.nColumns * 2 ^ h).foldl (· + ·) 0
-  log2Ceil (entries + zkPadCells d.memory.val lb withHeights)
-
-def recover (d : ZkHeader) (lb : ℕ) (pol : List EF) : Execution :=
-  execOf pol d.memory.val lb d.execution.val d.extension.val d.poseidon.val
-
-end ZkHeader
-
-/-- Only the opening at the header's exact row and first commitment is needed. -/
-def zkCandidate (cfgs : WhirConfigs) (near : WhirConfig → Word → List (List EF))
-    (p : Program) (h : List Ev) (e : Execution) : Prop :=
-  let lb := Nat.log2 p.bytecode.length - 4
-  ∃ (d : ZkHeader), ∃ r w cfg pol,
-    [Ev.read d.cells, Ev.commit r w] <+: h ∧ d.bounded lb = true ∧
-    cfgs d.invRate.val (d.nVars lb) = some cfg ∧ pol ∈ near cfg w ∧
-    e = d.recover lb pol
-
-def zkMiss (cfgs : WhirConfigs) (near : WhirConfig → Word → List (List EF))
-    (s : Session) (h : List Ev) : Prop :=
-  ∃ p : Program, p.WellFormed ∧ p.bytecode = s.1 ∧
-    ∀ e, zkCandidate cfgs near p h e → ¬ e.Valid Poseidon.permute p s.2
+abbrev zkCandidate := firstCandidate ZkHeader.nVars
+abbrev zkMiss := firstMiss ZkHeader.nVars
 
 set_option maxHeartbeats 1800000 in
 /-- Retain the header and commitment from the same run as the extracted execution. -/
@@ -901,10 +859,7 @@ theorem zk_root (hε0 : 0 ≤ ε) {κ : ℚ} (hκ : 0 ≤ κ) {L : ℕ}
     Doomed ε (plainB H.near (bytecode, publicInput)) []
       (zkProg whirConfigs profile (bytecode, publicInput)) := by
   refine zk_root_with hε0 hκ whirConfigs H profile hzk hpub hbc hε₁ hε₂ hε₃ hε₄ hε₅ ?_
-  rintro h ⟨p, wf, eq, miss⟩
-  refine ⟨p, wf, eq, ?_⟩
-  rintro e ⟨d, r, w, cfg, pol, pre, _, _, mem, rfl⟩
-  exact miss r w (pre.subset (by simp)) _ ⟨cfg, _, _, _, _, pol, mem, rfl⟩
+  exact fun _ => firstMiss_of_plainB
 
 /-! ## The family of sessions, and knowledge soundness -/
 
@@ -1030,7 +985,8 @@ theorem ks_plain_hiding (hε0 : 0 ≤ ε) {κ : ℚ} (hκ : 0 ≤ κ) {L : ℕ}
   ks_plain_of_root hε0 whirConfigs profile hzkP H.near (fun s hs =>
     plain_root hε0 hκ whirConfigs profile H.near H.near_length H.near_base H.near_size
       (fun h => by rw [hzk] at h; exact absurd h (by decide))
-      (fun _ a b cfg hcfg => H.opening_plain a b cfg hcfg) hs.2 hs.1 hε₁ hε₂ hε₃ hε₄ hε₅)
+      (fun _ a b cfg hcfg => H.opening_plain a b cfg hcfg) hs.2 hs.1 hε₁ hε₂ hε₃ hε₄ hε₅
+      (fun _ => firstMiss_of_plainB))
     QV T hsize
 
 /-! ## Every profile -/

@@ -447,17 +447,17 @@ def verifierCalls (CW : ℕ) : ℕ := verifierCallsFor (2 ^ 23) CW
 /-- Chunks of 8 elements of a proof a verifier accepts, at most. -/
 def proofChunks (CW : ℕ) : ℕ := max plainCalls zkCalls + CW + 1
 
-/-- Charge the actual number of eight-cell chunks in the bytecode when known. -/
-theorem verifier_size_for (whirConfigs : WhirConfigs) (profile : Option Profile) (CW : ℕ)
+/-- Count the bytecode chunks and all permutation calls, including repeats. -/
+theorem verifier_path_size (whirConfigs : WhirConfigs) (profile : Option Profile) (CW : ℕ)
     (hW : ∀ a b cfg, whirConfigs a b = some cfg → openCalls cfg ≤ CW)
     {program : Program} {publicInput : List F} {proof : Proof} {E₁ E : Edges}
-    (h : Runs (verifier oraclePermutation whirConfigs profile program publicInput proof) E₁ true
+    (h : CallPath (verifier oraclePermutation whirConfigs profile program publicInput proof) E₁ true
       E) :
     E.length ≤ E₁.length + verifierCallsFor (min (program.bytecode.length / 8) (2 ^ 23)) CW ∧
       proof.transcript.size ≤ 8 * proofChunks CW := by
   unfold verifier verifyExecution at h
-  obtain ⟨r, E', hr, hpure⟩ := (runs_bind _ _ _ _ _).mp h
-  obtain ⟨hsome, rfl⟩ := (runs_pure _ _ _ _).mp hpure
+  obtain ⟨r, E', hr, hpure⟩ := CallPath.bind h
+  obtain ⟨hsome, rfl⟩ := hpure
   obtain ⟨⟨u, s'⟩, rfl⟩ := Option.isSome_iff_exists.mp hsome.symm
   have h26 : ∀ {n : ℕ}, n = 2 ^ Nat.log2 n → Nat.log2 n - 4 ≤ 22 → n / 8 ≤ 2 ^ 23 := by
     intro n hn hl
@@ -479,6 +479,16 @@ theorem verifier_size_for (whirConfigs : WhirConfigs) (profile : Option Profile)
     obtain ⟨hE, hT⟩ := size_of_closes (closes_zkBodyP whirConfigs profile _ _ CW hW) hb ho
     rw [ht] at hT
     omega
+
+/-- Charge the actual number of eight-cell chunks in the bytecode when known. -/
+theorem verifier_size_for (whirConfigs : WhirConfigs) (profile : Option Profile) (CW : ℕ)
+    (hW : ∀ a b cfg, whirConfigs a b = some cfg → openCalls cfg ≤ CW)
+    {program : Program} {publicInput : List F} {proof : Proof} {E₁ E : Edges}
+    (h : Runs (verifier oraclePermutation whirConfigs profile program publicInput proof) E₁ true
+      E) :
+    E.length ≤ E₁.length + verifierCallsFor (min (program.bytecode.length / 8) (2 ^ 23)) CW ∧
+      proof.transcript.size ≤ 8 * proofChunks CW := by
+  exact verifier_path_size whirConfigs profile CW hW (CallPath.of_runs h)
 
 /-- **What an accepting verifier spends**: at most `verifierCalls CW` new calls of the
 permutation, on a proof of at most `8 (proofChunks CW)` elements, if every opening of the
