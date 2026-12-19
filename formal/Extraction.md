@@ -83,10 +83,29 @@ In each of the 14 configurations, a nonzero column of degree below k can
 match at most k − 1 zero rows among the required agreements. Positions can
 share a path, so the bound does not count distinct queries.
 
-The analytic proof can quantify over lists using classical mathematics.
-The returned witness is computed by these algorithms. No success assumption
+Lean's `#print axioms` follows proofs as well as executable data. It reports
+`Classical.choice` among the transitive dependencies of `produceWitness`.
+The code computes its candidates by interpolation and list decoding, then
+uses `List.find?` with VM replay to select a witness. No success assumption
 on the extractor, honest-prover restriction, trusted hardware or initial hash
 equality is required.
+
+### When the recovered execution is determined
+
+The probability bound uses the ordinary agreement threshold a. A stronger
+deterministic result applies to a particular table of degree-below-k columns.
+If the table agrees with at least N − (a − k) rows of the reconstructed first
+word, every decoder candidate agrees with it on at least k rows. Distinct
+columns cannot coincide on that many points. The masked coefficients count
+towards k.
+
+[`recover_direct`](ZkLeanVM/Extract/Recovery.lean) then identifies the only
+possible output. The extractor returns the execution unpacked from that table
+if the program is well formed and the execution passes VM replay. Otherwise
+it returns nothing. [`direct_recovery_rate`](ZkLeanVM/Extract/Recovery.lean)
+checks that agreement on 843/1024 of the rows suffices for all 14 profiles.
+This is a condition on the log and the candidate table. Acceptance alone does
+not imply that it holds.
 
 ## Work and scope
 

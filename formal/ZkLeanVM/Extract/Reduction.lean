@@ -100,11 +100,7 @@ theorem produceWitness_sound (A : RandomPermutationAdversary) {E E' : Edges} {w 
   obtain ⟨⟨⟨⟨p, x⟩, b⟩, log⟩, _, recorded, ret⟩ := run
   obtain ⟨eq, rfl⟩ := (runs_pure _ _ _ _).mp ret
   obtain ⟨e, found, rfl⟩ := Option.map_eq_some_iff.mp eq.symm
-  refine ⟨(program_iff p).mp ?_, extract_valid backend found, log, recorded, found⟩
-  unfold extract at found
-  split at found
-  · next ok => exact ((Bool.and_eq_true _ _).mp ok).1
-  · contradiction
+  exact ⟨extract_wellFormed backend found, extract_valid backend found, log, recorded, found⟩
 
 /-- Erasing the result leaves exactly the prover's adaptive query tree,
 including each coin flip and both directions of the permutation. -/

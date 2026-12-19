@@ -79,6 +79,16 @@ theorem fixed_checks (cap : LiftCapacity) (small : q + extraCalls < stateCount) 
 def extractionFailure (o : Trial q) : Prop :=
   accepted 23 (outcome o) ∧ (attach o.1 o.2.1).2 = none
 
+/-- With no recorded local calls the first Lift root is always absent.
+The equality concerns this extractor, even when a parent can be recovered. -/
+theorem failure_without_local_calls (B : TracedProver Q 0) :
+    Pr (trials B) extractionFailure = Pr (experiment vectorProfile B.forget) (accepted 23) := by
+  rw [← public_marginal B]
+  apply congrArg (Pr (trials B))
+  funext o
+  have empty : o.1.2.edges = [] := List.length_eq_zero_iff.mp (Nat.le_zero.mp o.1.2.bound)
+  simp [extractionFailure, attach, empty, extractOneLevel]
+
 def failsLocally (o : Observation q × HLog) : Prop :=
   ∃ e, extractParent o.1.1.1 o.2 = some e ∧ ParentClaims o.1.1.1 e ∧ LocalFailure o.1.2.edges e
 

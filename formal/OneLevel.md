@@ -53,6 +53,12 @@ This bound has no term for extracting the two Lift executions or comparing
 their record hashes. Recovering a Lift **execution** from its proof is
 the additional step that uses the prover's local calls.
 
+With an empty local log the extractor can stop before constructing the
+terminal index. [failure_without_local_calls](ZkGuest/Node/Knowledge.lean)
+proves that at q = 0 the joint failure probability equals the public
+acceptance probability. This limitation of the log extractor applies even
+when the proof is valid.
+
 ## What the extractor returns
 
 [produceOneLevel](ZkGuest/Node/Prover.lean) runs the prover once. Erasing
@@ -121,6 +127,22 @@ so they give no lower bound of that size on the number of distinct calls.
 [decodeParent_eq and decodeLift_eq](ZkGuest/Node/Coverage.lean) justify
 returning immediately when the corresponding first root is absent. This
 skips interpolation and preserves the exact result on arbitrary logs.
+
+[recover_one_level](ZkGuest/Node/Recovery.lean) also gives a deterministic
+test for recovering a **specific** triple. Compare the first words obtained
+from the log with encodings of the three execution tables. Use the two reader
+frames of the proposed parent for the child commitments. With the correct
+headers, these agreement counts suffice.
+
+| Execution | Matching rows required | Maximum differing rows |
+| --- | ---: | ---: |
+| Node | 14,932,883 | 1,844,333 |
+| Each Lift | 6,748,814 | 1,639,794 |
+
+Each threshold forces at least k rows of overlap with every decoded candidate.
+Thus every output equals that triple, and the triple is returned exactly when
+it satisfies `OneLevel.Sound`. This stronger agreement is independent of the
+hypotheses used for the probabilistic bound.
 
 ## Fixed Poseidon
 

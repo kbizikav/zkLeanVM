@@ -21,8 +21,8 @@ def enoughMonomials (n k a m : ℕ) : Bool :=
   let L := D / (k - 1)
   decide ((L + 1) * (2*D + 2 - (k-1)*L) / 2 > n * (m * (m+1) / 2))
 
-/-- The multiplicity in the proximity proof is unnecessarily large for decoding.
-Take the first value with more monomials than constraints. Zero fails okGs. -/
+/-- Decoding only needs more monomials than constraints. A failed search
+returns zero, which `decoderChecks` rejects. -/
 def multiplicity (r : ProfileRow) : ℕ :=
   let n := 2 ^ (r.cfg.oracle 0).logHeight
   ((List.range' 1 22).find? (enoughMonomials n (zD r.cfg 0) (certA r.certificates 0))).getD 0

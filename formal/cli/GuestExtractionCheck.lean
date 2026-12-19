@@ -131,6 +131,8 @@ private def testClaims (b : TInput) (root : Execution) : IO Unit := do
   if claimHolds Lift.program (c.1, c.2 + 1) then throw (IO.userError "Accepted a false Lift claim")
 
 private def testMissingLogs (b : TInput) (root : Execution) : IO Unit := do
+  if (extractOneLevel b [] []).isSome then
+    throw (IO.userError "Recovered a triple without any recorded queries")
   if (extractParent b []).isSome then
     throw (IO.userError "Decoded the Node without its terminal commitment")
   for j in List.finRange 2 do

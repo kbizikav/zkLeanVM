@@ -54,15 +54,17 @@ private theorem sameRecord_iff (a b : StepInfo BClaim) : sameRecord a b = true �
   simp [sameRecord]
 
 /-- Reject a different preimage even if both hashes are equal. -/
-def extractOneLevel (b : TInput) (hashes : HLog) (prior : Edges) : Option OneLevel := do
-  let parent ← extractParent b hashes
-  let idx := indexEdges prior.reverse
-  let left ← extractChild idx parent 0
-  let right ← extractChild idx parent 1
-  if sameRecord (Lift.leaf left) (leaves parent 0) &&
-      sameRecord (Lift.leaf right) (leaves parent 1) then
-    some ⟨parent, ![left, right]⟩
-  else none
+def extractOneLevel (b : TInput) (hashes : HLog) (prior : Edges) : Option OneLevel :=
+  -- Both Lift decoders require a recorded root. Avoid building the terminal index without one.
+  if prior.isEmpty then none else do
+    let parent ← extractParent b hashes
+    let idx := indexEdges prior.reverse
+    let left ← extractChild idx parent 0
+    let right ← extractChild idx parent 1
+    if sameRecord (Lift.leaf left) (leaves parent 0) &&
+        sameRecord (Lift.leaf right) (leaves parent 1) then
+      some ⟨parent, ![left, right]⟩
+    else none
 
 variable {b : TInput} {hashes : HLog} {prior : Edges} {parent child : Execution} {j : Fin 2}
 
@@ -73,6 +75,9 @@ theorem extractChild_valid {idx : IndexData} (hit : extractChild idx parent j = 
 theorem extractOneLevel_valid {w : OneLevel} (hit : extractOneLevel b hashes prior = some w) :
     w.Valid b ∧ extractParent b hashes = some w.parent ∧
       ∀ j, extractChild (indexEdges prior.reverse) w.parent j = some (w.children j) := by
+  unfold extractOneLevel at hit
+  split at hit
+  · contradiction
   obtain ⟨root, hr, rest⟩ := Option.bind_eq_some_iff.mp hit
   obtain ⟨left, hl, rest⟩ := Option.bind_eq_some_iff.mp rest
   obtain ⟨right, ht, rest⟩ := Option.bind_eq_some_iff.mp rest
@@ -124,6 +129,11 @@ theorem extractOneLevel_of_children (hr : extractParent b hashes = some parent)
     ∃ w, extractOneLevel b hashes prior = some w ∧ w.parent = parent := by
   obtain ⟨left, hl, l⟩ := hc 0
   obtain ⟨right, ht, r⟩ := hc 1
+  have nonempty : ¬ prior.isEmpty := by
+    intro empty
+    rw [List.isEmpty_iff.mp empty] at hl
+    exact Option.some_ne_none _ hl.symm
+  rw [extractOneLevel, ite_eq_right nonempty]
   refine ⟨⟨parent, ![left, right]⟩,
     Option.bind_eq_some_iff.mpr ⟨_, hr, Option.bind_eq_some_iff.mpr ⟨_, hl,
       Option.bind_eq_some_iff.mpr ⟨_, ht, ?_⟩⟩⟩, rfl⟩

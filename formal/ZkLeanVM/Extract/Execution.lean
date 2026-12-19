@@ -183,6 +183,11 @@ def extract (rows : List ProfileRow) : StraightLineExtractor := fun p x log b =>
 
 variable {rows : List ProfileRow} {ε : ℚ} {cw : ℕ} {p : Program} {x : List F} {log : Log} {b : Proof}
 
+theorem extract_wellFormed {e : Execution} (hit : extract backend rows p x log b = some e) :
+    p.WellFormed := by
+  by_contra h
+  simp [extract, program_iff, h] at hit
+
 theorem extract_valid {e : Execution} (ok : extract backend rows p x log b = some e) :
     e.Valid Poseidon.permute p x := by
   unfold extract at ok

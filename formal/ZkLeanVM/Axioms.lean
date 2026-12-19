@@ -17,6 +17,7 @@ import ZkLeanVM.Fs.Size
 import ZkLeanVM.Extract.Reduction
 import ZkLeanVM.Extract.Reference
 import ZkLeanVM.Extract.Coverage
+import ZkLeanVM.Extract.Recovery
 import ZkLeanVM.Extract.Observe
 import ZkLeanVM.Weights
 import ZkLeanVM.Whir.Open
@@ -1087,6 +1088,21 @@ info: 'ZkLeanVM.Extract.executionCandidates_eq' depends on axioms: [propext, Cla
 info: 'ZkLeanVM.Extract.direct_coverage' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs in #print axioms ZkLeanVM.Extract.direct_coverage
+
+/--
+info: 'ZkLeanVM.Extract.direct_recovery_rate' depends on axioms: [propext, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkLeanVM.Extract.direct_recovery_rate
+
+/--
+info: 'ZkLeanVM.Extract.recover_direct' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkLeanVM.Extract.recover_direct
+
+/--
+info: 'ZkLeanVM.Extract.recover_plain' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkLeanVM.Extract.recover_plain
 
 /--
 info: 'ZkLeanVM.Extract.Plain.complete' depends on axioms: [propext, Classical.choice, Quot.sound]

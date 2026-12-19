@@ -2,6 +2,7 @@ module
 
 import ZkGuest.Node.Main
 import ZkGuest.Node.Reduction
+import ZkGuest.Node.Recovery
 import ZkGuest.Node.Cost
 import ZkGuest.Programs
 import ZkGuest.Fixture
@@ -226,6 +227,16 @@ info: 'ZkGuest.Node.attach_iff' depends on axioms: [propext, Classical.choice, Q
 info: 'ZkGuest.Node.produceOneLevel_sound' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs in #print axioms ZkGuest.Node.produceOneLevel_sound
+
+/--
+info: 'ZkGuest.Node.recover_one_level' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.recover_one_level
+
+/--
+info: 'ZkGuest.Node.failure_without_local_calls' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms ZkGuest.Node.failure_without_local_calls
 
 /--
 info: 'ZkGuest.Node.index_bounds' depends on axioms: [propext, Classical.choice, Quot.sound]
