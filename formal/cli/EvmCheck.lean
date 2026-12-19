@@ -1,11 +1,12 @@
 module
 
+public import TerminalInput
 public import ZkEvm.Example
 
 @[expose] public section
 
 /-!
-# Replay the optimized Yul on Node calldata
+# Replay the optimized Yul on terminal calldata
 
 `lake exe evm-check CALLDATA` uses the four contracts generated from
 the deploy profile. The original call must return a 32-byte word. Each
@@ -27,7 +28,7 @@ def main (args : List String) : IO UInt32 := do
   let data := (← IO.FS.readBinFile path).data
   let accepted := run fuel world verifier data
   IO.println s!"the proof: {shown accepted}"
-  let places := (List.range 12).map fun k => 4 + k * (data.size - 5) / 11
+  let places := TerminalInput.bitFlipOffsets data.size
   let surviving := places.filter fun k =>
     match run fuel world verifier (data.modify k (· ^^^ 1)) with
     | .reverted _ => false

@@ -9,6 +9,10 @@ namespace TerminalInput
 
 open Lean ZkStatement ZkStatement.Verifier ZkLeanVM.Terminal
 
+/-- Exercise the same mutations in the source and optimized Yul replays. -/
+def bitFlipOffsets (size : Nat) : List Nat :=
+  if size ≤ 4 then [] else (List.range 12).map fun k => 4 + k * (size - 5) / 11
+
 def fieldOf (j : Json) : Except String F := do
   let n ← j.getNat?
   if h : n < P then return ⟨n, h⟩ else throw s!"Invalid field element {n}"

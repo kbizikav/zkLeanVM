@@ -88,6 +88,11 @@ def check (path : System.FilePath) (vector : Option System.FilePath) : IO Unit :
       b.applicationRoot (b.region k) (b.fixed k) out) do
     throw (IO.userError s!"{path} Lean verifier rejected replay")
   IO.println s!"{path} accepted by both models, {out.transcript.size} words and {out.openings.length} individual paths from {b.openings.length} opening bytes"
+  let offsets := TerminalInput.bitFlipOffsets data.size
+  for i in offsets do
+    if Calldata.returned ⟨data.data.modify i (· ^^^ 1)⟩ then
+      throw (IO.userError s!"{path} accepted a bit change at byte {i}")
+  IO.println s!"  {offsets.length} single-bit mutations rejected"
   if vector.isNone then checkCalldata k data
   if let some file := vector then checkVector k b out file
 

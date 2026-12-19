@@ -9,8 +9,8 @@
 # guest    Generate Lean from the four compiled programs, build the guest proofs
 #          and replay the Node, its two Lift proofs and both reductions.
 # solidity Check the source translation, the acceptance theorem and raw calldata replay.
-# evm      Generate Lean from optimized Yul, build the contract proofs and run
-#          the model on the Node calldata when that fixture is present.
+# evm      Generate Lean from optimized Yul, build the contract proofs and replay
+#          the terminal fixtures plus Node calldata when present.
 #
 # Run vectors before guest or for the extra Node replay. All but lean and guest need Forge.
 set -euo pipefail
@@ -19,6 +19,7 @@ cd "$(dirname "${BASH_SOURCE[0]}")"
 step() { printf '\n==> %s\n' "$*"; }
 target_dir=../leanvm/target
 deploy_built=false
+fixture_paths=(leanvm_terminal/GroupedLogupKeccakPow28T6 xmss_terminal)
 
 build_deploy() {
   if [ "$deploy_built" = false ]; then
@@ -104,7 +105,7 @@ for target in "$@"; do
     lake build ZkSolidity solidity-check
     python3 -IB tools/test_solidity.py -v
     step "the source model and Lean verifier on raw calldata"
-    for path in leanvm_terminal/GroupedLogupKeccakPow28T6 xmss_terminal; do
+    for path in "${fixture_paths[@]}"; do
       .lake/build/bin/solidity-check "../verifier/testdata/$path/calldata.bin"
     done
     if [ -f ../verifier/testdata/lean_node/calldata.bin ] &&
@@ -127,11 +128,14 @@ for target in "$@"; do
     step "no proof escape"
     python3 -I tools/escape-scan.py ZkEvm
     step "what is proved of the contracts"
-    lake build ZkEvm
-    if [ -f ../verifier/testdata/lean_node/calldata.bin ]; then
-      step "the contracts on the node's proof, by the model of Yul"
-      lake exe evm-check ../verifier/testdata/lean_node/calldata.bin
-    fi
+    lake build ZkEvm evm-check
+    for path in "${fixture_paths[@]}" lean_node; do
+      if [ "$path" = lean_node ] && [ ! -f ../verifier/testdata/lean_node/calldata.bin ]; then
+        continue
+      fi
+      step "the contracts on $path, by the model of Yul"
+      .lake/build/bin/evm-check "../verifier/testdata/$path/calldata.bin"
+    done
     ;;
   *)
     echo "usage: ./check-all.sh [lean] [vectors] [guest] [solidity] [evm]" >&2
