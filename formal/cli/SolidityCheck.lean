@@ -74,6 +74,13 @@ def checkCalldata (k : Key) (data : ByteArray) : IO Unit := do
     throw (IO.userError "nonzero unused bits in rootValue accepted")
   IO.println "  ABI tail permutation accepted, wrong mode, key, truncated head and bad packing rejected"
 
+/-- Leave the selector intact so the mutations exercise the ABI arguments. -/
+def bitFlipOffsets (size : Nat) : List Nat :=
+  let first := Calldata.selector.length
+  let samples := 12
+  if size ≤ first then [] else
+    (List.range samples).map fun i => first + i * (size - first - 1) / (samples - 1)
+
 def check (path : System.FilePath) (vector : Option System.FilePath) : IO Unit := do
   let data ← IO.FS.readBinFile path
   let some k := fixtureKey data | throw (IO.userError s!"{path} has no fixture program")
@@ -88,7 +95,7 @@ def check (path : System.FilePath) (vector : Option System.FilePath) : IO Unit :
       b.applicationRoot (b.region k) (b.fixed k) out) do
     throw (IO.userError s!"{path} Lean verifier rejected replay")
   IO.println s!"{path} accepted by both models, {out.transcript.size} words and {out.openings.length} individual paths from {b.openings.length} opening bytes"
-  let offsets := TerminalInput.bitFlipOffsets data.size
+  let offsets := bitFlipOffsets data.size
   for i in offsets do
     if Calldata.returned ⟨data.data.modify i (· ^^^ 1)⟩ then
       throw (IO.userError s!"{path} accepted a bit change at byte {i}")

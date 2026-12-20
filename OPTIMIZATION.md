@@ -2,7 +2,7 @@
 
 This repository integrates the [gas optimization](https://github.com/nakajo2011/zkLeanVM/tree/e72bcf7) with the PCD and ZK profile changes. The two bundled proofs and three locally generated samples compare `24ab074` with this integration on local Anvil (Cancun). Each pair used identical calldata. Proof randomness can change the gas cost across runs. The optimization history and audit results that follow describe the upstream work against `e03a000`.
 
-In this integration, inherited calls to `verify` forward the actual arguments, adding 40 gas on each bundled proof. The second lane in `Packed.eq` uses a bias of `4p` because two 31-bit coefficients can sum to more than `2p`. This correction left verification gas unchanged. See `testEqMaximalSecondLane` and the Lean theorem [`eqW_toNat`](formal/ZkEvm/Eq.lean).
+In this integration, inherited calls to `verify` forward the actual arguments, adding 40 gas on each bundled proof. The second lane in `Packed.eq` uses a bias of `4p` because two 31-bit coefficients can sum to more than `2p`. This correction left verification gas unchanged. [`testEqMaximalSecondLane`](verifier/test/PackedPolynomialDiff.t.sol) checks this boundary.
 
 The full working history — each change as its own commit, the independent audit of each, 503 tests and the audit scripts — is on the [`gas-optimization-work`](https://github.com/nakajo2011/zkLeanVM/tree/gas-optimization-work) branch.
 

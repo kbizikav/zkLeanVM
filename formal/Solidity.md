@@ -1,6 +1,6 @@
 # From Solidity acceptance to the Lean terminal verifier
 
-[Proof index](README.md) · [Terminal proof system](ProofGuide.md#terminal-verifier) · [Optimized Yul](Evm.md)
+[Proof index](README.md) · [Terminal proof system](ProofGuide.md#terminal-verifier)
 
 The [Node theorem](ZkSolidity/Node.lean) covers every byte array accepted by
 the source model of [`LeanVmGroupedTerminalVerifier.verify`](../verifier/src/leanvm/LeanVmGroupedTerminalVerifier.sol)
@@ -42,14 +42,20 @@ all of the following for the same key and call.
   `b.applicationRoot`, the public region and fixed statements derived from
   `b` and `k`, and `out`.
 
-The verifier accepts a program as an argument. An application must check
-its expected program and public root. The theorem establishes neither the
-value of `keccak256(abi.encode(program))` returned to the caller nor a
-reduction from equality of two identifiers to equality of their programs.
+The `root` in `Node.selects` commits to the fixed programs. The
+[`applicationRoot`](ZkSolidity/Input.lean) comes from the submitted proof.
+Lean verifies that same application root. The caller must check that it
+matches the intended public input. The theorem does not establish the
+value of `keccak256(abi.encode(program))` returned to the caller or derive
+equality of programs from equality of identifiers.
 It does not prove a withdrawal policy, knowledge extraction, or a bound on
 the probability of accepting a false claim.
 
 ## How the proof works
+
+Once the ABI has been decoded, [`accepted_implies_verifyTerminal`](ZkSolidity/ExecutionProof.lean)
+proves the implication for a typed submission and a pinned key. Its
+[`trace`](ZkSolidity/Execution.lean) computes the proof used by the Lean verifier.
 
 | Step | Checked relationship |
 | --- | --- |
@@ -57,7 +63,7 @@ the probability of accepting a false claim.
 | [Claim computation](ZkSolidity/ExecutionProof.lean) | The public memory and observation orders, [five claim slots](ZkSolidity/ClaimInputs.lean), section order, [AIR equations](ZkSolidity/AirProof.lean), [lookup fractions](ZkSolidity/LookupProof.lean) and [running evaluation](ZkSolidity/GroupedProof.lean) agree with the grouped verifier. The [packed matrix proof](ZkSolidity/MdsProof.lean) handles the two eight-row halves and the five coefficient lanes. |
 | [WHIR](ZkSolidity/WhirProof.lean) | The [three groups and six off-diagonal terms](ZkSolidity/WhirAlgebra.lean), [round schedule](ZkSolidity/WhirRounds.lean), sumchecks, [shared weights](ZkSolidity/WeightsProof.lean) and [paired evaluations](ZkSolidity/BaseEqProof.lean) yield the joint opening check. |
 | [Compressed openings](ZkSolidity/Opening.lean) | Each batch yields individual paths in the sampled order, including duplicates. [Recording](ZkSolidity/BatchSize.lean) cannot add a failure after a successful root check. [Three batches](ZkSolidity/ThreeBatches.lean) with shared offsets can be replayed serially. |
-| [Transcript](ZkSolidity/TranscriptProof.lean) | Each read and draw returns the same value and updates the challenger as in the [Lean transcript](ZkLeanVM/Terminal/Transcript.lean). The Solidity and Yul proofs share [`runK`](ZkLeanVM/Terminal/Pure.lean) to run these steps. |
+| [Transcript](ZkSolidity/TranscriptProof.lean) | Each read and draw returns the same value and updates the challenger as in the [Lean transcript](ZkLeanVM/Terminal/Transcript.lean). [`runK`](ZkLeanVM/Terminal/Pure.lean) evaluates the terminal step with a deterministic hash. |
 | Composition | [`Replays`](ZkSolidity/Replay.lean) permits any suffix after the paths consumed by a step. [`ReplaysToEnd`](ZkSolidity/ExecutionProof.lean) uses the empty suffix once the transcript and compressed openings are exhausted. |
 
 The [sampler](../verifier/src/transcript/KeccakChallenger.sol) in this
@@ -92,12 +98,8 @@ The following interpretation of the model still needs external review.
   The model uses natural numbers for sizes and offsets where a successful
   execution is assumed to avoid wrapping.
 - The [wire proofs](ZkSolidity/Interchange.lean) check field recovery in the
-  two hand-written codecs for correctly sized fields. The [Yul proofs](Evm.md)
-  independently check selected low-level operations under their memory
-  invariants, including the [three sampler variants](ZkEvm/Solidity.lean).
-  These results do not establish the memory invariants at every call site.
-  There is no whole-bytecode refinement theorem, gas guarantee or claim
-  about a particular deployment.
+  two hand-written codecs for correctly sized fields. The proof does not
+  cover the compiled bytecode, gas usage or a particular deployment.
 
 ## Reproduction
 
@@ -105,14 +107,15 @@ Run from `formal/` with Lean, Python 3.10 or later and Foundry.
 
 ```sh
 ./check-all.sh solidity
-./check-all.sh vectors solidity evm
+./check-all.sh vectors solidity
 ```
 
 The first command rebuilds the pinned ASTs, checks the generated sections,
-builds the proofs, tests the translation and runs two checked-in calldata
-fixtures. The second also generates a Node proof with Rust, compares the
-public data, transcript and every path against its JSON, then runs the Yul
-checks. The two executable models use the same twelve bit flips per fixture.
+builds the proofs, tests the translation and replays two checked-in calldata
+fixtures. The second generates a Node proof with Rust and checks its public
+data, transcript and every reconstructed path against the Rust JSON. When
+those files are present, both commands include the Node replay. The source
+model must reject twelve single-bit mutations per fixture.
 [`solidity-check`](cli/SolidityCheck.lean) infers capacities and the commitment
 from a fixture for comparison. It cannot authenticate a caller's choice of key.
 

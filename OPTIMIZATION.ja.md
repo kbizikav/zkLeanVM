@@ -4,7 +4,7 @@ English: [OPTIMIZATION.md](OPTIMIZATION.md)
 
 このリポジトリでは [ガス最適化版](https://github.com/nakajo2011/zkLeanVM/tree/e72bcf7) を PCD と zk 設定の変更に統合した。同梱の 2 件と手元で生成した 3 件は、ローカルの Anvil（Cancun）で計測した。各行では `24ab074` と統合版に同じ calldata を渡した。証明を作り直すと、乱数によってガスが変わりうる。以降の最適化過程や監査の記録は、元の作業ブランチとその比較元 `e03a000` に関するもの。
 
-統合版では、継承先から呼ぶ `verify` が実引数を転送する。これにより同梱の各証明で 40 gas 増えた。`Packed.eq` の第 2 係数には `4p` を加える。係数が 31 ビットに収まっても和が `2p` を超えるためで、この修正による検証ガスの変化はなかった。`testEqMaximalSecondLane` と Lean の [`eqW_toNat`](formal/ZkEvm/Eq.lean) で境界を検査している。
+統合版では、継承先から呼ぶ `verify` が実引数を転送する。これにより同梱の各証明で 40 gas 増えた。`Packed.eq` の第 2 係数には `4p` を加える。係数が 31 ビットに収まっても和が `2p` を超えるためで、この修正による検証ガスの変化はなかった。この境界値は [`testEqMaximalSecondLane`](verifier/test/PackedPolynomialDiff.t.sol) で検査している。
 
 作業の全履歴(変更ごとのコミット、それぞれの独立した監査、503 件のテスト、監査スクリプト)は [`gas-optimization-work`](https://github.com/nakajo2011/zkLeanVM/tree/gas-optimization-work) ブランチにある。
 

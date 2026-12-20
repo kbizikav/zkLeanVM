@@ -26,7 +26,7 @@ Application / Recursive Step        Lift                Terminal Node           
 | `terminal/` | Lift and terminal node over a proof, the calldata of the Solidity verifier, and the WebAssembly allocator and thread pool |
 | `prover/` | Native and WebAssembly prover, XMSS signature aggregation demo, browser UI (`web/`), and WHIR profiles |
 | `verifier/` | Foundry project for the split Solidity terminal verifier and differential/end-to-end tests |
-| [`formal/`](formal/README.md) | Lean 4 statements, proofs, executable extractors, and checks against Rust, Solidity and optimized Yul |
+| [`formal/`](formal/README.md) | Lean 4 statements, proofs, executable extractors, and checks against Rust and Solidity |
 | `tools/verifier-gas/` | Scripts for measuring and profiling verifier transaction gas |
 
 ## Quick Start
@@ -89,15 +89,15 @@ Projects compiling the Solidity sources directly should carry over the optimizer
 
 ## Formal Verification
 
-Start with the [Lean 4 proof guide](formal/README.md) for the assumptions and reproduction steps. From the repository root, run all five checks with Lean, Python 3, Cargo, and Foundry installed.
+Start with the [Lean 4 proof guide](formal/README.md) for the assumptions and reproduction steps. From the repository root, run the full suite with Lean, Python 3, Cargo, and Foundry installed.
 
 ```sh
-./formal/check-all.sh lean vectors guest solidity evm
+./formal/check-all.sh lean vectors guest solidity
 ```
 
 - [One masked execution](formal/Extraction.md) has an executable extractor that runs the prover once in the random-permutation model.
 - [One-level extraction](formal/OneLevel.md) uses two query logs. A successful return certifies one Node and both Lift executions. The failure bound includes a gap between fixed and ideal permutations. [Deeper recursion](formal/Recursion.md) requires evidence for the selected execution and its descendants.
-- [Solidity acceptance](formal/Solidity.md) implies Lean terminal acceptance for the selected program in the source model. The proof reconstructs the paths from the same calldata. It trusts the compiler, the source translation and the specified behavior of low-level operations. [Optimized Yul proofs](formal/Evm.md) cover individual functions and blocks. A proof from deployed bytecode remains open.
+- [Solidity acceptance](formal/Solidity.md) implies Lean terminal acceptance for the selected program in the source model. The proof reconstructs the paths from the same calldata. It trusts the compiler, the source translation and the specified behavior of low-level operations. A proof from deployed bytecode remains open.
 
 ## Prover Profiles
 

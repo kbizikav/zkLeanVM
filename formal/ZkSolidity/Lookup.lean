@@ -7,9 +7,7 @@ public import ZkStatement.Verifier.Tables
 /-!
 # Numerators and denominators in LeanVmGroupedLogUp.fractions
 
-The optimized Yul branch specifications in ZkEvm.FractionLow and
-ZkEvm.FractionHigh use these same definitions. Their indices are the
-ones before the reference expands a bytecode row into thirteen columns.
+Indices refer to the row before the reference verifier expands it into thirteen bytecode columns.
 -/
 
 namespace ZkSolidity.Lookup
