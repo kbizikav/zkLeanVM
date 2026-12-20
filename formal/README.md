@@ -14,6 +14,7 @@ together**, over the prover's coins and the random permutation or hash oracle.
 | VM, WHIR and Fiat–Shamir arguments | [Proof guide](ProofGuide.md) | [`knowledge_soundness_params`](ZkLeanVM/Whir/ZkOpen.lean) |
 | Compiled programs and reader frames | [Guest programs](Guest.md) | [`spec`](ZkGuest/Programs.lean) |
 | Two trees of Step executions | [Recursive composition](Recursion.md) | [`chain_sound`](ZkLeanVM/Chain/Tree.lean) |
+| Trees from the prover's own log of fixed Poseidon calls | [Named assumptions](Recursion.md#named-assumptions-on-the-provers-own-log) | [`tree_of_log_40`](ZkGuest/Node/FixedTree.lean) and [`pr_not_coversAll`](ZkLeanVM/Chain/FixedLog.lean) |
 | Acceptance of `verify(Program, Proof)` | [Solidity source model](Solidity.md) | [`Node.returned_implies_verifyTerminal`](ZkSolidity/Node.lean) |
 
 ## What the bounds say
@@ -49,6 +50,16 @@ witness and two true table claims except for the terminal error. Applying
 the [tree theorem](Recursion.md) requires a family containing the selected
 witness and evidence for its descendants. The sample Step rules accept
 any eight-field statement. An application must prove its own rules.
+
+**Named assumptions on fixed Poseidon.** At `Q = 2^40`,
+[`tree_of_log_40`](ZkGuest/Node/FixedTree.lean) bounds acceptance without
+an execution tree of any depth by `2^-61` plus four terms about the
+prover's record of its fixed Poseidon calls. Three are local faults of the
+record: a verifier run with no decodable word, a reduction from a false
+claim to a true one, and two records with one digest. Under a random
+permutation they cost at most `logError`. The fourth asks that the record
+hold the calls of a Node witness. Lean proves none of these four bounds for
+fixed Poseidon. They are the [named assumptions](Recursion.md#named-assumptions-on-the-provers-own-log).
 
 ## Terminal verifier implementation
 

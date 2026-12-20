@@ -1,7 +1,7 @@
 module
 
 public import ZkGuest.Programs
-public import ZkLeanVM.Chain.Composition
+public import ZkLeanVM.Chain.FixedLog
 
 @[expose] public section
 
@@ -103,7 +103,7 @@ theorem info {a : StepInfo BClaim} {tag : List F} (ht : tag.length = 8)
   obtain ⟨_, _, rfl⟩ := r
   exact h.info ht (by simp [infoAt, claimAt, efs]) (length_cells _ _ _) (length_cells _ _ _)
 
-private theorem LoggedCalls.next (log : LoggedCalls D E root) (good : D.Good E)
+private theorem LoggedCalls.next (log : LoggedCalls D E root) (safe : ¬ D.LocalFault programs E)
     {p : Program} {x : List F} {c : BClaim} (visit : D.Visit programs E root cut e)
     (hp : p = programs.lift ∨ ∃ i, p = programs.step i)
     (call : programs.Verified e (programs.capOf p) x c) (ht : programs.TrueOf p c) :
@@ -111,19 +111,19 @@ private theorem LoggedCalls.next (log : LoggedCalls D E root) (good : D.Good E)
       Execution.Valid Poseidon.permute p x e' := by
   have check : (D.layer programs p).Checked cut p x :=
     ⟨reader_target_wellFormed hp, log.verify visit hp call ht⟩
-  have h := visit.reliable good p
-  obtain ⟨hlt, e', hc, hv⟩ := (D.layer programs p).extract_before h.1 h.2 check
+  obtain ⟨hlt, e', hc, hv⟩ := Protocol.next_of_safe (fun h => safe (.inl h)) visit.suffix hp check
   exact ⟨hlt, e', visit.child hp call ht check hc hv, hv⟩
 
-private theorem LoggedCalls.reduce_true (log : LoggedCalls D E root) (good : D.Good E)
-    (hk : D.keys = keys) {fs cap cs out} (seen : D.seen programs E root e)
+private theorem LoggedCalls.reduce_true (log : LoggedCalls D E root)
+    (safe : ¬ D.LocalFault programs E) (hk : D.keys = keys) {fs cap cs out} (seen : D.seen programs E root e)
     (s : ReductionSite e fs cap cs out) (k : Reduction.Key) (mem : k ∈ keys)
     (hi : cap.iv = List.ofFn k.iv) (hn : out.1.length = k.n)
     (ht : trueOf k.table out) : ∀ c ∈ cs, trueOf k.table c := by
   have hc := s.computed
   obtain ⟨start, rounds⟩ := log.reduce seen s
   rw [hn] at hc rounds
-  exact Reduction.Key.sound (good.2.2 k (hk.symm ▸ mem)) (hc.checked _ _ hi start rounds) ht
+  exact Protocol.inputs_of_safe (fun h => safe (.inr (.inl h))) (hk.symm ▸ mem)
+    (hc.checked _ _ hi start rounds) ht
 
 theorem step_key (i : Fin 2) (masked : Bool := false) :
     key (programs.step i) (Node.halfCap i) 21 masked ∈ keys ∧
@@ -135,8 +135,8 @@ theorem step_key (i : Fin 2) (masked : Bool := false) :
   · exact ⟨.tail _ (.tail _ (.tail _ (.tail _ (.head _)))), rfl⟩
   · exact ⟨.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.head _))))), rfl⟩
 
-private theorem LoggedCalls.step_tree (log : LoggedCalls D E root) (good : D.Good E)
-    (hk : D.keys = keys) (i : Fin 2) {a : StepInfo BClaim} {c : BClaim}
+private theorem LoggedCalls.step_tree (log : LoggedCalls D E root)
+    (safe : ¬ D.LocalFault programs E) (hk : D.keys = keys) (i : Fin 2) {a : StepInfo BClaim} {c : BClaim}
     (visit : D.Visit programs E root cut e) (read : programs.Reads e a)
     (cap : a.cap = programs.capOf (programs.step i))
     (call : programs.Verified e a.cap (programs.hashStep a) c)
@@ -145,17 +145,18 @@ private theorem LoggedCalls.step_tree (log : LoggedCalls D E root) (good : D.Goo
   generalize hn : cut.length = n
   induction n using Nat.strong_induction_on generalizing cut e a c with
   | ind n ih =>
-    obtain ⟨hlt, child, seen, valid⟩ := log.next good visit (.inr ⟨i, rfl⟩) (cap ▸ call) hc
+    obtain ⟨hlt, child, seen, valid⟩ := log.next safe visit (.inr ⟨i, rfl⟩) (cap ▸ call) hc
     obtain ⟨hash, read', _, calls, _, run⟩ := step_calls i valid
     have h₁ := info (tag := stepHead) rfl read'.1 (log.record seen.seen read')
     have h₂ := info (tag := stepHead) rfl read.1 (log.record visit.seen read)
     change InfoHash E stepHead a (programs.hashStep a) at h₂
-    obtain rfl : Step.record child = a := (InfoHash.inj good.1.1 h₁ (hash.symm ▸ h₂)).2
+    obtain rfl : Step.record child = a :=
+      Protocol.eq_of_safe (fun h => safe (.inr (.inr h))) h₁ (hash.symm ▸ h₂)
     have inputs : ∀ t ∈ Step.children child, programs.TrueOf (programs.step i) t.1.claim ∧
         programs.TrueOf (programs.step i) t.2 := by
       intro t ht
       obtain ⟨mem, hi⟩ := step_key i true
-      have h := log.reduce_true good hk seen.seen (.step run (List.ne_nil_of_mem ht)) _ mem
+      have h := log.reduce_true safe hk seen.seen (.step run (List.ne_nil_of_mem ht)) _ mem
         (by rw [cap, capOf_step]; exact hi) rfl ha
       exact ⟨h _ (List.mem_flatMap.mpr ⟨t, ht, by simp⟩),
         h _ (List.mem_flatMap.mpr ⟨t, ht, by simp⟩)⟩
@@ -166,29 +167,36 @@ private theorem LoggedCalls.step_tree (log : LoggedCalls D E root) (good : D.Goo
       (inputs t ht).2 (inputs t ht).1 rfl
 
 /-- A tree of actual executions, using two node keys and both domains of
-each step program. The child proofs can share queries and have different depths. -/
-theorem LoggedCalls.tree (log : LoggedCalls D E root) (good : D.Good E) (hk : D.keys = keys)
-    {N b} (he : Node.Witness N b root) : ExecutionTree N b := by
+each step program. The child proofs can share queries and have different depths.
+The log can be a record of fixed Poseidon calls: only its local faults count. -/
+theorem LoggedCalls.tree_of_safe (log : LoggedCalls D E root) (safe : ¬ D.LocalFault programs E)
+    (hk : D.keys = keys) {N b} (he : Node.Witness N b root) : ExecutionTree N b := by
   have visit : D.Visit programs E root E root := .node
   have run : RunsProgram root Node.program := ⟨b.publicInput, he.valid⟩
-  have lifts := log.reduce_true good hk visit.seen (.nodeLift run) _ (.head _) rfl rfl he.lift
-  have pair := log.reduce_true good hk visit.seen (.nodePair run) _ (.tail _ (.head _)) rfl rfl he.pair
+  have lifts := log.reduce_true safe hk visit.seen (.nodeLift run) _ (.head _) rfl rfl he.lift
+  have pair :=
+    log.reduce_true safe hk visit.seen (.nodePair run) _ (.tail _ (.head _)) rfl rfl he.pair
   refine ⟨root, he, fun i => ?_⟩
   obtain ⟨hc, ha⟩ := Node.child_claims lifts pair i
   obtain ⟨cap, _, read, call⟩ := node_calls he.valid i
-  obtain ⟨_, l, seen, v⟩ := log.next good visit (.inl rfl) call hc
+  obtain ⟨_, l, seen, v⟩ := log.next safe visit (.inl rfl) call hc
   obtain ⟨hash, read', r, heq, _, checked⟩ := lift_calls v
   have h₁ := info (tag := leafHead) rfl read'.1 (log.leaf seen.seen read')
   have h₂ := info (tag := leafHead) rfl read.1 (log.leaf visit.seen read)
   change InfoHash E leafHead (Node.leaves root i) (programs.hashLeaf (Node.leaves root i)) at h₂
-  have same := (InfoHash.inj good.1.1 h₁ (hash.symm ▸ h₂)).2
+  have same := Protocol.eq_of_safe (fun h => safe (.inr (.inr h))) h₁ (hash.symm ▸ h₂)
   have hcap : (Lift.leaf l).cap = programs.capOf (programs.step i) := by rw [same, cap]
   obtain ⟨mem, hi⟩ := step_key i
-  have inputs := log.reduce_true good hk seen.seen (.lift ⟨_, v⟩) _ mem
+  have inputs := log.reduce_true safe hk seen.seen (.lift ⟨_, v⟩) _ mem
     (by rw [hcap, capOf_step]; exact hi) rfl (by rw [same]; exact ha)
   exact ⟨hc, ha, l, v, same, inputs _ (.tail _ (.head _)),
-    log.step_tree good hk i seen r (heq.trans hcap) (heq.symm ▸ checked)
+    log.step_tree safe hk i seen r (heq.trans hcap) (heq.symm ▸ checked)
       (inputs _ (.tail _ (.head _))) (inputs _ (.head _))⟩
+
+/-- On a random permutation's log `Good` rules out every local fault. -/
+theorem LoggedCalls.tree (log : LoggedCalls D E root) (good : D.Good E) (hk : D.keys = keys)
+    {N b} (he : Node.Witness N b root) : ExecutionTree N b :=
+  log.tree_of_safe (Protocol.no_local_fault good) hk he
 
 theorem LoggedCalls.match_leaf (log : LoggedCalls D E root) {st : List F}
     (he : NodeEvidence programs root st) :

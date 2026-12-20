@@ -7,7 +7,9 @@ executions. This page covers a different question. Given an accepted
 terminal input, when do **two finite trees of valid Step executions**
 exist? The proofs below separate the terminal error from the evidence
 needed to follow descendants. They provide no efficient algorithm for
-constructing arbitrary-depth trees from an accepted proof.
+constructing arbitrary-depth trees from an accepted proof. The
+[named-assumption bound](#named-assumptions-on-the-provers-own-log) uses
+executions decoded from committed words of the prover's own log.
 
 ## What terminal evidence supplies
 
@@ -35,6 +37,71 @@ therefore gives zero probability of acceptance without both derivations
 using the length check alone. A concrete application needs its own rule
 semantics. The VM execution and table claims still depend on
 [terminal soundness](ProofGuide.md#terminal-verifier).
+
+## Named assumptions on the prover's own log
+
+[`Node.tree_of_log`](ZkGuest/Node/FixedTree.lean) works on the original
+terminal experiment with a [`TracedProver`](ZkGuest/Node/Prover.lean).
+The log is the prover's record of its calls to fixed Poseidon, newest
+first. For the checked Lift and masked Step rows and the six compiled keys
+it proves
+
+```text
+Pr[accepted and no ExecutionTree]
+  ≤ nodeError(23, 17, 8, Q)
+  + Pr[ReaderFault] + Pr[ReductionFault] + Pr[CollisionFault]
+  + Pr[accepted and Unlogged].
+```
+
+At `Q = 2^40`, [`Node.tree_of_log_40`](ZkGuest/Node/FixedTree.lean)
+replaces the first term by `2^-61`. The three faults are tests of the
+record alone.
+
+| Fault | The record contains |
+| --- | --- |
+| [`ReaderFault`](ZkLeanVM/Chain/FixedLog.lean) | An accepting Lift or Step verifier run in a suffix, while no committed word of the next shorter suffix decodes to a valid execution |
+| [`ReductionFault`](ZkLeanVM/Chain/FixedLog.lean) | A reduction under one of the keys from a false input claim to a true output claim |
+| [`CollisionFault`](ZkLeanVM/Chain/FixedLog.lean) | Sponge calls of two different records ending at one digest |
+
+Their probabilities are the named assumptions about fixed Poseidon. Each
+is a game on one record, and none compares the record with a random
+permutation. Under a lazily sampled permutation `Good` excludes every
+fault ([`Protocol.no_local_fault`](ZkLeanVM/Chain/FixedLog.lean)), so the
+three cost at most `logError(q)` together
+([`Protocol.pr_local_fault`](ZkLeanVM/Chain/FixedLog.lean)).
+
+`Unlogged` holds when a Node witness exists but no witness has its calls
+in the record (`LoggedCalls`). A prover can compute outside the recorded
+interface, so this term is an assumption about the prover, not about
+Poseidon. It is the requirement that the separate permutation experiment
+below calls `Missing`, now checked against the log of the same fixed
+function. The compiled capacity equality is not a premise. If a capacity
+differed from the standalone verifier's, the reader's calls would not be
+the verifier's and `Unlogged` would absorb the difference.
+
+Neither depth nor acyclicity is assumed. A child is visited on a strictly
+shorter suffix, which ranks the executions.
+[`LoggedCalls.tree_of_safe`](ZkGuest/ExecutionTree.lean) is the
+deterministic step, and `LoggedCalls.tree` for a good log follows from it.
+
+### For an application
+
+[`Protocol.pr_not_coversAll`](ZkLeanVM/Chain/FixedLog.lean) gives the same
+bound for any programs with the bytecode truth predicate. The roots and
+the log can be any functions of the outcome, and there can be several
+roots. The conclusion `CoversAll C acc` supplies **one** ideal family that
+contains a Node execution with both table claims true for every accepted
+statement. An application that hashes what the executions read, such as
+zERC20, assumes exactly this: `Programs.Ideal` for a family and a Node
+execution in it for each statement the verifier took. `Ideal` is not
+closed under unions, so a family for each statement would not do.
+
+The family, `seenFrom`, holds the roots and executions decoded from
+committed words of the log. With the terminal extractor's executions as
+roots, collisions among what they read are found from the prover's output.
+[`Protocol.ideal_of_safe`](ZkLeanVM/Chain/FixedLog.lean) is the
+deterministic step. It needs no local fault and `CallsLogged`, the
+abstract form of `LoggedCalls`.
 
 ## Tree existence with fixed Poseidon
 
