@@ -26,7 +26,7 @@ Application / Recursive Step        Lift                Terminal Node           
 | `terminal/` | Lift and terminal node over a proof, the calldata of the Solidity verifier, and the WebAssembly allocator and thread pool |
 | `prover/` | Native and WebAssembly prover, XMSS signature aggregation demo, browser UI (`web/`), and WHIR profiles |
 | `verifier/` | Foundry project for the split Solidity terminal verifier and differential/end-to-end tests |
-| [`formal/`](formal/README.md) | Lean 4 proofs of the terminal verifier, the recursion and the Solidity verifier, with checks against Rust and Solidity |
+| [`formalization/`](formalization/README.md) | Lean 4 proofs of the terminal verifier, the recursion and the Solidity verifier, with checks against Rust and Solidity |
 | `tools/verifier-gas/` | Scripts for measuring and profiling verifier transaction gas |
 
 ## Quick Start
@@ -89,15 +89,15 @@ Projects compiling the Solidity sources directly should carry over the optimizer
 
 ## Formal Verification
 
-Start with the [Lean 4 proof guide](formal/README.md) for the results, what to review and reproduction steps. From the repository root, run the full suite with Lean, Python 3, Cargo, and Foundry installed.
+Start with the [Lean 4 proof guide](formalization/README.md) for the results, what to review and reproduction steps. From the repository root, run the full suite with Lean, Python 3, Cargo, and Foundry installed.
 
 ```sh
-./formal/check-all.sh lean vectors guest solidity
+./formalization/check-all.sh lean vectors guest solidity
 ```
 
-- [Terminal soundness](formal/Results/Terminal.lean): acceptance by the terminal verifier without a valid Node execution with true claims costs below `2^-61` at `2^40` hash queries, with a random oracle for Keccak-256.
-- [Recursion](formal/Recursion.md): the Lift executions and two trees of Step executions exist except for the terminal error and four named terms about the prover's record of its fixed Poseidon calls, which Lean does not bound for fixed Poseidon.
-- [Solidity acceptance](formal/Solidity.md) implies Lean terminal acceptance for the selected program in the source model. The proof reconstructs the paths from the same calldata. It trusts the compiler, the source translation and the specified behavior of low-level operations. A proof from deployed bytecode remains open.
+- [Terminal soundness](formalization/Results/Terminal.lean): acceptance by the terminal verifier without a valid Node execution with true claims costs below `2^-61` at `2^40` hash queries, with a random oracle for Keccak-256.
+- [Recursion](formalization/Recursion.md): the Lift executions and two trees of Step executions exist except for the terminal error and four named terms about the prover's record of its fixed Poseidon calls, which Lean does not bound for fixed Poseidon.
+- [Solidity acceptance](formalization/Solidity.md) implies Lean terminal acceptance for the selected program in the source model. The proof reconstructs the paths from the same calldata. It trusts the compiler, the source translation and the specified behavior of low-level operations. A proof from deployed bytecode remains open.
 
 ## Prover Profiles
 
@@ -126,7 +126,7 @@ Each PCD parent uses a fresh private nonce in the existing claim-count block bef
 **Known limitations:**
 - Multi-threaded WASM PCD runs at 8 threads intermittently hit an out-of-bounds memory error (2 threads is stable).
 - The lift of a recursive step is not yet enforced to pad to a single fixed shape.
-- For chains of any depth, the [recursion theorem](formal/Recursion.md) rests on four named assumptions about the prover's record of its Poseidon calls. Lean does not prove that they are small for the real Poseidon.
+- For chains of any depth, the [recursion theorem](formalization/Recursion.md) rests on four named assumptions about the prover's record of its Poseidon calls. Lean does not prove that they are small for the real Poseidon.
 
 ## Upstream & License
 

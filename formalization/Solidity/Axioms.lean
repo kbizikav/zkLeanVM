@@ -1,0 +1,43 @@
+module
+
+import Lean
+import Solidity.Interchange
+import Solidity.Node
+
+/-! # Dependencies of the acceptance and independent representation theorems
+
+`Results/Axioms.lean` checks the Node form, `Results.returned_implies_verifyTerminal`. -/
+
+/-- info: 'Solidity.Calldata.returned_implies_verifyTerminal' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms Solidity.Calldata.returned_implies_verifyTerminal
+
+/-- info: 'Solidity.Wire.evaluation_round_trip' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms Solidity.Wire.evaluation_round_trip
+
+/-- info: 'Solidity.Wire.claim_round_trip' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms Solidity.Wire.claim_round_trip
+
+/-- info: 'Solidity.Merkle.record_total' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms Solidity.Merkle.record_total
+
+/- A future call to the reference verifier from the return flag would make the
+implication circular. Check both the excluded calls and the modeled path. -/
+open Lean LeanVM.Terminal
+
+run_cmd do
+  let env ← getEnv
+  let mut pending := [``Solidity.Calldata.returned]
+  let mut seen : NameSet := {}
+  while let name :: rest := pending do
+    pending := rest
+    if seen.contains name then continue
+    seen := seen.insert name
+    if let some c := env.find? name then
+      for ref in c.getUsedConstantsAsSet do
+        pending := ref :: pending
+  for ref in [``verifyTerminal, ``verifyTerminalM, ``terminalBody, ``finalEvaluation,
+      ``groupedStatements, ``verifyWhirMany, ``verifyPath] do
+    if seen.contains ref then throwError "source acceptance depends on {ref}"
+  for ref in [``Solidity.claim, ``Solidity.Grouped.evaluate, ``Solidity.Whir.threeCommitmentRounds,
+      ``Solidity.Merkle.rooted, ``Solidity.Mds.pair] do
+    unless seen.contains ref do throwError "missing source operation {ref}"

@@ -364,7 +364,7 @@ fn dump_test_vectors_for_python_verifier() {
 
 // Lean profile vectors for plain and masked proofs with the WHIR parameters each profile derives.
 
-/// A WHIR configuration as `formal`'s verifier reads it (`ZkStatement.Verifier.WhirConfig`): one
+/// A WHIR configuration as `formalization`'s verifier reads it (`LeanVMStatement.Verifier.WhirConfig`): one
 /// entry per sumcheck batch, the final one last, each with the grinding of its own folding.
 fn lean_whir_config(config: &WhirConfig<EF>, max_send: usize, mask_queries: usize) -> serde_json::Value {
     let n_rounds = config.n_rounds();
@@ -463,8 +463,8 @@ fn dump_profile_vectors_for_lean() {
     }
 }
 
-// Lean execution vectors (`formal/`): a bytecode's instructions, and the memory an execution of it
-// ends with, for `formal`'s VM semantics (`ZkStatement.run`) to check against this interpreter.
+// Lean execution vectors (`formalization/`): a bytecode's instructions, and the memory an execution of it
+// ends with, for `formalization`'s VM semantics (`LeanVMStatement.run`) to check against this interpreter.
 
 fn lean_operand(operand: &MemOrFpOrConstant) -> serde_json::Value {
     match operand {
@@ -588,9 +588,9 @@ fn dump_execution_vectors_for_lean() {
     }
 }
 
-// Lean grouped vectors (`formal/`): proofs in the terminal form (Keccak transcript, three
+// Lean grouped vectors (`formalization/`): proofs in the terminal form (Keccak transcript, three
 // commitments, grouped LogUp), without and with grinding, each with what its verifier is given,
-// for `formal`'s reference verifier (`ZkLeanVM.Terminal`). The program and the parameters are
+// for `formalization`'s reference verifier (`LeanVM.Terminal`). The program and the parameters are
 // those of `tests/grouped_execution.rs`, with a region and a public input that are not zero.
 #[test]
 #[ignore]
@@ -762,7 +762,7 @@ def fixed_address():
 }
 
 /// Writes to `LEAN_PROGRAM_OUT` the program at `LEAN_PROGRAM`: its instructions as `exec.json`'s
-/// `code`, and its labels with their program counters, for `formal/tools/gen_program.py`.
+/// `code`, and its labels with their program counters, for `formalization/tools/gen_program.py`.
 #[test]
 #[ignore]
 fn dump_program_for_lean() {

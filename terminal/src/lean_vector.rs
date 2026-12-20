@@ -1,9 +1,9 @@
-//! One terminal node's proof for both verifiers of it: for `formal`'s `terminal-check`, the
+//! One terminal node's proof for both verifiers of it: for `formalization`'s `terminal-check`, the
 //! proof with what its verifier is given and the two claims and the capacity its input is built
 //! from (`../leanvm/target/lean_node_vectors/0/proof.json`, and beside it the node's, the lift's
 //! and the two steps' programs, `*_program.json`); for the Solidity verifier, the
 //! calldata (`../verifier/testdata/lean_node/calldata.bin`, read by LeanVector.t.sol). The node
-//! is as in rec_aggregation's statement_node.rs. `formal/check-all.sh vectors` runs all three.
+//! is as in rec_aggregation's statement_node.rs. `formalization/check-all.sh vectors` runs all three.
 //! `guest.json` contains the synthetic node memory and both Lift proofs for the Lean reader test.
 //!   cargo test --release --manifest-path terminal/Cargo.toml -- --ignored --nocapture
 use backend::{BasedVectorSpace, PrimeField32, WhirConfig};
@@ -83,7 +83,7 @@ fn whir_config(config: &WhirConfig<EF>, max_send: usize) -> String {
     )
 }
 
-/// A program's instructions and labels, as `formal/tools/gen_program.py` reads them (the form of
+/// A program's instructions and labels, as `formalization/tools/gen_program.py` reads them (the form of
 /// lean_prover's `dump_program_for_lean`).
 fn program_json(bytecode: &lean_vm::Bytecode) -> String {
     use lean_vm::{

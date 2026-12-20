@@ -7,7 +7,7 @@ import { LeanVmConstraints } from "../src/leanvm/LeanVmConstraints.sol";
 import { LeanVmExecutionClaims } from "../src/leanvm/LeanVmExecutionClaims.sol";
 import { LeanVmWhirRounds } from "../src/leanvm/LeanVmWhirRounds.sol";
 
-/// The proof that formal/'s terminal verifier is run on (formal/check-all.sh vectors writes it
+/// The proof that formalization/'s terminal verifier is run on (formalization/check-all.sh vectors writes it
 /// with terminal's dump_node_vector_for_lean): this verifier accepts it too, and not with a
 /// byte of it changed. Nothing is checked when the file is not there.
 contract LeanVectorTest is Test {
