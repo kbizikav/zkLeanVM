@@ -54,7 +54,7 @@ def digest(d: Deployment) -> str:
     width, packed, body, result = f.body
     matches(f, width, 'require(limbs.length==8,"DIGEST_LENGTH")')
     matches(f, packed, "uint256packed")
-    matches(f, body, "unchecked{for(uint256i;i<8;++i){uint256limb=U.at(limbs,i);"
+    matches(f, body, "unchecked{for(uint256i;i<8;++i){uint256limb=U.get(limbs,i);"
                      'require(limb<1<<30,"DIGEST_LIMB");packed=(packed<<30)|limb;}}')
     matches(f, result, "result=bytes32(packed<<16)")
     return """def valid (xs : List F) : Bool :=
@@ -158,7 +158,7 @@ def claim_step(f: Function, s: Node, offset: int) -> str:
               "expected both arrays indexed by kind")
         return ("let values ← readClaims d\n  let slots := storeClaims d values\n"
                 "  let rows := orderedClaims d slots")
-    if f.calls(s, "LeanVmGroupedLogUp.layout"):
+    if f.calls(s, "LeanVmGroupedLogUp.layoutOf"):
         return "expect (d.valid p.root.whir.variables)"
     if f.calls(s, "LeanVmGroupedLogUp.eqValues"):
         return "let betaEq := evalEq beta"
@@ -171,7 +171,7 @@ def claim_step(f: Function, s: Node, offset: int) -> str:
         "Grouped.Challengesmemorychallenges", "Grouped.Claimsmemoryclaims",
         "uint256[]memorypublicValues=newuint256[](8)",
         "for(uint256i;i<8;++i){publicValues[i]=publicInput[i];}",
-        "claimed.state=state", "claimed.layout=l", "claimed.claims=claims", "claimed.beta=beta",
+        "claimed.state=state", "claimed.tables=l", "claimed.claims=claims", "claimed.beta=beta",
     }:
         return ""
     if f.calls(s, "LeanVmPackedPolynomial.evaluateBaseHypercube"):
@@ -225,7 +225,7 @@ def opening(d: Deployment) -> list[str]:
     for s in f.body:
         if f.calls(s, GROUPED + "buildStatements"):
             check(args(f, s, GROUPED + "buildStatements") == [
-                "claimed.layout", "claimed.claims", "claimed.beta", "fixedClaims", "fixedConfig",
+                "claimed.tables", "claimed.claims", "claimed.beta", "fixedClaims", "fixedConfig",
                 "claimed.publicStatement", "claimed.regionStatement", "config.endingPc"],
                 "unexpected group inputs")
             lines += ["let groups := Statements.build c.dims p.root.whir.variables p.root.endingPc",
@@ -305,7 +305,7 @@ def execution(d: Deployment) -> str:
     matches(claim, claim.body[7], "uint256regionLog=Poly.log2(publicMemory.length)")
     matches(claim, claim.body[11], "header[1]=publicMemoryOffset")
     matches(claim, claim.body[12], "header[2]=publicMemory.length")
-    matches(claim, claim.body[18], "Grouped.Layoutmemoryl=Grouped.layout(dimensions,"
+    matches(claim, claim.body[18], "Grouped.Layoutmemoryl=Grouped.layoutOf(dimensions,"
                                   "config.bytecodeLog,config.whir.variables)")
     first = next(i for i, s in enumerate(claim.body) if claim.calls(s, TRANSCRIPT + "readBase"))
     steps = [claim_step(claim, s, offset) for s in claim.body[first:]]
@@ -468,7 +468,7 @@ def main() -> int:
     ok &= update("Digest", digest(d), args.check)
     ok &= update("Execution", execution(d), args.check)
     ok &= update("Calldata", abi(d), args.check)
-    print(f"solc 0.8.28: {len(d.selectors)} entry points, {len(d.functions)} reachable functions, "
+    print(f"solc 0.8.39: {len(d.selectors)} entry points, {len(d.functions)} reachable functions, "
           f"{len(actual)} pinned sources")
     return 0 if ok else 1
 

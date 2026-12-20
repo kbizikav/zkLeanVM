@@ -57,7 +57,7 @@ def width(d: Deployment, name: str) -> str:
 
 
 def layout(d: Deployment) -> str:
-    f = d.functions[GROUPED + "layout"]
+    f = d.functions[GROUPED + "layoutOf"]
     mem, code, count, bounds, mh, ch, _, tables, memory, init, sort, top, _, base, step, helpers, stack = f.body
     matches(f, mem, "out.memoryLog=dimensions[1]")
     matches(f, code, "out.bytecodeLog=bytecodeLog")

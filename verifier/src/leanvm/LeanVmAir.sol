@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pragma solidity ^0.8.28;
+pragma solidity ^0.8.39;
 
 import { KoalaBearExt5 as E } from "../field/KoalaBearExt5.sol";
 import { KoalaBearExt5Shared as Shared } from "../field/KoalaBearExt5Shared.sol";
@@ -59,11 +59,7 @@ library LeanVmAir {
         uint256[] memory flat,
         uint256[] memory shift,
         uint256[] memory betaEq
-    )
-        internal
-        pure
-        returns (uint256[] memory)
-    {
+    ) internal pure returns (uint256[] memory) {
         U.inBounds(flat.length > 19 && shift.length > 1 && betaEq.length > 15);
         Evaluator memory e = _start(14);
         // Constant bounds: every index below is below its array length (flat, shift:
@@ -72,36 +68,39 @@ library LeanVmAir {
             uint256[3] memory nf;
             uint256[3] memory nu;
             for (uint256 i; i < 3; ++i) {
-                uint256 fpFlag = U.at(flat, i == 2 ? 14 : 15);
-                uint256 n = ONE.sub(U.at(flat, 11 + i)).sub(fpFlag);
+                uint256 fpFlag = U.get(flat, i == 2 ? 14 : 15);
+                uint256 n = ONE.sub(U.get(flat, 11 + i)).sub(fpFlag);
                 _set(nf, i, n);
                 _set(
                     nu,
                     i,
-                    U.at(flat, 11 + i).mul(U.at(flat, 8 + i)).add(n.mul(U.at(flat, 5 + i)))
-                        .add(fpFlag.mul(U.at(flat, 1).add(U.at(flat, 8 + i))))
+                    U.get(flat, 11 + i)
+                        .mul(U.get(flat, 8 + i))
+                        .add(n.mul(U.get(flat, 5 + i)))
+                        .add(fpFlag.mul(U.get(flat, 1).add(U.get(flat, 8 + i))))
                 );
             }
-            uint256 flagAdd = _double(U.at(flat, 18)).sub(U.at(flat, 18).square());
-            uint256 flagDeref = U.at(flat, 18).mul(U.at(flat, 18).sub(ONE)).mulBase(1_065_353_217);
+            uint256 flagAdd = _double(U.get(flat, 18)).sub(U.get(flat, 18).square());
+            uint256 flagDeref = U.get(flat, 18).mul(U.get(flat, 18).sub(ONE)).mulBase(1_065_353_217);
             uint256 flagPrecompile =
-                ONE.sub(flagAdd).sub(U.at(flat, 16)).sub(flagDeref).sub(U.at(flat, 17));
-            _bus(e, betaEq, flagPrecompile, U.at(flat, 19), nu[0], nu[1], nu[2]);
+                ONE.sub(flagAdd).sub(U.get(flat, 16)).sub(flagDeref).sub(U.get(flat, 17));
+            _bus(e, betaEq, flagPrecompile, U.get(flat, 19), nu[0], nu[1], nu[2]);
             for (uint256 i; i < 3; ++i) {
                 _zero(
-                    e, _get(nf, i).mul(U.at(flat, 2 + i).sub(U.at(flat, 1).add(U.at(flat, 8 + i))))
+                    e,
+                    _get(nf, i).mul(U.get(flat, 2 + i).sub(U.get(flat, 1).add(U.get(flat, 8 + i))))
                 );
             }
             _zero(e, flagAdd.mul(nu[1].sub(nu[0].add(nu[2]))));
-            _zero(e, U.at(flat, 16).mul(nu[1].sub(nu[0].mul(nu[2]))));
-            _zero(e, flagDeref.mul(U.at(flat, 3).sub(U.at(flat, 5).add(U.at(flat, 9)))));
-            _zero(e, flagDeref.mul(U.at(flat, 6).sub(nu[2])));
-            uint256 jumping = U.at(flat, 17).mul(nu[0]);
+            _zero(e, U.get(flat, 16).mul(nu[1].sub(nu[0].mul(nu[2]))));
+            _zero(e, flagDeref.mul(U.get(flat, 3).sub(U.get(flat, 5).add(U.get(flat, 9)))));
+            _zero(e, flagDeref.mul(U.get(flat, 6).sub(nu[2])));
+            uint256 jumping = U.get(flat, 17).mul(nu[0]);
             _zero(e, jumping.mul(nu[0].sub(ONE)));
-            _zero(e, jumping.mul(U.at(shift, 0).sub(nu[1])));
-            _zero(e, jumping.mul(U.at(shift, 1).sub(nu[2])));
-            _zero(e, ONE.sub(jumping).mul(U.at(shift, 0).sub(U.at(flat, 0).add(ONE))));
-            _zero(e, ONE.sub(jumping).mul(U.at(shift, 1).sub(U.at(flat, 1))));
+            _zero(e, jumping.mul(U.get(shift, 0).sub(nu[1])));
+            _zero(e, jumping.mul(U.get(shift, 1).sub(nu[2])));
+            _zero(e, ONE.sub(jumping).mul(U.get(shift, 0).sub(U.get(flat, 0).add(ONE))));
+            _zero(e, ONE.sub(jumping).mul(U.get(shift, 1).sub(U.get(flat, 1))));
         }
         return _finish(e);
     }
@@ -131,57 +130,54 @@ library LeanVmAir {
         uint256[] memory flat,
         uint256[] memory shift,
         uint256[] memory betaEq
-    )
-        internal
-        pure
-        returns (uint256[] memory)
-    {
+    ) internal pure returns (uint256[] memory) {
         U.inBounds(flat.length > 28 && shift.length > 12 && betaEq.length > 15);
         Evaluator memory e = _start(35);
         // Constant bounds: every index below is below its array length (flat, shift:
         // the table dimensions; betaEq: 16; static arrays: their declared length).
         unchecked {
             // 4 flat[0] + 8 flat[3] + 16 flat[4] + 32 flat[5] + 64 flat[2], doubling Horner.
-            uint256 domain = _double(U.at(flat, 2)).add(U.at(flat, 5));
-            domain = _double(domain).add(U.at(flat, 4));
-            domain = _double(domain).add(U.at(flat, 3));
-            domain = _double(_double(_double(domain).add(U.at(flat, 0))));
+            uint256 domain = _double(U.get(flat, 2)).add(U.get(flat, 5));
+            domain = _double(domain).add(U.get(flat, 4));
+            domain = _double(domain).add(U.get(flat, 3));
+            domain = _double(_double(_double(domain).add(U.get(flat, 0))));
             _bus(
                 e,
                 betaEq,
-                U.at(flat, 1).mul(U.at(flat, 3).add(U.at(flat, 4)).add(U.at(flat, 5))),
+                U.get(flat, 1).mul(U.get(flat, 3).add(U.get(flat, 4)).add(U.get(flat, 5))),
                 domain,
-                U.at(flat, 6),
-                U.at(flat, 7),
-                U.at(flat, 13)
+                U.get(flat, 6),
+                U.get(flat, 7),
+                U.get(flat, 13)
             );
-            _bool(e, U.at(flat, 0));
-            _bool(e, U.at(flat, 1));
-            _bool(e, U.at(flat, 3));
-            _bool(e, U.at(flat, 4));
-            _bool(e, U.at(flat, 5));
-            uint256 isEe = ONE.sub(U.at(flat, 0));
-            uint256 notStart = ONE.sub(U.at(shift, 1));
+            _bool(e, U.get(flat, 0));
+            _bool(e, U.get(flat, 1));
+            _bool(e, U.get(flat, 3));
+            _bool(e, U.get(flat, 4));
+            _bool(e, U.get(flat, 5));
+            uint256 isEe = ONE.sub(U.get(flat, 0));
+            uint256 notStart = ONE.sub(U.get(shift, 1));
             uint256[5] memory a;
             uint256[5] memory b;
             uint256[5] memory tail;
             for (uint256 k; k < 5; ++k) {
-                _set(a, k, k == 0 ? U.at(flat, 14) : U.at(flat, 14 + k).mul(isEe));
-                _set(b, k, U.at(flat, 19 + k));
-                _set(tail, k, U.at(shift, 8 + k).mul(notStart));
+                _set(a, k, k == 0 ? U.get(flat, 14) : U.get(flat, 14 + k).mul(isEe));
+                _set(b, k, U.get(flat, 19 + k));
+                _set(tail, k, U.get(shift, 8 + k).mul(notStart));
             }
             uint256[5] memory product = _quinticProduct(a, b);
             for (uint256 k; k < 5; ++k) {
                 _zero(
                     e,
-                    U.at(flat, 8 + k).sub(_get(a, k).add(_get(b, k)).add(_get(tail, k)))
-                        .mul(U.at(flat, 3))
+                    U.get(flat, 8 + k)
+                        .sub(_get(a, k).add(_get(b, k)).add(_get(tail, k)))
+                        .mul(U.get(flat, 3))
                 );
             }
             for (uint256 k; k < 5; ++k) {
                 _zero(
                     e,
-                    U.at(flat, 8 + k).sub(_get(product, k).add(_get(tail, k))).mul(U.at(flat, 4))
+                    U.get(flat, 8 + k).sub(_get(product, k).add(_get(tail, k))).mul(U.get(flat, 4))
                 );
             }
             uint256[5] memory equality;
@@ -189,28 +185,29 @@ library LeanVmAir {
                 _set(equality, k, _double(_get(product, k)).sub(_get(a, k)).sub(_get(b, k)));
             }
             equality[0] = equality[0].add(ONE);
-            tail[0] = tail[0].add(U.at(shift, 1));
+            tail[0] = tail[0].add(U.get(shift, 1));
             uint256[5] memory eqProduct = _quinticProduct(equality, tail);
             for (uint256 k; k < 5; ++k) {
-                _zero(e, U.at(flat, 8 + k).sub(_get(eqProduct, k)).mul(U.at(flat, 5)));
+                _zero(e, U.get(flat, 8 + k).sub(_get(eqProduct, k)).mul(U.get(flat, 5)));
             }
             for (uint256 k; k < 5; ++k) {
-                _zero(e, U.at(flat, 8 + k).sub(U.at(flat, 24 + k)).mul(U.at(flat, 1)));
+                _zero(e, U.get(flat, 8 + k).sub(U.get(flat, 24 + k)).mul(U.get(flat, 1)));
             }
-            _zero(e, notStart.mul(U.at(flat, 2).sub(U.at(shift, 2).add(ONE))));
-            _zero(e, notStart.mul(U.at(flat, 0).sub(U.at(shift, 0))));
-            _zero(e, notStart.mul(U.at(flat, 3).sub(U.at(shift, 3))));
-            _zero(e, notStart.mul(U.at(flat, 4).sub(U.at(shift, 4))));
-            _zero(e, notStart.mul(U.at(flat, 5).sub(U.at(shift, 5))));
+            _zero(e, notStart.mul(U.get(flat, 2).sub(U.get(shift, 2).add(ONE))));
+            _zero(e, notStart.mul(U.get(flat, 0).sub(U.get(shift, 0))));
+            _zero(e, notStart.mul(U.get(flat, 3).sub(U.get(shift, 3))));
+            _zero(e, notStart.mul(U.get(flat, 4).sub(U.get(shift, 4))));
+            _zero(e, notStart.mul(U.get(flat, 5).sub(U.get(shift, 5))));
             _zero(
                 e,
                 notStart.mul(
-                    U.at(shift, 6).sub(U.at(flat, 6))
-                        .sub(U.at(flat, 0).add(_double(_double(isEe)).add(isEe)))
+                    U.get(shift, 6)
+                        .sub(U.get(flat, 6))
+                        .sub(U.get(flat, 0).add(_double(_double(isEe)).add(isEe)))
                 )
             );
-            _zero(e, notStart.mul(U.at(shift, 7).sub(U.at(flat, 7)).sub(E.fromBase(5))));
-            _zero(e, U.at(shift, 1).mul(U.at(flat, 2).sub(ONE)));
+            _zero(e, notStart.mul(U.get(shift, 7).sub(U.get(flat, 7)).sub(E.fromBase(5))));
+            _zero(e, U.get(shift, 1).mul(U.get(flat, 2).sub(ONE)));
         }
         return _finish(e);
     }
@@ -251,35 +248,35 @@ library LeanVmAir {
         // the table dimensions; betaEq: 16; static arrays: their declared length).
         unchecked {
             // 3 + 2 flat[9] + 4 flat[4] + 8 flat[5] + 16 flat[5] flat[6], doubling Horner.
-            uint256 domain = _double(U.at(flat, 5).mul(U.at(flat, 6))).add(U.at(flat, 5));
-            domain = _double(domain).add(U.at(flat, 4));
-            domain = _double(domain).add(U.at(flat, 9));
+            uint256 domain = _double(U.get(flat, 5).mul(U.get(flat, 6))).add(U.get(flat, 5));
+            domain = _double(domain).add(U.get(flat, 4));
+            domain = _double(domain).add(U.get(flat, 9));
             domain = _double(domain).add(E.fromBase(3));
-            uint256 notLeft = ONE.sub(U.at(flat, 5));
-            uint256 nuA = U.at(flat, 8).sub(_double(_double(notLeft)));
-            _bus(e, betaEq, U.at(flat, 0), domain, nuA, U.at(flat, 1), U.at(flat, 2));
-            _bool(e, U.at(flat, 0));
-            _bool(e, U.at(flat, 3));
-            _bool(e, U.at(flat, 4));
-            _bool(e, U.at(flat, 5));
-            _bool(e, U.at(flat, 9));
-            _zero(e, U.at(flat, 9).mul(U.at(flat, 3)));
-            _zero(e, U.at(flat, 4).mul(U.at(flat, 3)));
+            uint256 notLeft = ONE.sub(U.get(flat, 5));
+            uint256 nuA = U.get(flat, 8).sub(_double(_double(notLeft)));
+            _bus(e, betaEq, U.get(flat, 0), domain, nuA, U.get(flat, 1), U.get(flat, 2));
+            _bool(e, U.get(flat, 0));
+            _bool(e, U.get(flat, 3));
+            _bool(e, U.get(flat, 4));
+            _bool(e, U.get(flat, 5));
+            _bool(e, U.get(flat, 9));
+            _zero(e, U.get(flat, 9).mul(U.get(flat, 3)));
+            _zero(e, U.get(flat, 4).mul(U.get(flat, 3)));
             _zero(
-                e, ONE.sub(U.at(flat, 9)).mul(ONE.sub(U.at(flat, 4))).mul(ONE.sub(U.at(flat, 3)))
+                e, ONE.sub(U.get(flat, 9)).mul(ONE.sub(U.get(flat, 4))).mul(ONE.sub(U.get(flat, 3)))
             );
-            _zero(e, U.at(flat, 5).mul(U.at(flat, 6).sub(U.at(flat, 7))));
-            _zero(e, notLeft.mul(nuA.sub(U.at(flat, 7))));
+            _zero(e, U.get(flat, 5).mul(U.get(flat, 6).sub(U.get(flat, 7))));
+            _zero(e, notLeft.mul(nuA.sub(U.get(flat, 7))));
 
             bytes memory constants = C.values();
             uint256[16] memory state;
             for (uint256 i; i < 16; ++i) {
-                _set(state, i, U.at(flat, 10 + i));
+                _set(state, i, U.get(flat, 10 + i));
             }
             for (uint256 r; r < 2; ++r) {
                 state = _fullRoundPair(state, constants, C.INITIAL + r * 32);
                 for (uint256 i; i < 16; ++i) {
-                    uint256 post = U.at(flat, 26 + r * 16 + i);
+                    uint256 post = U.get(flat, 26 + r * 16 + i);
                     _zero(e, _get(state, i).sub(post));
                     _set(state, i, post);
                 }
@@ -296,23 +293,24 @@ library LeanVmAir {
                 state, flat, 58, constants, C.SPARSE_SCALAR_RC, C.SPARSE_FIRST_ROW, C.SPARSE_V
             );
             for (uint256 r; r < 20; ++r) {
-                _zero(e, _get(cubes, r).sub(U.at(flat, 58 + r)));
+                _zero(e, _get(cubes, r).sub(U.get(flat, 58 + r)));
             }
             state = _fullRoundPair(state, constants, C.FINAL);
             for (uint256 i; i < 16; ++i) {
-                uint256 post = U.at(flat, 78 + i);
+                uint256 post = U.get(flat, 78 + i);
                 _zero(e, _get(state, i).sub(post));
                 _set(state, i, post);
             }
             state = _fullRoundPair(state, constants, C.FINAL + 32);
-            uint256 feedforward = ONE.sub(U.at(flat, 9));
-            uint256 gateLo = ONE.sub(U.at(flat, 3));
-            uint256 gateHi = ONE.sub(U.at(flat, 4)).sub(U.at(flat, 3));
+            uint256 feedforward = ONE.sub(U.get(flat, 9));
+            uint256 gateLo = ONE.sub(U.get(flat, 3));
+            uint256 gateHi = ONE.sub(U.get(flat, 4)).sub(U.get(flat, 3));
             for (uint256 i; i < 8; ++i) {
-                uint256 difference = _get(state, i).add(feedforward.mul(U.at(flat, 10 + i)))
-                    .sub(U.at(flat, 94 + i));
+                uint256 difference = _get(state, i)
+                    .add(feedforward.mul(U.get(flat, 10 + i)))
+                    .sub(U.get(flat, 94 + i));
                 _zero(e, i < 4 ? difference : gateLo.mul(difference));
-                _zero(e, gateHi.mul(_get(state, 8 + i).sub(U.at(flat, 102 + i))));
+                _zero(e, gateHi.mul(_get(state, 8 + i).sub(U.get(flat, 102 + i))));
             }
         }
         return _finish(e);
@@ -379,8 +377,11 @@ library LeanVmAir {
         _zero(e, multiplicity);
         _zero(
             e,
-            U.at(betaEq, 0).mul(a).add(U.at(betaEq, 1).mul(b)).add(U.at(betaEq, 2).mul(c))
-                .add(U.at(betaEq, 15).mul(domain))
+            U.get(betaEq, 0)
+                .mul(a)
+                .add(U.get(betaEq, 1).mul(b))
+                .add(U.get(betaEq, 2).mul(c))
+                .add(U.get(betaEq, 15).mul(domain))
         );
     }
 

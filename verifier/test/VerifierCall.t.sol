@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pragma solidity ^0.8.28;
+pragma solidity ^0.8.39;
 import { Test } from "forge-std/Test.sol";
 import {
     LeanVmGroupedTerminalVerifier as Verifier
@@ -27,8 +27,9 @@ contract VerifierCallTest is Test {
     function testVerifyWithContext() external {
         WithContext v = new WithContext();
         string memory fixture = "testdata/leanvm_terminal/GroupedLogupKeccakPow28T6/";
-        Verifier.Program memory program =
-            abi.decode(vm.readFileBinary(string.concat(fixture, "program.abi")), (Verifier.Program));
+        Verifier.Program memory program = abi.decode(
+            vm.readFileBinary(string.concat(fixture, "program.abi")), (Verifier.Program)
+        );
         Verifier.Proof memory proof =
             abi.decode(vm.readFileBinary(string.concat(fixture, "proof.abi")), (Verifier.Proof));
         bytes32 expected = v.verify(program, proof);

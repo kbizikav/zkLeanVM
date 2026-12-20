@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pragma solidity ^0.8.28;
+pragma solidity ^0.8.39;
 import { KoalaBearExt5 as EF } from "../field/KoalaBearExt5.sol";
 import { KoalaBearPackedField as Packed } from "../field/KoalaBearPackedField.sol";
 import { LeanVmTranscript as Transcript } from "./LeanVmTranscript.sol";
@@ -26,7 +26,7 @@ library LeanVmPolynomial {
         // i < values.length = out.length, so values.length - 1 - i is in [0, length).
         unchecked {
             for (uint256 i; i < values.length; ++i) {
-                U.put(out, i, U.at(values, values.length - 1 - i));
+                U.put(out, i, U.get(values, values.length - 1 - i));
             }
         }
     }
@@ -73,7 +73,10 @@ library LeanVmPolynomial {
                 let c7 := and(0xffffffffffffffff, cross)
                 let odd :=
                     add(
-                        and(0x000000000000000000000000ffffffff00000000ffffffff0000000000000000, shr(32, c)),
+                        and(
+                            0x000000000000000000000000ffffffff00000000ffffffff0000000000000000,
+                            shr(32, c)
+                        ),
                         mul(bo, ao)
                     )
                 let c2 := add(shr(128, odd), shr(192, even))
@@ -93,7 +96,10 @@ library LeanVmPolynomial {
                             ),
                             shl(
                                 160,
-                                mod(add(c7, add(c8, add(c2, sub(0x3f800000800000000, c5)))), 0x7f000001)
+                                mod(
+                                    add(c7, add(c8, add(c2, sub(0x3f800000800000000, c5)))),
+                                    0x7f000001
+                                )
                             )
                         ),
                         shl(96, mod(add(sub(0x3f800000800000000, c7), c4), 0x7f000001))
@@ -160,9 +166,21 @@ library LeanVmPolynomial {
             // Temporary memory past the free pointer; nothing here outlives the block.
             let spread := mload(0x40)
             let end := add(spread, shl(6, n))
-            for { let src := add(coefficients, 32) let dst := spread } lt(dst, end) { src := add(src, 32) dst := add(dst, 64) } {
+            for {
+                let src := add(coefficients, 32)
+                let dst := spread
+            } lt(dst, end) {
+                src := add(src, 32)
+                dst := add(dst, 64)
+            } {
                 let c := mload(src)
-                mstore(dst, or(or(shr(224, c), shl(80, and(shr(192, c), mask))), shl(160, and(shr(160, c), mask))))
+                mstore(
+                    dst,
+                    or(
+                        or(shr(224, c), shl(80, and(shr(192, c), mask))),
+                        shl(160, and(shr(160, c), mask))
+                    )
+                )
                 mstore(add(dst, 32), or(and(shr(128, c), mask), shl(80, and(shr(96, c), mask))))
             }
             // Zero coefficients up to a multiple of eight (fresh memory may hold anything), so the
@@ -206,14 +224,20 @@ library LeanVmPolynomial {
                     hi := add(hi, mul(mload(add(at, 480)), power))
                     power := mulmod(power, z, p)
                 }
-                let value := or(
+                let value :=
                     or(
-                        or(shl(224, mod(and(lo, lane), p)), shl(192, mod(and(shr(80, lo), lane), p))),
-                        or(shl(160, mod(shr(160, lo), p)), shl(128, mod(and(hi, lane), p)))
-                    ),
-                    shl(96, mod(shr(80, hi), p))
-                )
-                if iszero(eq(value, mload(add(add(expected, 32), shl(5, k))))) { ok := 0 }
+                        or(
+                            or(
+                                shl(224, mod(and(lo, lane), p)),
+                                shl(192, mod(and(shr(80, lo), lane), p))
+                            ),
+                            or(shl(160, mod(shr(160, lo), p)), shl(128, mod(and(hi, lane), p)))
+                        ),
+                        shl(96, mod(shr(80, hi), p))
+                    )
+                if iszero(eq(value, mload(add(add(expected, 32), shl(5, k))))) {
+                    ok := 0
+                }
             }
         }
     }
@@ -233,12 +257,14 @@ library LeanVmPolynomial {
         // = point.length.
         for (uint256 i; i < rounds; ++i) {
             uint256[] memory coefficients;
-            unchecked { coefficients = state.readExtension(transcript, degree + 1); }
+            unchecked {
+                coefficients = state.readExtension(transcript, degree + 1);
+            }
             // readExtension returned degree + 1 >= 1 values; j < coefficients.length.
-            uint256 sum = U.at(coefficients, 0);
+            uint256 sum = U.get(coefficients, 0);
             unchecked {
                 for (uint256 j; j < coefficients.length; ++j) {
-                    sum = EF.add(sum, U.at(coefficients, j));
+                    sum = EF.add(sum, U.get(coefficients, j));
                 }
             }
             require(sum == target, "SUMCHECK_IDENTITY");
@@ -298,28 +324,32 @@ library LeanVmPolynomial {
         uint256 product = ONE;
         // offset + i < offset + x.length = y.length (required above).
         if (x.length != 0) {
-            uint256 x0 = U.at(x, 0);
-            uint256 y0 = U.at(y, offset);
+            uint256 x0 = U.get(x, 0);
+            uint256 y0 = U.get(y, offset);
             product = Packed.mul(x0, y0);
             out = EF.sub(y0, product);
             equality = Packed.eq(x0, y0);
         }
         for (uint256 i = 1; i < x.length;) {
-            uint256 xi = U.at(x, i);
+            uint256 xi = U.get(x, i);
             uint256 yi;
-            unchecked { yi = U.at(y, offset + i); }
+            unchecked {
+                yi = U.get(y, offset + i);
+            }
             uint256 xy = Packed.mul(xi, yi);
             uint256 xOnly = EF.sub(xi, xy);
-            uint256 next = Packed.mul(equality, EF.sub(ONE, EF.add(xOnly, EF.sub(yi, xy))));
-            out = EF.mulAdd(xOnly, EF.sub(out, equality), EF.sub(equality, next));
-            equality = next;
+            uint256 nextEquality = Packed.mul(equality, EF.sub(ONE, EF.add(xOnly, EF.sub(yi, xy))));
+            out = EF.mulAdd(xOnly, EF.sub(out, equality), EF.sub(equality, nextEquality));
+            equality = nextEquality;
             product = Packed.mul(product, xy);
-            unchecked { ++i; }
+            unchecked {
+                ++i;
+            }
         }
         out = EF.add(out, product);
     }
 
-    function coefficients(uint256[] memory values, uint256[] memory point)
+    function evaluateCoefficients(uint256[] memory values, uint256[] memory point)
         internal
         pure
         returns (uint256 out)
@@ -330,24 +360,24 @@ library LeanVmPolynomial {
         uint256 half = values.length * 32;
         for (uint256 i; i < point.length; ++i) {
             half >>= 1;
-            uint256 x = U.at(point, i); // i < point.length
-            uint256 at;
+            uint256 x = U.get(point, i); // i < point.length
+            uint256 pos;
             uint256 end;
             assembly ("memory-safe") {
-                at := add(work, 32)
-                end := add(at, half)
+                pos := add(work, 32)
+                end := add(pos, half)
             }
-            while (at != end) {
+            while (pos != end) {
                 uint256 low;
                 uint256 high;
                 assembly ("memory-safe") {
-                    low := mload(at)
-                    high := mload(add(at, half))
+                    low := mload(pos)
+                    high := mload(add(pos, half))
                 }
                 low = EF.mulAdd(high, x, low);
                 assembly ("memory-safe") {
-                    mstore(at, low)
-                    at := add(at, 32)
+                    mstore(pos, low)
+                    pos := add(pos, 32)
                 }
             }
         }

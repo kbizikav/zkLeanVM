@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pragma solidity ^0.8.28;
+pragma solidity ^0.8.39;
 
 import { KoalaBearExt5 as EF } from "../field/KoalaBearExt5.sol";
 import { KoalaBearPackedField as Packed } from "../field/KoalaBearPackedField.sol";
@@ -132,10 +132,7 @@ library LeanVmLogUp {
             state.duplex();
             uint256 alpha = state.sample();
             (uint256[] memory point, uint256 value) = Cubic.verifyReversedWithTail(
-                state,
-                transcript,
-                EF.mulAdd(alpha, result.denominator, result.numerator),
-                layer
+                state, transcript, EF.mulAdd(alpha, result.denominator, result.numerator), layer
             );
             uint256[] memory child = state.readExtension(transcript, 4);
             uint256 step = EF.mulAdd(
@@ -178,9 +175,8 @@ library LeanVmLogUp {
         for (uint256 i = 1; i < 32; ++i) {
             // Padding contributes the neutral fraction 0/1.
             if (numerators[i] == 0 && denominators[i] == ONE) continue;
-            numerator = EF.mulAdd(
-                numerators[i], denominator, Packed.mul(numerator, denominators[i])
-            );
+            numerator =
+                EF.mulAdd(numerators[i], denominator, Packed.mul(numerator, denominators[i]));
             denominator = Packed.mul(denominator, denominators[i]);
         }
     }
@@ -246,16 +242,16 @@ library LeanVmLogUp {
         uint256 count = (oldSeen & firstMask) == 0 ? 1 : 0;
         if ((oldSeen & secondMask) == 0) ++count;
         uint256[] memory received = state.readExtension(transcript, count);
-        uint256 at;
+        uint256 pos;
         if ((oldSeen & firstMask) == 0) {
-            firstValue = received[at++];
+            firstValue = received[pos++];
             logup.columns[table][first] = firstValue;
             logup.seen[table] |= firstMask;
         } else {
             firstValue = logup.columns[table][first];
         }
         if ((oldSeen & secondMask) == 0) {
-            secondValue = received[at];
+            secondValue = received[pos];
             logup.columns[table][second] = secondValue;
             logup.seen[table] |= secondMask;
         } else {
@@ -289,13 +285,13 @@ library LeanVmLogUp {
         Transcript.State memory state,
         bytes calldata transcript,
         uint256 bytecodeLog,
-        Layout memory layout,
+        Layout memory tables,
         uint256 gamma,
         uint256[] memory beta,
         uint256[] memory betaEq,
         uint256 fixedBytecodeValue
     ) internal pure returns (Result memory out) {
-        validateLayout(bytecodeLog, layout);
+        validateLayout(bytecodeLog, tables);
         require(beta.length == 4 && betaEq.length == 16, "LOGUP_BETA");
         EF.validatePacked(gamma);
         EF.validatePacked(fixedBytecodeValue);
@@ -306,17 +302,17 @@ library LeanVmLogUp {
             EF.validatePacked(betaEq[i]);
         }
         uint256 active =
-            (uint256(1) << layout.memoryLog) + (uint256(1) << max(bytecodeLog, layout.maximum));
+            (uint256(1) << tables.memoryLog) + (uint256(1) << max(bytecodeLog, tables.maximum));
         for (uint256 t; t < 3; ++t) {
-            active += buses(t) << layout.heights[t];
+            active += buses(t) << tables.heights[t];
         }
         Gkr memory result = verifyGkr(state, transcript, ceilLog2(active));
         require(result.balance == 0, "LOGUP_BALANCE");
         out.point = result.point;
         uint256 numerator;
         uint256 denominator;
-        uint256[] memory memoryPoint = suffix(result.point, layout.memoryLog);
-        uint256 weight = pref(result.point, 0, layout.memoryLog);
+        uint256[] memory memoryPoint = suffix(result.point, tables.memoryLog);
+        uint256 weight = pref(result.point, 0, tables.memoryLog);
         out.memoryAcc = state.readOneExtension(transcript);
         out.memoryValue = state.readOneExtension(transcript);
         numerator = EF.sub(0, Packed.mul(weight, out.memoryAcc));
@@ -324,7 +320,7 @@ library LeanVmLogUp {
         tuple[0] = integerMle(memoryPoint);
         tuple[1] = out.memoryValue;
         denominator = Packed.mul(weight, EF.sub(gamma, fingerprint(1, tuple, betaEq)));
-        uint256 offset = uint256(1) << layout.memoryLog;
+        uint256 offset = uint256(1) << tables.memoryLog;
         uint256[] memory bytecodePoint = suffix(result.point, bytecodeLog);
         out.bytecodePoint = new uint256[](bytecodeLog + 4);
         for (uint256 i; i < bytecodePoint.length; ++i) {
@@ -343,7 +339,7 @@ library LeanVmLogUp {
         weight = pref(result.point, offset, bytecodeLog);
         numerator = EF.sub(numerator, Packed.mul(weight, out.bytecodeAcc));
         denominator = EF.mulAdd(weight, EF.sub(gamma, codeFingerprint), denominator);
-        uint256 padded = max(bytecodeLog, layout.maximum);
+        uint256 padded = max(bytecodeLog, tables.maximum);
         denominator = EF.add(
             denominator,
             Packed.mul(
@@ -354,9 +350,9 @@ library LeanVmLogUp {
         offset += uint256(1) << padded;
         uint256[3] memory tableOffsets;
         for (uint256 i; i < 3; ++i) {
-            uint256 table = layout.sorted[i];
+            uint256 table = tables.sorted[i];
             tableOffsets[table] = offset;
-            offset += buses(table) << layout.heights[table];
+            offset += buses(table) << tables.heights[table];
         }
         uint256 finalOffset = offset;
         uint256 weightedAddresses;
@@ -367,9 +363,9 @@ library LeanVmLogUp {
             offset = tableOffsets[table];
             uint256[] memory busWeights = PackedPoly.eqIndexRange(
                 result.point,
-                offset >> layout.heights[table],
+                offset >> tables.heights[table],
                 buses(table),
-                result.point.length - layout.heights[table]
+                result.point.length - tables.heights[table]
             );
             uint256 weightIndex;
             weight = busWeights[weightIndex++];
@@ -377,7 +373,7 @@ library LeanVmLogUp {
             out.denominators[table] = state.readOneExtension(transcript);
             numerator = EF.mulAdd(weight, out.numerators[table], numerator);
             denominator = EF.mulAdd(weight, out.denominators[table], denominator);
-            offset += uint256(1) << layout.heights[table];
+            offset += uint256(1) << tables.heights[table];
             uint256 busCount = table == 1 ? 4 : 5;
             for (uint256 bus = 1; bus < busCount; ++bus) {
                 if (table == 0 && bus == 1) {
@@ -395,7 +391,7 @@ library LeanVmLogUp {
                         denominator = EF.mulAdd(
                             weight, EF.sub(gamma, fingerprint(domain, tuple, betaEq)), denominator
                         );
-                        offset += uint256(1) << layout.heights[table];
+                        offset += uint256(1) << tables.heights[table];
                     }
                     continue;
                 }
@@ -440,25 +436,25 @@ library LeanVmLogUp {
         );
     }
 
-    function validateLayout(uint256 bytecodeLog, Layout memory layout) private pure {
-        require(bytecodeLog <= 26 && layout.memoryLog <= 30, "LOGUP_LAYOUT");
+    function validateLayout(uint256 bytecodeLog, Layout memory tables) private pure {
+        require(bytecodeLog <= 26 && tables.memoryLog <= 30, "LOGUP_LAYOUT");
         uint256 seen;
         uint256 maximum;
         for (uint256 i; i < 3; ++i) {
-            uint256 table = layout.sorted[i];
+            uint256 table = tables.sorted[i];
             require(table < 3 && (seen & (uint256(1) << table)) == 0, "LOGUP_SORT");
             seen |= uint256(1) << table;
-            require(layout.heights[table] <= layout.memoryLog, "LOGUP_HEIGHT");
-            maximum = max(maximum, layout.heights[table]);
+            require(tables.heights[table] <= tables.memoryLog, "LOGUP_HEIGHT");
+            maximum = max(maximum, tables.heights[table]);
             if (i != 0) {
-                uint256 prior = layout.sorted[i - 1];
+                uint256 prior = tables.sorted[i - 1];
                 require(
-                    layout.heights[prior] > layout.heights[table]
-                        || (layout.heights[prior] == layout.heights[table] && prior < table),
+                    tables.heights[prior] > tables.heights[table]
+                        || (tables.heights[prior] == tables.heights[table] && prior < table),
                     "LOGUP_SORT"
                 );
             }
         }
-        require(layout.maximum == maximum && layout.memoryLog >= bytecodeLog, "LOGUP_LAYOUT");
+        require(tables.maximum == maximum && tables.memoryLog >= bytecodeLog, "LOGUP_LAYOUT");
     }
 }

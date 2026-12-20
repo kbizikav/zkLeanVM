@@ -84,7 +84,7 @@ calling the reference terminal, grouped evaluation, WHIR or path verifiers.
 The following interpretation of the model still needs external review.
 
 - The [front end](tools/gen_solidity.py) uses the typed Solidity and inline
-  assembly ASTs emitted by solc 0.8.28 with the [deploy profile](../verifier/foundry.toml).
+  assembly ASTs emitted by solc 0.8.39 with the [deploy profile](../verifier/foundry.toml).
   It selects the verifier at 2,000 runs, execution claims at 5,000 and
   constraints and WHIR rounds at 900. It specializes these source files,
   merges local assignments into value operations and emits the sections

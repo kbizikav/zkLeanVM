@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pragma solidity ^0.8.28;
+pragma solidity ^0.8.39;
 
 import { KeccakChallenger } from "../transcript/KeccakChallenger.sol";
 import { KoalaBearExt5 } from "../field/KoalaBearExt5.sol";
@@ -75,10 +75,11 @@ library LeanVmTranscript {
                 src := add(src, 4)
             } {
                 let raw := shr(224, calldataload(src))
-                let value := or(
-                    or(shl(24, and(raw, 0xff)), shl(8, and(raw, 0xff00))),
-                    or(and(shr(8, raw), 0xff00), shr(24, raw))
-                )
+                let value :=
+                    or(
+                        or(shl(24, and(raw, 0xff)), shl(8, and(raw, 0xff00))),
+                        or(and(shr(8, raw), 0xff00), shr(24, raw))
+                    )
                 bad := or(bad, iszero(lt(value, 0x7f000001)))
                 mstore(dst, value)
             }
@@ -118,13 +119,38 @@ library LeanVmTranscript {
             // second step keep only the five lanes in the top 160 bits.
             function decode(at) -> packed {
                 let raw := calldataload(at)
-                let pairs := or(
-                    shl(8, and(raw, 0x00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff)),
-                    shr(8, and(raw, 0xff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00))
-                )
+                let pairs :=
+                    or(
+                        shl(
+                            8,
+                            and(
+                                raw,
+                                0x00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff
+                            )
+                        ),
+                        shr(
+                            8,
+                            and(
+                                raw,
+                                0xff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00
+                            )
+                        )
+                    )
                 packed := or(
-                    shl(16, and(pairs, 0x0000ffff0000ffff0000ffff0000ffff0000ffff000000000000000000000000)),
-                    shr(16, and(pairs, 0xffff0000ffff0000ffff0000ffff0000ffff0000000000000000000000000000))
+                    shl(
+                        16,
+                        and(
+                            pairs,
+                            0x0000ffff0000ffff0000ffff0000ffff0000ffff000000000000000000000000
+                        )
+                    ),
+                    shr(
+                        16,
+                        and(
+                            pairs,
+                            0xffff0000ffff0000ffff0000ffff0000ffff0000000000000000000000000000
+                        )
+                    )
                 )
             }
             // A lane is below p = 2^31 - 2^24 + 1 exactly when its top bit is clear and adding
@@ -133,7 +159,10 @@ library LeanVmTranscript {
             // without such a lane nothing carries. The top-bit mask is applied once, below, to
             // the union over all elements.
             function flags(packed) -> f {
-                f := or(packed, add(packed, 0x00ffffff00ffffff00ffffff00ffffff00ffffff000000000000000000000000))
+                f := or(
+                    packed,
+                    add(packed, 0x00ffffff00ffffff00ffffff00ffffff00ffffff000000000000000000000000)
+                )
             }
             let src := add(transcript.offset, start)
             let any := 0
@@ -193,7 +222,7 @@ library LeanVmTranscript {
         uint256 packed;
         unchecked {
             for (uint256 i; i < 8; ++i) {
-                uint256 limb = U.at(limbs, i); // i < 8 = limbs.length (required above)
+                uint256 limb = U.get(limbs, i); // i < 8 = limbs.length (required above)
                 require(limb < 1 << 30, "DIGEST_LIMB");
                 packed = (packed << 30) | limb;
             }

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pragma solidity ^0.8.28;
+pragma solidity ^0.8.39;
 
 import { LeanVmGroupedLogUp as Grouped } from "./LeanVmGroupedLogUp.sol";
 import { LeanVmTranscript as Transcript } from "./LeanVmTranscript.sol";
@@ -10,7 +10,7 @@ import { LeanVmWhir as Whir } from "./LeanVmWhir.sol";
 /// imports another's and each can be compiled with settings of its own.
 interface ILeanVmConstraints {
     function evaluate(
-        Grouped.Layout calldata layout,
+        Grouped.Layout calldata tables,
         Grouped.Claims calldata claims,
         Grouped.Challenges calldata challenges,
         uint256[] calldata point

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pragma solidity ^0.8.28;
+pragma solidity ^0.8.39;
 import { KoalaBearExt5 as EF } from "../field/KoalaBearExt5.sol";
 import { KoalaBearPackedField as Packed } from "../field/KoalaBearPackedField.sol";
 import { LeanVmTranscript as Transcript } from "./LeanVmTranscript.sol";
@@ -175,7 +175,7 @@ library LeanVmTwoCommitmentExecution {
         }
     }
 
-    function appendExtension(uint256[] memory encoded, uint256 at, uint256 value)
+    function appendExtension(uint256[] memory encoded, uint256 pos, uint256 value)
         private
         pure
         returns (uint256)
@@ -183,10 +183,10 @@ library LeanVmTwoCommitmentExecution {
         EF.validatePacked(value);
         // `at <= length` is tested first, so the subtraction cannot wrap.
         unchecked {
-            require(at <= encoded.length && 5 <= encoded.length - at, "FIXED_PROGRAM_OBSERVATION");
+            require(pos <= encoded.length && 5 <= encoded.length - pos, "FIXED_PROGRAM_OBSERVATION");
         }
         assembly ("memory-safe") {
-            let destination := add(add(encoded, 32), shl(5, at))
+            let destination := add(add(encoded, 32), shl(5, pos))
             mstore(destination, shr(224, value))
             mstore(add(destination, 32), and(shr(192, value), 0xffffffff))
             mstore(add(destination, 64), and(shr(160, value), 0xffffffff))
@@ -194,7 +194,7 @@ library LeanVmTwoCommitmentExecution {
             mstore(add(destination, 128), and(shr(96, value), 0xffffffff))
         }
         unchecked {
-            return at + 5; // at + 5 <= encoded.length
+            return pos + 5; // at + 5 <= encoded.length
         }
     }
 
@@ -215,39 +215,39 @@ library LeanVmTwoCommitmentExecution {
         encoded[0] = 0x32574f31;
         encoded[1] = 2;
         encoded[2] = encoded.length;
-        uint256 at = 4;
+        uint256 pos = 4;
 
-        encoded[at++] = variables;
-        encoded[at++] = variables;
-        encoded[at++] = 1;
-        encoded[at++] = 0;
+        encoded[pos++] = variables;
+        encoded[pos++] = variables;
+        encoded[pos++] = 1;
+        encoded[pos++] = 0;
         for (uint256 i; i < padding + 1; ++i) {
-            at = appendExtension(encoded, at, 0);
+            pos = appendExtension(encoded, pos, 0);
         }
         // i < the length of the array read, in this loop and the lift loop below.
         uint256[] memory sparkPoint = claims.sparkPoint;
         for (uint256 i; i < sparkPoint.length; ++i) {
-            at = appendExtension(encoded, at, U.at(sparkPoint, i));
+            pos = appendExtension(encoded, pos, U.get(sparkPoint, i));
         }
-        encoded[at++] = 0;
-        at = appendExtension(encoded, at, claims.sparkValue);
+        encoded[pos++] = 0;
+        pos = appendExtension(encoded, pos, claims.sparkValue);
 
-        encoded[at++] = variables;
-        encoded[at++] = variables;
-        encoded[at++] = 1;
-        encoded[at++] = 0;
+        encoded[pos++] = variables;
+        encoded[pos++] = variables;
+        encoded[pos++] = 1;
+        encoded[pos++] = 0;
         for (uint256 i; i < padding; ++i) {
-            at = appendExtension(encoded, at, 0);
+            pos = appendExtension(encoded, pos, 0);
         }
-        at = appendExtension(encoded, at, ONE);
-        at = appendExtension(encoded, at, 0);
+        pos = appendExtension(encoded, pos, ONE);
+        pos = appendExtension(encoded, pos, 0);
         uint256[] memory liftPoint = claims.liftPoint;
         for (uint256 i; i < liftPoint.length; ++i) {
-            at = appendExtension(encoded, at, U.at(liftPoint, i));
+            pos = appendExtension(encoded, pos, U.get(liftPoint, i));
         }
-        encoded[at++] = 0;
-        at = appendExtension(encoded, at, claims.liftValue);
-        require(at == encoded.length, "FIXED_PROGRAM_OBSERVATION");
+        encoded[pos++] = 0;
+        pos = appendExtension(encoded, pos, claims.liftValue);
+        require(pos == encoded.length, "FIXED_PROGRAM_OBSERVATION");
     }
 
     function prefixedPoint(
@@ -262,15 +262,15 @@ library LeanVmTwoCommitmentExecution {
         // length + point.length slots, which the allocation already summed checked.
         unchecked {
             for (uint256 i; i < length; ++i) {
-                U.put(out, i, U.at(prefix, start + i));
+                U.put(out, i, U.get(prefix, start + i));
             }
             for (uint256 i; i < point.length; ++i) {
-                U.put(out, length + i, U.at(point, i));
+                U.put(out, length + i, U.get(point, i));
             }
         }
     }
 
-    function matchPublicMemoryExtension(uint256[] memory publicMemory, uint256 at, uint256 value)
+    function matchPublicMemoryExtension(uint256[] memory publicMemory, uint256 pos, uint256 value)
         private
         pure
         returns (uint256)
@@ -279,14 +279,14 @@ library LeanVmTwoCommitmentExecution {
         // (the subtraction runs only when at <= length).
         unchecked {
             require(
-                at <= publicMemory.length && 5 <= publicMemory.length - at, "FIXED_PROGRAM_MEMORY"
+                pos <= publicMemory.length && 5 <= publicMemory.length - pos, "FIXED_PROGRAM_MEMORY"
             );
             for (uint256 i; i < 5; ++i) {
                 uint256 coefficient = (value >> (224 - 32 * i)) & 0xffffffff;
-                require(U.at(publicMemory, at++) == coefficient, "FIXED_PROGRAM_MEMORY");
+                require(U.get(publicMemory, pos++) == coefficient, "FIXED_PROGRAM_MEMORY");
             }
         }
-        return at;
+        return pos;
     }
 
     function validateFixedProgramPublicMemory(
@@ -294,20 +294,20 @@ library LeanVmTwoCommitmentExecution {
         TwoCommitmentConfig memory twoCommitment,
         FixedProgramClaims memory claims
     ) internal pure {
-        uint256 at = twoCommitment.secondaryStatementPublicMemoryOffsets[0];
+        uint256 pos = twoCommitment.secondaryStatementPublicMemoryOffsets[0];
         // i < the length of the array read, here and in the lift loop below.
         uint256[] memory sparkPoint = claims.sparkPoint;
         for (uint256 i; i < sparkPoint.length; ++i) {
-            at = matchPublicMemoryExtension(publicMemory, at, U.at(sparkPoint, i));
+            pos = matchPublicMemoryExtension(publicMemory, pos, U.get(sparkPoint, i));
         }
-        matchPublicMemoryExtension(publicMemory, at, claims.sparkValue);
+        matchPublicMemoryExtension(publicMemory, pos, claims.sparkValue);
 
-        at = twoCommitment.secondaryStatementPublicMemoryOffsets[1];
+        pos = twoCommitment.secondaryStatementPublicMemoryOffsets[1];
         uint256[] memory liftPoint = claims.liftPoint;
         for (uint256 i; i < liftPoint.length; ++i) {
-            at = matchPublicMemoryExtension(publicMemory, at, U.at(liftPoint, i));
+            pos = matchPublicMemoryExtension(publicMemory, pos, U.get(liftPoint, i));
         }
-        matchPublicMemoryExtension(publicMemory, at, claims.liftValue);
+        matchPublicMemoryExtension(publicMemory, pos, claims.liftValue);
     }
 
     /// @dev Verifies the terminal C1 proof with a separately committed fixed-program
@@ -385,11 +385,11 @@ library LeanVmTwoCommitmentExecution {
             dimensions[0] == config.rate && config.bytecodeLog >= 8 && config.bytecodeLog <= 22,
             "EXECUTION_CONFIG"
         );
-        LogUp.Layout memory layout;
-        layout.memoryLog = dimensions[1];
-        require(layout.memoryLog >= 16 && layout.memoryLog <= 26, "MEMORY_DIM");
+        LogUp.Layout memory tables;
+        tables.memoryLog = dimensions[1];
+        require(tables.memoryLog >= 16 && tables.memoryLog <= 26, "MEMORY_DIM");
         if (publicMemory.length != 0) {
-            uint256 memorySize = uint256(1) << layout.memoryLog;
+            uint256 memorySize = uint256(1) << tables.memoryLog;
             require(
                 publicMemoryOffset <= memorySize
                     && publicMemory.length <= memorySize - publicMemoryOffset,
@@ -397,31 +397,31 @@ library LeanVmTwoCommitmentExecution {
             );
         }
         for (uint256 t; t < 3; ++t) {
-            layout.heights[t] = dimensions[t + 2];
-            layout.sorted[t] = t;
-            require(layout.heights[t] >= 8 && layout.heights[t] <= (t == 0 ? 26 : 22), "TABLE_DIM");
-            layout.maximum = max(layout.maximum, layout.heights[t]);
+            tables.heights[t] = dimensions[t + 2];
+            tables.sorted[t] = t;
+            require(tables.heights[t] >= 8 && tables.heights[t] <= (t == 0 ? 26 : 22), "TABLE_DIM");
+            tables.maximum = max(tables.maximum, tables.heights[t]);
         }
-        require(layout.memoryLog >= max(config.bytecodeLog, layout.maximum), "MEMORY_HEIGHT");
+        require(tables.memoryLog >= max(config.bytecodeLog, tables.maximum), "MEMORY_HEIGHT");
         for (uint256 i; i < 3; ++i) {
             for (uint256 j = i + 1; j < 3; ++j) {
                 if (
-                    layout.heights[layout.sorted[j]] > layout.heights[layout.sorted[i]]
-                        || (layout.heights[layout.sorted[j]] == layout.heights[layout.sorted[i]]
-                            && layout.sorted[j] < layout.sorted[i])
-                ) (layout.sorted[i], layout.sorted[j]) = (layout.sorted[j], layout.sorted[i]);
+                    tables.heights[tables.sorted[j]] > tables.heights[tables.sorted[i]]
+                        || (tables.heights[tables.sorted[j]] == tables.heights[tables.sorted[i]]
+                            && tables.sorted[j] < tables.sorted[i])
+                ) (tables.sorted[i], tables.sorted[j]) = (tables.sorted[j], tables.sorted[i]);
             }
         }
-        uint256 entries = (uint256(2) << layout.memoryLog)
-            + (uint256(1) << max(config.bytecodeLog, layout.maximum));
+        uint256 entries = (uint256(2) << tables.memoryLog)
+            + (uint256(1) << max(config.bytecodeLog, tables.maximum));
         for (uint256 t; t < 3; ++t) {
-            entries += columns(t) << layout.heights[t];
+            entries += columns(t) << tables.heights[t];
         }
-        layout.stacked = ceilLog2(entries);
-        require(layout.stacked == config.whir.variables, "STACKED_DIM");
-        Whir.Commitment memory commitment = Whir.parseRoot(state, transcript, layout.stacked);
+        tables.stacked = ceilLog2(entries);
+        require(tables.stacked == config.whir.variables, "STACKED_DIM");
+        Whir.Commitment memory commitment = Whir.parseRoot(state, transcript, tables.stacked);
         Whir.Commitment memory secondaryCommitment =
-            Whir.parseRoot(state, transcript, layout.stacked);
+            Whir.parseRoot(state, transcript, tables.stacked);
         uint256[] memory expectedRoot = new uint256[](8);
         for (uint256 i; i < 8; ++i) {
             expectedRoot[i] = twoCommitmentConfig.expectedSecondaryRoot[i];
@@ -432,7 +432,7 @@ library LeanVmTwoCommitmentExecution {
         uint256[] memory beta = state.sampleMany(4);
         uint256[] memory betaEq = eqValues(beta);
         LogUp.Result memory logup = LogUp.verify(
-            state, transcript, config.bytecodeLog, layout, gamma, beta, betaEq, fixedBytecodeValue
+            state, transcript, config.bytecodeLog, tables, gamma, beta, betaEq, fixedBytecodeValue
         );
         uint256[] memory alphas = powers(state.sample(), 145);
         uint256 initial;
@@ -443,13 +443,12 @@ library LeanVmTwoCommitmentExecution {
                 t == 0 ? logup.numerators[t] : EF.sub(0, logup.numerators[t]),
                 initial
             );
-            initial = EF.mulAdd(
-                alphas[alphaOffset + 1], EF.sub(gamma, logup.denominators[t]), initial
-            );
+            initial =
+                EF.mulAdd(alphas[alphaOffset + 1], EF.sub(gamma, logup.denominators[t]), initial);
             alphaOffset += constraints(t);
         }
         (uint256[] memory airPoint, uint256 airValue) =
-            Poly.sumcheck(state, transcript, initial, layout.maximum, 11, 0);
+            Poly.sumcheck(state, transcript, initial, tables.maximum, 11, 0);
         uint256[][3] memory airColumns;
         uint256[][3] memory airPoints;
         uint256 actualAir;
@@ -465,10 +464,10 @@ library LeanVmTwoCommitmentExecution {
                 : (t == 1
                         ? Air.evalExtensionTrusted(flat, shifted, tableAlphas, betaEq)
                         : Air.evalPoseidonTrusted(flat, shifted, tableAlphas, betaEq));
-            airPoints[t] = Poly.reverse(suffix(airPoint, layout.heights[t]));
+            airPoints[t] = Poly.reverse(suffix(airPoint, tables.heights[t]));
             uint256 factor = Packed.mul(
-                product(Poly.slice(airPoint, 0, airPoint.length - layout.heights[t])),
-                PackedPoly.eqPolynomial(suffix(logup.point, layout.heights[t]), airPoints[t])
+                product(Poly.slice(airPoint, 0, airPoint.length - tables.heights[t])),
+                PackedPoly.eqPolynomial(suffix(logup.point, tables.heights[t]), airPoints[t])
             );
             actualAir = EF.mulAdd(factor, evaluation, actualAir);
         }
@@ -493,44 +492,44 @@ library LeanVmTwoCommitmentExecution {
         values[0] = logup.memoryValue;
         values[1] = logup.memoryAcc;
         statements[count++] = statement(
-            layout.stacked, suffix(logup.point, layout.memoryLog), selectors, values, false
+            tables.stacked, suffix(logup.point, tables.memoryLog), selectors, values, false
         );
         statements[count++] = Whir.dense(
-            layout.stacked, publicPoint, PackedPoly.evaluateBaseHypercube(publicValues, publicPoint)
+            tables.stacked, publicPoint, PackedPoly.evaluateBaseHypercube(publicValues, publicPoint)
         );
         selectors = new uint256[](1);
-        selectors[0] = (uint256(2) << layout.memoryLog) >> config.bytecodeLog;
+        selectors[0] = (uint256(2) << tables.memoryLog) >> config.bytecodeLog;
         values = new uint256[](1);
         values[0] = logup.bytecodeAcc;
         statements[count++] = statement(
-            layout.stacked, suffix(logup.point, config.bytecodeLog), selectors, values, false
+            tables.stacked, suffix(logup.point, config.bytecodeLog), selectors, values, false
         );
         if (publicMemory.length != 0) {
             selectors = new uint256[](1);
             selectors[0] = publicMemoryOffset >> publicMemoryLog;
             values = new uint256[](1);
             values[0] = regionValue;
-            statements[count++] = statement(layout.stacked, regionPoint, selectors, values, false);
+            statements[count++] = statement(tables.stacked, regionPoint, selectors, values, false);
         }
         uint256[3] memory offsets;
-        uint256 offset = (uint256(2) << layout.memoryLog)
-            + (uint256(1) << max(config.bytecodeLog, layout.maximum));
+        uint256 offset = (uint256(2) << tables.memoryLog)
+            + (uint256(1) << max(config.bytecodeLog, tables.maximum));
         for (uint256 i; i < 3; ++i) {
-            uint256 t = layout.sorted[i];
+            uint256 t = tables.sorted[i];
             offsets[t] = offset;
-            offset += columns(t) << layout.heights[t];
+            offset += columns(t) << tables.heights[t];
         }
         for (uint256 t; t < 3; ++t) {
-            uint256 base = offsets[t] >> layout.heights[t];
+            uint256 base = offsets[t] >> tables.heights[t];
             if (t == 0) {
                 for (uint256 boundary; boundary < 2; ++boundary) {
                     selectors = new uint256[](1);
                     selectors[0] =
-                        offsets[t] + (boundary == 0 ? 0 : (uint256(1) << layout.heights[t]) - 1);
+                        offsets[t] + (boundary == 0 ? 0 : (uint256(1) << tables.heights[t]) - 1);
                     values = new uint256[](1);
                     values[0] = EF.fromBase(boundary == 0 ? 0 : config.endingPc);
                     statements[count++] =
-                        statement(layout.stacked, new uint256[](0), selectors, values, false);
+                        statement(tables.stacked, new uint256[](0), selectors, values, false);
                 }
             }
             uint256 known;
@@ -539,15 +538,15 @@ library LeanVmTwoCommitmentExecution {
             }
             selectors = new uint256[](known);
             values = new uint256[](known);
-            uint256 at;
+            uint256 pos;
             for (uint256 i; i < columns(t); ++i) {
                 if ((logup.seen[t] & (uint256(1) << i)) != 0) {
-                    selectors[at] = base + i;
-                    values[at++] = logup.columns[t][i];
+                    selectors[pos] = base + i;
+                    values[pos++] = logup.columns[t][i];
                 }
             }
             statements[count++] = statement(
-                layout.stacked, suffix(logup.point, layout.heights[t]), selectors, values, false
+                tables.stacked, suffix(logup.point, tables.heights[t]), selectors, values, false
             );
             if (shifts(t) != 0) {
                 selectors = new uint256[](shifts(t));
@@ -555,7 +554,7 @@ library LeanVmTwoCommitmentExecution {
                     selectors[i] = base + i;
                 }
                 statements[count++] = statement(
-                    layout.stacked,
+                    tables.stacked,
                     airPoints[t],
                     selectors,
                     Poly.slice(airColumns[t], columns(t), shifts(t)),
@@ -567,7 +566,7 @@ library LeanVmTwoCommitmentExecution {
                 selectors[i] = base + i;
             }
             statements[count++] = statement(
-                layout.stacked,
+                tables.stacked,
                 airPoints[t],
                 selectors,
                 Poly.slice(airColumns[t], 0, columns(t)),
@@ -586,21 +585,21 @@ library LeanVmTwoCommitmentExecution {
             fixedProgramClaims.sparkPoint
         );
         secondaryStatements[0] =
-            Whir.dense(layout.stacked, sparkPoint, fixedProgramClaims.sparkValue);
+            Whir.dense(tables.stacked, sparkPoint, fixedProgramClaims.sparkValue);
         uint256[] memory liftPoint = prefixedPoint(
             twoCommitmentConfig.secondaryStatementPointPrefixes,
             sparkPrefixLength,
             liftPrefixLength,
             fixedProgramClaims.liftPoint
         );
-        secondaryStatements[1] = Whir.dense(layout.stacked, liftPoint, fixedProgramClaims.liftValue);
+        secondaryStatements[1] = Whir.dense(tables.stacked, liftPoint, fixedProgramClaims.liftValue);
         uint256[] memory rootPoint = prefixedPoint(
             twoCommitmentConfig.executionBytecodePointPrefix,
             0,
             twoCommitmentConfig.executionBytecodePointPrefix.length,
             logup.bytecodePoint
         );
-        secondaryStatements[2] = Whir.dense(layout.stacked, rootPoint, fixedBytecodeValue);
+        secondaryStatements[2] = Whir.dense(tables.stacked, rootPoint, fixedBytecodeValue);
         Whir.verifyTwoCommitments(
             state,
             transcript,

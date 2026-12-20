@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pragma solidity ^0.8.28;
+pragma solidity ^0.8.39;
 import { KoalaBearExt5 as EF } from "../field/KoalaBearExt5.sol";
 import { KoalaBearPackedField as Packed } from "../field/KoalaBearPackedField.sol";
 import { LeanVmUnchecked as U } from "./LeanVmUnchecked.sol";
@@ -15,21 +15,21 @@ library LeanVmPackedPolynomial {
     {
         require(p.length == q.length, "LEN");
         acc = ONE;
-        uint256 at;
+        uint256 pos;
         uint256 end;
         uint256 toQ;
         assembly ("memory-safe") {
-            at := add(p, 32)
-            end := add(at, shl(5, mload(p)))
+            pos := add(p, 32)
+            end := add(pos, shl(5, mload(p)))
             toQ := sub(q, p)
         }
-        while (at != end) {
+        while (pos != end) {
             uint256 a;
             uint256 b;
             assembly ("memory-safe") {
-                a := mload(at)
-                b := mload(add(at, toQ))
-                at := add(at, 32)
+                a := mload(pos)
+                b := mload(add(pos, toQ))
+                pos := add(pos, 32)
             }
             a = Packed.eq(a, b);
             acc = acc == ONE ? a : Packed.mul(acc, a);
@@ -71,9 +71,9 @@ library LeanVmPackedPolynomial {
         // at step i, size = 2^i and 2 * j - 1 < 2^(i + 1) <= 2^count = out.length.
         unchecked {
             for (uint256 i; i < count; ++i) {
-                uint256 coordinate = U.at(point, start + i);
+                uint256 coordinate = U.get(point, start + i);
                 for (uint256 j = size; j != 0; --j) {
-                    uint256 left = U.at(out, j - 1);
+                    uint256 left = U.get(out, j - 1);
                     uint256 right = Packed.mul(left, coordinate);
                     U.put(out, 2 * j - 2, EF.sub(left, right));
                     U.put(out, 2 * j - 1, right);
@@ -108,17 +108,17 @@ library LeanVmPackedPolynomial {
             // Temporary memory past the free pointer; nothing here outlives the block.
             let spread := mload(0x40)
             let spreadEnd := add(spread, shl(6, mload(low)))
-            for { let src := add(low, 32) let dst := spread } lt(dst, spreadEnd) {
+            for {
+                let src := add(low, 32)
+                let dst := spread
+            } lt(dst, spreadEnd) {
                 src := add(src, 32)
                 dst := add(dst, 64)
             } {
                 let c := mload(src)
                 mstore(
                     dst,
-                    or(
-                        or(shr(224, c), shl(80, and(shr(192, c), m))),
-                        shl(160, and(shr(160, c), m))
-                    )
+                    or(or(shr(224, c), shl(80, and(shr(192, c), m))), shl(160, and(shr(160, c), m)))
                 )
                 mstore(add(dst, 32), or(and(shr(128, c), m), shl(80, and(shr(96, c), m))))
             }
@@ -138,7 +138,10 @@ library LeanVmPackedPolynomial {
                     dst,
                     or(
                         or(
-                            or(shl(224, mod(and(lo, lane), p)), shl(192, mod(and(shr(80, lo), lane), p))),
+                            or(
+                                shl(224, mod(and(lo, lane), p)),
+                                shl(192, mod(and(shr(80, lo), lane), p))
+                            ),
                             or(shl(160, mod(shr(160, lo), p)), shl(128, mod(and(hi, lane), p)))
                         ),
                         shl(96, mod(shr(80, hi), p))
@@ -153,8 +156,9 @@ library LeanVmPackedPolynomial {
             }
         }
         unchecked {
-            for (uint256 i; i < high.length; ++i) { // inner.length == high.length
-                out = EF.mulAdd(U.at(high, i), U.at(inner, i), out);
+            for (uint256 i; i < high.length; ++i) {
+                // inner.length == high.length
+                out = EF.mulAdd(U.get(high, i), U.get(inner, i), out);
             }
         }
     }

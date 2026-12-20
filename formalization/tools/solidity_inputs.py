@@ -48,15 +48,15 @@ def public_memory(d: Deployment) -> str:
     matches(f, spark, "uint256[]memoryspark=flattenClaim(proof.sparkPoint,proof.sparkValue)")
     matches(f, lift, "uint256[]memorylift=flattenClaim(proof.liftPoint,proof.liftValue)")
     matches(f, alloc, "info=newuint256[](24+spark.length+lift.length)")
-    matches(f, start, "uint256at=8")
-    matches(f, end, 'require(at==info.length,"PUBLIC_MEMORY_LAYOUT")')
+    matches(f, start, "uint256pos=8")
+    matches(f, end, 'require(pos==info.length,"PUBLIC_MEMORY_LAYOUT")')
     parts = {
-        "for(uint256i;i<8;++i){U.put(info,at++,capacity[i]);}": "p.liftedCapacity",
+        "for(uint256i;i<8;++i){U.put(info,pos++,capacity[i]);}": "p.liftedCapacity",
         'for(uint256i;i<8;++i){require(proof.applicationRoot[i]<MODULUS,"PUBLIC_INPUT_RANGE");'
-        'U.put(info,at++,proof.applicationRoot[i]);}': "b.applicationRoot",
+        'U.put(info,pos++,proof.applicationRoot[i]);}': "b.applicationRoot",
     }
     for name in ("spark", "lift"):
-        parts[f"for(uint256i;i<{name}.length;++i){{U.put(info,at++,U.at({name},i));}}"] = (
+        parts[f"for(uint256i;i<{name}.length;++i){{U.put(info,pos++,U.get({name},i));}}"] = (
             "flattenClaim b." + name)
     order = [parts[f.compact(s)] for s in copies["statements"]]
     check(d.constants[CLAIMS + "MODULUS"] == 2130706433, "unexpected public field")
@@ -73,8 +73,8 @@ def observation(d: Deployment) -> str:
     f = d.functions[CORE + "appendExtension"]
     validate, _, asm, advance = f.body
     matches(f, validate, "EF.validatePacked(value)")
-    limbs(f, asm, "add(add(encoded,32),shl(5,at))", "value")
-    matches(f, advance, "unchecked{returnat+5;}")
+    limbs(f, asm, "add(add(encoded,32),shl(5,pos))", "value")
+    matches(f, advance, "unchecked{returnpos+5;}")
     f = d.functions[CORE + "twoCommitmentStatementObservation"]
     dims, padding, alloc, tag, count, length, start, *items, end = f.body
     matches(f, dims, 'require(claims.sparkPoint.length+1<=variables&&'
@@ -82,24 +82,24 @@ def observation(d: Deployment) -> str:
     matches(f, padding, "uint256padding=variables-claims.sparkPoint.length-1")
     matches(f, alloc, "encoded=newuint256[](24+10*variables)")
     matches(f, length, "encoded[2]=encoded.length")
-    matches(f, start, "uint256at=4")
-    matches(f, end, 'require(at==encoded.length,"FIXED_PROGRAM_OBSERVATION")')
+    matches(f, start, "uint256pos=4")
+    matches(f, end, 'require(pos==encoded.length,"FIXED_PROGRAM_OBSERVATION")')
     pieces = {
-        "encoded[at++]=variables": "[natToF n]",
-        "encoded[at++]=1": "[1]",
-        "encoded[at++]=0": "[0]",
-        "at=appendExtension(encoded,at,ONE)": "(1 : EF).toList",
-        "at=appendExtension(encoded,at,0)": "(0 : EF).toList",
+        "encoded[pos++]=variables": "[natToF n]",
+        "encoded[pos++]=1": "[1]",
+        "encoded[pos++]=0": "[0]",
+        "pos=appendExtension(encoded,pos,ONE)": "(1 : EF).toList",
+        "pos=appendExtension(encoded,pos,0)": "(0 : EF).toList",
     }
     for extra, size in (("", "padding"), ("+1", "(padding + 1)")):
-        pieces["for(uint256i;i<padding" + extra + ";++i){at=appendExtension(encoded,at,0);}"] = (
+        pieces["for(uint256i;i<padding" + extra + ";++i){pos=appendExtension(encoded,pos,0);}"] = (
             f"(List.replicate {size} (0 : EF)).flatMap EF.toList")
     for name in ("spark", "lift"):
         point = name + "Point"
         pieces[f"uint256[]memory{point}=claims.{point}"] = ""
-        pieces[f"for(uint256i;i<{point}.length;++i){{at=appendExtension(encoded,at,U.at({point},i));}}"] = (
+        pieces[f"for(uint256i;i<{point}.length;++i){{pos=appendExtension(encoded,pos,U.get({point},i));}}"] = (
             f"b.{name}.1.flatMap EF.toList")
-        pieces[f"at=appendExtension(encoded,at,claims.{name}Value)"] = f"b.{name}.2.toList"
+        pieces[f"pos=appendExtension(encoded,pos,claims.{name}Value)"] = f"b.{name}.2.toList"
     body = " ++\n    ".join(filter(None, (pieces[f.compact(s)] for s in items)))
     body = body.replace("] ++\n    [", ", ")
     return f"""def observeClaims (p : Abi.Program) (b : Submission) : List F :=
@@ -113,8 +113,8 @@ def fixed(d: Deployment) -> str:
     f = d.functions[CORE + "prefixedPoint"]
     _, alloc, copies = f.body
     matches(f, alloc, "out=newuint256[](length+point.length)")
-    matches(f, copies, "unchecked{for(uint256i;i<length;++i){U.put(out,i,U.at(prefix,start+i));}"
-                       "for(uint256i;i<point.length;++i){U.put(out,length+i,U.at(point,i));}}")
+    matches(f, copies, "unchecked{for(uint256i;i<length;++i){U.put(out,i,U.get(prefix,start+i));}"
+                       "for(uint256i;i<point.length;++i){U.put(out,length+i,U.get(point,i));}}")
     f = d.functions["LeanVmGroupedExecution.buildStatements"]
     length, spark, first, lift, second = f.body[10:]
     matches(f, length, "uint256sparkPrefixLength=fixedConfig.secondaryStatementPointPrefixLengths[0]")
@@ -168,16 +168,16 @@ def validation(d: Deployment) -> str:
     for i, name in enumerate(("spark", "lift")):
         start, fields, each, value = f.body[4*i:4*i+4]
         matches(f, start, ("uint256" if i == 0 else "") +
-                f"at=twoCommitment.secondaryStatementPublicMemoryOffsets[{i}]")
+                f"pos=twoCommitment.secondaryStatementPublicMemoryOffsets[{i}]")
         matches(f, fields, f"uint256[]memory{name}Point=claims.{name}Point")
         matches(f, each, f"for(uint256i;i<{name}Point.length;++i){{"
-                f"at=matchPublicMemoryExtension(publicMemory,at,U.at({name}Point,i));}}")
-        matches(f, value, f"matchPublicMemoryExtension(publicMemory,at,claims.{name}Value)")
+                f"pos=matchPublicMemoryExtension(publicMemory,pos,U.get({name}Point,i));}}")
+        matches(f, value, f"matchPublicMemoryExtension(publicMemory,pos,claims.{name}Value)")
     f = d.functions[CORE + "matchPublicMemoryExtension"]
-    matches(f, f.body[0], 'unchecked{require(at<=publicMemory.length&&5<=publicMemory.length-at,'
+    matches(f, f.body[0], 'unchecked{require(pos<=publicMemory.length&&5<=publicMemory.length-pos,'
             '"FIXED_PROGRAM_MEMORY");for(uint256i;i<5;++i){uint256coefficient=(value>>(224-32*i))&0xffffffff;'
-            'require(U.at(publicMemory,at++)==coefficient,"FIXED_PROGRAM_MEMORY");}}')
-    matches(f, f.body[1], "returnat")
+            'require(U.get(publicMemory,pos++)==coefficient,"FIXED_PROGRAM_MEMORY");}}')
+    matches(f, f.body[1], "returnpos")
     return f"""def Abi.FixedPrograms.valid (f : Abi.FixedPrograms) (n : Nat) : Bool :=
   match f.programDimensions with
   | [spark, lift, code] =>

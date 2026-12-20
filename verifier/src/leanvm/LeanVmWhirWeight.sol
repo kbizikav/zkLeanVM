@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pragma solidity ^0.8.28;
+pragma solidity ^0.8.39;
 
 import { KoalaBearExt5 as EF } from "../field/KoalaBearExt5.sol";
 import { KoalaBearPackedField as Packed } from "../field/KoalaBearPackedField.sol";
@@ -49,7 +49,9 @@ library LeanVmWhirWeight {
             // 1 <= cached <= count and index < 2^count (required above), so index >> (count -
             // cached) < 2^cached and the key is below 2^(cached + 1) <= nodes.length.
             uint256 key;
-            unchecked { key = (uint256(1) << cached) + (index >> (count - cached)); }
+            unchecked {
+                key = (uint256(1) << cached) + (index >> (count - cached));
+            }
             uint256 node;
             assembly ("memory-safe") { node := mload(add(nodesPtr, shl(5, key))) }
             depth = cached;
@@ -58,7 +60,9 @@ library LeanVmWhirWeight {
             // loop stops with depth >= 0 and --depth never wraps.
             while (node == 0) {
                 key >>= 1;
-                unchecked { --depth; }
+                unchecked {
+                    --depth;
+                }
                 assembly ("memory-safe") { node := mload(add(nodesPtr, shl(5, key))) }
             }
             out = node & ~uint256(1);
@@ -68,14 +72,16 @@ library LeanVmWhirWeight {
                 uint256 coordinate;
                 unchecked {
                     bit = (index >> (count - depth - 1)) & 1;
-                    coordinate = U.at(point, depth);
+                    coordinate = U.get(point, depth);
                 }
                 key = (key << 1) | bit;
                 uint256 factor = bit == 0 ? EF.sub(ONE, coordinate) : coordinate;
                 out = Packed.mul(out, factor);
                 uint256 stored = out | 1;
                 assembly ("memory-safe") { mstore(add(nodesPtr, shl(5, key)), stored) }
-                unchecked { ++depth; }
+                unchecked {
+                    ++depth;
+                }
             }
         }
         // Large boundary selectors share the cached prefix and evaluate only
@@ -83,7 +89,7 @@ library LeanVmWhirWeight {
         // depth < count <= point.length (required above).
         unchecked {
             for (; depth < count; ++depth) {
-                uint256 coordinate = U.at(point, depth);
+                uint256 coordinate = U.get(point, depth);
                 uint256 factor =
                     (index >> (count - depth - 1)) & 1 == 0 ? EF.sub(ONE, coordinate) : coordinate;
                 out = Packed.mul(out, factor);
@@ -111,10 +117,16 @@ library LeanVmWhirWeight {
         // point.length, depth - k never wraps and point[depth - k] (k >= 1) is in range.
         unchecked {
             for (uint256 k = 1; (uint256(1) << k) <= count; ++k) {
-                _set8(suffixWeights, k, Packed.mul(
-                    _get8(suffixWeights, k - 1),
-                    EF.mulAdd(U.at(point, depth - k), EF.sub(_get8(gammaSquares, k - 1), ONE), ONE)
-                ));
+                _set8(
+                    suffixWeights,
+                    k,
+                    Packed.mul(
+                        _get8(suffixWeights, k - 1),
+                        EF.mulAdd(
+                            U.get(point, depth - k), EF.sub(_get8(gammaSquares, k - 1), ONE), ONE
+                        )
+                    )
+                );
             }
             uint256 gammaPower = ONE;
             while (count != 0) {
@@ -124,8 +136,9 @@ library LeanVmWhirWeight {
                     width <<= 1;
                     ++k;
                 }
-                uint256 weight =
-                    Packed.mul(selector(cache, point, first >> k, depth - k), _get8(suffixWeights, k));
+                uint256 weight = Packed.mul(
+                    selector(cache, point, first >> k, depth - k), _get8(suffixWeights, k)
+                );
                 sum = EF.mulAdd(gammaPower, weight, sum);
                 gammaPower = Packed.mul(gammaPower, _get8(gammaSquares, k));
                 first += width; // width <= count, so first stays <= limit
@@ -162,10 +175,16 @@ library LeanVmWhirWeight {
         unchecked {
             uint256 filled = _get9(table, 0);
             for (uint256 k = filled + 1; (uint256(1) << k) <= count; ++k) {
-                _set9(table, 1 + k, Packed.mul(
-                    _get9(table, k),
-                    EF.mulAdd(U.at(point, depth - k), EF.sub(_get8(gammaSquares, k - 1), ONE), ONE)
-                ));
+                _set9(
+                    table,
+                    1 + k,
+                    Packed.mul(
+                        _get9(table, k),
+                        EF.mulAdd(
+                            U.get(point, depth - k), EF.sub(_get8(gammaSquares, k - 1), ONE), ONE
+                        )
+                    )
+                );
                 filled = k;
             }
             _set9(table, 0, filled);

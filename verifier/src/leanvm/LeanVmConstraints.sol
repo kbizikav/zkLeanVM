@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pragma solidity ^0.8.28;
+pragma solidity ^0.8.39;
 
 import { LeanVmGroupedLogUp as Grouped } from "./LeanVmGroupedLogUp.sol";
 import { ILeanVmConstraints } from "./ILeanVmCallees.sol";
@@ -12,7 +12,7 @@ contract LeanVmConstraints is ILeanVmConstraints {
     /// ABI offset becomes a pointer where it lies, as the ABI form of every array is its memory
     /// form. Every array must lie inside the calldata; only the `Layout` head is allocated.
     function evaluate(
-        Grouped.Layout calldata layout,
+        Grouped.Layout calldata tables,
         Grouped.Claims calldata claims,
         Grouped.Challenges calldata challenges,
         uint256[] calldata point
@@ -45,7 +45,7 @@ contract LeanVmConstraints is ILeanVmConstraints {
             // which is never written: what an array reads depends only on the calldata.
             l := and(add(end, 31), not(31))
             mstore(0x40, add(l, 0x320))
-            let base := add(m, sub(layout, 4))
+            let base := add(m, sub(tables, 4))
             mstore(l, base)
             mstore(add(l, 0x20), add(base, 0xa0))
             mstore(add(l, 0x40), add(base, 0x140))

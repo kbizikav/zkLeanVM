@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pragma solidity ^0.8.28;
+pragma solidity ^0.8.39;
 import { KoalaBearExt5 as EF } from "../field/KoalaBearExt5.sol";
 import { KoalaBearPackedField as Packed } from "../field/KoalaBearPackedField.sol";
 import { LeanVmAir as Air } from "./LeanVmAir.sol";
@@ -61,7 +61,7 @@ library LeanVmGroupedLogUp {
         return a > b ? a : b;
     }
 
-    function layout(uint256[] memory dimensions, uint256 bytecodeLog, uint256 variables)
+    function layoutOf(uint256[] memory dimensions, uint256 bytecodeLog, uint256 variables)
         internal
         pure
         returns (Layout memory out)
@@ -134,7 +134,7 @@ library LeanVmGroupedLogUp {
         // i < n = point.length.
         unchecked {
             for (uint256 i; i < n; ++i) {
-                out = out.add(out).add(U.at(point, i));
+                out = out.add(out).add(U.get(point, i));
             }
         }
     }
@@ -156,9 +156,9 @@ library LeanVmGroupedLogUp {
     /// Callers ensure start + 4 < values.length (see section).
     function helper(uint256[] memory values, uint256 start) private pure returns (uint256 out) {
         unchecked {
-            out = U.at(values, start + 4);
+            out = U.get(values, start + 4);
             for (uint256 k = 4; k != 0; --k) {
-                out = U.at(values, start + k - 1).add(timesX(out));
+                out = U.get(values, start + k - 1).add(timesX(out));
             }
         }
     }
@@ -203,26 +203,26 @@ library LeanVmGroupedLogUp {
                 // b (beta[0] or beta[12]) times busAddress + fromBase(i << height), as
                 // b * busAddress plus i times b * 2^height: every i << height < p here (or all
                 // are zero past 255), and the field is a ring, so the canonical results agree.
-                uint256 b = U.at(beta, kind == 0 ? 0 : 12);
+                uint256 b = U.get(beta, kind == 0 ? 0 : 12);
                 uint256 step = b.mulBase(uint256(1) << height);
                 uint256 term = b.mul(busAddress);
-                uint256 last = U.at(beta, 15);
+                uint256 last = U.get(beta, 15);
                 if (kind == 1) last = last.add(last);
                 for (uint256 i; i < 8; ++i) {
-                    uint256 fp = kind == 0
-                        ? term.add(U.at(beta, 1).mul(U.at(f, 2 * i))).add(last)
-                        : U.at(f, 2 * i).add(term).add(last);
+                    uint256 fingerprint = kind == 0
+                        ? term.add(U.get(beta, 1).mul(U.get(f, 2 * i))).add(last)
+                        : U.get(f, 2 * i).add(term).add(last);
                     // i < 8 = count = nums.length = dens.length for kind < 2.
-                    U.put(nums, i, EF.sub(0, U.at(f, 2 * i + 1)));
-                    U.put(dens, i, c.gamma.sub(fp));
+                    U.put(nums, i, EF.sub(0, U.get(f, 2 * i + 1)));
+                    U.put(dens, i, c.gamma.sub(fingerprint));
                     term = term.add(step);
                 }
             }
             return (nums, dens);
         }
         // air.length >= 14 (14, 35, 96 for kinds 2, 3, 4).
-        uint256 numerator = U.at(air, 0);
-        uint256 fp = U.at(air, 1);
+        uint256 numerator = U.get(air, 0);
+        uint256 fp = U.get(air, 1);
         if (kind != 2) numerator = EF.sub(0, numerator);
         // count >= 5 = nums.length = dens.length; i < count. For kind >= 2, section's
         // slices ensure f.length >= claimCount(kind) (27, 52, 135), above every index read
@@ -236,9 +236,9 @@ library LeanVmGroupedLogUp {
             for (uint256 i = 1; i < count; ++i) {
                 U.put(nums, i, ONE);
                 if (kind == 2 && i == 1) {
-                    fp = U.at(beta, 12).mul(U.at(f, 0)).add(U.at(beta, 15).add(U.at(beta, 15)));
+                    fp = U.get(beta, 12).mul(U.get(f, 0)).add(U.get(beta, 15).add(U.get(beta, 15)));
                     for (uint256 k; k < 12; ++k) {
-                        fp = fp.add(U.at(beta, k).mul(U.at(f, 8 + k)));
+                        fp = fp.add(U.get(beta, k).mul(U.get(f, 8 + k)));
                     }
                 } else {
                     // Nonzero where a run of addresses f[column] + 0, 1, ... starts.
@@ -246,23 +246,23 @@ library LeanVmGroupedLogUp {
                     uint256 value;
                     if (kind == 2) {
                         column = i;
-                        value = U.at(f, i + 3);
+                        value = U.get(f, i + 3);
                     } else if (kind == 3) {
                         // Runs of five at 6, 7, 13; values f[14 + 5 * section + k] = f[13 + i].
                         if ((i - 1) % 5 == 0) column = i == 1 ? 6 : (i == 6 ? 7 : 13);
-                        value = U.at(f, 13 + i);
+                        value = U.get(f, 13 + i);
                     } else {
                         // Runs at 7 (i = 1..4), 8 (5..8), 1 (9..16) and 2 (17..32).
                         if (i == 1) column = 7;
                         else if (i == 5) column = 8;
                         else if (i == 9) column = 1;
                         else if (i == 17) column = 2;
-                        value = U.at(f, i <= 16 ? 9 + i : 77 + i);
+                        value = U.get(f, i <= 16 ? 9 + i : 77 + i);
                     }
                     term = column != 0
-                        ? U.at(beta, 0).mul(U.at(f, column))
-                        : term.add(U.at(beta, 0));
-                    fp = term.add(U.at(beta, 1).mul(value)).add(U.at(beta, 15));
+                        ? U.get(beta, 0).mul(U.get(f, column))
+                        : term.add(U.get(beta, 0));
+                    fp = term.add(U.get(beta, 1).mul(value)).add(U.get(beta, 15));
                 }
                 U.put(dens, i, c.gamma.sub(fp));
             }
@@ -306,13 +306,14 @@ library LeanVmGroupedLogUp {
             for (uint256 group; group < count; ++group) {
                 uint256 j = group * 8;
                 uint256 limit = j + 8 < nums.length ? j + 8 : nums.length;
-                uint256 numerator = U.at(nums, j);
-                uint256 denominator = U.at(dens, j);
+                uint256 numerator = U.get(nums, j);
+                uint256 denominator = U.get(dens, j);
                 for (++j; j < limit; ++j) {
                     // Most numerators are one.
-                    uint256 num = U.at(nums, j);
-                    uint256 den = U.at(dens, j);
-                    numerator = numerator.mul(den).add(num == ONE ? denominator : num.mul(denominator));
+                    uint256 num = U.get(nums, j);
+                    uint256 den = U.get(dens, j);
+                    numerator =
+                        numerator.mul(den).add(num == ONE ? denominator : num.mul(denominator));
                     denominator = denominator.mul(den);
                 }
                 uint256 inverse = helper(values, helperStart(kind) + group * 5);
@@ -320,12 +321,12 @@ library LeanVmGroupedLogUp {
                 balance = balance.add(inverse.mul(numerator));
             }
             // Horner's rule from the last constraint back to the first.
-            constraint = U.at(checks, count - 1);
+            constraint = U.get(checks, count - 1);
             for (uint256 group = count - 1; group != 0; --group) {
-                constraint = constraint.mul(c.alpha).add(U.at(checks, group - 1));
+                constraint = constraint.mul(c.alpha).add(U.get(checks, group - 1));
             }
             for (uint256 i = air.length; i > 2; --i) {
-                constraint = constraint.mul(c.alpha).add(U.at(air, i - 1));
+                constraint = constraint.mul(c.alpha).add(U.get(air, i - 1));
                 ++count;
             }
         }
@@ -339,7 +340,11 @@ library LeanVmGroupedLogUp {
     }
 
     /// @dev a[i] for i < 5, unchecked.
-    function group(uint256[][5] memory a, uint256 i) private pure returns (uint256[] memory value) {
+    function groupOf(uint256[][5] memory a, uint256 i)
+        private
+        pure
+        returns (uint256[] memory value)
+    {
         assembly ("memory-safe") { value := mload(add(a, shl(5, i))) }
     }
 
@@ -360,17 +365,17 @@ library LeanVmGroupedLogUp {
             // Checked: kind is the caller's; past here kind < 5.
             uint256 h = l.heights[kind];
             (uint256 constraint, uint256 balance, uint256 next) = section(
-                kind, h, group(claims.points, kind), group(claims.values, kind), c, alphaPower
+                kind, h, groupOf(claims.points, kind), groupOf(claims.values, kind), c, alphaPower
             );
             alphaPower = next;
             uint256 lead = point.length - h;
             require(padded <= lead, "GROUPED_ORDER");
             // padded < lead <= point.length.
             for (; padded < lead; ++padded) {
-                padding = padding.mul(U.at(point, padded));
+                padding = padding.mul(U.get(point, padded));
             }
             uint256 equality = PackedPoly.eqPolynomial(
-                Poly.slice(c.equality, c.equality.length - h, h), group(claims.points, kind)
+                Poly.slice(c.equality, c.equality.length - h, h), groupOf(claims.points, kind)
             );
             total = total.add(padding.mul(equality.mul(constraint).add(c.balance.mul(balance))));
         }

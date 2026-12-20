@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pragma solidity ^0.8.28;
+pragma solidity ^0.8.39;
 import { Test } from "forge-std/Test.sol";
 import { LeanVmMerkle as New } from "../src/leanvm/LeanVmMerkle.sol";
 import { LeanVmMerkle as Ref } from "./ref/src/leanvm/LeanVmMerkle.sol";
@@ -10,40 +10,66 @@ contract MerkleDiffTest is Test {
     uint256 constant P = 2_130_706_433;
     bytes32 constant MASK = bytes32(type(uint256).max << 16);
 
-    function newOpen(bytes calldata proof, uint256 scalars, uint256 height, uint256[] memory indices, bytes32 root)
-        external pure returns (uint256[] memory, uint256)
-    {
+    function newOpen(
+        bytes calldata proof,
+        uint256 scalars,
+        uint256 height,
+        uint256[] memory indices,
+        bytes32 root
+    ) external pure returns (uint256[] memory, uint256) {
         return New.openBatch(proof, 0, scalars, height, indices, root);
     }
 
-    function refOpen(bytes calldata proof, uint256 scalars, uint256 height, uint256[] memory indices, bytes32 root)
-        external pure returns (uint256[] memory, uint256)
-    {
+    function refOpen(
+        bytes calldata proof,
+        uint256 scalars,
+        uint256 height,
+        uint256[] memory indices,
+        bytes32 root
+    ) external pure returns (uint256[] memory, uint256) {
         return Ref.openBatch(proof, 0, scalars, height, indices, root);
     }
 
-    function newOpen3(bytes calldata proof, uint256 scalars, uint256 height, uint256[] memory indices, bytes32[3] memory roots)
-        external pure returns (uint256[] memory, uint256, uint256)
-    {
+    function newOpen3(
+        bytes calldata proof,
+        uint256 scalars,
+        uint256 height,
+        uint256[] memory indices,
+        bytes32[3] memory roots
+    ) external pure returns (uint256[] memory, uint256, uint256) {
         return New.openThreeBatches(proof, 0, scalars, height, indices, roots);
     }
 
-    function refOpen3(bytes calldata proof, uint256 scalars, uint256 height, uint256[] memory indices, bytes32[3] memory roots)
-        external pure returns (uint256[] memory, uint256, uint256)
-    {
+    function refOpen3(
+        bytes calldata proof,
+        uint256 scalars,
+        uint256 height,
+        uint256[] memory indices,
+        bytes32[3] memory roots
+    ) external pure returns (uint256[] memory, uint256, uint256) {
         return Ref.openThreeBatches(proof, 0, scalars, height, indices, roots);
     }
 
-    function row(uint256 seed, uint256 index, uint256 scalars) private pure returns (bytes memory out) {
+    function row(uint256 seed, uint256 index, uint256 scalars)
+        private
+        pure
+        returns (bytes memory out)
+    {
         for (uint256 i; i < scalars; ++i) {
-            out = bytes.concat(out, bytes4(uint32(uint256(keccak256(abi.encode(seed, index, i))) % P)));
+            out = bytes.concat(
+                out, bytes4(uint32(uint256(keccak256(abi.encode(seed, index, i))) % P))
+            );
         }
     }
 
     /// One tree's batch: rows at the sorted unique indices, then the missing siblings bottom-up.
-    function batch(uint256 seed, uint256 height, uint256 scalars, uint256[] memory sorted, uint256 unique)
-        private pure returns (bytes memory out, bytes32 root)
-    {
+    function batch(
+        uint256 seed,
+        uint256 height,
+        uint256 scalars,
+        uint256[] memory sorted,
+        uint256 unique
+    ) private pure returns (bytes memory out, bytes32 root) {
         bytes32[] memory level = new bytes32[](1 << height);
         for (uint256 i; i < level.length; ++i) {
             level[i] = keccak256(bytes.concat(bytes1(0), row(seed, i, scalars))) & MASK;
@@ -68,7 +94,8 @@ contract MerkleDiffTest is Test {
             unique = written;
             bytes32[] memory next = new bytes32[](level.length / 2);
             for (uint256 i; i < next.length; ++i) {
-                next[i] = keccak256(bytes.concat(bytes1(0x01), level[2 * i], level[2 * i + 1])) & MASK;
+                next[i] =
+                    keccak256(bytes.concat(bytes1(0x01), level[2 * i], level[2 * i + 1])) & MASK;
             }
             level = next;
         }
@@ -99,8 +126,10 @@ contract MerkleDiffTest is Test {
             three = bytes.concat(three, proof);
             roots[tree] = root;
             if (tree != 0) continue;
-            (uint256[] memory offsets, uint256 next) = this.newOpen(proof, scalars, height, indices, root);
-            (uint256[] memory refOffsets, uint256 refNext) = this.refOpen(proof, scalars, height, indices, root);
+            (uint256[] memory offsets, uint256 next) =
+                this.newOpen(proof, scalars, height, indices, root);
+            (uint256[] memory refOffsets, uint256 refNext) =
+                this.refOpen(proof, scalars, height, indices, root);
             assertEq(offsets, refOffsets);
             assertEq(next, refNext);
             assertEq(next, proof.length);
@@ -108,7 +137,8 @@ contract MerkleDiffTest is Test {
             vm.expectRevert();
             this.newOpen(proof, scalars, height, indices, root);
         }
-        (uint256[] memory rows, uint256 batchBytes, uint256 end) = this.newOpen3(three, scalars, height, indices, roots);
+        (uint256[] memory rows, uint256 batchBytes, uint256 end) =
+            this.newOpen3(three, scalars, height, indices, roots);
         (uint256[] memory refRows, uint256 refBatchBytes, uint256 refEnd) =
             this.refOpen3(three, scalars, height, indices, roots);
         assertEq(rows, refRows);

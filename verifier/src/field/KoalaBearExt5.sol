@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pragma solidity ^0.8.28;
+pragma solidity ^0.8.39;
 
 import { KoalaBear } from "./KoalaBear.sol";
 
@@ -64,7 +64,10 @@ library KoalaBearExt5 {
                         shr(
                             31,
                             and(
-                                add(sum, 0x00ffffff00ffffff00ffffff00ffffff00ffffff000000000000000000000000),
+                                add(
+                                    sum,
+                                    0x00ffffff00ffffff00ffffff00ffffff00ffffff000000000000000000000000
+                                ),
                                 0x8000000080000000800000008000000080000000000000000000000000000000
                             )
                         ),
@@ -89,7 +92,10 @@ library KoalaBearExt5 {
                         shr(
                             31,
                             and(
-                                add(tmp, 0x00ffffff00ffffff00ffffff00ffffff00ffffff000000000000000000000000),
+                                add(
+                                    tmp,
+                                    0x00ffffff00ffffff00ffffff00ffffff00ffffff000000000000000000000000
+                                ),
                                 0x8000000080000000800000008000000080000000000000000000000000000000
                             )
                         ),
@@ -358,7 +364,10 @@ library KoalaBearExt5 {
             let c7 := and(0xffffffffffffffff, cross)
             let odd :=
                 add(
-                    and(0x000000000000000000000000ffffffff00000000ffffffff0000000000000000, shr(32, c)),
+                    and(
+                        0x000000000000000000000000ffffffff00000000ffffffff0000000000000000,
+                        shr(32, c)
+                    ),
                     mul(bo, ao)
                 )
             let c2 := add(shr(128, odd), shr(192, even))
@@ -424,7 +433,10 @@ library KoalaBearExt5 {
             out := or(
                 or(
                     or(
-                        shl(160, mod(add(add(add(sub(0x3f800000800000000, c5), c2), c8), c7), 0x7f000001)),
+                        shl(
+                            160,
+                            mod(add(add(add(sub(0x3f800000800000000, c5), c2), c8), c7), 0x7f000001)
+                        ),
                         shl(192, mod(add(c6, c1), 0x7f000001))
                     ),
                     shl(224, mod(add(add(sub(0x3f800000800000000, c8), c0), c5), 0x7f000001))

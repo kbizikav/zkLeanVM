@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pragma solidity ^0.8.28;
+pragma solidity ^0.8.39;
 
 library KoalaBear {
     uint256 internal constant MODULUS = 0x7f000001;

@@ -95,7 +95,7 @@ def gather (w : Word) : EF :=
 
 
 def post_column(f: Function, stmt: Node, stride: bool = False) -> int:
-    arg = f.call(stmt, "LeanVmUnchecked.at")["arguments"][1]
+    arg = f.call(stmt, "LeanVmUnchecked.get")["arguments"][1]
     start = arg["leftExpression"]
     if stride:
         start = start["leftExpression"]
@@ -109,13 +109,13 @@ def poseidon(d: Deployment) -> str:
     matches(f, constants, "bytesmemoryconstants=C.values()")
     matches(f, state, "uint256[16]memorystate")
     start = post_column(f, load)
-    matches(f, load, f"for(uint256i;i<16;++i){{_set(state,i,U.at(flat,{start}+i));}}")
+    matches(f, load, f"for(uint256i;i<16;++i){{_set(state,i,U.get(flat,{start}+i));}}")
     update, next_ = loop(f, pairs, "2", "r")
     matches(f, update, "state=_fullRoundPair(state,constants,C.INITIAL+r*32)")
     first = post_column(f, next_, stride=True)
     last = post_column(f, post)
     for step, index in ((next_, f"{first}+r*16"), (post, str(last))):
-        matches(f, step, "for(uint256i;i<16;++i){uint256post=U.at(flat," + index +
+        matches(f, step, "for(uint256i;i<16;++i){uint256post=U.get(flat," + index +
                 "+i);_zero(e,_get(state,i).sub(post));_set(state,i,post);}")
     matches(f, rc, "for(uint256i;i<16;++i){_set(state,i,_get(state,i).add("
             "E.fromBase(_constant(constants,C.SPARSE_FIRST_RC+i))));}")
@@ -123,16 +123,16 @@ def poseidon(d: Deployment) -> str:
     cells = post_column(f, cubes)
     matches(f, partial, f"uint256[20]memorycubes=Linear.partialRounds(state,flat,{cells},constants,"
             "C.SPARSE_SCALAR_RC,C.SPARSE_FIRST_ROW,C.SPARSE_V)")
-    matches(f, cubes, "for(uint256r;r<20;++r){_zero(e,_get(cubes,r).sub(U.at(flat," + str(cells) + "+r)));}")
+    matches(f, cubes, "for(uint256r;r<20;++r){_zero(e,_get(cubes,r).sub(U.get(flat," + str(cells) + "+r)));}")
     matches(f, final, "state=_fullRoundPair(state,constants,C.FINAL)")
     matches(f, finish, "state=_fullRoundPair(state,constants,C.FINAL+32)")
-    matches(f, feed, "uint256feedforward=ONE.sub(U.at(flat,9))")
-    matches(f, lo, "uint256gateLo=ONE.sub(U.at(flat,3))")
-    matches(f, hi, "uint256gateHi=ONE.sub(U.at(flat,4)).sub(U.at(flat,3))")
+    matches(f, feed, "uint256feedforward=ONE.sub(U.get(flat,9))")
+    matches(f, lo, "uint256gateLo=ONE.sub(U.get(flat,3))")
+    matches(f, hi, "uint256gateHi=ONE.sub(U.get(flat,4)).sub(U.get(flat,3))")
     matches(f, out, "for(uint256i;i<8;++i){uint256difference=_get(state,i).add("
-            f"feedforward.mul(U.at(flat,{start}+i))).sub(U.at(flat,94+i));"
+            f"feedforward.mul(U.get(flat,{start}+i))).sub(U.get(flat,94+i));"
             "_zero(e,i<4?difference:gateLo.mul(difference));"
-            "_zero(e,gateHi.mul(_get(state,8+i).sub(U.at(flat,102+i))));}")
+            "_zero(e,gateHi.mul(_get(state,8+i).sub(U.get(flat,102+i))));}")
     return f"""def poseidon (flat betaEq : List EF) : List EF := Id.run do
   let slice := fun base n => (List.range n).map fun i => flat.getD (base + i) 0
   let mut out := poseidonHeader flat betaEq

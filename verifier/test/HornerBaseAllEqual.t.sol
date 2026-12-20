@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pragma solidity ^0.8.28;
+pragma solidity ^0.8.39;
 import { Test } from "forge-std/Test.sol";
 import { KoalaBearExt5 as EF } from "../src/field/KoalaBearExt5.sol";
 import { LeanVmPolynomial as Poly } from "../src/leanvm/LeanVmPolynomial.sol";
@@ -20,10 +20,14 @@ contract HornerBaseAllEqualTest is Test {
     function testFuzzMatchesReference(uint256 seed, uint8 rawLength) external pure {
         uint256 n = uint256(rawLength) % 65 + 1;
         uint256[] memory coefficients = new uint256[](n);
-        for (uint256 i; i < n; ++i) coefficients[i] = element(uint256(keccak256(abi.encode(seed, i))));
+        for (uint256 i; i < n; ++i) {
+            coefficients[i] = element(uint256(keccak256(abi.encode(seed, i))));
+        }
         uint256[] memory points = new uint256[](4);
         uint256[] memory expected = new uint256[](4);
-        points[0] = 0; points[1] = 1; points[2] = P - 1;
+        points[0] = 0;
+        points[1] = 1;
+        points[2] = P - 1;
         points[3] = uint256(keccak256(abi.encode(seed, "z"))) % P;
         for (uint256 k; k < 4; ++k) expected[k] = Poly.hornerBase(coefficients, points[k]);
         assertTrue(Poly.hornerBaseAllEqual(coefficients, points, expected));
@@ -52,7 +56,8 @@ contract HornerBaseAllEqualTest is Test {
     }
 
     function testMaximalLanes() external pure {
-        uint256 top = ((P - 1) << 224) | ((P - 1) << 192) | ((P - 1) << 160) | ((P - 1) << 128) | ((P - 1) << 96);
+        uint256 top = ((P - 1) << 224) | ((P - 1) << 192) | ((P - 1) << 160) | ((P - 1) << 128)
+            | ((P - 1) << 96);
         uint256[] memory coefficients = new uint256[](1024);
         for (uint256 i; i < 1024; ++i) coefficients[i] = top;
         uint256[] memory points = new uint256[](1);

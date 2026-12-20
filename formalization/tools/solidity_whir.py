@@ -26,7 +26,7 @@ def check_cache(d: Deployment) -> None:
     points, bases, statements, scale = f.body
     matches(f, points, "uint256[]memorybasePoints=constraints.basePoints")
     matches(f, bases, "for(uint256j=basePoints.length;j!=0;){unchecked{--j;}"
-            "uint256w=Arithmetic.evaluateBaseEqFrom(cache,pairs,point.length,U.at(basePoints,j));"
+            "uint256w=Arithmetic.evaluateBaseEqFrom(cache,pairs,point.length,U.get(basePoints,j));"
             "contribution=EF.mulAdd(contribution,constraints.gamma,w);}")
     matches(f, statements, "for(uint256j=constraints.statements.length;j!=0;--j){"
             'require(constraints.statements[j-1].variables==point.length,"WEIGHT_DIM");'
@@ -61,7 +61,7 @@ def base_eq(d: Deployment) -> str:
     r, s, load, *body = loop(f, step, "pairs")
     matches(f, r, "uint256r")
     matches(f, s, "uint256s")
-    matches(f, load, "unchecked{r=U.at(point,offset+2*i);s=U.at(point,offset+2*i+1);}")
+    matches(f, load, "unchecked{r=U.get(point,offset+2*i);s=U.get(point,offset+2*i+1);}")
     calc = Arithmetic(f)
     calc.locals.update(r="r", s="s")
     for init in body[:-7]:
@@ -110,9 +110,9 @@ def sumcheck(d: Deployment) -> str:
     decl, read, start, total, verify, pow_call, sample, write, target = loop(f, rounds, "rounds")
     matches(f, decl, "uint256[]memorycoefficients")
     matches(f, read, "unchecked{coefficients=state.readExtension(transcript,degree+1);}")
-    matches(f, start, "uint256sum=U.at(coefficients,0)")
+    matches(f, start, "uint256sum=U.get(coefficients,0)")
     add, = loop(f, total["statements"][0], "coefficients.length", "j")
-    matches(f, add, "sum=EF.add(sum,U.at(coefficients,j))")
+    matches(f, add, "sum=EF.add(sum,U.get(coefficients,j))")
     matches(f, verify, 'require(sum==target,"SUMCHECK_IDENTITY")')
     matches(f, pow_call, "state.checkPow(transcript,powBits)")
     matches(f, sample, "uint256challenge=state.sample()")
@@ -152,15 +152,15 @@ def begin(d: Deployment) -> str:
     matches(f, diag, "diagonal[i]=statementValuesGammaSum(groups[i],initial.gamma)")
     build, write = loop(f, f.body[14], "oodCount")
     check(args(f, build, WHIR + "dense") ==
-          ["variables", "Poly.expand(U.at(oodPoints,i),variables)", "U.at(oodAnswers,i)"],
+          ["variables", "Poly.expand(U.get(oodPoints,i),variables)", "U.get(oodAnswers,i)"],
           "initial OOD statements")
     matches(f, write, 'assembly("memory-safe"){mstore(add(add(oodStatements,32),shl(5,i)),statement)}')
     update, advance = loop(f, f.body[18], "oodCount")
-    matches(f, update, "initial.target=EF.mulAdd(thetaPower,U.at(oodAnswers,i),initial.target)")
+    matches(f, update, "initial.target=EF.mulAdd(thetaPower,U.get(oodAnswers,i),initial.target)")
     matches(f, advance, "thetaPower=Packed.mul(thetaPower,initial.theta)")
     _, inner, add, power = loop(f, f.body[20], "3")
     val, mix = loop(f, inner, "3", "j")
-    matches(f, val, "uint256value=i==j?diagonal[i]:crossValues[at++]")
+    matches(f, val, "uint256value=i==j?diagonal[i]:crossValues[pos++]")
     matches(f, mix, "combined=EF.mulAdd(scalars[j],value,combined)")
     matches(f, add, "initial.target=EF.mulAdd(thetaPower,combined,initial.target)")
     matches(f, power, f.compact(advance))
@@ -290,7 +290,7 @@ def reduce(f: Function, tail: list[Node]) -> str:
     matches(f, concat, "(reduced.point,written)=concatenate(folding,config.variables)")
     check(f.arg(dim, "require", 0) == "written==config.variables", "folding dimension")
     matches(f, weights, "reduced.continuationWeights=sumContinuationWeights(constraints,folding,reduced.point)")
-    matches(f, result, "reduced.finalValue=Poly.coefficients(coefficients,Poly.reverse(folding[folding.length-1]))")
+    matches(f, result, "reduced.finalValue=Poly.evaluateCoefficients(coefficients,Poly.reverse(folding[folding.length-1]))")
     # The two cursor checks commute with the subsequent pure computations
     # and are emitted at 'finished', the observer at the outer entry point.
     return f"""def reduce (hash : Hash) (cfg : Abi.Schedule) (s : Progress) : Action Reduced := do
@@ -311,7 +311,7 @@ def reduce(f: Function, tail: list[Node]) -> str:
 
 
 def finish(d: Deployment) -> str:
-    coeff = d.functions[POLY + "coefficients"]
+    coeff = d.functions[POLY + "evaluateCoefficients"]
     check(coeff.arg(coeff.body[0], "require", 0) == "values.length==(uint256(1)<<point.length)",
           "coefficient dimension")
     steps = loop(coeff, coeff.body[3], "point.length")

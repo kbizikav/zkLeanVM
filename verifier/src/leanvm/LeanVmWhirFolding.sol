@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pragma solidity ^0.8.28;
+pragma solidity ^0.8.39;
 import { KoalaBearExt5 as EF } from "../field/KoalaBearExt5.sol";
 import { KoalaBearPackedField as Packed } from "../field/KoalaBearPackedField.sol";
 
@@ -74,7 +74,8 @@ library LeanVmWhirFolding {
         _checkRow(row, offset, baseLeaf ? 128 : 640);
         if (baseLeaf) return _fold(row, offset, ptr, 4);
         return EF.add(
-            _evaluateFinalRow16(row, offset, ptr), _evaluateFinalRow16(row, offset + 320, ptr + 1536)
+            _evaluateFinalRow16(row, offset, ptr),
+            _evaluateFinalRow16(row, offset + 320, ptr + 1536)
         );
     }
 
@@ -97,20 +98,28 @@ library LeanVmWhirFolding {
         return baseLeaf ? _prepareBaseRadix80(packedPtr) : _prepareRowWeights(packedPtr);
     }
 
-    function fold32(bytes calldata row, uint256 offset, uint256 ptr, bool baseLeaf, uint256 firstPoint)
-        internal pure returns (uint256)
-    {
+    function fold32(
+        bytes calldata row,
+        uint256 offset,
+        uint256 ptr,
+        bool baseLeaf,
+        uint256 firstPoint
+    ) internal pure returns (uint256) {
         uint256 left = fold16(row, offset, ptr, baseLeaf);
         uint256 right = fold16(row, offset + (baseLeaf ? 64 : 320), ptr, baseLeaf);
         return EF.mulAdd(firstPoint, EF.sub(right, left), left);
     }
 
     function fold16(bytes calldata row, uint256 offset, uint256 ptr, bool baseLeaf)
-        internal pure returns (uint256 out)
+        internal
+        pure
+        returns (uint256 out)
     {
         unchecked {
             // The subtraction runs only when offset <= row.length.
-            require(offset <= row.length && (baseLeaf ? 64 : 320) <= row.length - offset, "FOLD_ROW");
+            require(
+                offset <= row.length && (baseLeaf ? 64 : 320) <= row.length - offset, "FOLD_ROW"
+            );
         }
         if (baseLeaf) {
             uint256 w0;

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pragma solidity ^0.8.28;
+pragma solidity ^0.8.39;
 
 import { Test, console2 } from "forge-std/Test.sol";
 import { TerminalDemo } from "../src/TerminalDemo.sol";
@@ -45,9 +45,7 @@ contract TerminalDemoTest is Test {
     }
 
     function upstreamProof() private view returns (Verifier.Proof memory) {
-        return abi.decode(
-            vm.readFileBinary(string.concat(UPSTREAM, "proof.abi")), (Verifier.Proof)
-        );
+        return abi.decode(vm.readFileBinary(string.concat(UPSTREAM, "proof.abi")), (Verifier.Proof));
     }
 
     /// The prover's bytes as they are, and as the page sends them: with the selector of submit.

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pragma solidity ^0.8.28;
+pragma solidity ^0.8.39;
 
 /// @dev Out-of-line copies of KoalaBearExt5.add and KoalaBearExt5.sub, bit-identical to them for
 /// every input. KoalaBearExt5's own versions are branchless and get inlined; this library is for
@@ -18,7 +18,10 @@ library KoalaBearExt5Shared {
                 let sum := add(x, y)
                 let highBits :=
                     and(
-                        add(sum, 0x00ffffff00ffffff00ffffff00ffffff00ffffff000000000000000000000000),
+                        add(
+                            sum,
+                            0x00ffffff00ffffff00ffffff00ffffff00ffffff000000000000000000000000
+                        ),
                         0x8000000080000000800000008000000080000000000000000000000000000000
                     )
                 z := and(sum, 0xffffffffffffffffffffffffffffffffffffffff000000000000000000000000)
@@ -36,10 +39,16 @@ library KoalaBearExt5Shared {
         assembly ("memory-safe") {
             function subLanes(x, y) -> z {
                 let tmp :=
-                    sub(add(x, 0x7f0000017f0000017f0000017f0000017f000001000000000000000000000000), y)
+                    sub(
+                        add(x, 0x7f0000017f0000017f0000017f0000017f000001000000000000000000000000),
+                        y
+                    )
                 let highBits :=
                     and(
-                        add(tmp, 0x00ffffff00ffffff00ffffff00ffffff00ffffff000000000000000000000000),
+                        add(
+                            tmp,
+                            0x00ffffff00ffffff00ffffff00ffffff00ffffff000000000000000000000000
+                        ),
                         0x8000000080000000800000008000000080000000000000000000000000000000
                     )
                 z := and(tmp, 0xffffffffffffffffffffffffffffffffffffffff000000000000000000000000)

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pragma solidity ^0.8.28;
+pragma solidity ^0.8.39;
 import { KoalaBearExt5 } from "./KoalaBearExt5.sol";
 
 library KoalaBearPackedField {
@@ -87,7 +87,10 @@ library KoalaBearPackedField {
                                     1,
                                     add(
                                         shl(128, sub(add(c8, 0x3f80000087f000001), c6)),
-                                        and(0xffffffffffffffff00000000000000000000000000000000, cross)
+                                        and(
+                                            0xffffffffffffffff00000000000000000000000000000000,
+                                            cross
+                                        )
                                     )
                                 ),
                                 and(shl(96, s), 0xffffffff00000000000000000000000000000000)
@@ -100,7 +103,10 @@ library KoalaBearPackedField {
                                 sub(
                                     shl(
                                         1,
-                                        sub(add(sub(shr(64, W), shl(64, c2)), 0x3f80000087f000001), c7)
+                                        sub(
+                                            add(sub(shr(64, W), shl(64, c2)), 0x3f80000087f000001),
+                                            c7
+                                        )
                                     ),
                                     and(s, 0xffffffff)
                                 ),

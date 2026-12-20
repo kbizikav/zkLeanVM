@@ -4,7 +4,7 @@ out = "out"
 libs = ["lib"]
 test = "test"
 script = "script"
-solc = "0.8.28"
+solc = "0.8.39"
 via_ir = true
 optimizer = true
 # With the constant optimizer off (below), 2000-2400 runs give identical bytecode; from 2500
@@ -12,6 +12,8 @@ optimizer = true
 optimizer_runs = 2000
 # Tests deploy the build that keeps revert reasons, which is larger than the deployable one.
 code_size_limit = 1048576
+# The unmodified upstream sources that the differential tests compare against keep their names.
+ignored_warnings_from = ["test/ref"]
 fs_permissions = [
   { access = "read", path = "./testdata" },
   # script/TerminalDemo.s.sol deploys the bytecode the deploy profile built.
@@ -26,7 +28,7 @@ yul = true
 
 [profile.default.optimizer_details.yulDetails]
 stackAllocation = true
-# The 0.8.28 default prefix, then its SSA/simplify block and a second SSA/reverse-SSA pass
+# solc 0.8.28's default prefix, then its SSA/simplify block and a second SSA/reverse-SSA pass
 # iterated together to a fixed point, then the default tail and cleanup sequence.
 optimizerSteps = "dhfoDgvulfnTUtnIf[xa[r]EscLMVcul [j]Trpeulxa[r]cLgvifMCTUca[r]LSsTFOtfDnca[r]Iulc xa[r]EscLMcCTUtTOntnfDIulLculVcul]jmul[jul] VcTOcul jmul:fDnTOcmuO"
 
@@ -43,8 +45,8 @@ skip = ["*/test/**", "*/script/**"]
 # Optimizer runs per deployed contract. The contracts call each other through ILeanVm*.sol, so
 # a restriction on one file reaches no other contract. The terminal verifier stays unrestricted
 # at the 2000 above: LeanVmExecutionClaims imports its file for the argument types. Each value
-# keeps its contract under EIP-170 with spare room; measured and
-# re-measured on the grown sources (C 516, W 755 bytes spare).
+# keeps its contract under EIP-170 with spare room, as measured with solc 0.8.39 (C 65, W 365
+# bytes spare).
 additional_compiler_profiles = [
   { name = "constraints", optimizer_runs = 900 },
   { name = "claims", optimizer_runs = 5000 },
@@ -62,3 +64,16 @@ bracket_spacing = true
 int_types = "long"
 quote_style = "double"
 number_underscore = "thousands"
+# The unmodified upstream sources that the differential tests compare against.
+ignore = ["test/ref/**"]
+
+# The lints that flag what the verifier does on purpose, each wherever it appears. The others stay
+# on, so that a lint with no warning means that nothing else was flagged.
+[lint]
+exclude_lints = [
+  # a proof is rejected at the first check that fails, inside the loop that makes it
+  "require-revert-in-loop",
+  # locals start at zero, and counters and accumulators count on it
+  "uninitialized-local",
+]
+ignore = ["test/ref/**"]

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pragma solidity ^0.8.28;
+pragma solidity ^0.8.39;
 import { Test } from "forge-std/Test.sol";
 import { LeanVmPolynomial as Poly } from "../src/leanvm/LeanVmPolynomial.sol";
 import { LeanVmPolynomial as RefPoly } from "./ref/src/leanvm/LeanVmPolynomial.sol";
@@ -9,9 +9,12 @@ import { LeanVmWhirWeight as RefWeight } from "./ref/src/leanvm/LeanVmWhirWeight
 import { LeanVmWhirFolding as Folding } from "../src/leanvm/LeanVmWhirFolding.sol";
 import { LeanVmTranscript as Transcript } from "../src/leanvm/LeanVmTranscript.sol";
 import { LeanVmTranscript as RefTranscript } from "./ref/src/leanvm/LeanVmTranscript.sol";
-import { LeanVmTwoCommitmentExecution as Core } from "../src/leanvm/LeanVmTwoCommitmentExecution.sol";
-import { LeanVmTwoCommitmentExecution as RefCore } from
-    "./ref/src/leanvm/LeanVmTwoCommitmentExecution.sol";
+import {
+    LeanVmTwoCommitmentExecution as Core
+} from "../src/leanvm/LeanVmTwoCommitmentExecution.sol";
+import {
+    LeanVmTwoCommitmentExecution as RefCore
+} from "./ref/src/leanvm/LeanVmTwoCommitmentExecution.sol";
 import { LeanVmWhir as Whir } from "../src/leanvm/LeanVmWhir.sol";
 import { LeanVmWhir as RefWhir } from "./ref/src/leanvm/LeanVmWhir.sol";
 import { LeanVmAir as Air } from "../src/leanvm/LeanVmAir.sol";
@@ -129,12 +132,11 @@ contract UncheckedIndexingTest is Test {
         Weight.Cache memory cache = Weight.initialize(cd);
         RefWeight.Cache memory refCache = RefWeight.initialize(cd);
         assertEq(
-            Weight.rangeSum(cache, point, f, c, d, g), RefWeight.rangeSum(refCache, point, f, c, d, g)
+            Weight.rangeSum(cache, point, f, c, d, g),
+            RefWeight.rangeSum(refCache, point, f, c, d, g)
         );
         if (c != 0 && f < limit) {
-            assertEq(
-                Weight.selector(cache, point, f, d), RefWeight.selector(refCache, point, f, d)
-            );
+            assertEq(Weight.selector(cache, point, f, d), RefWeight.selector(refCache, point, f, d));
         }
     }
 
@@ -230,7 +232,11 @@ contract UncheckedIndexingTest is Test {
 
     // ---- LeanVmWhir.evaluateContinuationWeights (statementCommon, basePoints loop) ----
 
-    function continuation(uint256 claimLength, uint256 pointLength) external pure returns (uint256) {
+    function continuation(uint256 claimLength, uint256 pointLength)
+        external
+        pure
+        returns (uint256)
+    {
         Whir.Constraints memory c;
         c.gamma = element(11);
         c.basePoints = new uint256[](3);
@@ -277,9 +283,12 @@ contract UncheckedIndexingTest is Test {
 
     function testFuzzAirConstraintCounts(uint256 seed) external pure {
         uint256[] memory beta = elements(seed, 16);
-        assertEq(Air.executionConstraints(elements(seed ^ 1, 20), elements(seed ^ 2, 2), beta).length, 14);
         assertEq(
-            Air.extensionConstraints(elements(seed ^ 3, 29), elements(seed ^ 4, 13), beta).length, 35
+            Air.executionConstraints(elements(seed ^ 1, 20), elements(seed ^ 2, 2), beta).length, 14
+        );
+        assertEq(
+            Air.extensionConstraints(elements(seed ^ 3, 29), elements(seed ^ 4, 13), beta).length,
+            35
         );
         assertEq(Air.poseidonConstraints(elements(seed ^ 5, 110), beta).length, 96);
     }

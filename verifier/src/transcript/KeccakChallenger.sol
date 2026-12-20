@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pragma solidity ^0.8.28;
+pragma solidity ^0.8.39;
 
 library KeccakChallenger {
     uint256 internal constant KOALABEAR_MODULUS = 0x7f000001;
@@ -51,12 +51,24 @@ library KeccakChallenger {
             }
             // LE bytes of each 32-bit lane
             word := or(
-                shl(8, and(word, 0x00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff)),
-                and(shr(8, word), 0x00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff)
+                shl(
+                    8,
+                    and(word, 0x00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff)
+                ),
+                and(
+                    shr(8, word),
+                    0x00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff
+                )
             )
             word := or(
-                shl(16, and(word, 0x0000ffff0000ffff0000ffff0000ffff0000ffff0000ffff0000ffff0000ffff)),
-                and(shr(16, word), 0x0000ffff0000ffff0000ffff0000ffff0000ffff0000ffff0000ffff0000ffff)
+                shl(
+                    16,
+                    and(word, 0x0000ffff0000ffff0000ffff0000ffff0000ffff0000ffff0000ffff0000ffff)
+                ),
+                and(
+                    shr(16, word),
+                    0x0000ffff0000ffff0000ffff0000ffff0000ffff0000ffff0000ffff0000ffff
+                )
             )
         }
         // Every value fits 31 bits unless this reverts, so `word` holds them lane by lane.
@@ -119,12 +131,24 @@ library KeccakChallenger {
             // Reverse the bytes of every 32-bit lane.
             function bswapLanes(x) -> y {
                 y := or(
-                    shl(8, and(x, 0x00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff)),
-                    and(shr(8, x), 0x00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff)
+                    shl(
+                        8,
+                        and(x, 0x00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff)
+                    ),
+                    and(
+                        shr(8, x),
+                        0x00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff00ff
+                    )
                 )
                 y := or(
-                    shl(16, and(y, 0x0000ffff0000ffff0000ffff0000ffff0000ffff0000ffff0000ffff0000ffff)),
-                    and(shr(16, y), 0x0000ffff0000ffff0000ffff0000ffff0000ffff0000ffff0000ffff0000ffff)
+                    shl(
+                        16,
+                        and(y, 0x0000ffff0000ffff0000ffff0000ffff0000ffff0000ffff0000ffff0000ffff)
+                    ),
+                    and(
+                        shr(16, y),
+                        0x0000ffff0000ffff0000ffff0000ffff0000ffff0000ffff0000ffff0000ffff
+                    )
                 )
             }
             let src := add(values, 0x20)
@@ -191,6 +215,8 @@ library KeccakChallenger {
 
     function observeBase(State memory self, uint256 value) internal pure {
         require(value < KOALABEAR_MODULUS, "BASE_RANGE");
+        // below the modulus, which is below 2^31, as just required
+        // forge-lint: disable-next-line(unsafe-typecast)
         _appendBaseLE(self, uint32(value));
     }
 
@@ -466,6 +492,8 @@ library KeccakChallenger {
                 for { let limb := 0 } lt(limb, 8) { limb := add(limb, 1) } {
                     let value := and(shr(sub(224, shl(5, limb)), word), 0xffffffff)
                     if iszero(lt(value, 0x7f000001)) {
+                        // the start of the 20-byte element that holds the limb: rounds down
+                        // forge-lint: disable-next-line(divide-before-multiply)
                         let offset := mul(div(add(sub(src, base), shl(2, limb)), 20), 20)
                         let packed
                         switch offset
@@ -1203,10 +1231,13 @@ library KeccakChallenger {
                     let t := shr(2, index)
                     if gt(t, pending) { t := pending }
                     if t {
-                        let chunk := and(
-                            shr(shl(3, sub(32, index)), digest),
-                            shr(shl(5, sub(5, t)), 0x7fffffff7fffffff7fffffff7fffffff7fffffff)
-                        )
+                        let chunk :=
+                            and(
+                                shr(shl(3, sub(32, index)), digest),
+                                // Yul's shr takes the shift first: the mask, 32 (5 - t) bits down
+                                // forge-lint: disable-next-line(incorrect-shift)
+                                shr(shl(5, sub(5, t)), 0x7fffffff7fffffff7fffffff7fffffff7fffffff)
+                            )
                         // every lane < p (lanes are < 2^31: adding 2^24 - 1 carries into no other)
                         if iszero(
                             and(
@@ -1238,12 +1269,24 @@ library KeccakChallenger {
             }
             // Reverse the eight 32-bit lanes: coefficient i moves to bits 224 - 32i.
             lanes := or(
-                shl(32, and(lanes, 0x00000000ffffffff00000000ffffffff00000000ffffffff00000000ffffffff)),
-                and(shr(32, lanes), 0x00000000ffffffff00000000ffffffff00000000ffffffff00000000ffffffff)
+                shl(
+                    32,
+                    and(lanes, 0x00000000ffffffff00000000ffffffff00000000ffffffff00000000ffffffff)
+                ),
+                and(
+                    shr(32, lanes),
+                    0x00000000ffffffff00000000ffffffff00000000ffffffff00000000ffffffff
+                )
             )
             lanes := or(
-                shl(64, and(lanes, 0x0000000000000000ffffffffffffffff0000000000000000ffffffffffffffff)),
-                and(shr(64, lanes), 0x0000000000000000ffffffffffffffff0000000000000000ffffffffffffffff)
+                shl(
+                    64,
+                    and(lanes, 0x0000000000000000ffffffffffffffff0000000000000000ffffffffffffffff)
+                ),
+                and(
+                    shr(64, lanes),
+                    0x0000000000000000ffffffffffffffff0000000000000000ffffffffffffffff
+                )
             )
             value := or(shl(128, lanes), shr(128, lanes))
             mstore(add(self, 0x60), index)
@@ -1339,6 +1382,8 @@ library KeccakChallenger {
         unchecked {
             uint256 oldIndex = self.outputIndex;
             self.outputIndex = oldIndex - 4;
+            // the four bytes at the index: the cast drops the rest on purpose
+            // forge-lint: disable-next-line(unsafe-typecast)
             return uint32(uint256(self.outputBlock >> (((DIGEST_BYTES - oldIndex) & 0xff) << 3)));
         }
     }
@@ -1411,9 +1456,12 @@ library KeccakChallenger {
         _ensureCapacity(self, newLen);
 
         uint256 value = uint256(digest);
+        // each cast takes one 64-bit word of the digest, and drops the rest on purpose
+        // forge-lint: disable-start(unsafe-typecast)
         uint256 reordered = (_bswap64(uint64(value >> 192)) << 192)
             | (_bswap64(uint64(value >> 128)) << 128) | (_bswap64(uint64(value >> 64)) << 64)
             | _bswap64(uint64(value));
+        // forge-lint: disable-end(unsafe-typecast)
 
         bytes memory buffer = self.inputBuffer;
         assembly ("memory-safe") {

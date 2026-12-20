@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pragma solidity ^0.8.28;
+pragma solidity ^0.8.39;
 import { KoalaBearExt5 as EF } from "../field/KoalaBearExt5.sol";
 import { LeanVmTranscript as Transcript } from "./LeanVmTranscript.sol";
 import { LeanVmPolynomial as Poly } from "./LeanVmPolynomial.sol";
@@ -24,7 +24,7 @@ library LeanVmGroupedExecution {
     struct Claimed {
         Transcript.State state;
         bytes32[3] roots;
-        Grouped.Layout layout;
+        Grouped.Layout tables;
         Grouped.Claims claims;
         uint256[] beta;
         Whir.Statement publicStatement;
@@ -64,7 +64,7 @@ library LeanVmGroupedExecution {
         groups[2] = new Whir.Statement[](5);
         groups[0][0] = publicStatement;
         groups[0][1] = regionStatement;
-        uint256 at = 2;
+        uint256 pos = 2;
         for (uint256 i; i < 5; ++i) {
             uint256 kind = l.order[i];
             uint256 h = l.heights[kind];
@@ -76,7 +76,7 @@ library LeanVmGroupedExecution {
                     selectors[2 * j] = j;
                     selectors[2 * j + 1] = 8 + j;
                 }
-                groups[0][at++] =
+                groups[0][pos++] =
                     Whir.Statement(n, point, selectors, Poly.slice(values, 0, 16), false);
             } else if (kind == 1) {
                 uint256[] memory acc = new uint256[](8);
@@ -85,7 +85,7 @@ library LeanVmGroupedExecution {
                     instructions[j] = values[2 * j];
                     acc[j] = values[2 * j + 1];
                 }
-                groups[0][at++] = Whir.Statement(
+                groups[0][pos++] = Whir.Statement(
                     n, point, consecutive((uint256(2) << l.memoryLog) >> h, 8), acc, false
                 );
                 uint256[] memory fixedPoint = new uint256[](h + 4);
@@ -116,7 +116,7 @@ library LeanVmGroupedExecution {
             uint256 base = l.tableOffsets[table] >> h;
             if (table == 0) {
                 for (uint256 boundary; boundary < 2; ++boundary) {
-                    groups[0][at++] = Whir.Statement(
+                    groups[0][pos++] = Whir.Statement(
                         n,
                         new uint256[](0),
                         single(l.tableOffsets[0] + (boundary == 0 ? 0 : (uint256(1) << h) - 1)),
@@ -128,7 +128,7 @@ library LeanVmGroupedExecution {
             uint256 count = Grouped.columns(table);
             uint256 shifted = Grouped.shifts(table);
             if (shifted != 0) {
-                groups[0][at++] = Whir.Statement(
+                groups[0][pos++] = Whir.Statement(
                     n,
                     claims.points[kind],
                     consecutive(base, shifted),
@@ -136,7 +136,7 @@ library LeanVmGroupedExecution {
                     true
                 );
             }
-            groups[0][at++] = Whir.Statement(
+            groups[0][pos++] = Whir.Statement(
                 n,
                 claims.points[kind],
                 consecutive(base, count),
@@ -144,7 +144,7 @@ library LeanVmGroupedExecution {
                 false
             );
         }
-        require(at == groups[0].length, "GROUPED_STATEMENTS");
+        require(pos == groups[0].length, "GROUPED_STATEMENTS");
         uint256 sparkPrefixLength = fixedConfig.secondaryStatementPointPrefixLengths[0];
         uint256[] memory spark = Core.prefixedPoint(
             fixedConfig.secondaryStatementPointPrefixes,
@@ -257,7 +257,7 @@ library LeanVmGroupedExecution {
         uint256[] memory dimensions = state.readBase(transcript, 5);
         require(dimensions[0] == config.rate, "EXECUTION_CONFIG");
         Grouped.Layout memory l =
-            Grouped.layout(dimensions, config.bytecodeLog, config.whir.variables);
+            Grouped.layoutOf(dimensions, config.bytecodeLog, config.whir.variables);
         uint256 memorySize = uint256(1) << l.memoryLog;
         require(
             publicMemoryOffset <= memorySize
@@ -311,7 +311,7 @@ library LeanVmGroupedExecution {
             false
         );
         claimed.state = state;
-        claimed.layout = l;
+        claimed.tables = l;
         claimed.claims = claims;
         claimed.beta = beta;
     }
@@ -326,9 +326,9 @@ library LeanVmGroupedExecution {
         Core.FixedProgramClaims memory fixedClaims,
         Claimed memory claimed,
         ILeanVmWhirRounds rounds
-    ) internal view {
+    ) internal pure {
         Whir.Statement[][3] memory groups = buildStatements(
-            claimed.layout,
+            claimed.tables,
             claimed.claims,
             claimed.beta,
             fixedClaims,

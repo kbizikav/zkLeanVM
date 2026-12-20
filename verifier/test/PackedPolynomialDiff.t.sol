@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pragma solidity ^0.8.28;
+pragma solidity ^0.8.39;
 import { Test } from "forge-std/Test.sol";
 import { LeanVmPackedPolynomial as New } from "../src/leanvm/LeanVmPackedPolynomial.sol";
 import { LeanVmPackedPolynomial as Ref } from "./ref/src/leanvm/LeanVmPackedPolynomial.sol";
@@ -27,7 +27,8 @@ contract PackedPolynomialDiffTest is Test {
         uint256[] memory point = new uint256[](variables);
         for (uint256 i; i < variables; ++i) {
             point[i] = maximal
-                ? ((P - 1) << 224) | ((P - 1) << 192) | ((P - 1) << 160) | ((P - 1) << 128) | ((P - 1) << 96)
+                ? ((P - 1) << 224) | ((P - 1) << 192) | ((P - 1) << 160) | ((P - 1) << 128)
+                    | ((P - 1) << 96)
                 : element(uint256(keccak256(abi.encode(seed, "p", i))));
         }
         assertEq(New.evaluateBaseHypercube(values, point), Ref.evaluateBaseHypercube(values, point));
@@ -55,7 +56,9 @@ contract PackedPolynomialDiffTest is Test {
 
     function elements(uint256 seed, uint256 count) private pure returns (uint256[] memory out) {
         out = new uint256[](count);
-        for (uint256 i; i < count; ++i) out[i] = element(uint256(keccak256(abi.encode(seed, "e", i))));
+        for (uint256 i; i < count; ++i) {
+            out[i] = element(uint256(keccak256(abi.encode(seed, "e", i))));
+        }
     }
 
     function testFuzzHornerMatchesReference(uint256 seed, uint8 rawCount) external pure {
@@ -77,12 +80,15 @@ contract PackedPolynomialDiffTest is Test {
         assertEq(New.eqPolynomial(point, point), Ref.eqPolynomial(point, point));
     }
 
-    function testFuzzCoefficientsAndEqMatchReference(uint256 seed, uint8 rawVariables) external pure {
+    function testFuzzCoefficientsAndEqMatchReference(uint256 seed, uint8 rawVariables)
+        external
+        pure
+    {
         uint256 variables = uint256(rawVariables) % 7;
         uint256[] memory values = elements(seed, uint256(1) << variables);
         uint256[] memory point = elements(seed ^ 2, variables);
         uint256[] memory other = elements(seed ^ 3, variables);
-        assertEq(NewPoly.coefficients(values, point), RefPoly.coefficients(values, point));
+        assertEq(NewPoly.evaluateCoefficients(values, point), RefPoly.coefficients(values, point));
         assertEq(New.eqPolynomial(point, other), Ref.eqPolynomial(point, other));
         assertEq(New.eqPolynomial(point, point), Ref.eqPolynomial(point, point));
     }

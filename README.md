@@ -75,17 +75,17 @@ forge script script/TerminalDemo.s.sol:Deploy \
   --rpc-url <sepolia-rpc> --private-key <key> --broadcast
 ```
 
-Check runtime sizes after any compiler or source change. With solc 0.8.28 the deploy profile produces the following runtime sizes.
+Check runtime sizes after any compiler or source change. With solc 0.8.39 the deploy profile produces the following runtime sizes.
 
 | Contract | Bytes | Bytes below the 24,576-byte limit |
 | --- | ---: | ---: |
-| `LeanVmGroupedTerminalVerifier` | 21,298 | 3,278 |
-| `TerminalDemo` (demo entry point) | 21,382 | 3,194 |
-| `LeanVmConstraints` | 24,512 | 64 |
-| `LeanVmExecutionClaims` | 17,812 | 6,764 |
-| `LeanVmWhirRounds` | 24,217 | 359 |
+| `LeanVmGroupedTerminalVerifier` | 21,285 | 3,291 |
+| `TerminalDemo` (demo entry point) | 21,369 | 3,207 |
+| `LeanVmConstraints` | 24,511 | 65 |
+| `LeanVmExecutionClaims` | 17,817 | 6,759 |
+| `LeanVmWhirRounds` | 24,211 | 365 |
 
-Projects compiling the Solidity sources directly should carry over the optimizer settings in [foundry.toml](verifier/foundry.toml). In one integration, solc 0.8.39 needed the custom Yul optimizer steps to avoid a stack-too-deep error.
+Projects compiling the Solidity sources directly should carry over the optimizer settings in [foundry.toml](verifier/foundry.toml). Without the custom Yul optimizer steps, the WHIR verifier does not compile (stack too deep).
 
 ## Formal Verification
 

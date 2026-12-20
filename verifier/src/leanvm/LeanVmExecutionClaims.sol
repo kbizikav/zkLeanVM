@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pragma solidity ^0.8.28;
+pragma solidity ^0.8.39;
 
 import { KoalaBearExt5 as EF } from "../field/KoalaBearExt5.sol";
 import { LeanVmGroupedExecution as Grouped } from "./LeanVmGroupedExecution.sol";
@@ -47,7 +47,9 @@ contract LeanVmExecutionClaims is ILeanVmExecutionClaims {
                 mstore(add(destination, 96), and(shr(128, element), 0xffffffff))
                 mstore(add(destination, 128), and(shr(96, element), 0xffffffff))
             }
-            unchecked { ++i; }
+            unchecked {
+                ++i;
+            }
         }
     }
 
@@ -61,25 +63,25 @@ contract LeanVmExecutionClaims is ILeanVmExecutionClaims {
         info = new uint256[](24 + spark.length + lift.length);
         info[0] = 1_313_817_649;
         info[1] = 2;
-        uint256 at = 8;
+        uint256 pos = 8;
         // info has 8 + lift + 8 + spark + 8 slots, filled in that order, so at < info.length
         // at every write and the loop indices stay below their own array's length.
         unchecked {
             for (uint256 i; i < lift.length; ++i) {
-                U.put(info, at++, U.at(lift, i));
+                U.put(info, pos++, U.get(lift, i));
             }
             for (uint256 i; i < 8; ++i) {
-                U.put(info, at++, capacity[i]);
+                U.put(info, pos++, capacity[i]);
             }
             for (uint256 i; i < spark.length; ++i) {
-                U.put(info, at++, U.at(spark, i));
+                U.put(info, pos++, U.get(spark, i));
             }
             for (uint256 i; i < 8; ++i) {
                 require(proof.applicationRoot[i] < MODULUS, "PUBLIC_INPUT_RANGE");
-                U.put(info, at++, proof.applicationRoot[i]);
+                U.put(info, pos++, proof.applicationRoot[i]);
             }
         }
-        require(at == info.length, "PUBLIC_MEMORY_LAYOUT");
+        require(pos == info.length, "PUBLIC_MEMORY_LAYOUT");
     }
 
     /// @dev The terminal verifier forwards its own calldata here, so `program` and `proof` are

@@ -12,7 +12,7 @@ proj, work, spec = Path(sys.argv[1]), Path(sys.argv[2]), runpy.run_path(sys.argv
 if work.exists(): shutil.rmtree(work)
 shutil.copytree(proj, work, ignore=shutil.ignore_patterns("out", "cache"), symlinks=True)
 (work / "src/GasProbe.sol").write_text('''// SPDX-License-Identifier: MIT
-pragma solidity ^0.8.28;
+pragma solidity ^0.8.39;
 import { console2 } from "forge-std/console2.sol";
 library GasProbe {
     function mark(string memory label, uint256 key) internal view {
@@ -29,7 +29,7 @@ for f in list((work / "src").rglob("*.sol")) + list((work / "test").rglob("*.sol
     t = re.sub(r"\bpure\b", "view", f.read_text())
     if f.is_relative_to(work / "src"):
         up = "../" * (len(f.relative_to(work / "src").parts) - 1) or "./"
-        t = t.replace("pragma solidity ^0.8.28;", 'pragma solidity ^0.8.28;\nimport { GasProbe } from "%sGasProbe.sol";' % up, 1)
+        t = t.replace("pragma solidity ^0.8.39;", 'pragma solidity ^0.8.39;\nimport { GasProbe } from "%sGasProbe.sol";' % up, 1)
     f.write_text(t)
 for file, fn, anchor, label, key in spec["PROBES"]:
     f = work / file; s = f.read_text()

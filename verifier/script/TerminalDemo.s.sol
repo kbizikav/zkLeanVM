@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pragma solidity ^0.8.28;
+pragma solidity ^0.8.39;
 
 import { Script } from "forge-std/Script.sol";
 
@@ -23,7 +23,10 @@ contract Deploy is Script {
     }
 
     /// @dev `name`'s creation code as the deploy profile built it, followed by `arguments`.
-    function _create(string memory name, bytes memory arguments) internal returns (address created) {
+    function _create(string memory name, bytes memory arguments)
+        internal
+        returns (address created)
+    {
         bytes memory code = abi.encodePacked(
             vm.getCode(string.concat("out-deploy/", name, ".sol/", name, ".json")), arguments
         );

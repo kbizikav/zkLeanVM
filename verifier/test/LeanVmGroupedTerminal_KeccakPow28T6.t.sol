@@ -1,10 +1,8 @@
 // SPDX-License-Identifier: MIT
-pragma solidity ^0.8.28;
+pragma solidity ^0.8.39;
 
 import { Test, console2 } from "forge-std/Test.sol";
-import {
-    LeanVmGroupedTerminalVerifier
-} from "../src/leanvm/LeanVmGroupedTerminalVerifier.sol";
+import { LeanVmGroupedTerminalVerifier } from "../src/leanvm/LeanVmGroupedTerminalVerifier.sol";
 import { LeanVmConstraints } from "../src/leanvm/LeanVmConstraints.sol";
 import { LeanVmExecutionClaims } from "../src/leanvm/LeanVmExecutionClaims.sol";
 import { LeanVmWhirRounds } from "../src/leanvm/LeanVmWhirRounds.sol";
@@ -169,9 +167,8 @@ contract LeanVmGroupedTerminal_KeccakPow28T6Test is Test {
 
     function testRejectEveryMemoryClaim() external {
         LeanVmGroupedTerminalVerifier.Proof memory proof = loadProof();
-        uint256[21] memory masks = [
-            uint256(1), 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1
-        ];
+        uint256[21] memory masks =
+            [uint256(1), 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1];
         for (uint256 i; i < 21; ++i) {
             proof.transcript[5024 + 20 * i] ^= bytes1(uint8(masks[i]));
             vm.expectRevert();
@@ -182,9 +179,8 @@ contract LeanVmGroupedTerminal_KeccakPow28T6Test is Test {
 
     function testRejectEveryBytecodeClaim() external {
         LeanVmGroupedTerminalVerifier.Proof memory proof = loadProof();
-        uint256[21] memory masks = [
-            uint256(1), 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1
-        ];
+        uint256[21] memory masks =
+            [uint256(1), 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1];
         for (uint256 i; i < 21; ++i) {
             proof.transcript[6528 + 20 * i] ^= bytes1(uint8(masks[i]));
             vm.expectRevert();

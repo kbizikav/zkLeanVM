@@ -19,7 +19,7 @@ def columns(f: Function, branch: Node) -> tuple[str, str, str, str]:
         matches(f, assign["leftHandSide"], "selectors[" + index + "]")
         check(assign["operator"] == "=", "memory selector must be assigned")
         entries.append(expression(f, assign["rightHandSide"], {"j": "j"}))
-    matches(f, write, "groups[0][at++]=Whir.Statement(n,point,selectors,Poly.slice(values,0,16),false)")
+    matches(f, write, "groups[0][pos++]=Whir.Statement(n,point,selectors,Poly.slice(values,0,16),false)")
     code = branch["falseBody"]
     matches(f, code["condition"], "kind==1")
     check(not code.get("falseBody"), "additional slice")
@@ -34,7 +34,7 @@ def columns(f: Function, branch: Node) -> tuple[str, str, str, str]:
         src = assign["rightHandSide"]
         matches(f, src["baseExpression"], "values")
         entries.append(expression(f, src["indexExpression"], {"j": "j"}))
-    matches(f, write, "groups[0][at++]=Whir.Statement(n,point,consecutive((uint256(2)<<l.memoryLog)>>h,8),acc,false)")
+    matches(f, write, "groups[0][pos++]=Whir.Statement(n,point,consecutive((uint256(2)<<l.memoryLog)>>h,8),acc,false)")
     matches(f, alloc, "uint256[]memoryfixedPoint=newuint256[](h+4)")
     matches(f, prefix, "for(uint256j;j<h;++j){fixedPoint[j]=point[j];}")
     matches(f, suffix, "for(uint256j;j<4;++j){fixedPoint[h+j]=beta[j];}")
@@ -61,7 +61,7 @@ def statements(d: Deployment) -> str:
     matches(f, helpers, "groups[2]=newWhir.Statement[](5)")
     matches(f, public, "groups[0][0]=publicStatement")
     matches(f, region, "groups[0][1]=regionStatement")
-    matches(f, cursor, "uint256at=2")
+    matches(f, cursor, "uint256pos=2")
     kind, height, point, values, branch, helper = loop(f, claims, "5")
     matches(f, kind, "uint256kind=l.order[i]")
     matches(f, height, "uint256h=l.heights[kind]")
@@ -76,15 +76,15 @@ def statements(d: Deployment) -> str:
     matches(f, height, "uint256h=l.heights[kind]")
     matches(f, base, "uint256base=l.tableOffsets[table]>>h")
     matches(f, boundary, "if(table==0){for(uint256boundary;boundary<2;++boundary){"
-            "groups[0][at++]=Whir.Statement(n,newuint256[](0),single(l.tableOffsets[0]+"
+            "groups[0][pos++]=Whir.Statement(n,newuint256[](0),single(l.tableOffsets[0]+"
             "(boundary==0?0:(uint256(1)<<h)-1)),single(EF.fromBase(boundary==0?0:endingPc)),false);}}")
     matches(f, count, "uint256count=Grouped.columns(table)")
     matches(f, width, "uint256shifted=Grouped.shifts(table)")
-    matches(f, shifted, "if(shifted!=0){groups[0][at++]=Whir.Statement(n,claims.points[kind],"
+    matches(f, shifted, "if(shifted!=0){groups[0][pos++]=Whir.Statement(n,claims.points[kind],"
             "consecutive(base,shifted),Poly.slice(claims.values[kind],count+5*Grouped.groups(kind),shifted),true);}")
-    matches(f, row, "groups[0][at++]=Whir.Statement(n,claims.points[kind],consecutive(base,count),"
+    matches(f, row, "groups[0][pos++]=Whir.Statement(n,claims.points[kind],consecutive(base,count),"
             "Poly.slice(claims.values[kind],0,count),false)")
-    matches(f, end, 'require(at==groups[0].length,"GROUPED_STATEMENTS")')
+    matches(f, end, 'require(pos==groups[0].length,"GROUPED_STATEMENTS")')
     return f"""def slice (n memoryLog : Nat) (point : List EF) (c : Claim) : Option SparseStatement :=
   let h := c.1.logRows
   let p := pointAt point h

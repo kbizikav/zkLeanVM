@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pragma solidity ^0.8.28;
+pragma solidity ^0.8.39;
 
 /// @dev Each opening contains BE-u32 leaf scalars followed by full 32-byte sibling
 /// encodings. Keccak digests retain their first 30 bytes and zero the last two.
@@ -44,7 +44,8 @@ library LeanVmMerkle {
         assembly ("memory-safe") { rowScale := shl(2, leafScalars) }
         (uint256 frontier, uint256 unique) =
             _sortedUnique(height, indices, leafOffsets, offset, rowScale, 64);
-        nextOffset = _openCanonicalBatch(proof, offset, leafScalars, height, frontier, unique, expectedRoot);
+        nextOffset =
+            _openCanonicalBatch(proof, offset, leafScalars, height, frontier, unique, expectedRoot);
         // Only row offsets escape. They were allocated before the temporary
         // sorting, hashing, and frontier buffers.
         assembly ("memory-safe") { mstore(0x40, scratchStart) }
@@ -91,8 +92,9 @@ library LeanVmMerkle {
                 mstore(add(frontier, shl(6, i)), mload(add(sorted, shl(5, i))))
             }
         }
-        nextOffset =
-            _openCanonicalBatch(proof, secondaryOffset, leafScalars, height, frontier, unique, secondaryRoot);
+        nextOffset = _openCanonicalBatch(
+            proof, secondaryOffset, leafScalars, height, frontier, unique, secondaryRoot
+        );
         assembly ("memory-safe") { mstore(0x40, scratchStart) }
     }
 
@@ -153,7 +155,12 @@ library LeanVmMerkle {
         uint256 invalidFields;
         for (uint256 tree; tree < 3; ++tree) {
             invalidFields |= _hashRows(
-                proof, offset + tree * batchBytes, leafScalars, unique, frontier + 32 * (tree + 1), 128
+                proof,
+                offset + tree * batchBytes,
+                leafScalars,
+                unique,
+                frontier + 32 * (tree + 1),
+                128
             );
         }
         require(invalidFields == 0, "LEAF_SCALAR");
@@ -226,14 +233,15 @@ library LeanVmMerkle {
             mstore(buffer, 1)
             mstore(add(buffer, 32), 0)
             mstore(add(buffer, 64), 0)
-            let end, cursor := walk3(
-                frontier,
-                add(frontier, shl(7, unique)),
-                add(add(proof.offset, offset), mul(unique, rowBytes)),
-                batchBytes,
-                height,
-                add(buffer, 31)
-            )
+            let end, cursor :=
+                walk3(
+                    frontier,
+                    add(frontier, shl(7, unique)),
+                    add(add(proof.offset, offset), mul(unique, rowBytes)),
+                    batchBytes,
+                    height,
+                    add(buffer, 31)
+                )
             proofCursor := sub(cursor, proof.offset)
             live := shr(7, sub(end, frontier))
         }
@@ -267,7 +275,7 @@ library LeanVmMerkle {
         uint256 stride
     ) private pure returns (uint256 frontier, uint256 unique) {
         uint256 count = indices.length;
-        require(count < 65536, "MERKLE_INDEX");
+        require(count < 65_536, "MERKLE_INDEX");
         uint256 inRange;
         assembly ("memory-safe") {
             // Both phases run in out-of-line functions (solc never inlines a function
@@ -319,7 +327,13 @@ library LeanVmMerkle {
             mstore(0x40, add(frontier, mul(count, stride)))
             inRange := sortKeys(base, add(indices, 32), count, shl(height, 1))
             unique := writeUnique(
-                base, keysEnd, sub(frontier, stride), stride, add(rows, 32), sub(rowBase, rowScale), rowScale
+                base,
+                keysEnd,
+                sub(frontier, stride),
+                stride,
+                add(rows, 32),
+                sub(rowBase, rowScale),
+                rowScale
             )
         }
         require(inRange != 0, "MERKLE_INDEX");
@@ -348,26 +362,251 @@ library LeanVmMerkle {
                 let total := mul(count_, leafScalars_)
                 let at := rowPointer
                 let acc := 0
-                for { let blockEnd := add(at, shl(9, shr(7, total))) } lt(at, blockEnd) { at := add(at, 512) } {
-                    acc := or(acc, or(or(or(or(or(or(or(or(or(or(or(or(or(or(or(or(calldataload(at), add(and(calldataload(at), 0x7fffffff7fffffff7fffffff7fffffff7fffffff7fffffff7fffffff7fffffff), 0x00ffffff00ffffff00ffffff00ffffff00ffffff00ffffff00ffffff00ffffff)), or(calldataload(add(at, 32)), add(and(calldataload(add(at, 32)), 0x7fffffff7fffffff7fffffff7fffffff7fffffff7fffffff7fffffff7fffffff), 0x00ffffff00ffffff00ffffff00ffffff00ffffff00ffffff00ffffff00ffffff))), or(calldataload(add(at, 64)), add(and(calldataload(add(at, 64)), 0x7fffffff7fffffff7fffffff7fffffff7fffffff7fffffff7fffffff7fffffff), 0x00ffffff00ffffff00ffffff00ffffff00ffffff00ffffff00ffffff00ffffff))), or(calldataload(add(at, 96)), add(and(calldataload(add(at, 96)), 0x7fffffff7fffffff7fffffff7fffffff7fffffff7fffffff7fffffff7fffffff), 0x00ffffff00ffffff00ffffff00ffffff00ffffff00ffffff00ffffff00ffffff))), or(calldataload(add(at, 128)), add(and(calldataload(add(at, 128)), 0x7fffffff7fffffff7fffffff7fffffff7fffffff7fffffff7fffffff7fffffff), 0x00ffffff00ffffff00ffffff00ffffff00ffffff00ffffff00ffffff00ffffff))), or(calldataload(add(at, 160)), add(and(calldataload(add(at, 160)), 0x7fffffff7fffffff7fffffff7fffffff7fffffff7fffffff7fffffff7fffffff), 0x00ffffff00ffffff00ffffff00ffffff00ffffff00ffffff00ffffff00ffffff))), or(calldataload(add(at, 192)), add(and(calldataload(add(at, 192)), 0x7fffffff7fffffff7fffffff7fffffff7fffffff7fffffff7fffffff7fffffff), 0x00ffffff00ffffff00ffffff00ffffff00ffffff00ffffff00ffffff00ffffff))), or(calldataload(add(at, 224)), add(and(calldataload(add(at, 224)), 0x7fffffff7fffffff7fffffff7fffffff7fffffff7fffffff7fffffff7fffffff), 0x00ffffff00ffffff00ffffff00ffffff00ffffff00ffffff00ffffff00ffffff))), or(calldataload(add(at, 256)), add(and(calldataload(add(at, 256)), 0x7fffffff7fffffff7fffffff7fffffff7fffffff7fffffff7fffffff7fffffff), 0x00ffffff00ffffff00ffffff00ffffff00ffffff00ffffff00ffffff00ffffff))), or(calldataload(add(at, 288)), add(and(calldataload(add(at, 288)), 0x7fffffff7fffffff7fffffff7fffffff7fffffff7fffffff7fffffff7fffffff), 0x00ffffff00ffffff00ffffff00ffffff00ffffff00ffffff00ffffff00ffffff))), or(calldataload(add(at, 320)), add(and(calldataload(add(at, 320)), 0x7fffffff7fffffff7fffffff7fffffff7fffffff7fffffff7fffffff7fffffff), 0x00ffffff00ffffff00ffffff00ffffff00ffffff00ffffff00ffffff00ffffff))), or(calldataload(add(at, 352)), add(and(calldataload(add(at, 352)), 0x7fffffff7fffffff7fffffff7fffffff7fffffff7fffffff7fffffff7fffffff), 0x00ffffff00ffffff00ffffff00ffffff00ffffff00ffffff00ffffff00ffffff))), or(calldataload(add(at, 384)), add(and(calldataload(add(at, 384)), 0x7fffffff7fffffff7fffffff7fffffff7fffffff7fffffff7fffffff7fffffff), 0x00ffffff00ffffff00ffffff00ffffff00ffffff00ffffff00ffffff00ffffff))), or(calldataload(add(at, 416)), add(and(calldataload(add(at, 416)), 0x7fffffff7fffffff7fffffff7fffffff7fffffff7fffffff7fffffff7fffffff), 0x00ffffff00ffffff00ffffff00ffffff00ffffff00ffffff00ffffff00ffffff))), or(calldataload(add(at, 448)), add(and(calldataload(add(at, 448)), 0x7fffffff7fffffff7fffffff7fffffff7fffffff7fffffff7fffffff7fffffff), 0x00ffffff00ffffff00ffffff00ffffff00ffffff00ffffff00ffffff00ffffff))), or(calldataload(add(at, 480)), add(and(calldataload(add(at, 480)), 0x7fffffff7fffffff7fffffff7fffffff7fffffff7fffffff7fffffff7fffffff), 0x00ffffff00ffffff00ffffff00ffffff00ffffff00ffffff00ffffff00ffffff))))
+                for { let blockEnd := add(at, shl(9, shr(7, total))) } lt(at, blockEnd) {
+                    at := add(at, 512)
+                } {
+                    acc := or(
+                        acc,
+                        or(
+                            or(
+                                or(
+                                    or(
+                                        or(
+                                            or(
+                                                or(
+                                                    or(
+                                                        or(
+                                                            or(
+                                                                or(
+                                                                    or(
+                                                                        or(
+                                                                            or(
+                                                                                or(
+                                                                                    or(
+                                                                                        calldataload(at),
+                                                                                        add(
+                                                                                            and(
+                                                                                                calldataload(at),
+                                                                                                0x7fffffff7fffffff7fffffff7fffffff7fffffff7fffffff7fffffff7fffffff
+                                                                                            ),
+                                                                                            0x00ffffff00ffffff00ffffff00ffffff00ffffff00ffffff00ffffff00ffffff
+                                                                                        )
+                                                                                    ),
+                                                                                    or(
+                                                                                        calldataload(add(at, 32)),
+                                                                                        add(
+                                                                                            and(
+                                                                                                calldataload(add(at, 32)),
+                                                                                                0x7fffffff7fffffff7fffffff7fffffff7fffffff7fffffff7fffffff7fffffff
+                                                                                            ),
+                                                                                            0x00ffffff00ffffff00ffffff00ffffff00ffffff00ffffff00ffffff00ffffff
+                                                                                        )
+                                                                                    )
+                                                                                ),
+                                                                                or(
+                                                                                    calldataload(add(at, 64)),
+                                                                                    add(
+                                                                                        and(
+                                                                                            calldataload(add(at, 64)),
+                                                                                            0x7fffffff7fffffff7fffffff7fffffff7fffffff7fffffff7fffffff7fffffff
+                                                                                        ),
+                                                                                        0x00ffffff00ffffff00ffffff00ffffff00ffffff00ffffff00ffffff00ffffff
+                                                                                    )
+                                                                                )
+                                                                            ),
+                                                                            or(
+                                                                                calldataload(add(at, 96)),
+                                                                                add(
+                                                                                    and(
+                                                                                        calldataload(add(at, 96)),
+                                                                                        0x7fffffff7fffffff7fffffff7fffffff7fffffff7fffffff7fffffff7fffffff
+                                                                                    ),
+                                                                                    0x00ffffff00ffffff00ffffff00ffffff00ffffff00ffffff00ffffff00ffffff
+                                                                                )
+                                                                            )
+                                                                        ),
+                                                                        or(
+                                                                            calldataload(add(at, 128)),
+                                                                            add(
+                                                                                and(
+                                                                                    calldataload(add(at, 128)),
+                                                                                    0x7fffffff7fffffff7fffffff7fffffff7fffffff7fffffff7fffffff7fffffff
+                                                                                ),
+                                                                                0x00ffffff00ffffff00ffffff00ffffff00ffffff00ffffff00ffffff00ffffff
+                                                                            )
+                                                                        )
+                                                                    ),
+                                                                    or(
+                                                                        calldataload(add(at, 160)),
+                                                                        add(
+                                                                            and(
+                                                                                calldataload(add(at, 160)),
+                                                                                0x7fffffff7fffffff7fffffff7fffffff7fffffff7fffffff7fffffff7fffffff
+                                                                            ),
+                                                                            0x00ffffff00ffffff00ffffff00ffffff00ffffff00ffffff00ffffff00ffffff
+                                                                        )
+                                                                    )
+                                                                ),
+                                                                or(
+                                                                    calldataload(add(at, 192)),
+                                                                    add(
+                                                                        and(
+                                                                            calldataload(add(at, 192)),
+                                                                            0x7fffffff7fffffff7fffffff7fffffff7fffffff7fffffff7fffffff7fffffff
+                                                                        ),
+                                                                        0x00ffffff00ffffff00ffffff00ffffff00ffffff00ffffff00ffffff00ffffff
+                                                                    )
+                                                                )
+                                                            ),
+                                                            or(
+                                                                calldataload(add(at, 224)),
+                                                                add(
+                                                                    and(
+                                                                        calldataload(add(at, 224)),
+                                                                        0x7fffffff7fffffff7fffffff7fffffff7fffffff7fffffff7fffffff7fffffff
+                                                                    ),
+                                                                    0x00ffffff00ffffff00ffffff00ffffff00ffffff00ffffff00ffffff00ffffff
+                                                                )
+                                                            )
+                                                        ),
+                                                        or(
+                                                            calldataload(add(at, 256)),
+                                                            add(
+                                                                and(
+                                                                    calldataload(add(at, 256)),
+                                                                    0x7fffffff7fffffff7fffffff7fffffff7fffffff7fffffff7fffffff7fffffff
+                                                                ),
+                                                                0x00ffffff00ffffff00ffffff00ffffff00ffffff00ffffff00ffffff00ffffff
+                                                            )
+                                                        )
+                                                    ),
+                                                    or(
+                                                        calldataload(add(at, 288)),
+                                                        add(
+                                                            and(
+                                                                calldataload(add(at, 288)),
+                                                                0x7fffffff7fffffff7fffffff7fffffff7fffffff7fffffff7fffffff7fffffff
+                                                            ),
+                                                            0x00ffffff00ffffff00ffffff00ffffff00ffffff00ffffff00ffffff00ffffff
+                                                        )
+                                                    )
+                                                ),
+                                                or(
+                                                    calldataload(add(at, 320)),
+                                                    add(
+                                                        and(
+                                                            calldataload(add(at, 320)),
+                                                            0x7fffffff7fffffff7fffffff7fffffff7fffffff7fffffff7fffffff7fffffff
+                                                        ),
+                                                        0x00ffffff00ffffff00ffffff00ffffff00ffffff00ffffff00ffffff00ffffff
+                                                    )
+                                                )
+                                            ),
+                                            or(
+                                                calldataload(add(at, 352)),
+                                                add(
+                                                    and(
+                                                        calldataload(add(at, 352)),
+                                                        0x7fffffff7fffffff7fffffff7fffffff7fffffff7fffffff7fffffff7fffffff
+                                                    ),
+                                                    0x00ffffff00ffffff00ffffff00ffffff00ffffff00ffffff00ffffff00ffffff
+                                                )
+                                            )
+                                        ),
+                                        or(
+                                            calldataload(add(at, 384)),
+                                            add(
+                                                and(
+                                                    calldataload(add(at, 384)),
+                                                    0x7fffffff7fffffff7fffffff7fffffff7fffffff7fffffff7fffffff7fffffff
+                                                ),
+                                                0x00ffffff00ffffff00ffffff00ffffff00ffffff00ffffff00ffffff00ffffff
+                                            )
+                                        )
+                                    ),
+                                    or(
+                                        calldataload(add(at, 416)),
+                                        add(
+                                            and(
+                                                calldataload(add(at, 416)),
+                                                0x7fffffff7fffffff7fffffff7fffffff7fffffff7fffffff7fffffff7fffffff
+                                            ),
+                                            0x00ffffff00ffffff00ffffff00ffffff00ffffff00ffffff00ffffff00ffffff
+                                        )
+                                    )
+                                ),
+                                or(
+                                    calldataload(add(at, 448)),
+                                    add(
+                                        and(
+                                            calldataload(add(at, 448)),
+                                            0x7fffffff7fffffff7fffffff7fffffff7fffffff7fffffff7fffffff7fffffff
+                                        ),
+                                        0x00ffffff00ffffff00ffffff00ffffff00ffffff00ffffff00ffffff00ffffff
+                                    )
+                                )
+                            ),
+                            or(
+                                calldataload(add(at, 480)),
+                                add(
+                                    and(
+                                        calldataload(add(at, 480)),
+                                        0x7fffffff7fffffff7fffffff7fffffff7fffffff7fffffff7fffffff7fffffff
+                                    ),
+                                    0x00ffffff00ffffff00ffffff00ffffff00ffffff00ffffff00ffffff00ffffff
+                                )
+                            )
+                        )
+                    )
                 }
-                for { let wordsEnd := add(at, shl(5, and(shr(3, total), 15))) } lt(at, wordsEnd) { at := add(at, 32) } {
+                for { let wordsEnd := add(at, shl(5, and(shr(3, total), 15))) } lt(at, wordsEnd) {
+                    at := add(at, 32)
+                } {
                     let word := calldataload(at)
-                    acc := or(acc, or(word, add(and(word, 0x7fffffff7fffffff7fffffff7fffffff7fffffff7fffffff7fffffff7fffffff), 0x00ffffff00ffffff00ffffff00ffffff00ffffff00ffffff00ffffff00ffffff)))
+                    acc := or(
+                        acc,
+                        or(
+                            word,
+                            add(
+                                and(
+                                    word,
+                                    0x7fffffff7fffffff7fffffff7fffffff7fffffff7fffffff7fffffff7fffffff
+                                ),
+                                0x00ffffff00ffffff00ffffff00ffffff00ffffff00ffffff00ffffff00ffffff
+                            )
+                        )
+                    )
                 }
                 {
                     // The remaining (total mod 8) scalars; zero lanes are canonical.
                     let word := and(calldataload(at), not(shr(shl(5, and(total, 7)), not(0))))
-                    acc := or(acc, or(word, add(and(word, 0x7fffffff7fffffff7fffffff7fffffff7fffffff7fffffff7fffffff7fffffff), 0x00ffffff00ffffff00ffffff00ffffff00ffffff00ffffff00ffffff00ffffff)))
+                    acc := or(
+                        acc,
+                        or(
+                            word,
+                            add(
+                                and(
+                                    word,
+                                    0x7fffffff7fffffff7fffffff7fffffff7fffffff7fffffff7fffffff7fffffff
+                                ),
+                                0x00ffffff00ffffff00ffffff00ffffff00ffffff00ffffff00ffffff00ffffff
+                            )
+                        )
+                    )
                 }
-                invalid_ := and(acc, 0x8000000080000000800000008000000080000000800000008000000080000000)
+                invalid_ := and(
+                    acc,
+                    0x8000000080000000800000008000000080000000800000008000000080000000
+                )
 
                 let rowBytes := shl(2, leafScalars_)
                 let length := add(rowBytes, 1)
                 let buffer := mload(0x40)
                 let dataStart := add(buffer, 1)
                 mstore8(buffer, 0)
-                for { let end := add(out_, mul(count_, stride_)) } lt(out_, end) { out_ := add(out_, stride_) } {
+                for { let end := add(out_, mul(count_, stride_)) } lt(out_, end) {
+                    out_ := add(out_, stride_)
+                } {
                     calldatacopy(dataStart, rowPointer, rowBytes)
                     mstore(out_, and(keccak256(buffer, length), not(0xffff)))
                     rowPointer := add(rowPointer, rowBytes)
@@ -391,8 +630,7 @@ library LeanVmMerkle {
         nextOffset = offset + unique * rowBytes;
         require(nextOffset <= proof.length, "MERKLE_END");
         require(
-            _hashRows(proof, offset, leafScalars, unique, frontier + 32, 64) == 0,
-            "LEAF_SCALAR"
+            _hashRows(proof, offset, leafScalars, unique, frontier + 32, 64) == 0, "LEAF_SCALAR"
         );
         // In-place reduction writes only entries already consumed. A paired
         // sibling is read before its parent overwrites an earlier frontier slot.
@@ -443,9 +681,14 @@ library LeanVmMerkle {
             mstore(buffer, 1)
             mstore(add(buffer, 32), 0)
             mstore(add(buffer, 64), 0)
-            let end, cursor := walk(
-                frontier, add(frontier, shl(6, unique)), add(proof.offset, nextOffset), height, add(buffer, 31)
-            )
+            let end, cursor :=
+                walk(
+                    frontier,
+                    add(frontier, shl(6, unique)),
+                    add(proof.offset, nextOffset),
+                    height,
+                    add(buffer, 31)
+                )
             nextOffset := sub(cursor, proof.offset)
             live := shr(6, sub(end, frontier))
             node := mload(frontier)

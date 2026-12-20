@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pragma solidity ^0.8.28;
+pragma solidity ^0.8.39;
 
 /// @dev Poseidon round kernels and matrix products over canonical packed quintic values.
 /// Callers must validate input coefficients and the zero low 96 padding bits.
@@ -54,8 +54,34 @@ library LeanVmAirLinear {
                 let c2a := add(shr(192, E1), shr(128, O1))
                 let W1 := add(O1, shr(64, E1))
                 let c6a := and(W1, 0xffffffffffffffff)
-                let so := or(shl(64, mod(add(shr(192, X1), c6a), 0x7f000001)), mod(add(and(shr(128, X1), 0xffffffffffffffff), add(c8a, sub(0x3f800000800000000, c6a))), 0x7f000001))
-                let se := or(shl(128, s0), or(shl(64, mod(add(c7a, add(c2a, add(c8a, sub(0x3f800000800000000, c5a)))), 0x7f000001)), mod(add(sub(0x3f800000800000000, c7a), sub(shr(64, W1), shl(64, c2a))), 0x7f000001)))
+                let so :=
+                    or(
+                        shl(64, mod(add(shr(192, X1), c6a), 0x7f000001)),
+                        mod(
+                            add(
+                                and(shr(128, X1), 0xffffffffffffffff),
+                                add(c8a, sub(0x3f800000800000000, c6a))
+                            ),
+                            0x7f000001
+                        )
+                    )
+                let se :=
+                    or(
+                        shl(128, s0),
+                        or(
+                            shl(
+                                64,
+                                mod(
+                                    add(c7a, add(c2a, add(c8a, sub(0x3f800000800000000, c5a)))),
+                                    0x7f000001
+                                )
+                            ),
+                            mod(
+                                add(sub(0x3f800000800000000, c7a), sub(shr(64, W1), shl(64, c2a))),
+                                0x7f000001
+                            )
+                        )
+                    )
                 let X := add(mul(ao, se), mul(ae, so))
                 let c7 := and(0xffffffffffffffff, X)
                 let c5 := and(shr(64, X), 0xffffffffffffffff)
@@ -65,20 +91,64 @@ library LeanVmAirLinear {
                 let c2 := add(shr(192, E), shr(128, O))
                 let W := add(shr(64, E), O)
                 let c6 := and(0xffffffffffffffff, W)
-                out := or(shl(160, mod(add(add(add(sub(0x3f800000800000000, c5), c7), c8), c2), 0x7f000001)), or(or(shl(192, mod(add(c6, shr(192, X)), 0x7f000001)), or(mod(add(and(0xffffffffffffffff00000000000000000000000000000000, X), shl(128, add(sub(0x3f800000800000000, c6), c8))), 0x7f00000100000000000000000000000000000000), shl(224, mod(add(sub(0x3f800000800000000, c8), add(c5, c0)), 0x7f000001)))), shl(96, mod(add(sub(0x3f800000800000000, c7), sub(shr(64, W), shl(64, c2))), 0x7f000001))))
+                out := or(
+                    shl(
+                        160,
+                        mod(add(add(add(sub(0x3f800000800000000, c5), c7), c8), c2), 0x7f000001)
+                    ),
+                    or(
+                        or(
+                            shl(192, mod(add(c6, shr(192, X)), 0x7f000001)),
+                            or(
+                                mod(
+                                    add(
+                                        and(0xffffffffffffffff00000000000000000000000000000000, X),
+                                        shl(128, add(sub(0x3f800000800000000, c6), c8))
+                                    ),
+                                    0x7f00000100000000000000000000000000000000
+                                ),
+                                shl(
+                                    224,
+                                    mod(add(sub(0x3f800000800000000, c8), add(c5, c0)), 0x7f000001)
+                                )
+                            )
+                        ),
+                        shl(
+                            96,
+                            mod(
+                                add(sub(0x3f800000800000000, c7), sub(shr(64, W), shl(64, c2))),
+                                0x7f000001
+                            )
+                        )
+                    )
+                )
             }
             // state[i] + round constant (lane 0), cubed, spread to lanes at bits 128 (c0), 212 (c1),
             // 64 (c2), 170 (c3), 0 (c4): the even lanes keep their 64-bit spacing, each lane has
             // at least 42 bits of room, and the top one ends at bit 254.
             function sbox(st, rcp, i) -> s {
                 let v := mload(add(st, shl(5, i)))
-                v := shr(96, cubeE(or(
-                    shl(224, mod(add(shr(224, v), shr(224, mload(add(rcp, shl(2, i))))), 0x7f000001)),
-                    and(v, 0xffffffffffffffffffffffffffffffffffffffffffffffffffffffff)
-                )))
+                v := shr(
+                    96,
+                    cubeE(
+                        or(
+                            shl(
+                                224,
+                                mod(
+                                    add(shr(224, v), shr(224, mload(add(rcp, shl(2, i))))),
+                                    0x7f000001
+                                )
+                            ),
+                            and(v, 0xffffffffffffffffffffffffffffffffffffffffffffffffffffffff)
+                        )
+                    )
+                )
                 s := or(
                     and(v, 0xffffffff00000000ffffffff00000000ffffffff),
-                    or(shl(138, and(v, 0xffffffff00000000)), shl(116, and(v, 0xffffffff000000000000000000000000)))
+                    or(
+                        shl(138, and(v, 0xffffffff00000000)),
+                        shl(116, and(v, 0xffffffff000000000000000000000000))
+                    )
                 )
             }
             // Twice a canonical output in that layout (each lane even, < 2^42) -> packed canonical.
@@ -89,7 +159,10 @@ library LeanVmAirLinear {
                 out := or(
                     or(
                         or(shl(224, mod(and(shr(128, w), lane), p)), shl(192, mod(shr(212, w), p))),
-                        or(shl(160, mod(and(shr(64, w), lane), p)), shl(128, mod(and(shr(170, w), lane), p)))
+                        or(
+                            shl(160, mod(and(shr(64, w), lane), p)),
+                            shl(128, mod(and(shr(170, w), lane), p))
+                        )
                     ),
                     shl(96, mod(and(w, lane), p))
                 )
@@ -199,8 +272,34 @@ library LeanVmAirLinear {
                 let c2a := add(shr(192, E1), shr(128, O1))
                 let W1 := add(O1, shr(64, E1))
                 let c6a := and(W1, 0xffffffffffffffff)
-                let so := or(shl(64, mod(add(shr(192, X1), c6a), 0x7f000001)), mod(add(and(shr(128, X1), 0xffffffffffffffff), add(c8a, sub(0x3f800000800000000, c6a))), 0x7f000001))
-                let se := or(shl(128, s0), or(shl(64, mod(add(c7a, add(c2a, add(c8a, sub(0x3f800000800000000, c5a)))), 0x7f000001)), mod(add(sub(0x3f800000800000000, c7a), sub(shr(64, W1), shl(64, c2a))), 0x7f000001)))
+                let so :=
+                    or(
+                        shl(64, mod(add(shr(192, X1), c6a), 0x7f000001)),
+                        mod(
+                            add(
+                                and(shr(128, X1), 0xffffffffffffffff),
+                                add(c8a, sub(0x3f800000800000000, c6a))
+                            ),
+                            0x7f000001
+                        )
+                    )
+                let se :=
+                    or(
+                        shl(128, s0),
+                        or(
+                            shl(
+                                64,
+                                mod(
+                                    add(c7a, add(c2a, add(c8a, sub(0x3f800000800000000, c5a)))),
+                                    0x7f000001
+                                )
+                            ),
+                            mod(
+                                add(sub(0x3f800000800000000, c7a), sub(shr(64, W1), shl(64, c2a))),
+                                0x7f000001
+                            )
+                        )
+                    )
                 let X := add(mul(ao, se), mul(ae, so))
                 let c7 := and(0xffffffffffffffff, X)
                 let c5 := and(shr(64, X), 0xffffffffffffffff)
@@ -210,7 +309,37 @@ library LeanVmAirLinear {
                 let c2 := add(shr(192, E), shr(128, O))
                 let W := add(shr(64, E), O)
                 let c6 := and(0xffffffffffffffff, W)
-                out := or(shl(160, mod(add(add(add(sub(0x3f800000800000000, c5), c7), c8), c2), 0x7f000001)), or(or(shl(192, mod(add(c6, shr(192, X)), 0x7f000001)), or(mod(add(and(0xffffffffffffffff00000000000000000000000000000000, X), shl(128, add(sub(0x3f800000800000000, c6), c8))), 0x7f00000100000000000000000000000000000000), shl(224, mod(add(sub(0x3f800000800000000, c8), add(c5, c0)), 0x7f000001)))), shl(96, mod(add(sub(0x3f800000800000000, c7), sub(shr(64, W), shl(64, c2))), 0x7f000001))))
+                out := or(
+                    shl(
+                        160,
+                        mod(add(add(add(sub(0x3f800000800000000, c5), c7), c8), c2), 0x7f000001)
+                    ),
+                    or(
+                        or(
+                            shl(192, mod(add(c6, shr(192, X)), 0x7f000001)),
+                            or(
+                                mod(
+                                    add(
+                                        and(0xffffffffffffffff00000000000000000000000000000000, X),
+                                        shl(128, add(sub(0x3f800000800000000, c6), c8))
+                                    ),
+                                    0x7f00000100000000000000000000000000000000
+                                ),
+                                shl(
+                                    224,
+                                    mod(add(sub(0x3f800000800000000, c8), add(c5, c0)), 0x7f000001)
+                                )
+                            )
+                        ),
+                        shl(
+                            96,
+                            mod(
+                                add(sub(0x3f800000800000000, c7), sub(shr(64, W), shl(64, c2))),
+                                0x7f000001
+                            )
+                        )
+                    )
+                )
             }
             let p := 0x7f000001
             let m := 0xffffffff
@@ -224,10 +353,7 @@ library LeanVmAirLinear {
                 let dst := add(scratch, shl(6, i))
                 mstore(
                     dst,
-                    or(
-                        or(shr(224, v), shl(80, and(shr(192, v), m))),
-                        shl(160, and(shr(160, v), m))
-                    )
+                    or(or(shr(224, v), shl(80, and(shr(192, v), m))), shl(160, and(shr(160, v), m)))
                 )
                 mstore(add(dst, 32), or(and(shr(128, v), m), shl(80, and(shr(96, v), m))))
             }
@@ -247,7 +373,9 @@ library LeanVmAirLinear {
                 let w := shr(224, mload(row))
                 let alo := mul(xlo, w)
                 let ahi := mul(xhi, w)
-                for { let slot := add(scratch, 64) } lt(slot, add(scratch, 1024)) { slot := add(slot, 64) } {
+                for { let slot := add(scratch, 64) } lt(slot, add(scratch, 1024)) {
+                    slot := add(slot, 64)
+                } {
                     // slot = scratch + 64i; k = 4i.
                     let k := shr(4, sub(slot, scratch))
                     let tlo := mload(slot)
@@ -269,7 +397,10 @@ library LeanVmAirLinear {
                 }
                 s0 := or(
                     or(
-                        or(shl(224, mod(and(alo, lane), p)), shl(192, mod(and(shr(80, alo), lane), p))),
+                        or(
+                            shl(224, mod(and(alo, lane), p)),
+                            shl(192, mod(and(shr(80, alo), lane), p))
+                        ),
                         or(shl(160, mod(shr(160, alo), p)), shl(128, mod(and(ahi, lane), p)))
                     ),
                     shl(96, mod(shr(80, ahi), p))
@@ -348,7 +479,10 @@ library LeanVmAirLinear {
                     add(output, shl(5, i)),
                     or(
                         or(
-                            or(shl(224, mod(and(a, mask), p)), shl(192, mod(and(shr(80, a), mask), p))),
+                            or(
+                                shl(224, mod(and(a, mask), p)),
+                                shl(192, mod(and(shr(80, a), mask), p))
+                            ),
                             shl(160, mod(shr(160, a), p))
                         ),
                         or(shl(128, mod(and(b, mask), p)), shl(96, mod(shr(80, b), p)))

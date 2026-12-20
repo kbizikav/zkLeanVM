@@ -195,7 +195,7 @@ class Deployment:
                 "ast" in x for x in job["output"]["sources"].values()
             ):
                 continue
-            check(job["solcVersion"] == "0.8.28" and settings["viaIR"] and
+            check(job["solcVersion"] == "0.8.39" and settings["viaIR"] and
                   settings["optimizer"]["enabled"], f"unexpected deploy build {file}")
             check(runs not in found, f"ambiguous builds for {runs} runs, rebuild with --force")
             result.add(job, DEPLOY[runs], base)

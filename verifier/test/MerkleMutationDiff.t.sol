@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pragma solidity ^0.8.28;
+pragma solidity ^0.8.39;
 import { Test } from "forge-std/Test.sol";
 import { LeanVmMerkle as New } from "../src/leanvm/LeanVmMerkle.sol";
 import { LeanVmMerkle as Ref } from "./ref/src/leanvm/LeanVmMerkle.sol";
@@ -14,43 +14,70 @@ contract MerkleMutationDiffTest is Test {
 
     // ---- entry points -------------------------------------------------------------
 
-    function newOpen(bytes calldata proof, uint256 offset, uint256 scalars, uint256 height, uint256[] memory indices, bytes32 root)
-        external pure returns (uint256[] memory, uint256)
-    {
+    function newOpen(
+        bytes calldata proof,
+        uint256 offset,
+        uint256 scalars,
+        uint256 height,
+        uint256[] memory indices,
+        bytes32 root
+    ) external pure returns (uint256[] memory, uint256) {
         return New.openBatch(proof, offset, scalars, height, indices, root);
     }
 
-    function refOpen(bytes calldata proof, uint256 offset, uint256 scalars, uint256 height, uint256[] memory indices, bytes32 root)
-        external pure returns (uint256[] memory, uint256)
-    {
+    function refOpen(
+        bytes calldata proof,
+        uint256 offset,
+        uint256 scalars,
+        uint256 height,
+        uint256[] memory indices,
+        bytes32 root
+    ) external pure returns (uint256[] memory, uint256) {
         return Ref.openBatch(proof, offset, scalars, height, indices, root);
     }
 
-    function newOpen2(bytes calldata proof, uint256[3] memory shape, uint256[] memory indices, bytes32[2] memory roots)
-        external pure returns (uint256[] memory, uint256, uint256)
-    {
+    function newOpen2(
+        bytes calldata proof,
+        uint256[3] memory shape,
+        uint256[] memory indices,
+        bytes32[2] memory roots
+    ) external pure returns (uint256[] memory, uint256, uint256) {
         return New.openTwoBatches(proof, shape[0], shape[1], shape[2], indices, roots[0], roots[1]);
     }
 
-    function refOpen2(bytes calldata proof, uint256[3] memory shape, uint256[] memory indices, bytes32[2] memory roots)
-        external pure returns (uint256[] memory rows, uint256 secondaryOffset, uint256 nextOffset)
-    {
+    function refOpen2(
+        bytes calldata proof,
+        uint256[3] memory shape,
+        uint256[] memory indices,
+        bytes32[2] memory roots
+    ) external pure returns (uint256[] memory rows, uint256 secondaryOffset, uint256 nextOffset) {
         // Literal offset, as for refOpen3; the slice reads the same absolute bytes.
-        (rows, secondaryOffset, nextOffset) =
-            Ref.openTwoBatches(proof[shape[0]:], 0, shape[1], shape[2], indices, roots[0], roots[1]);
+        (rows, secondaryOffset, nextOffset) = Ref.openTwoBatches(
+            proof[shape[0]:], 0, shape[1], shape[2], indices, roots[0], roots[1]
+        );
         secondaryOffset += shape[0];
         nextOffset += shape[0];
     }
 
-    function newOpen3(bytes calldata proof, uint256 offset, uint256 scalars, uint256 height, uint256[] memory indices, bytes32[3] memory roots)
-        external pure returns (uint256[] memory, uint256, uint256)
-    {
+    function newOpen3(
+        bytes calldata proof,
+        uint256 offset,
+        uint256 scalars,
+        uint256 height,
+        uint256[] memory indices,
+        bytes32[3] memory roots
+    ) external pure returns (uint256[] memory, uint256, uint256) {
         return New.openThreeBatches(proof, offset, scalars, height, indices, roots);
     }
 
-    function refOpen3(bytes calldata proof, uint256 offset, uint256 scalars, uint256 height, uint256[] memory indices, bytes32[3] memory roots)
-        external pure returns (uint256[] memory, uint256, uint256)
-    {
+    function refOpen3(
+        bytes calldata proof,
+        uint256 offset,
+        uint256 scalars,
+        uint256 height,
+        uint256[] memory indices,
+        bytes32[3] memory roots
+    ) external pure returns (uint256[] memory, uint256, uint256) {
         // The reference only compiles here with a literal offset (stack too deep under the
         // deploy profile). A calldata slice reads the same absolute bytes with the same bound.
         (uint256[] memory rows, uint256 batchBytes, uint256 end) =
@@ -66,7 +93,9 @@ contract MerkleMutationDiffTest is Test {
 
     /// Rows at the sorted unique indices, then the missing siblings bottom-up, left to right.
     function build(uint256 seed, uint256 height, uint256 scalars, uint256[] memory sorted)
-        private pure returns (bytes memory out, bytes32 root)
+        private
+        pure
+        returns (bytes memory out, bytes32 root)
     {
         uint256 unique = sorted.length;
         uint256[] memory live = new uint256[](unique);
@@ -74,7 +103,9 @@ contract MerkleMutationDiffTest is Test {
         bytes memory rows;
         for (uint256 i; i < unique; ++i) {
             bytes memory row;
-            for (uint256 j; j < scalars; ++j) row = bytes.concat(row, bytes4(uint32(rnd(seed, sorted[i], j) % P)));
+            for (uint256 j; j < scalars; ++j) {
+                row = bytes.concat(row, bytes4(uint32(rnd(seed, sorted[i], j) % P)));
+            }
             rows = bytes.concat(rows, row);
             live[i] = sorted[i];
             digest[i] = keccak256(bytes.concat(bytes1(0), row)) & MASK;
@@ -110,7 +141,9 @@ contract MerkleMutationDiffTest is Test {
 
     /// Queries in Fiat-Shamir order (unsorted), with forced duplicates and adjacent pairs.
     function queries(uint256 seed, uint256 height, uint256 count)
-        private pure returns (uint256[] memory indices, uint256[] memory sorted)
+        private
+        pure
+        returns (uint256[] memory indices, uint256[] memory sorted)
     {
         indices = new uint256[](count);
         uint256 span = 1 << height;
@@ -151,24 +184,37 @@ contract MerkleMutationDiffTest is Test {
         uint256 rowBytesTotal; // rows of one tree (first batch)
     }
 
-    function mutate(Case memory c, uint256 seed, uint256 trees, uint256 batchLength) private pure returns (uint256 kind) {
+    function mutate(Case memory c, uint256 seed, uint256 trees, uint256 batchLength)
+        private
+        pure
+        returns (uint256 kind)
+    {
         kind = seed % 16;
         uint256 r = seed >> 8;
         uint256 rowsEnd = c.offset + c.rowBytesTotal;
         uint256 end = c.offset + batchLength;
         if (kind == 1) {
             // corrupt a sibling byte (first batch)
-            if (end > rowsEnd) c.proof[rowsEnd + r % (end - rowsEnd)] ^= bytes1(uint8(1 + (r >> 64) % 255));
+            if (end > rowsEnd) {
+                c.proof[rowsEnd + r % (end - rowsEnd)] ^= bytes1(uint8(1 + (r >> 64) % 255));
+            }
         } else if (kind == 2) {
             // corrupt a leaf byte
             c.proof[c.offset + r % c.rowBytesTotal] ^= bytes1(uint8(1 + (r >> 64) % 255));
         } else if (kind == 3) {
             // non-canonical leaf scalar in some tree
             uint256 tree = (r >> 100) % trees;
-            uint256 at = c.offset + tree * batchLength + 4 * ((r >> 32) % (c.rowBytesTotal / 4));
-            uint32[6] memory bad = [uint32(P), uint32(P + 1), type(uint32).max, uint32(1 << 31), uint32(P + (r >> 200) % (type(uint32).max - P)), uint32(0xff000000)];
+            uint256 pos = c.offset + tree * batchLength + 4 * ((r >> 32) % (c.rowBytesTotal / 4));
+            uint32[6] memory bad = [
+                uint32(P),
+                uint32(P + 1),
+                type(uint32).max,
+                uint32(1 << 31),
+                uint32(P + (r >> 200) % (type(uint32).max - P)),
+                uint32(0xff000000)
+            ];
             bytes4 v = bytes4(bad[(r >> 16) % 6]);
-            for (uint256 k; k < 4; ++k) c.proof[at + k] = v[k];
+            for (uint256 k; k < 4; ++k) c.proof[pos + k] = v[k];
         } else if (kind == 4) {
             // wrong index (in range)
             uint256 i = r % c.indices.length;
@@ -194,26 +240,28 @@ contract MerkleMutationDiffTest is Test {
         } else if (kind == 9) {
             // drop one 30-byte sibling from the first batch (later data shifts)
             if (end >= rowsEnd + 30) {
-                uint256 at = rowsEnd + 30 * ((r % (end - rowsEnd)) / 30);
+                uint256 pos = rowsEnd + 30 * ((r % (end - rowsEnd)) / 30);
                 bytes memory p = c.proof;
                 bytes memory q = new bytes(p.length - 30);
-                for (uint256 k; k < at; ++k) q[k] = p[k];
-                for (uint256 k = at; k < q.length; ++k) q[k] = p[k + 30];
+                for (uint256 k; k < pos; ++k) q[k] = p[k];
+                for (uint256 k = pos; k < q.length; ++k) q[k] = p[k + 30];
                 c.proof = q;
             }
         } else if (kind == 10) {
             // insert one extra 30-byte sibling into the first batch
-            uint256 at = rowsEnd + 30 * ((r % (end - rowsEnd + 30)) / 30);
+            uint256 pos = rowsEnd + 30 * ((r % (end - rowsEnd + 30)) / 30);
             bytes memory p = c.proof;
             bytes memory q = new bytes(p.length + 30);
-            for (uint256 k; k < at; ++k) q[k] = p[k];
-            for (uint256 k = at; k < p.length; ++k) q[k + 30] = p[k];
-            for (uint256 k; k < 30; ++k) q[at + k] = bytes1(uint8(rnd(r, 3, k)));
+            for (uint256 k; k < pos; ++k) q[k] = p[k];
+            for (uint256 k = pos; k < p.length; ++k) q[k + 30] = p[k];
+            for (uint256 k; k < 30; ++k) q[pos + k] = bytes1(uint8(rnd(r, 3, k)));
             c.proof = q;
         } else if (kind == 11) {
             // root with nonzero truncated bytes, or a different root
             uint256 tree = (r >> 70) % trees;
-            c.roots[tree] = r & 1 == 0 ? c.roots[tree] | bytes32(uint256(1 + (r >> 8) % 0xffff)) : bytes32(uint256(c.roots[tree]) ^ (1 << (16 + (r >> 8) % 240)));
+            c.roots[tree] = r & 1 == 0
+                ? c.roots[tree] | bytes32(uint256(1 + (r >> 8) % 0xffff))
+                : bytes32(uint256(c.roots[tree]) ^ (1 << (16 + (r >> 8) % 240)));
         } else if (kind == 12) {
             // swap two indices (pure reordering: must still accept identically)
             uint256 i = r % c.indices.length;
@@ -222,8 +270,11 @@ contract MerkleMutationDiffTest is Test {
         } else if (kind == 13) {
             // swap two adjacent sibling digests of the first batch
             if (end >= rowsEnd + 60) {
-                uint256 at = rowsEnd + 30 * ((r % (end - rowsEnd - 30)) / 30);
-                for (uint256 k; k < 30; ++k) (c.proof[at + k], c.proof[at + 30 + k]) = (c.proof[at + 30 + k], c.proof[at + k]);
+                uint256 pos = rowsEnd + 30 * ((r % (end - rowsEnd - 30)) / 30);
+                for (uint256 k; k < 30; ++k) {
+                    (c.proof[pos + k], c.proof[pos + 30 + k]) =
+                    (c.proof[pos + 30 + k], c.proof[pos + k]);
+                }
             }
         } else if (kind == 14) {
             // wrong height
@@ -239,7 +290,10 @@ contract MerkleMutationDiffTest is Test {
         (bool okB, bytes memory retB) = address(this).staticcall(b);
         require(okA == okB, okA ? "new accepts, ref rejects" : "new rejects, ref accepts");
         if (okA || compareRevertData) {
-            require(keccak256(retA) == keccak256(retB), okA ? "return data differ" : "revert data differ");
+            require(
+                keccak256(retA) == keccak256(retB),
+                okA ? "return data differ" : "revert data differ"
+            );
         }
     }
 
@@ -247,20 +301,37 @@ contract MerkleMutationDiffTest is Test {
         bytes memory a;
         bytes memory b;
         if (trees == 1) {
-            a = abi.encodeCall(this.newOpen, (c.proof, c.offset, c.scalars, c.height, c.indices, c.roots[0]));
-            b = abi.encodeCall(this.refOpen, (c.proof, c.offset, c.scalars, c.height, c.indices, c.roots[0]));
+            a = abi.encodeCall(
+                this.newOpen, (c.proof, c.offset, c.scalars, c.height, c.indices, c.roots[0])
+            );
+            b = abi.encodeCall(
+                this.refOpen, (c.proof, c.offset, c.scalars, c.height, c.indices, c.roots[0])
+            );
         } else if (trees == 2) {
-            a = abi.encodeCall(this.newOpen2, (c.proof, [c.offset, c.scalars, c.height], c.indices, [c.roots[0], c.roots[1]]));
-            b = abi.encodeCall(this.refOpen2, (c.proof, [c.offset, c.scalars, c.height], c.indices, [c.roots[0], c.roots[1]]));
+            a = abi.encodeCall(
+                this.newOpen2,
+                (c.proof, [c.offset, c.scalars, c.height], c.indices, [c.roots[0], c.roots[1]])
+            );
+            b = abi.encodeCall(
+                this.refOpen2,
+                (c.proof, [c.offset, c.scalars, c.height], c.indices, [c.roots[0], c.roots[1]])
+            );
         } else {
-            a = abi.encodeCall(this.newOpen3, (c.proof, c.offset, c.scalars, c.height, c.indices, c.roots));
-            b = abi.encodeCall(this.refOpen3, (c.proof, c.offset, c.scalars, c.height, c.indices, c.roots));
+            a = abi.encodeCall(
+                this.newOpen3, (c.proof, c.offset, c.scalars, c.height, c.indices, c.roots)
+            );
+            b = abi.encodeCall(
+                this.refOpen3, (c.proof, c.offset, c.scalars, c.height, c.indices, c.roots)
+            );
         }
         same(a, b, true);
         (accepted,) = address(this).staticcall(a);
     }
 
-    function run(uint256 seed, uint256 trees, uint256 height, uint256 scalars, uint256 count) private view {
+    function run(uint256 seed, uint256 trees, uint256 height, uint256 scalars, uint256 count)
+        private
+        view
+    {
         (uint256[] memory indices, uint256[] memory sorted) = queries(seed, height, count);
         Case memory c;
         c.offset = rnd(seed, 5, 0) % 3 == 0 ? 0 : rnd(seed, 5, 1) % 70;
@@ -298,7 +369,9 @@ contract MerkleMutationDiffTest is Test {
             d.roots = [valid.roots[0], valid.roots[1], valid.roots[2]];
             uint256 kind = mutate(d, rnd(seed, 77, m), trees, batchLength);
             bool ok = check(d, trees);
-            if (kind == 0 || kind == 8 || kind == 12 || kind == 15) require(ok, "benign mutation rejected");
+            if (kind == 0 || kind == 8 || kind == 12 || kind == 15) {
+                require(ok, "benign mutation rejected");
+            }
         }
     }
 

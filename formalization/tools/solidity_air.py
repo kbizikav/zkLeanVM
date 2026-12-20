@@ -58,7 +58,7 @@ class Arithmetic:
             case "FunctionCall":
                 op = self.fn.target(n).split("(")[0]
                 args = n["arguments"]
-                if op in {"LeanVmUnchecked.at", AIR + "_get"}:
+                if op in {"LeanVmUnchecked.get", AIR + "_get"}:
                     return self.load(args[0]["name"], self.index(args[1]))
                 if op == "KoalaBearExt5.fromBase":
                     return f"const {self.index(args[0])}"
@@ -176,8 +176,8 @@ def arithmetic(d: Deployment) -> str:
 
     check(source("_double") == "{returnvalue.add(value);}" and
           source("_bool") == "{_zero(e,value.mul(ONE.sub(value)));}" and
-          source("_bus") == "{_zero(e,multiplicity);_zero(e,U.at(betaEq,0).mul(a).add("
-          "U.at(betaEq,1).mul(b)).add(U.at(betaEq,2).mul(c)).add(U.at(betaEq,15).mul(domain)));}",
+          source("_bus") == "{_zero(e,multiplicity);_zero(e,U.get(betaEq,0).mul(a).add("
+          "U.get(betaEq,1).mul(b)).add(U.get(betaEq,2).mul(c)).add(U.get(betaEq,15).mul(domain)));}",
           "check AIR helpers")
     execution = Arithmetic(d.functions[AIR + "executionConstraints"]).compile("execution")
     extension = Arithmetic(d.functions[AIR + "extensionConstraints"]).compile("extension")
