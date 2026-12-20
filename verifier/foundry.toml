@@ -39,9 +39,10 @@ optimizerSteps = "dhfoDgvulfnTUtnIf[xa[r]EscLMVcul [j]Trpeulxa[r]cLgvifMCTUca[r]
 revert_strings = "strip"
 out = "out-deploy"
 cache_path = "cache-deploy"
-# Only the sources: the tests import all four contracts, which the per-contract runs below
-# cannot satisfy at once (and leaving them out of the job also changes the code solc emits).
-skip = ["*/test/**", "*/script/**"]
+# Only the sources and the demo contract in script/: the tests import all four contracts, which
+# the per-contract runs below cannot satisfy at once (and leaving them out of the job also
+# changes the code solc emits).
+skip = ["*/test/**", "*/script/**/*.s.sol"]
 # Optimizer runs per deployed contract. The contracts call each other through ILeanVm*.sol, so
 # a restriction on one file reaches no other contract. The terminal verifier stays unrestricted
 # at the 2000 above: LeanVmExecutionClaims imports its file for the argument types. Each value

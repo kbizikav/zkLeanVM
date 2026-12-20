@@ -2,7 +2,7 @@
 pragma solidity ^0.8.39;
 
 import { Test } from "forge-std/Test.sol";
-import { TerminalDemo } from "../src/TerminalDemo.sol";
+import { TerminalDemo } from "../script/TerminalDemo.sol";
 import { LeanVmConstraints } from "../src/leanvm/LeanVmConstraints.sol";
 import { LeanVmExecutionClaims } from "../src/leanvm/LeanVmExecutionClaims.sol";
 import { LeanVmWhirRounds } from "../src/leanvm/LeanVmWhirRounds.sol";

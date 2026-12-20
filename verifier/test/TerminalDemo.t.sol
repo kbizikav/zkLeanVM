@@ -2,7 +2,7 @@
 pragma solidity ^0.8.39;
 
 import { Test, console2 } from "forge-std/Test.sol";
-import { TerminalDemo } from "../src/TerminalDemo.sol";
+import { TerminalDemo } from "../script/TerminalDemo.sol";
 import {
     LeanVmGroupedTerminalVerifier as Verifier
 } from "../src/leanvm/LeanVmGroupedTerminalVerifier.sol";

@@ -59,14 +59,11 @@ node web/serve.mjs                               # start browser demo at http://
 
 The browser demo uses cross-origin isolation for WASM threads (set by `web/serve.mjs`) and optional WebGPU PoW grinding (`web/gpu-grind.js`).
 
-To submit proofs to a pre-deployed Sepolia verifier, open:
-`http://127.0.0.1:8080/web/?verifier=0x5980531C582B0354Db3Bd56f1Fa0BC7C53591651`
-
 ## Verifier Deployment
 
-Verification uses `LeanVmGroupedTerminalVerifier` and three helper contracts to stay within the EIP-170 runtime size limit. The demo script deploys `TerminalDemo` as the entry point. It inherits `verify` and adds `submit`, which emits a `Verified` event.
+Verification uses `LeanVmGroupedTerminalVerifier` and three helper contracts to stay within the EIP-170 runtime size limit. The demo script deploys `TerminalDemo` as the entry point. It inherits `verify` and adds `submit`, which emits a `Verified` event. `TerminalDemo` lives in `verifier/script`, next to the script that deploys it. It is a demo and not part of the verifier: it accepts any program, and the `sender` it logs is only the account that sent the transaction.
 
-With Forge 1.10+, build the deployable contracts first. The deploy profile strips revert strings, selects optimizer runs per contract and skips scripts and tests. Run the script under the default profile so it loads the creation code from `out-deploy`.
+With Forge 1.10+, build the deployable contracts first. The deploy profile strips revert strings, selects optimizer runs per contract and skips deploy scripts and tests. Run the script under the default profile so it loads the creation code from `out-deploy`.
 
 ```sh
 cd verifier
