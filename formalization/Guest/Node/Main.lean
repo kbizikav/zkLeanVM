@@ -20,32 +20,29 @@ namespace Guest.Node
 
 open LeanVMStatement LeanVM LeanVM.Guest LeanVM.Chain
 
-variable (permute : List F → List F) (m : Memory)
+variable (permute : List F → List F) (m : Memory) {k : Caps}
 
 /-- Both Lift readers start with `EXPECTED_CHILD_CAP`. -/
 def liftCap : List F :=
   [142211736, 770525730, 253392737, 96253948, 1797626550, 1665390201, 1402530115, 1582385335]
 
-/-- The pair reduction has a separate domain (`ORIGINAL_REDUCTION_CAP`). -/
-def pairCap : List F :=
-  [749380744, 1057841844, 2061075237, 1021840872, 1049527486, 591433748, 1922406866, 239929748]
+/-- The pair reduction has a separate domain (`ORIGINAL_REDUCTION_CAP`), `k`'s. -/
+def pairCap (k : Caps) : List F :=
+  [k.pair 0, k.pair 1, k.pair 2, k.pair 3, k.pair 4, k.pair 5, k.pair 6, k.pair 7]
 
-/-- `HALF_CAPACITIES` selects the Step program for each side. -/
-def halfCap : Fin 2 → List F :=
-  ![[1882770463, 1712365521, 119039751, 1185549891, 122373873, 1620894999, 110637013,
-      2044605028],
-    [1817458293, 705164513, 1248520788, 792022418, 1268436743, 1622881951, 169383600,
-      680108521]]
+/-- `HALF_CAPACITIES` selects the Step program for each side, `k`'s. -/
+def halfCap (k : Caps) (i : Fin 2) : List F :=
+  [k.half i 0, k.half i 1, k.half i 2, k.half i 3, k.half i 4, k.half i 5, k.half i 6, k.half i 7]
 
 /-- The reader frame associates this call with a specific side of the Node. -/
-def Verified (e : Execution) (i : Fin 2) : List F → List F → BClaim → Prop :=
-  ReaderFrame permute program 40198 e (reader e i)
+def Verified (k : Caps) (e : Execution) (i : Fin 2) : List F → List F → BClaim → Prop :=
+  ReaderFrame permute (program k) 40198 e (reader e i)
 
-def ReducedLift (e : Execution) : List BClaim → BClaim → Prop :=
-  ReductionFrame permute program 40216 21 e (cell e.memory (e.fp + 636)) liftCap
+def ReducedLift (k : Caps) (e : Execution) : List BClaim → BClaim → Prop :=
+  ReductionFrame permute (program k) 40216 21 e (cell e.memory (e.fp + 636)) liftCap
 
-def ReducedPair (e : Execution) : List BClaim → BClaim → Prop :=
-  ReductionFrame permute program 40254 22 e (cell e.memory (e.fp + 647)) pairCap
+def ReducedPair (k : Caps) (e : Execution) : List BClaim → BClaim → Prop :=
+  ReductionFrame permute (program k) 40254 22 e (cell e.memory (e.fp + 647)) (pairCap k)
 
 /-- The public region starts at 4096 and carries the Lift and paired Step claims. -/
 def nodeLift (e : Execution) : BClaim := claimAt e.memory 4104 21
@@ -58,17 +55,17 @@ def nodePair (e : Execution) : BClaim := claimAt e.memory 4224 22
 
 /-- `claim_of_half` checks the Step capacity before embedding the claim in
 the selected half of the paired table. -/
-def HalfSpec (fp : F) (i : Fin 2) : Prop :=
-  cells m (cell m (fp + 2) + 120) 8 = halfCap i
+def HalfSpec (k : Caps) (fp : F) (i : Fin 2) : Prop :=
+  cells m (cell m (fp + 2) + 120) 8 = halfCap k i
     ∧ cell m (cell m (fp + 2) + 118) = 0 ∧ cell m (cell m (fp + 2) + 119) = 0
     ∧ cell m (fp + 3) = fp + 4
     ∧ claimAt m (fp + 4) 22 = halfClaim i (claimAt m (cell m (fp + 2) + 8) 21)
 
 set_option maxRecDepth 8192 in
 theorem claim_of_half0_spec (h32 : ef m 32 = 1) {n d : ℕ} {fp : F}
-    (h : After permute program m n d ⟨9194, fp⟩) :
-    After permute program m n (d + 66) ⟨cell m fp, cell m (fp + 1)⟩ ∧ HalfSpec m fp 0 := by
-  have s := sem_of_after' permute program m size_le h 66
+    (h : After permute (program k) m n d ⟨9194, fp⟩) :
+    After permute (program k) m n (d + 66) ⟨cell m fp, cell m (fp + 1)⟩ ∧ HalfSpec m k fp 0 := by
+  have s := sem_of_after' permute (program k) m size_le h 66
   sem_simp at s
   sem_split s
   simp only [h32, mul_one, e16, e18, e20, e22, e24, e26, e28, e30, e32, e34, e36, e38, e40, e42,
@@ -85,9 +82,9 @@ theorem claim_of_half0_spec (h32 : ef m 32 = 1) {n d : ℕ} {fp : F}
 
 set_option maxRecDepth 8192 in
 theorem claim_of_half1_spec (h32 : ef m 32 = 1) {n d : ℕ} {fp : F}
-    (h : After permute program m n d ⟨9260, fp⟩) :
-    After permute program m n (d + 66) ⟨cell m fp, cell m (fp + 1)⟩ ∧ HalfSpec m fp 1 := by
-  have s := sem_of_after' permute program m size_le h 66
+    (h : After permute (program k) m n d ⟨9260, fp⟩) :
+    After permute (program k) m n (d + 66) ⟨cell m fp, cell m (fp + 1)⟩ ∧ HalfSpec m k fp 1 := by
+  have s := sem_of_after' permute (program k) m size_le h 66
   sem_simp at s
   sem_split s
   simp only [h32, mul_one, e16, e18, e20, e22, e24, e26, e28, e30, e32, e34, e36, e38, e40, e42,
@@ -104,11 +101,11 @@ theorem claim_of_half1_spec (h32 : ef m 32 = 1) {n d : ℕ} {fp : F}
 
 /-- Both Lift statements must agree before the Node can publish either one. -/
 theorem lifted_statement_spec (h32 : ef m 32 = 1) {n d : ℕ} {fp : F}
-    (h : After permute program m n d ⟨30754, fp⟩) :
-    After permute program m n (d + 8) ⟨cell m fp, cell m (fp + 1)⟩
+    (h : After permute (program k) m n d ⟨30754, fp⟩) :
+    After permute (program k) m n (d + 8) ⟨cell m fp, cell m (fp + 1)⟩
       ∧ cells m (cell m (fp + 4)) 8 = cells m (cell m (fp + 2)) 8
       ∧ cells m (cell m (fp + 4)) 8 = cells m (cell m (fp + 3)) 8 := by
-  have s := sem_of_after' permute program m size_le h 8
+  have s := sem_of_after' permute (program k) m size_le h 8
   sem_simp at s
   sem_split s
   simp only [h32, mul_one, e2, e5] at e1 e3 e4 e6
@@ -119,8 +116,8 @@ theorem lifted_statement_spec (h32 : ef m 32 = 1) {n d : ℕ} {fp : F}
 set_option maxRecDepth 8192 in
 theorem seg1 (h8 : ef m 8 = 0) (h32 : ef m 32 = 1) {n d : ℕ} {fp : F}
     (h4096 : cell m (cell m (fp + 6) + 2) = 4096)
-    (h : After permute program m n d ⟨45289, fp⟩) :
-    After permute program m n (d + 63) ⟨9194, cell m (fp + 324)⟩
+    (h : After permute (program k) m n d ⟨45289, fp⟩) :
+    After permute (program k) m n (d + 63) ⟨9194, cell m (fp + 324)⟩
       ∧ cell m (fp + 7) = 4096 ∧ cell m (fp + 10) = 4216 ∧ cells m 4216 8 = liftCap
       ∧ cell m (fp + 15) = fp + 16 ∧ cell m (fp + 18) = fp + 19
       ∧ cell m (fp + 11) = fp + 22 ∧ cell m (fp + 160) = fp + 161
@@ -129,7 +126,7 @@ theorem seg1 (h8 : ef m 8 = 0) (h32 : ef m 32 = 1) {n d : ℕ} {fp : F}
         cells m (fp + 161) 8 = hashLeaf permute (infoAt m (fp + 22)))
       ∧ cell m (cell m (fp + 324)) = 45352 ∧ cell m (cell m (fp + 324) + 1) = fp
       ∧ cell m (cell m (fp + 324) + 2) = fp + 22 := by
-  have s := sem_of_after' permute program m size_le h 63
+  have s := sem_of_after' permute (program k) m size_le h 63
   sem_simp at s
   sem_split s
   have e7' : cell m (fp + 7) = 4096 := e0.symm.trans h4096
@@ -163,8 +160,8 @@ theorem seg1 (h8 : ef m 8 = 0) (h32 : ef m 32 = 1) {n d : ℕ} {fp : F}
 
 set_option maxRecDepth 8192 in
 theorem seg3 (h8 : ef m 8 = 0) (h32 : ef m 32 = 1) {n d : ℕ} {fp : F}
-    (h : After permute program m n d ⟨45360, fp⟩) :
-    After permute program m n (d + 45) ⟨9260, cell m (fp + 631)⟩
+    (h : After permute (program k) m n d ⟨45360, fp⟩) :
+    After permute (program k) m n (d + 45) ⟨9260, cell m (fp + 631)⟩
       ∧ cell m (fp + 16) = cell m (cell m (fp + 326) + 4)
       ∧ cell m (fp + 12) = fp + 329 ∧ cell m (fp + 467) = fp + 468
       ∧ InN m (fp + 329) 136
@@ -172,7 +169,7 @@ theorem seg3 (h8 : ef m 8 = 0) (h32 : ef m 32 = 1) {n d : ℕ} {fp : F}
         cells m (fp + 468) 8 = hashLeaf permute (infoAt m (fp + 329)))
       ∧ cell m (cell m (fp + 631)) = 45405 ∧ cell m (cell m (fp + 631) + 1) = fp
       ∧ cell m (cell m (fp + 631) + 2) = fp + 329 := by
-  have s := sem_of_after' permute program m size_le h 45
+  have s := sem_of_after' permute (program k) m size_le h 45
   sem_simp at s
   sem_split s
   simp only [e2, ← e6, h8, h32, mul_one, guest_code] at e5 e7 e8
@@ -197,47 +194,47 @@ theorem seg3 (h8 : ef m 8 = 0) (h32 : ef m 32 = 1) {n d : ℕ} {fp : F}
   simpa only [guest_code, hashLeaf, leafHead] using hashInfo_infoAt permute m hhead
     (by simpa only [guest_code] using h118) (by simpa only [guest_code] using h119) hiv hpos hl
 
-theorem seg2 {n d : ℕ} {fp : F} (h : After permute program m n d ⟨45352, fp⟩) :
-    After permute program m n (d + 8) ⟨40198, cell m (fp + 326)⟩
+theorem seg2 {n d : ℕ} {fp : F} (h : After permute (program k) m n d ⟨45352, fp⟩) :
+    After permute (program k) m n (d + 8) ⟨40198, cell m (fp + 326)⟩
       ∧ cell m (fp + 19) = cell m (cell m (fp + 324) + 3)
       ∧ cell m (cell m (fp + 326)) = 45360 ∧ cell m (cell m (fp + 326) + 1) = fp
       ∧ cell m (cell m (fp + 326) + 2) = cell m (fp + 160)
       ∧ cell m (cell m (fp + 326) + 3) = cell m (fp + 10) := by
-  have s := sem_of_after' permute program m size_le h 8
+  have s := sem_of_after' permute (program k) m size_le h 8
   sem_simp at s
   sem_split s
   exact ⟨s, e1.trans e0.symm, e3, e4, e5, e6⟩
 
-theorem seg4 {n d : ℕ} {fp : F} (h : After permute program m n d ⟨45405, fp⟩) :
-    After permute program m n (d + 8) ⟨40198, cell m (fp + 633)⟩
+theorem seg4 {n d : ℕ} {fp : F} (h : After permute (program k) m n d ⟨45405, fp⟩) :
+    After permute (program k) m n (d + 8) ⟨40198, cell m (fp + 633)⟩
       ∧ cell m (fp + 20) = cell m (cell m (fp + 631) + 3)
       ∧ cell m (cell m (fp + 633)) = 45413 ∧ cell m (cell m (fp + 633) + 1) = fp
       ∧ cell m (cell m (fp + 633) + 2) = cell m (fp + 467)
       ∧ cell m (cell m (fp + 633) + 3) = cell m (fp + 10) := by
-  have s := sem_of_after' permute program m size_le h 8
+  have s := sem_of_after' permute (program k) m size_le h 8
   sem_simp at s
   sem_split s
   exact ⟨s, e1.trans e0.symm, e3, e4, e5, e6⟩
 
-theorem seg5 {n d : ℕ} {fp : F} (h : After permute program m n d ⟨45413, fp⟩) :
-    After permute program m n (d + 10) ⟨40216, cell m (fp + 636)⟩
+theorem seg5 {n d : ℕ} {fp : F} (h : After permute (program k) m n d ⟨45413, fp⟩) :
+    After permute (program k) m n (d + 10) ⟨40216, cell m (fp + 636)⟩
       ∧ cell m (fp + 17) = cell m (cell m (fp + 633) + 4)
       ∧ cell m (cell m (fp + 636)) = 45423 ∧ cell m (cell m (fp + 636) + 1) = fp
       ∧ cell m (cell m (fp + 636) + 2) = cell m (fp + 15) ∧ cell m (cell m (fp + 636) + 3) = 2
       ∧ cell m (cell m (fp + 636) + 4) = cell m (fp + 7) + 8
       ∧ cell m (cell m (fp + 636) + 5) = cell m (fp + 10) := by
-  have s := sem_of_after' permute program m size_le h 10
+  have s := sem_of_after' permute (program k) m size_le h 10
   sem_simp at s
   sem_split s
   exact ⟨s, e1.trans e0.symm, e3, e4, e5, e6, e7.trans e2, e8⟩
 
-theorem seg6 {n d : ℕ} {fp : F} (h : After permute program m n d ⟨45423, fp⟩) :
-    After permute program m n (d + 22) ⟨40254, cell m (fp + 647)⟩
+theorem seg6 {n d : ℕ} {fp : F} (h : After permute (program k) m n d ⟨45423, fp⟩) :
+    After permute (program k) m n (d + 22) ⟨40254, cell m (fp + 647)⟩
       ∧ cell m (cell m (fp + 647)) = 45445 ∧ cell m (cell m (fp + 647) + 1) = fp
       ∧ cell m (cell m (fp + 647) + 2) = cell m (fp + 18) ∧ cell m (cell m (fp + 647) + 3) = 2
       ∧ cell m (cell m (fp + 647) + 4) = cell m (fp + 7) + 128
-      ∧ cells m (cell m (cell m (fp + 647) + 5)) 8 = pairCap := by
-  have s := sem_of_after' permute program m size_le h 22
+      ∧ cells m (cell m (cell m (fp + 647) + 5)) 8 = pairCap k := by
+  have s := sem_of_after' permute (program k) m size_le h 22
   sem_simp at s
   sem_split s
   refine ⟨s, e15, e16, e17, e18, e19.trans e14, ?_⟩
@@ -245,21 +242,21 @@ theorem seg6 {n d : ℕ} {fp : F} (h : After permute program m n d ⟨45423, fp�
   simp only [guest_code, ← e1, ← e2, ← e3, ← e4, ← e5, ← e6, ← e7, ← e8]
   rfl
 
-theorem seg7 {n d : ℕ} {fp : F} (h : After permute program m n d ⟨45445, fp⟩) :
-    After permute program m n (d + 20) ⟨30754, cell m (fp + 679)⟩
+theorem seg7 {n d : ℕ} {fp : F} (h : After permute (program k) m n d ⟨45445, fp⟩) :
+    After permute (program k) m n (d + 20) ⟨30754, cell m (fp + 679)⟩
       ∧ cell m (cell m (fp + 679)) = 45465 ∧ cell m (cell m (fp + 679) + 1) = fp
       ∧ cell m (cell m (fp + 679) + 2) = cell m (fp + 11) + 128
       ∧ cell m (cell m (fp + 679) + 3) = cell m (fp + 12) + 128 := by
-  have s := sem_of_after' permute program m size_le h 20
+  have s := sem_of_after' permute (program k) m size_le h 20
   sem_simp at s
   sem_split s
   exact ⟨s, e15, e16, e17.trans e7, e18.trans e11⟩
 
 /-- The eight public cells contain the statement shared by the two Lifts. -/
 theorem seg8 (h32 : ef m 32 = 1) {n d : ℕ} {fp : F}
-    (h : After permute program m n d ⟨45465, fp⟩) :
+    (h : After permute (program k) m n d ⟨45465, fp⟩) :
     cells m 0 8 = cells m (cell m (cell m (fp + 679) + 4)) 8 := by
-  have s := sem_of_after' permute program m size_le h 10
+  have s := sem_of_after' permute (program k) m size_le h 10
   sem_simp at s
   sem_split s
   simp only [← e6, ← e8, e3, ← e0, h32, mul_one] at e7 e9
@@ -271,20 +268,20 @@ theorem seg8 (h32 : ef m 32 = 1) {n d : ℕ} {fp : F}
 carry claims about the individual Step programs. Separate reductions bind
 these two pairs to the public region of the same execution. -/
 theorem node_spec {st : List F} {e : Execution}
-    (hrec : Returns permute program e.memory e.steps 40198)
-    (hred : ∀ d fp, After permute program e.memory e.steps d ⟨40216, fp⟩ →
+    (hrec : Returns permute (program k) e.memory e.steps 40198)
+    (hred : ∀ d fp, After permute (program k) e.memory e.steps d ⟨40216, fp⟩ →
       cell e.memory (fp + 3) = 2 →
-      ∃ d', After permute program e.memory e.steps d' ⟨cell e.memory fp, cell e.memory (fp + 1)⟩)
-    (hredo : ∀ d fp, After permute program e.memory e.steps d ⟨40254, fp⟩ →
+      ∃ d', After permute (program k) e.memory e.steps d' ⟨cell e.memory fp, cell e.memory (fp + 1)⟩)
+    (hredo : ∀ d fp, After permute (program k) e.memory e.steps d ⟨40254, fp⟩ →
       cell e.memory (fp + 3) = 2 →
-      ∃ d', After permute program e.memory e.steps d' ⟨cell e.memory fp, cell e.memory (fp + 1)⟩)
-    (h : e.Valid permute program st) :
+      ∃ d', After permute (program k) e.memory e.steps d' ⟨cell e.memory fp, cell e.memory (fp + 1)⟩)
+    (h : e.Valid permute (program k) st) :
     let l := leaves e
     let c := claims e
-    (∀ i, (l i).cap = halfCap i ∧ (l i).statement = st ∧ ReadsInfo e (l i)
-        ∧ Verified permute e i liftCap (hashLeaf permute (l i)) (c i))
-      ∧ ReducedLift permute e [c 0, c 1] (nodeLift e)
-      ∧ ReducedPair permute e [halfClaim 0 (l 0).claim, halfClaim 1 (l 1).claim] (nodePair e) := by
+    (∀ i, (l i).cap = halfCap k i ∧ (l i).statement = st ∧ ReadsInfo e (l i)
+        ∧ Verified permute k e i liftCap (hashLeaf permute (l i)) (c i))
+      ∧ ReducedLift permute k e [c 0, c 1] (nodeLift e)
+      ∧ ReducedPair permute k e [halfClaim 0 (l 0).claim, halfClaim 1 (l 1).claim] (nodePair e) := by
   obtain ⟨⟨d0, s⟩, h4096, h8, h32, -⟩ := start permute h
   have hst := cells_publicInput permute _ h
   -- the first lift

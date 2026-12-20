@@ -893,6 +893,20 @@ pub fn compile_terminal_statement_node_bytecode_for_fixed_shape_with_options(
     compile_binary_node(&pair, lifted_child_bytecode, lift_profile, options, None, Some(child_shape), true, halves)
 }
 
+/// The constants that the terminal statement node over `programs` takes from them: each
+/// program's Fiat-Shamir capacity under `step_profile` (`HALF_CAPACITIES`), then the domain of
+/// the reduction of their bytecode claims (`ORIGINAL_REDUCTION_CAP`). The Lean proofs about the
+/// node hold for any such constants (`Caps` in `formalization/Guest/Node/Code.lean`).
+pub fn terminal_statement_node_capacities(
+    programs: [&Bytecode; 2],
+    step_profile: &WhirExecutionProfile,
+) -> ([[F; DIGEST_LEN]; 2], [F; DIGEST_LEN]) {
+    (
+        programs.map(|program| step_profile.fiat_shamir_domain_sep(program)),
+        original_bytecode_reduction_cap(&pair_bytecode(programs)),
+    )
+}
+
 fn compile_binary_node_with_dimension(
     child_bytecode: &Bytecode,
     lifted_child_bytecode: &Bytecode,

@@ -58,15 +58,19 @@ for target in "$@"; do
     ;;
   guest)
     step "the node's, the lift's and the two steps' programs, as the Rust compiled them"
-    for name in Node Lift Step0 Step1; do
+    # The node's capacities of the step programs are parameters of its program and proofs.
+    vectors="$target_dir"/lean_node_vectors/0
+    for name in Lift Step0 Step1; do
       mkdir -p Guest/$name
-      python3 -I tools/gen_program.py \
-        "$target_dir"/lean_node_vectors/0/"$(echo $name | tr A-Z a-z)"_program.json \
+      python3 -I tools/gen_program.py "$vectors/$(echo $name | tr A-Z a-z)_program.json" \
         Guest.$name --chunks Guest/$name
-      python3 -I tools/gen_guest.py \
-        "$target_dir"/lean_node_vectors/0/"$(echo $name | tr A-Z a-z)"_program.json \
+      python3 -I tools/gen_guest.py "$vectors/$(echo $name | tr A-Z a-z)_program.json" \
         Guest.$name Guest/$name
     done
+    mkdir -p Guest/Node
+    python3 -I tools/gen_program.py "$vectors/node_program.json" Guest.Node --chunks Guest/Node \
+      --holes "$vectors/node_caps.json"
+    python3 -I tools/gen_guest.py "$vectors/node_program.json" Guest.Node Guest/Node --param
     # Main follows the same control flow in both steps. BaseRun checks each rule's own salt.
     sed 's/Step0/Step1/g' Guest/Step0/Main.lean > Guest/Step1/Main.lean
     step "no proof escape"

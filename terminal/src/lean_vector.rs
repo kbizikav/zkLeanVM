@@ -340,10 +340,23 @@ fn dump_node_vector_for_lean() {
                 super::export::calldata([&pair, &lift_code, &node_code], &node, &preprocessing, &root, &verified, &config);
             let repo = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
             let listings = [&node_code, &lift_code, &programs[0].bytecode, &programs[1].bytecode].map(program_json);
+            // The constants the node takes from the step programs, for `gen_program.py --holes`.
+            let (half_caps, pair_cap) = terminal_statement_node_capacities(halves, &direct);
+            let list = |cap: &[F; 8]| {
+                let values = cap.iter().map(|x| x.as_canonical_u32().to_string()).collect::<Vec<_>>();
+                format!("[{}]", values.join(", "))
+            };
+            let caps = format!(
+                "{{\"half\": [{}, {}], \"pair\": {}}}\n",
+                list(&half_caps[0]),
+                list(&half_caps[1]),
+                list(&pair_cap)
+            );
             for (dir, name, data) in [
                 ("leanvm/target/lean_node_vectors/0", "proof.json", json.as_bytes()),
                 ("leanvm/target/lean_node_vectors/0", "guest.json", guest.as_bytes()),
                 ("leanvm/target/lean_node_vectors/0", "node_program.json", listings[0].as_bytes()),
+                ("leanvm/target/lean_node_vectors/0", "node_caps.json", caps.as_bytes()),
                 ("leanvm/target/lean_node_vectors/0", "lift_program.json", listings[1].as_bytes()),
                 ("leanvm/target/lean_node_vectors/0", "step0_program.json", listings[2].as_bytes()),
                 ("leanvm/target/lean_node_vectors/0", "step1_program.json", listings[3].as_bytes()),

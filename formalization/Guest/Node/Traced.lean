@@ -77,22 +77,23 @@ end Proposal
 -- Unfolding setup here would evaluate the entire program commitment.
 attribute [local irreducible] setup
 
-structure TracedProver (Q q : ℕ) where
+/-- A terminal prover for the chain `C` that records its calls to fixed Poseidon. -/
+structure TracedProver (C : Programs BClaim) (Q q : ℕ) where
   propose : List F → Proposal q
   root : ∀ r E₀ b E₁, HRuns (propose r).run E₀ b E₁ → b.1.fixed.root = r
-  budget : (setup vectorConfig 23 >>= fun d => (propose (encode240 d)).run).QueryCostAtMost hashCost Q
+  budget : (setup C vectorConfig 23 >>= fun d => (propose (encode240 d)).run).QueryCostAtMost hashCost Q
 
-variable {Q q : ℕ} (A : TracedProver Q q)
+variable {C : Programs BClaim} {Q q : ℕ} (A : TracedProver C Q q)
 
 def TracedProver.submit : HComp (Observation q) :=
-  setup vectorConfig 23 >>= fun d => (A.propose (encode240 d)).observe
+  setup C vectorConfig 23 >>= fun d => (A.propose (encode240 d)).observe
 
-def TracedProver.forget : Prover vectorConfig 23 Q :=
+def TracedProver.forget : Prover C vectorConfig 23 Q :=
   ⟨fun r => (A.propose r).run, A.root, A.budget⟩
 
 theorem TracedProver.erase :
     (A.submit >>= fun a => pure a.1) =
-      (setup vectorConfig 23 >>= fun d => A.forget.propose (encode240 d)) := by
+      (setup C vectorConfig 23 >>= fun d => A.forget.propose (encode240 d)) := by
   rw [submit, bind_assoc]
   apply congrArg (Bind.bind _)
   funext d

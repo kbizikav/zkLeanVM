@@ -18,16 +18,16 @@ namespace Guest.Node
 
 open LeanVMStatement LeanVM LeanVM.Guest
 
-variable (permute : List F → List F) (m : Memory)
+variable (permute : List F → List F) (m : Memory) {k : Caps}
 
-theorem size_le : program.code.size ≤ P := by
+theorem size_le : (program k).code.size ≤ P := by
   rw [size_eq]
   decide
 
 /-- `terminal_node_info_address()`: returns to its caller with `4096`. -/
-theorem info_address_spec {n d : ℕ} {fp : F} (h : After permute program m n d ⟨40635, fp⟩) :
-    After permute program m n (d + 2) ⟨cell m fp, cell m (fp + 1)⟩ ∧ cell m (fp + 2) = 4096 := by
-  have s := sem_of_after' permute program m size_le h 2
+theorem info_address_spec {n d : ℕ} {fp : F} (h : After permute (program k) m n d ⟨40635, fp⟩) :
+    After permute (program k) m n (d + 2) ⟨cell m fp, cell m (fp + 1)⟩ ∧ cell m (fp + 2) = 4096 := by
+  have s := sem_of_after' permute (program k) m size_le h 2
   sem_simp at s
   sem_split s
   exact ⟨s, e0.symm⟩
@@ -35,13 +35,13 @@ theorem info_address_spec {n d : ℕ} {fp : F} (h : After permute program m n d 
 /-- **`main`'s first frame**: it lays down the constants, of which zero and one as extension
 elements at `8` and `32` and thirty-two ones from `37`, and calls for the address of the node's
 region, `4096`. -/
-theorem start {publicInput : List F} {e : Execution} (h : e.Valid permute program publicInput) :
-    (∃ d, After permute program e.memory e.steps d ⟨45289, e.fp⟩)
+theorem start {publicInput : List F} {e : Execution} (h : e.Valid permute (program k) publicInput) :
+    (∃ d, After permute (program k) e.memory e.steps d ⟨45289, e.fp⟩)
       ∧ cell e.memory (cell e.memory (e.fp + 6) + 2) = 4096
       ∧ ef e.memory 8 = 0 ∧ ef e.memory 32 = 1
       ∧ ∀ i < 32, cell e.memory (37 + natToF i) = 1 := by
-  have s := sem_of_after permute program e.memory size_le _ 69 _ _ _
-    (after_of_valid permute program h)
+  have s := sem_of_after permute (program k) e.memory size_le _ 69 _ _ _
+    (after_of_valid permute (program k) h)
   sem_simp at s
   sem_split s
   obtain ⟨s, e4096⟩ := info_address_spec permute e.memory s

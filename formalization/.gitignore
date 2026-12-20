@@ -2,6 +2,7 @@
 /LeanVMStatement/.lake
 # compiled guest programs, written by `./check-all.sh guest`
 /Guest/*/Code*.lean
+/Guest/*/Compiled.lean
 # the proofs of their families of functions, written by the same (tools/gen_guest.py)
 /Guest/*/Gen*.lean
 # a copy of Step0/Main.lean, by the same

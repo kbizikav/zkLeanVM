@@ -2,9 +2,10 @@
 """Writes the proofs of a compiled program's families of functions: the functions the compiler
 specializes by a constant, one by value, whose proofs differ as their instructions do.
 
-  python3 tools/gen_guest.py PROGRAM.json Guest.Node Guest/Node
+  python3 tools/gen_guest.py PROGRAM.json Guest.Node Guest/Node [--param] [FAMILY ...]
 
-PROGRAM.json is the one `gen_program.py` reads. Each family is a file `DIR/Gen<Family>.lean`
+PROGRAM.json is the one `gen_program.py` reads. With `--param`, the program is one of
+`gen_program.py --holes`, `program k` for `k : Caps`, and each proof holds for any `k`. Each family is a file `DIR/Gen<Family>.lean`
 (not in the repository): a theorem by member, read off its instructions by `Guest.Sem`. A member
 whose instructions are not of the shape its family's proof is written for stops the generation.
 """
@@ -4774,12 +4775,28 @@ FAMILIES = {"Receive": receive, "Sample": sample, "Trailing": trailing, "Grindin
             "NextMle": nextmle, "Absorb": absorb, "Eq": eqs, "Hashing": hashing,
             "Merkle": merkle, "Dot": dots, "Stir": stir, "Sumloop": sumloop, "ReceiveEf": receive_ef, "Final": final, "Params": params, "Whir": whir, "Open": opening, "Gkr": gkr, "Piop": piop, "Air": air, "Reduce": reduce, "Zk": zk, "Recursion": recursion}
 
+def parametrize(text):
+    """A family's file for `program caps` (`--param`): `caps : Caps` a variable, and the program
+    `program caps` wherever the code, not a comment, names it. (The proofs name `k` for other
+    things.)"""
+    assert re.search(r"\bcaps\b", text) is None
+    text = text.replace("variable (permute : List F → List F) (m : Memory)\n",
+                        "variable (permute : List F → List F) (m : Memory) {caps : Caps}\n", 1)
+    parts = re.split(r"(/-.*?-/|--[^\n]*)", text, flags=re.S)
+    return "".join(part if i % 2 else re.sub(r"(?<![\w.'])program(?![\w'])", "(program caps)", part)
+                   for i, part in enumerate(parts))
+
+
 if __name__ == "__main__":
-    program, namespace, directory = sys.argv[1:4]  # then, to write some only: their names
+    args = sys.argv[1:]
+    param = "--param" in args
+    args = [a for a in args if a != "--param"]
+    program, namespace, directory = args[:3]  # then, to write some only: their names
     with open(program) as f:
         d = json.load(f)
     for name, family in FAMILIES.items():
-        if len(sys.argv) > 4 and name not in sys.argv[4:]:
+        if len(args) > 3 and name not in args[3:]:
             continue
+        text = family(d["code"], d["labels"], namespace)
         with open(f"{directory}/Gen{name}.lean", "w") as f:
-            f.write(family(d["code"], d["labels"], namespace))
+            f.write(parametrize(text) if param else text)

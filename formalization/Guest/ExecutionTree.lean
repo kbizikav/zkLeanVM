@@ -71,9 +71,11 @@ def key (p : Program) (cap : List F) (n : ℕ) (masked : Bool := false) : Reduct
 /-- After matching the two copies of a record, its capacity is the
 one passed down by the caller. No new key is needed at greater depth. -/
 noncomputable def keys : List Reduction.Key :=
-  [key programs.lift Node.liftCap 21, key programs.pair Node.pairCap 22,
-    key (programs.step 0) (Node.halfCap 0) 21, key (programs.step 1) (Node.halfCap 1) 21,
-    key (programs.step 0) (Node.halfCap 0) 21 true, key (programs.step 1) (Node.halfCap 1) 21 true]
+  [key programs.lift Node.liftCap 21, key programs.pair (Node.pairCap Node.compiled) 22,
+    key (programs.step 0) (Node.halfCap Node.compiled 0) 21,
+    key (programs.step 1) (Node.halfCap Node.compiled 1) 21,
+    key (programs.step 0) (Node.halfCap Node.compiled 0) 21 true,
+    key (programs.step 1) (Node.halfCap Node.compiled 1) 21 true]
 
 /-- The remaining correspondence with the log. The reader must supply
 a checked verifier transcript at the current cut. Hashing and reduction
@@ -88,7 +90,7 @@ structure LoggedCalls (D : Protocol) (E : Edges) (root : Execution) : Prop where
     Logged Poseidon.permute E 17 [136, 0, 0, 0, 0, 0, 0, 0] (infoCells stepHead a)
   leaf : ∀ {e a}, D.seen programs E root e → programs.ReadsLeaf e a →
     Logged Poseidon.permute E 17 [136, 0, 0, 0, 0, 0, 0, 0] (infoCells leafHead a)
-  reduce : ∀ {e fs cap cs out}, D.seen programs E root e → ReductionSite e fs cap cs out →
+  reduce : ∀ {e fs cap cs out}, D.seen programs E root e → ReductionSite Node.compiled samples e fs cap cs out →
     Logged Poseidon.permute E ((cs.flatMap flatClaim).length / 8 + 1)
       cap.iv (cap.block cs.length ++ cs.flatMap flatClaim) ∧
     Logged Poseidon.permute E (2 * out.1.length) (cells e.memory fs 16)
@@ -116,7 +118,7 @@ private theorem LoggedCalls.next (log : LoggedCalls D E root) (safe : ¬ D.Local
 
 private theorem LoggedCalls.reduce_true (log : LoggedCalls D E root)
     (safe : ¬ D.LocalFault programs E) (hk : D.keys = keys) {fs cap cs out} (seen : D.seen programs E root e)
-    (s : ReductionSite e fs cap cs out) (k : Reduction.Key) (mem : k ∈ keys)
+    (s : ReductionSite Node.compiled samples e fs cap cs out) (k : Reduction.Key) (mem : k ∈ keys)
     (hi : cap.iv = List.ofFn k.iv) (hn : out.1.length = k.n)
     (ht : trueOf k.table out) : ∀ c ∈ cs, trueOf k.table c := by
   have hc := s.computed
@@ -126,9 +128,9 @@ private theorem LoggedCalls.reduce_true (log : LoggedCalls D E root)
     (hc.checked _ _ hi start rounds) ht
 
 theorem step_key (i : Fin 2) (masked : Bool := false) :
-    key (programs.step i) (Node.halfCap i) 21 masked ∈ keys ∧
-    ClaimReduction.ivFor masked (Node.halfCap i) =
-      List.ofFn (key (programs.step i) (Node.halfCap i) 21 masked).iv := by
+    key (programs.step i) (Node.halfCap Node.compiled i) 21 masked ∈ keys ∧
+    ClaimReduction.ivFor masked (Node.halfCap Node.compiled i) =
+      List.ofFn (key (programs.step i) (Node.halfCap Node.compiled i) 21 masked).iv := by
   cases masked <;> fin_cases i
   · exact ⟨.tail _ (.tail _ (.head _)), rfl⟩
   · exact ⟨.tail _ (.tail _ (.tail _ (.head _))), rfl⟩
@@ -172,7 +174,7 @@ The log can be a record of fixed Poseidon calls: only its local faults count. -/
 theorem LoggedCalls.tree_of_safe (log : LoggedCalls D E root) (safe : ¬ D.LocalFault programs E)
     (hk : D.keys = keys) {N b} (he : Node.Witness N b root) : ExecutionTree N b := by
   have visit : D.Visit programs E root E root := .node
-  have run : RunsProgram root Node.program := ⟨b.publicInput, he.valid⟩
+  have run : RunsProgram root (Node.program Node.compiled) := ⟨b.publicInput, he.valid⟩
   have lifts := log.reduce_true safe hk visit.seen (.nodeLift run) _ (.head _) rfl rfl he.lift
   have pair :=
     log.reduce_true safe hk visit.seen (.nodePair run) _ (.tail _ (.head _)) rfl rfl he.pair

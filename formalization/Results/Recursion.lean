@@ -3,6 +3,7 @@ module
 public import Results.Terminal
 public import Guest.ExecutionTree
 public import Guest.Node.Traced
+public import Guest.Programs
 
 @[expose] public section
 
@@ -43,7 +44,7 @@ def Unlogged {q : ℕ} (o : Trial q) : Prop :=
 
 variable {Q q : ℕ}
 
-theorem execution_trees (A : TracedProver Q q) :
+theorem execution_trees (A : TracedProver programs Q q) :
     let coins := trials A
     Pr coins (fun o => accepted 23 (outcome o) ∧ ¬ ExecutionTree 23 (input (outcome o))) ≤
       nodeError 23 17 8 Q +
@@ -55,7 +56,7 @@ theorem execution_trees (A : TracedProver Q q) :
   have ht : Pr coins (fun o => accepted 23 (outcome o) ∧
       ¬ ∃ e, Witness 23 (input (outcome o)) e) ≤ nodeError 23 17 8 Q :=
     (public_marginal A (fun o => accepted 23 o ∧ ¬ ∃ e, Witness 23 (input o) e)).trans_le
-      (terminal_knowledge_soundness A.forget)
+      (terminal_knowledge_soundness Node.compiled samples A.forget)
   refine le_trans (Protocol.pr_cover _ (q := fun o =>
       (((accepted 23 (outcome o) ∧ ¬ ∃ e, Witness 23 (input (outcome o)) e) ∨
         protocol.ReaderFault programs (recorded o)) ∨
@@ -78,7 +79,7 @@ theorem execution_trees (A : TracedProver Q q) :
     · exact .inr ⟨ha, hw, hl⟩
   · exact .inl (.inl (.inl (.inl ⟨ha, hw⟩)))
 
-theorem execution_trees_40 (A : TracedProver (2 ^ 40) q) :
+theorem execution_trees_40 (A : TracedProver programs (2 ^ 40) q) :
     let coins := trials A
     Pr coins (fun o => accepted 23 (outcome o) ∧ ¬ ExecutionTree 23 (input (outcome o))) <
       1 / 2 ^ 61 +

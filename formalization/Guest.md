@@ -2,8 +2,10 @@
 
 [Back to the README](README.md) · [Recursion](Recursion.md)
 
-[`Guest.spec`](Guest/Programs.lean) proves `Programs.Spec` for the four programs that the
-Rust compiler produced. It holds for every valid execution of these programs. A guest checks a
+[`specOf`](Guest/NodeChain.lean) proves `Programs.Spec` for the Node and Lift that the Rust
+compiler produced and two Step programs compiled with them, from what `StepPrograms` asks of
+the two. [`Guest.spec`](Guest/Programs.lean) is this for the two sample Step programs. It holds
+for every valid execution of these programs. A guest checks a
 child proof without seeing the child's execution, so `Spec` only says where each proof check,
 record and claim reduction happens. Showing that the child execution exists is the job of the
 [recursion theorem](Recursion.md).
@@ -27,6 +29,16 @@ of the specialized functions, for the families that the results import. The
 [driver](check-all.sh) derives the second Step's `Main.lean` from the first. Lean checks the
 generated proofs against the copied instructions. The compiler is not trusted.
 
+The Node holds 24 constants that come from the two Step programs: each one's capacity
+(`HALF_CAPACITIES`) and the domain of the reduction of their bytecode claims
+(`ORIGINAL_REDUCTION_CAP`). The Rust writes them to `node_caps.json`
+([`terminal_statement_node_capacities`](../leanvm/crates/rec_aggregation/src/binary_recursion.rs)).
+`gen_program.py --holes` checks that each occurs exactly once in the Node, writes 0 there in the
+chunks, and makes `Node.program k` put the constants of `k : Node.Caps` back
+([`withHoles`](LeanVM/Guest/Holes.lean)). `gen_guest.py --param` writes the Node's proofs for
+any `k`. So the Node's `Code*.lean` and proofs are the same for any two Step programs, and only
+`Compiled.lean` holds the values.
+
 - [`Guest.Sem` and `After`](LeanVM/Guest/Logic.lean) follow instructions in write-once
   memory. `After` describes a suffix of a finite run. The proofs of `main` locate the calls
   from the entry point. `loop_of` uses finiteness to reason by iterations.
@@ -39,11 +51,11 @@ generated proofs against the copied instructions. The compiler is not trusted.
   sharing one frame.
 
 [`Records`](Guest/Records.lean) identifies each 136-cell record and reader output by its
-address. [`ProofSite`](Guest/Programs.lean) fixes the caller, the reader's entry point,
+address. [`ProofSite`](Guest/NodeChain.lean) fixes the caller, the reader's entry point,
 frame, mode and arguments. The Node has two such frames and a Lift one. `Step.calls` pairs
 each counted child with its own iteration.
 
-[`ReductionSite.computed`](Guest/Programs.lean) identifies the state, domain, initial
+[`ReductionSite.computed`](Guest/NodeChain.lean) identifies the state, domain, initial
 capacity and count block of each reduction. Node and Lift absorb the count and seven zeros
 under domain 1. A masked Step absorbs the count and seven private cells under `PCR1`
 (1346589233) before sampling challenges, and the argument allows any values there. A Lift

@@ -25,7 +25,8 @@ statement, a short explanation and the proof.
   queries cost at most `2^40` in total. The probability that the terminal verifier accepts its
   proof while no valid Node execution matches the proof's public inputs and claims is below
   `2^-61`. Here the hash is a random oracle. [`terminal_error`](Results/Terminal.lean) gives
-  the bound for any budget.
+  the bound for any budget. Both hold for the Node compiled for any two Step programs
+  (`programsOf k S`, see [section 3](#3-the-compiled-programs)).
 - **[`execution_trees_40`](Results/Recursion.lean).** Take a prover that records every call it
   makes to Poseidon. The probability that the verifier accepts while there is no complete
   tree of executions (the Node, both Lifts and all the Steps below them) is at most `2^-61`
@@ -34,9 +35,9 @@ statement, a short explanation and the proof.
 - **[`pr_not_coversAll`](Results/Application.lean).** The same bound, stated in the form an
   application needs: one family of executions that covers every statement the verifier
   accepted.
-- **[`Guest.spec`](Guest/Programs.lean).** Every valid execution of the four compiled
-  programs (Node, Lift, Step 0 and Step 1) reads its child proofs and claims in the way the
-  recursion argument expects.
+- **[`specOf`](Guest/NodeChain.lean).** Every valid execution of the compiled Node, the Lift
+  and two Step programs reads its child proofs and claims in the way the recursion argument
+  expects. [`Guest.spec`](Guest/Programs.lean) is this for the sample Step 0 and Step 1.
 
 Lean checks all of these proofs. They use only Lean's three standard axioms (`propext`,
 `Classical.choice` and `Quot.sound`). [`Results/Axioms.lean`](Results/Axioms.lean) checks this
@@ -49,8 +50,8 @@ on every build, and [`tools/escape-scan.py`](tools/escape-scan.py) rejects `sorr
   them.
 - They say nothing about zero knowledge.
 - The sample Step programs accept any statement of eight field elements, so the trees say
-  nothing specific to an application. An application has to prove `Spec` for its own Step
-  programs.
+  nothing specific to an application. An application gives what the chain needs of its own two
+  Step programs (`StepPrograms` in [`Guest/NodeChain.lean`](Guest/NodeChain.lean)).
 - The four named assumptions about Poseidon are not proved.
 
 ## What a reviewer needs to check
@@ -116,11 +117,17 @@ programs, so the compiler does not need to be trusted.
   into `Guest/*/Gen*.lean`. These are not trusted, because Lean checks them.
 - `./check-all.sh vectors guest` generates both kinds of file. They are not committed, so the
   theorems are about whatever bytecode was generated last.
-- [`Guest/Programs.lean`](Guest/Programs.lean) describes how the four programs fit
-  together (`programs`): which calls verify a child proof (`Verified`), which reduce claims
+- The Node holds 24 constants that come from the two Step programs: the capacity of each and
+  the domain of the reduction of their bytecode claims. `gen_program.py --holes` makes these
+  parameters (`Node.Caps`), so `Node.program k` and every proof about the Node hold for any
+  two Step programs. The values compiled with the samples are in `Guest/Node/Compiled.lean`.
+  The Lift does not depend on the Step programs.
+- [`Guest/NodeChain.lean`](Guest/NodeChain.lean) describes how the programs fit together
+  (`programsOf k S`): which calls verify a child proof (`Verified`), which reduce claims
   (`Reduced`), which read a record (`Reads`), and when a claim about a bytecode table is true
-  (`trueOf`, in [`Chain/Input.lean`](LeanVM/Chain/Input.lean)). `ExecutionTree` is stated
-  in these terms, so they need review.
+  (`trueOf`, in [`Chain/Input.lean`](LeanVM/Chain/Input.lean)). `StepPrograms` lists what it
+  needs of the two Step programs. [`Guest/Programs.lean`](Guest/Programs.lean) fills it in for
+  the samples (`programs`). `ExecutionTree` is stated in these terms, so they need review.
 
 ### 4. The parameters
 
@@ -187,10 +194,10 @@ statement has a valid Node execution in `E` with true claims.
 - `C.Ideal E rank` and the last fact together are exactly `CoversAll C accepted`.
   `pr_not_coversAll` bounds the chance that this fails. The bound is the terminal error, plus
   the three faults, plus a term for missing calls (`CallsLogged`).
-- An application with its own Node, Lift and Step programs has to prove `Guest.spec` and the
-  terminal theorem again for its bytecode. `terminal_chain_node` in
-  [`Chain/Table.lean`](LeanVM/Chain/Table.lean) takes the programs as parameters, so the
-  terminal argument carries over.
+- An application with its own two Step programs compiles the Node and the Lift for them. Its
+  Node differs from the sample one only in the 24 constants above, and its Lift is the same.
+  It gives `StepPrograms` for its programs and the constants it compiled, and then `specOf`
+  and `terminal_error` hold for its chain.
 
 ## Directory layout
 
@@ -204,8 +211,9 @@ statement has a valid Node execution in `E` with true claims.
   - `Terminal/` covers the terminal verifier.
   - `Chain/` covers the Node's input and the recursion.
   - `Guest/` (that is, `LeanVM/Guest/`) has general tools for reasoning about bytecode.
-- `Guest/` (top level): proofs about the four compiled programs ([guide](Guest.md)). `Programs.lean` and
-  `ExecutionTree.lean` describe the chain. `Node/`, `Lift/`, `Step0/` and `Step1/` hold one
+- `Guest/` (top level): proofs about the compiled programs ([guide](Guest.md)). `NodeChain.lean`
+  describes the chain of any two Step programs, `Programs.lean` the one of the samples, and
+  `ExecutionTree.lean` its trees. `Node/`, `Lift/`, `Step0/` and `Step1/` hold one
   program each. The other files specify the functions that the programs call.
 - `Solidity/`: the Lean model of the Solidity verifier ([guide](Solidity.md)).
 - `cli/`: programs that replay the Rust test fixtures.
