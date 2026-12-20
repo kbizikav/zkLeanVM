@@ -15,7 +15,7 @@ Application / Recursive Step        Lift                Terminal Node           
 ```
 
 - **Inner layers (Poseidon)** are fast to recurse and small enough for client-side proving in a browser tab.
-- **Terminal layer (Keccak)** uses Keccak Merkle trees and grouped LogUp. The two bundled proof fixtures use about 5.90M and 6.63M gas per verification transaction. See the [optimization notes](OPTIMIZATION.md) ([日本語](OPTIMIZATION.ja.md)) for the original measurements and limitations.
+- **Terminal layer (Keccak)** uses Keccak Merkle trees and grouped LogUp. The two bundled proof fixtures use about 5.90M and 6.63M gas per verification transaction.
 - **Universal Solidity verifier (`LeanVmGroupedTerminalVerifier`)** takes the verifying key (`Program`) as an argument to `verify(program, proof)` and returns `programId = keccak256(abi.encode(program))`. One deployment verifies any program; callers must check `programId` and `proof.applicationRoot` against expected values.
 
 ## Repository Layout
@@ -26,7 +26,7 @@ Application / Recursive Step        Lift                Terminal Node           
 | `terminal/` | Lift and terminal node over a proof, the calldata of the Solidity verifier, and the WebAssembly allocator and thread pool |
 | `prover/` | Native and WebAssembly prover, XMSS signature aggregation demo, browser UI (`web/`), and WHIR profiles |
 | `verifier/` | Foundry project for the split Solidity terminal verifier and differential/end-to-end tests |
-| [`formal/`](formal/README.md) | Lean 4 statements, proofs, executable extractors, and checks against Rust and Solidity |
+| [`formal/`](formal/README.md) | Lean 4 proofs of the terminal verifier, the recursion and the Solidity verifier, with checks against Rust and Solidity |
 | `tools/verifier-gas/` | Scripts for measuring and profiling verifier transaction gas |
 
 ## Quick Start
@@ -85,7 +85,7 @@ Check runtime sizes after any compiler or source change. With solc 0.8.28 the de
 | `LeanVmExecutionClaims` | 17,812 | 6,764 |
 | `LeanVmWhirRounds` | 24,217 | 359 |
 
-Projects compiling the Solidity sources directly should carry over the optimizer settings in [foundry.toml](verifier/foundry.toml). In the zERC20 v3 integration, solc 0.8.39 needed the custom Yul optimizer steps to avoid a stack-too-deep error.
+Projects compiling the Solidity sources directly should carry over the optimizer settings in [foundry.toml](verifier/foundry.toml). In one integration, solc 0.8.39 needed the custom Yul optimizer steps to avoid a stack-too-deep error.
 
 ## Formal Verification
 
@@ -119,14 +119,14 @@ Update the prover and WASM before switching profiles. Older clients can silently
 ## Zero-Knowledge & Recursive Proofs
 
 - **The application layer** combines [hiding WHIR](leanvm/crates/whir/src/zk.rs) with [random polynomial padding and Libra sumcheck masking](leanvm/crates/sub_protocols/src/zk_pads.rs) when `zk` is enabled. The Merkle leaves of the hiding opening are salted. Table heights, memory size, public inputs, and the program remain public. Use `min_table_logs` to pad table heights. A `StepProgram` pads both tables and memory to its fixed shape.
-- **Recursive chains** use `rec_aggregation::StepProgram` for fixed-shape steps with custom guest rules, including SHA-256 for EVM compatibility. Each step verifies child proofs of its own program. When two chains agree on a statement, `step_calldata` in `terminal/src/lib.rs` wraps their final proofs with a lift and a terminal node. The verifier binds both programs as a pair, so one can change while proofs of the other remain readable. In a local `zerc20v3` exit, the verification transaction used ~102 KB of calldata and ~5.9M gas, including ~4.3M for execution. A step fits in ~1.5 GiB of WASM memory (`node run-node.mjs pcd 20,19,18,15 2 profiles/upstream_100_zk.json 2`).
+- **Recursive chains** use `rec_aggregation::StepProgram` for fixed-shape steps with custom guest rules, including SHA-256 for EVM compatibility. Each step verifies child proofs of its own program. When two chains agree on a statement, `step_calldata` in `terminal/src/lib.rs` wraps their final proofs with a lift and a terminal node. The verifier binds both programs as a pair, so one can change while proofs of the other remain readable. In a local exit of an application with two chains, the verification transaction used ~102 KB of calldata and ~5.9M gas, including ~4.3M for execution. A step fits in ~1.5 GiB of WASM memory (`node run-node.mjs pcd 20,19,18,15 2 profiles/upstream_100_zk.json 2`).
 
 Each PCD parent uses a fresh private nonce in the existing claim-count block before sampling the reduction challenge. Reusing a prepared witness repeats its public claim, so call `prepare` afresh for each proof. Recompile step programs and update their pinned IDs together. Old proofs need the original program for verification.
 
 **Known limitations:**
 - Multi-threaded WASM PCD runs at 8 threads intermittently hit an out-of-bounds memory error (2 threads is stable).
 - The lift of a recursive step is not yet enforced to pad to a single fixed shape.
-- For arbitrary-depth chains, the [recursive argument](formal/Recursion.md) still needs a bound on the probability that evidence for a descendant is missing.
+- For chains of any depth, the [recursion theorem](formal/Recursion.md) rests on four named assumptions about the prover's record of its Poseidon calls. Lean does not prove that they are small for the real Poseidon.
 
 ## Upstream & License
 
