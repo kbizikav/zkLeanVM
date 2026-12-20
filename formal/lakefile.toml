@@ -60,6 +60,11 @@ globs = ["ZkSolidity.+"]
 name = "ZkGuest"
 globs = ["ZkGuest.+"]
 
+# The main theorems, one file each. Not a default target: it builds the guest proofs.
+[[lean_lib]]
+name = "Results"
+globs = ["Results.+"]
+
 [[lean_lib]]
 name = "TerminalInput"
 srcDir = "cli"

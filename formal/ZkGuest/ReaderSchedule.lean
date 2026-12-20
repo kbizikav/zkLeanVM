@@ -1,6 +1,6 @@
 module
-
-public import ZkGuest.ReaderFeed
+public import ZkGuest.Receipt
+public import ZkGuest.ChallengeRun
 
 @[expose] public section
 
@@ -32,38 +32,6 @@ the pair of precompile arrays when the body is a lookup. -/
 def Added (key : β → σ) (data : β → List V) (keep : β → τ) (x : β) (last : σ)
     (vs : List V) (z : β) : Prop :=
   key z = last ∧ data z = data x ++ vs ∧ keep z = keep x
-
-theorem Consumes.each (next : α → σ → List ℕ × σ) (key : β → σ) (data : β → List V)
-    (keep : β → τ)
-    {body : α → β → M (ForInStep β)} {l : List α} {x : β} {start : σ}
-    (init : key x = start)
-    (h : ∀ a ∈ l, ∀ y, Consumes readN (next a (key y)).1 (body a y)
-      (yielded (Added key data keep y (next a (key y)).2))) :
-    Consumes readN (schedule next l start).1 (forIn l x body)
-      (Added key data keep x (schedule next l start).2) := by
-  subst start
-  induction l generalizing x with
-  | nil =>
-    rw [List.forIn_nil, schedule]
-    exact .done ⟨rfl, (List.append_nil _).symm, rfl⟩
-  | cons a l ih =>
-    rw [List.forIn_cons, schedule]
-    refine (h a List.mem_cons_self x).bind ?_
-    rintro vs _ ⟨y, rfl, eq, vals, same⟩
-    rw [← eq]
-    refine (ih (x := y) (fun b hb => h b (List.mem_cons_of_mem _ hb))).mono ?_
-    rintro ws z ⟨keys, more, stays⟩
-    exact ⟨keys, by rw [more, vals, List.append_assoc], stays.trans same⟩
-
-theorem Consumes.silent [LawfulMonad M] {body : α → β → M (ForInStep β)} {l : List α} {x : β}
-    (h : ∀ a y, ∃ z, body a y = pure (.yield z)) :
-    Consumes readN [] (forIn l x body) (fun vs _ => vs = []) := by
-  induction l generalizing x with
-  | nil => rw [List.forIn_nil]; exact .done rfl
-  | cons a l ih =>
-    obtain ⟨z, eq⟩ := h a x
-    rw [List.forIn_cons, eq, pure_bind]
-    exact ih
 
 def unseen (cols known : List ℕ) : List ℕ := cols.filter fun i => !(known.contains i)
 

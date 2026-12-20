@@ -84,13 +84,4 @@ theorem zeros_at {frame : F} (dim count : ℕ) (pos : 0 < dim) (hi : dim ≤ 30)
   rw [out, ← hv]
   exact zeros_eval start dec hi rfl turns
 
-theorem layout_value {frame : F}
-    (point : cell m (frame + 2) = cell m (fp + 73)) (count : cell m (frame + 3) = 4734976)
-    (dim : cell m (frame + 4) = 23) (spec : Zeros.Spec m frame) :
-    ef m (cell m (frame + 5)) = mleOfZerosThenOnes 4734976 (busClaims m fp).2.1 := by
-  refine zeros_at 23 4734976 (by decide) (by decide) (by decide) point count dim spec ?_
-  intro g bits len
-  rw [show g + 5 + (31 - natToF 23) = g + 12 + 1 by rw [add_assoc, add_assoc]; rfl]
-  exact layout_bits bits len
-
 end ZkGuest.Reader

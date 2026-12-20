@@ -4,10 +4,10 @@
 #   ./check-all.sh lean vectors guest solidity
 #
 # lean     Scan the core proofs, check statement imports and build both packages.
-# vectors  Generate Rust fixtures, run Lean replay and mutation checks, and
-#          compare the direct profile and terminal parameters with the fixtures.
+# vectors  Generate Rust fixtures, replay them through the Lean VM, verifier and
+#          terminal verifier, and compare the Node parameter table.
 # guest    Generate Lean from the four compiled programs, build the guest proofs
-#          and replay the Node, its two Lift proofs and both reductions.
+#          and the main theorems (Results), with their axiom audit.
 # solidity Check the source translation, the acceptance theorem and raw calldata replay.
 #
 # Run vectors before guest or for the extra Node replay. All but lean and guest need Forge.
@@ -46,9 +46,6 @@ for target in "$@"; do
     step "the verifier on the Rust's proofs"
     (cd ZkStatement && lake exe verify-check ../"$target_dir"/zkvm_test_vectors/whir_configs.json \
       ../"$target_dir"/zkvm_test_vectors/[0-9]*/ ../"$target_dir"/lean_profile_vectors/[0-9]*/)
-    step "the masked direct profile and both first-commitment decoders"
-    lake build ZkLeanVM.Extract.Reduction ZkLeanVM.Extract.Terminal ZkLeanVM.Terminal.Keccak
-    lake env lean -DwarningAsError=true --run cli/ExtractionCheck.lean "$target_dir/lean_profile_vectors/2"
     step "the terminal verifier on the Rust's proofs"
     lake exe terminal-check "$target_dir"/lean_grouped_vectors/[0-9]*/ \
       "$target_dir"/lean_node_vectors/[0-9]*/
@@ -74,14 +71,9 @@ for target in "$@"; do
     sed 's/Step0/Step1/g' ZkGuest/Step0/Main.lean > ZkGuest/Step1/Main.lean
     step "no proof escape"
     python3 -I tools/escape-scan.py ZkGuest
-    step "what the guest programs' executions do"
-    lake build ZkGuest TerminalInput
-    step "node replay, prover log, both Lift proofs and both reductions"
-    statement_lib=$(lake query ZkStatement:shared)
-    lake env lean -s 65536 --load-dynlib="$statement_lib" -DwarningAsError=true \
-      --run cli/GuestExtractionCheck.lean "$target_dir"/lean_node_vectors/0
-    step "the compiled node's reader capacities"
-    lake env lean --load-dynlib="$statement_lib" --run cli/CapacityCheck.lean
+    step "what the guest programs' executions do, and the main theorems"
+    python3 -I tools/escape-scan.py Results
+    lake build ZkGuest TerminalInput Results
     ;;
   solidity)
     step "the Solidity entry points and pinned source translation"

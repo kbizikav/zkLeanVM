@@ -1,6 +1,5 @@
 module
-
-public import ZkGuest.ReaderRowSites
+public import ZkGuest.ReaderLookup
 
 @[expose] public section
 
@@ -56,52 +55,6 @@ theorem extension_terms : busTerms extensionTable.buses.tail = busPairs 6 14 5 +
 
 theorem poseidon_terms : busTerms poseidonTable.buses.tail = busPairs 7 10 4 ++ busPairs 8 14 4 ++ busPairs 1 18 8 ++ busPairs 2 94 16 := rfl
 
-theorem execution_entries :
-    entries (byColumn executionTable (execValues m fp)) (busTerms executionTable.buses.tail) =
-      executionRows m fp := by
-  rw [execution_terms, byColumn, execution_keys]
-  simp only [entries, List.map_cons, List.map_nil, lookup_zero]
-  rfl
-
-private theorem gathered_pair (i : ℕ) (tail : List (ℕ × ℕ)) :
-    gathered m fp ((i, 2) :: tail) =
-      fieldAt m fp i :: ef m (cell m (fp + natToF i) + 5) :: gathered m fp tail := by
-  rw [gathered, pair_efs]
-  rfl
-
-private theorem gathered_nil : gathered m fp [] = [] := rfl
-
 private theorem of_zero : EF.ofBase (natToF 0) = (0 : EF) := rfl
-
-set_option maxRecDepth 4500 in
-set_option maxHeartbeats 1500000 in
-theorem extension_entries :
-    entries (byColumn extensionTable (extValues m fp)) (busTerms extensionTable.buses.tail) =
-      leftRows m fp ++ rightRows m fp ++ resultRows m fp := by
-  rw [byColumn, extension_keys]
-  rw [extension_terms]
-  simp only [entries, busPairs, List.range'_succ, List.range'_zero, List.map_cons, List.map_nil,
-    List.cons_append, List.nil_append, Nat.reduceAdd, lookup_two, of_zero, zero_add]
-  simp only [extValues, extensionSites, List.drop_succ_cons, List.drop_zero,
-    gathered_one, gathered_pair, gathered_nil]
-  simp only [leftRows, rightRows, resultRows,
-    memoryRows, rowCells, pair_efs]
-  rfl
-
-set_option maxRecDepth 4500 in
-set_option maxHeartbeats 1500000 in
-theorem poseidon_entries :
-    entries (byColumn poseidonTable (permValues m fp)) (busTerms poseidonTable.buses.tail) =
-      firstInputRows m fp ++ secondInputRows m fp ++ capacityRows m fp ++
-      outFirstRows m fp ++ outLastRows m fp := by
-  rw [byColumn, poseidon_keys]
-  rw [poseidon_terms]
-  simp only [entries, busPairs, List.range'_succ, List.range'_zero, List.map_cons, List.map_nil,
-    List.cons_append, List.nil_append, Nat.reduceAdd, lookup_two, of_zero, zero_add]
-  simp only [permValues, inputSites, outputSites, List.drop_succ_cons, List.drop_zero,
-    gathered_one, gathered_pair, gathered_nil]
-  simp only [firstInputRows, secondInputRows, capacityRows, outFirstRows, outLastRows,
-    memoryRows, rowCells, pair_efs]
-  rfl
 
 end ZkGuest.Reader

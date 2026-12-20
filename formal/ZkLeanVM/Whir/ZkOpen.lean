@@ -2,7 +2,9 @@ module
 
 public import ZkLeanVM.Whir.ZkSound
 public import ZkLeanVM.Whir.Open
-public import ZkLeanVM.Fs.Size
+public import ZkLeanVM.Fs.Zk
+public import ZkLeanVM.Fs.CostPlain
+public import ZkLeanVM.Fs.CodeZk
 
 @[expose] public section
 
@@ -149,35 +151,5 @@ noncomputable def zkWhirSound (whirConfigs : WhirConfigs)
     exact le_trans (zk_opening_sound (p cfg hex) (pads := none) K h v hw hK1
       ((length_valuesOf _).le.trans ((length_rhsVals _).le.trans hM))
       fun P hP => hno _ (mem_zkNearOf hex hP)) (hκ cfg hex)
-
-/-- Combine plain and hiding WHIR with the challenge and cost bounds.
-The generic result uses `logExtractor`. The direct executable instance
-is `Extract.nonrecursive_knowledge_soundness`. -/
-theorem knowledge_soundness_params (hε0 : 0 ≤ ε) {κ : ℚ} (hκ0 : 0 ≤ κ) {L : ℕ}
-    (whirConfigs : WhirConfigs)
-    (p : ∀ cfg, (∃ a b, whirConfigs a b = some cfg) → Params cfg ε)
-    (pz : ∀ cfg, (∃ a b, whirConfigs a b = some cfg) → ZkParams cfg ε)
-    (hL : ∀ cfg h, (p cfg h).ℓ 0 ≤ L) (hLz : ∀ cfg h, (pz cfg h).ℓ 0 ≤ L)
-    (hlh : ∀ cfg, (∃ a b, whirConfigs a b = some cfg) → lh cfg 0 ≤ 24)
-    (hlhz : ∀ cfg, (∃ a b, whirConfigs a b = some cfg) → (cfg.oracle 0).logHeight ≤ 24)
-    (ha : ∀ cfg h, 2 ^ nv cfg 1 ≤ (p cfg h).a 0)
-    (haz : ∀ cfg h, zD cfg 0 ≤ (pz cfg h).a 0)
-    (hκ : ∀ cfg h, (((p cfg h).ℓ 0 * (cfg.commitmentOodSamples + maxValues - 1) : ℕ) : ℚ)
-      / (Fintype.card EF : ℚ) ≤ κ)
-    (hκz : ∀ cfg h, (((pz cfg h).ℓ 0 * maxValues : ℕ) : ℚ) / (Fintype.card EF : ℚ) ≤ κ)
-    (profile : Option Profile)
-    (hood : ∀ a b cfg, whirConfigs a b = some cfg → 0 < cfg.commitmentOodSamples)
-    (hε₁ : (5 * (L * 2 ^ 30 : ℕ) : ℚ) / (Fintype.card EF : ℚ) ≤ ε)
-    (hε₂ : (6 * (L * (32 + (tables.map (·.nConstraints)).sum) : ℕ) : ℚ)
-      / (Fintype.card EF : ℚ) ≤ ε)
-    (hε₃ : ((L * (tables.map (·.nConstraints)).sum : ℕ) : ℚ) / (Fintype.card EF : ℚ) ≤ ε)
-    (hε₄ : ((L * 11 : ℕ) : ℚ) / (Fintype.card EF : ℚ) ≤ ε)
-    (hε₅ : κ + ((L * (3 + 54) : ℕ) : ℚ) / (Fintype.card EF : ℚ) ≤ ε)
-    (CW : ℕ) (hW : ∀ a b cfg, whirConfigs a b = some cfg → openCalls cfg ≤ CW) :
-    KnowledgeSoundness whirConfigs profile (fsBound ε (verifierCalls CW) (proofChunks CW))
-      (logExtractor (plainCand ((⟨whirSound whirConfigs p hL hlh ha hκ,
-        zkWhirSound whirConfigs pz hLz hlhz haz hκz, hood⟩ :
-          Assumptions whirConfigs ε κ L).near profile))) :=
-  knowledge_soundness hε0 hκ0 whirConfigs _ profile hε₁ hε₂ hε₃ hε₄ hε₅ CW hW
 
 end ZkLeanVM.Whir

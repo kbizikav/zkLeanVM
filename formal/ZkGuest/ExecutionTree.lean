@@ -193,18 +193,6 @@ theorem LoggedCalls.tree_of_safe (log : LoggedCalls D E root) (safe : ¬ D.Local
     log.step_tree safe hk i seen r (heq.trans hcap) (heq.symm ▸ checked)
       (inputs _ (.tail _ (.head _))) (inputs _ (.head _))⟩
 
-/-- On a random permutation's log `Good` rules out every local fault. -/
-theorem LoggedCalls.tree (log : LoggedCalls D E root) (good : D.Good E) (hk : D.keys = keys)
-    {N b} (he : Node.Witness N b root) : ExecutionTree N b :=
-  log.tree_of_safe (Protocol.no_local_fault good) hk he
-
-theorem LoggedCalls.match_leaf (log : LoggedCalls D E root) {st : List F}
-    (he : NodeEvidence programs root st) :
-    ∃ tag a, InfoHash E tag a (programs.hashLeaf a) := by
-  have visit : D.Visit programs E root E root := .node
-  have r := (node_calls he.valid 0).2.2.1
-  exact ⟨leafHead, _, info rfl r.1 (log.leaf visit.seen r)⟩
-
 end Recursion
 
 end ZkGuest

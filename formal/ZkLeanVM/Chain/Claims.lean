@@ -68,40 +68,4 @@ theorem cubeSum_claimsSummand (α : EF) (B : List EF) {m : ℕ} : ∀ pts : List
     change _ = evalUnivariate _ α * α + _
     ring
 
-/-- **The claims' reduction.** If one of the values claimed of `B` at the points is wrong, then
-outside fewer values of `α` than there are claims: when the sumcheck's tests pass and none of
-its challenges is bad for its round, its last claim is not the weights' value times `B`'s at
-the sumcheck's point. -/
-theorem claims_reduce {m : ℕ} (B : List EF) {pts : List (List EF)} {vals : List EF}
-    (hlen : vals.length = pts.length) (hpts : ∀ p ∈ pts, p.length = m)
-    (hne : vals ≠ pts.map (evalMultilinearByEvals B)) :
-    ∃ S : Finset EF, S.card ≤ vals.length - 1 ∧ ∀ α ∉ S, ∀ (rounds : List (List EF × EF))
-      (final : EF), rounds.length = m → sumcheckClaim (evalUnivariate vals α) rounds = some final →
-      SumcheckAvoids 2 (claimsSummand α pts B) [] rounds →
-      final ≠ claimsWeight α pts (sumcheckPoint rounds)
-        * evalMultilinearByEvals B (sumcheckPoint rounds) := by
-  refine ⟨coeffsBad vals (pts.map (evalMultilinearByEvals B)),
-    card_coeffsBad_le (by omega) (by rw [List.length_map]; omega), fun α hα rounds final hr hcl hav => ?_⟩
-  have h := sumcheck_sound (degLE_claimsSummand α pts B) rounds [] (evalUnivariate vals α) final
-    (by
-      simp only [List.append_nil]
-      rw [hr, cubeSum_claimsSummand α B pts hpts]
-      exact evalUnivariate_ne (by rw [hlen, List.length_map]) hne hα) hcl hav
-  rwa [List.append_nil] at h
-
-/-- **The claim passed on is wrong**: a value that, times the weights' value at the sumcheck's
-point, is the sumcheck's last claim, is not `B`'s value there. -/
-theorem claims_reduce_out {m : ℕ} (B : List EF) {pts : List (List EF)} {vals : List EF}
-    (hlen : vals.length = pts.length) (hpts : ∀ p ∈ pts, p.length = m)
-    (hne : vals ≠ pts.map (evalMultilinearByEvals B)) :
-    ∃ S : Finset EF, S.card ≤ vals.length - 1 ∧ ∀ α ∉ S, ∀ (rounds : List (List EF × EF))
-      (final out : EF), rounds.length = m →
-      sumcheckClaim (evalUnivariate vals α) rounds = some final →
-      SumcheckAvoids 2 (claimsSummand α pts B) [] rounds →
-      out * claimsWeight α pts (sumcheckPoint rounds) = final →
-      out ≠ evalMultilinearByEvals B (sumcheckPoint rounds) := by
-  obtain ⟨S, hS, h⟩ := claims_reduce B hlen hpts hne
-  exact ⟨S, hS, fun α hα rounds final out hr hcl hav hdiv hout =>
-    h α hα rounds final hr hcl hav (by rw [← hdiv, hout, mul_comm])⟩
-
 end ZkLeanVM.Chain

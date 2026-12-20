@@ -37,26 +37,6 @@ def AddedTables (ts : List (Table × ℕ)) (x : TableState V) (vs : List V) (y :
   ∃ ns ds rows, TableValues ts vs ns ds rows ∧ y.2.2.2.1 = x.2.2.2.1 ++ ns ∧
     y.2.2.2.2.1 = x.2.2.2.2.1 ++ ds ∧ y.2.2.2.2.2 = x.2.2.2.2.2 ++ rows
 
-theorem Consumes.tables
-    {body : Table × ℕ → TableState V → M (ForInStep (TableState V))}
-    {ts : List (Table × ℕ)} {x : TableState V} (shape : ∀ t ∈ ts, Logup.TableShape t.1)
-    (h : ∀ t : Table × ℕ, Logup.TableShape t.1 → ∀ y, Consumes readN (tableReads t.1) (body t y)
-      (yielded (AddedTable t.1 y))) :
-    Consumes readN (ts.flatMap fun t => tableReads t.1) (forIn ts x body) (AddedTables ts x) := by
-  induction ts generalizing x with
-  | nil =>
-    rw [List.forIn_nil, List.flatMap_nil]
-    exact .done ⟨[], [], [], .nil, (List.append_nil _).symm, (List.append_nil _).symm,
-      (List.append_nil _).symm⟩
-  | cons t ts ih =>
-    rw [List.forIn_cons, List.flatMap_cons]
-    refine (h t (shape t List.mem_cons_self) x).bind ?_
-    rintro _ _ ⟨y, rfl, n, d, row, keys, rfl, a, b, c⟩
-    refine (ih (x := y) (fun t ht => shape t (List.mem_cons_of_mem _ ht))).mono ?_
-    rintro vs z ⟨ns, ds, rs, ok, a', b', c'⟩
-    exact ⟨_, _, _, .cons keys ok, by rw [a', a, List.append_assoc]; rfl,
-      by rw [b', b, List.append_assoc]; rfl, by rw [c', c, List.append_assoc]; rfl⟩
-
 def busKeys (s : BusState V) := s.2.2.2.2.2.map Prod.fst
 
 def busValues (s : BusState V) := s.2.2.2.2.2.map Prod.snd

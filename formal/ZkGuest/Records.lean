@@ -67,9 +67,4 @@ def ReductionFrame (π : List F → List F) (p : Program) (pc : F) (n : ℕ)
     claimAt e.memory (cell e.memory (fp + 4)) n = out ∧
     cells e.memory (cell e.memory (fp + 5)) 8 = cap
 
-theorem ReductionFrame.reducedAt {π p pc n e fp cap cs out}
-    (h : ReductionFrame π p pc n e fp cap cs out) : ReducedAt π p pc n e cs out := by
-  obtain ⟨d, hcall, hin, hout, _⟩ := h
-  exact ⟨d, fp, hcall, hin, hout⟩
-
 end ZkGuest

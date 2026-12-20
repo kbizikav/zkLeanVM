@@ -1,8 +1,9 @@
 module
 
-public import ZkGuest.ReaderEquation
 public import ZkGuest.Stir
 public import ZkLeanVM.Weights
+public import ZkGuest.ReaderFields
+public import ZkLeanVM.Logup.Claims
 
 @[expose] public section
 
@@ -83,13 +84,5 @@ theorem location {p frame out : F} (vars off h : ℕ) (size : h ≤ vars) (max :
   subst n
   rw [result, point, prefix_eval bits hi h, index, val_natToF small, Nat.sub_add_cancel size] at eq
   exact eq
-
-theorem prefix_at {fp frame out : F} (off h : ℕ) (size : h ≤ 23) (small : off >>> h < P)
-    (index : cell m (frame + 2) = natToF (off >>> h))
-    (len : cell m (frame + 3) = natToF (23 - h))
-    (point : cell m (frame + 4) = cell m (fp + 73)) (call : Prefix.Spec m frame)
-    (result : cell m (frame + 5) = out) :
-    ef m out = Logup.prefAt (busClaims m fp).2.1 23 off h :=
-  location 23 off h size (by decide) small index len point call result
 
 end ZkGuest.Reader

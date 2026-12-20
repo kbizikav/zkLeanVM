@@ -1,7 +1,7 @@
 module
 
-public import ZkLeanVM.PadsRun
 public import ZkStatement.Verifier.Logup
+public import ZkLeanVM.Pads
 
 @[expose] public section
 
@@ -477,110 +477,5 @@ theorem padEval_getD (forms : List Affine) (j : ℕ) :
   exact this.symm
 
 variable {m : Type → Type} [Monad m] [MonadSupport m] (π : List F → m (List F)) (hπ : PermWF π)
-
-include hπ in
-/-- **The masked GKR verifier's code makes the masked GKR's checks.** If `verifyGkrQuotientZk`
-returns, it read and drew a transcript `τ` and added checks to the ledger such that, on any pads,
-the form it returns first stands for the top numerator, and, the checks added holding, the
-checks of `τ` hold with the point returned and the values of the two forms returned. -/
-theorem retZ_verifyGkrQuotientZk {nVars : ℕ} {l l' : Ledger} {s s' : State}
-    {out : Affine × List EF × Affine × Affine}
-    (h : RetZ (verifyGkrQuotientZk π nVars) l s out l' s') (hs : WF s) :
-    WF s' ∧ ∃ (τ : ZkGkrTranscript) (rels : List Affine), l'.relations = l.relations ++ rels
-      ∧ τ.point.length + τ.layers.length = max 5 nVars ∧ out.2.1.length = max 5 nVars
-      ∧ ∀ pad : ℕ → EF, padEval pad out.1 = τ.top pad
-        ∧ ((∀ r ∈ rels, padEval pad r = 0) →
-          τ.Ok pad (out.2.1, padEval pad out.2.2.1, padEval pad out.2.2.2)) := by
-  -- one layer, on the running point, the forms of the claims, and the ledger
-  let Step : ℕ → (List EF × Affine × Affine) × Ledger → (List EF × Affine × Affine) × Ledger
-      → Prop := fun k r r' =>
-    r.1.1.length = k → r'.1.1.length = k + 1 ∧ ∃ (L : ZkGkrLayer) (rels : List Affine),
-      r'.2.relations = r.2.relations ++ rels ∧ ∀ pad : ℕ → EF,
-        (r'.1.1, padEval pad r'.1.2.1, padEval pad r'.1.2.2) = zkLayerNext pad L
-          ∧ ((∀ x ∈ rels, padEval pad x = 0) →
-            ZkLayerOk pad r.1.1 (padEval pad r.1.2.1) (padEval pad r.1.2.2) L)
-  have hsteps : ∀ (n k : ℕ) (r r' : (List EF × Affine × Affine) × Ledger),
-      IterOn Step (List.range' k n) r r' → r.1.1.length = k →
-      ∃ (layers : List ZkGkrLayer) (rels : List Affine), layers.length = n
-        ∧ r'.1.1.length = k + n ∧ r'.2.relations = r.2.relations ++ rels
-        ∧ ∀ pad : ℕ → EF, (∀ x ∈ rels, padEval pad x = 0) →
-          ZkGkrOk pad r.1.1 (padEval pad r.1.2.1) (padEval pad r.1.2.2) layers
-            (r'.1.1, padEval pad r'.1.2.1, padEval pad r'.1.2.2) := by
-    intro n
-    induction n with
-    | zero =>
-      intro k r r' hiter hk
-      cases hiter
-      exact ⟨[], [], rfl, hk, by simp, fun pad _ => rfl⟩
-    | succ n ih =>
-      intro k r r' hiter hk
-      rw [List.range'_succ] at hiter
-      cases hiter with
-      | cons hstep hrest =>
-        obtain ⟨hk', L, rels₁, hrels₁, hL⟩ := hstep hk
-        obtain ⟨layers, rels₂, hn, hlen, hrels₂, hlayers⟩ := ih _ _ _ hrest hk'
-        refine ⟨L :: layers, rels₁ ++ rels₂, by simp [hn], by omega,
-          by rw [hrels₂, hrels₁, List.append_assoc], fun pad hzero => ?_⟩
-        have h1 := (hL pad).2 fun x hx => hzero x (List.mem_append_left _ hx)
-        have h2 := hlayers pad fun x hx => hzero x (List.mem_append_right _ hx)
-        refine ⟨h1, ?_⟩
-        rw [← (hL pad).1]
-        exact h2
-  unfold verifyGkrQuotientZk at h
-  simp only [Std.Legacy.Range.forIn_eq_forIn_range', retZ_bind, retZ_lift, retZ_pure] at h
-  obtain ⟨⟨forms, numerator⟩, l₁, s₁, hline, point, _, s₂, ⟨hpoint, rfl⟩, r, l₃, s₃, hloop, rfl,
-    rfl, rfl⟩ := h
-  obtain ⟨hs₁, hrel₁, sent, t, w, hsent, hw, hforms⟩ := retZ_line π hπ hline hs
-  obtain ⟨hpointLen, hs₂⟩ := ret_sampleEFs π hπ hpoint hs₁
-  obtain ⟨hs', hiter⟩ := retZ_forIn_list _ WF Step (fun k r lk sk r' lk' sk' hsk hbody => by
-    simp only [retZ_bind, retZ_lift, retZ_pure, retZ_assertZero, ret_bind] at hbody
-    obtain ⟨alpha, la, _, ⟨⟨_, _, -, -⟩, hla⟩, ⟨scPoint, summand⟩, l₁, s₂, hsc,
-      ⟨inner, constraint⟩, l₂, s₃, hln, beta, lb, _, ⟨hbeta, hlb⟩, _, _, _, ⟨rfl, rfl⟩, rfl, rfl,
-      rfl⟩ := hbody
-    subst hla hlb
-    obtain ⟨hs₂, eps, value, last, rounds, hk0, heps, hrounds, -, hclaim, hout, hrel⟩ :=
-      retZ_zkSumcheck π hπ hsc
-    obtain ⟨hs₃, hrel₂, sent, t, w, hsent, hw, hforms⟩ := retZ_line π hπ hln hs₂
-    simp only [Prod.mk.injEq] at hout
-    obtain ⟨rfl, rfl⟩ := hout
-    obtain rfl : inner = _ := congrArg Prod.fst hforms
-    obtain rfl : constraint = _ := congrArg Prod.snd hforms
-    refine ⟨ret_sampleEF π hπ hbeta hs₃, _, rfl, fun hk => ⟨by simp [hrounds],
-      ⟨alpha, eps, value, rounds, sent, t, w, beta, la.next, l₁.next⟩, _,
-      by simp only [hrel₂, hrel, List.append_assoc]; rfl,
-      fun pad => ⟨?_, fun hzero => ?_⟩⟩⟩
-    · -- the claims handed on
-      simp only [zkLayerNext, ZkGkrLayer.plain, ZkGkrLayer.vals, padEval_combine, padEval_getD,
-        padEval_lineValues, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, add_zero,
-        sumcheckPoint]
-    · -- the layer's checks
-      have hA := hzero _ (List.mem_cons_self)
-      have hB := hzero _ (List.mem_cons_of_mem _ List.mem_cons_self)
-      simp only [padEval_combine, padEval_maskSum pad la.next 3 hk0, padEval_const, padEval_unmask,
-        padEval_lineImage, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil] at hA hB
-      refine ⟨heps, hrounds.trans hk.symm, hw, hsent, by simp [hclaim], ?_, ?_⟩
-      · rw [hk]
-        linear_combination hA
-      · simp only [ZkGkrLayer.summand, layerCheck, hclaim, Option.getD_some, sumcheckPoint]
-        linear_combination hB)
-    _ _ _ _ _ _ _ hs₂ hloop
-  obtain ⟨layers, rels, hlayers, hrlen, hrels, hok⟩ := hsteps _ _ _ _ hiter hpointLen
-  obtain rfl : forms = _ := congrArg Prod.fst hforms
-  obtain rfl : numerator = _ := congrArg Prod.snd hforms
-  refine ⟨hs', ⟨sent, t, w, l.next, point, layers⟩, rels, by rw [hrels, hrel₁], ?_, ?_,
-    fun pad => ⟨padEval_lineImage pad l.next (l.next + 64) topNumerator sent t w,
-      fun hzero => ⟨hw, hsent, hpointLen, ?_⟩⟩⟩
-  · simp only [hpointLen, hlayers, Std.Legacy.Range.size]
-    omega
-  · simp only [hrlen, Std.Legacy.Range.size]
-    omega
-  · have := hok pad hzero
-    have hlen : ∀ fs : List Affine, fs.length = 32 → fs.length = 2 ^ point.length :=
-      fun fs h => by rw [h, hpointLen]; rfl
-    dsimp only at this ⊢
-    rw [padEval_atPoint pad point _ (hlen _ (by simp [lineForms, hw])),
-      padEval_atPoint pad point _ (hlen _ (by simp [lineForms, hw])), List.map_take,
-      List.map_drop, padEval_lineValues] at this
-    exact this
 
 end ZkLeanVM

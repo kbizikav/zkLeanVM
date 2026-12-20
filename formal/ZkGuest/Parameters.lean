@@ -153,14 +153,6 @@ noncomputable opaque stepOpening : ZkWhirSound (row stepConfig) error κ listBou
       rw [card_EF]
       decide +kernel)
 
-def liftAgreement := certA liftCert 0
-
-theorem lift_close {w : Word} {p : List EF} (mem : p ∈ liftOpening.near liftConfig w) :
-    Close0 liftConfig liftAgreement w p := by
-  obtain ⟨_, close⟩ := close0_of_mem (whirConfigs := row liftConfig)
-    (p := fun _ h => (row_eq (c := liftConfig) h) ▸ liftParams) mem
-  exact close
-
 theorem lift_root {s : Session} (hs : SessionOk s) {B : List Ev → Prop}
     (miss : ∀ h, B h → firstMiss ZkHeader.plainVars (row liftConfig) liftOpening.near s h) :
     Doomed error B [] (plainProg (row liftConfig) (some liftProfile) s) := by
@@ -173,12 +165,6 @@ theorem lift_root {s : Session} (hs : SessionOk s) {B : List Ev → Prop}
     decide +kernel
   · exact absurd h (by decide)
   all_goals rw [card_EF]; decide +kernel
-
-/-- Keep the bytecode, dimensions, commitment and polynomial from the same transcript. -/
-noncomputable def liftFamily : Family Session :=
-  plainFamilyWith (ε := error) (by decide +kernel) (row liftConfig) (some liftProfile)
-    (firstMiss ZkHeader.plainVars (row liftConfig) liftOpening.near)
-    (fun _ hs => lift_root hs fun _ h => h)
 
 noncomputable def liftLayer : Layer where
   configs := row liftConfig
@@ -200,33 +186,5 @@ noncomputable def stepLayer : Layer where
     refine zk_root (by decide +kernel) (by decide +kernel) _ stepOpening (some stepProfile) rfl
       hs.2 hs.1 ?_ ?_ ?_ ?_ ?_
     all_goals rw [card_EF]; decide +kernel
-
-noncomputable def layer (masked : Bool) : Layer := if masked then stepLayer else liftLayer
-
-open ZkLeanVM.Guest
-
-set_option maxRecDepth 4000 in
-set_option maxHeartbeats 1000000 in
-/-- In the checked verifier program, the very next operation after
-these dimensions is a commitment. This also checks the selected row,
-including the masked reader's padding and both profiles' size guards. -/
-theorem Read.first_commit {m : Memory} {masked : Bool} {cap x code : List F} {tp out : F}
-    (h : Read Poseidon.permute m masked cap x tp out) (hx : x.length = 8)
-    (hc : code.length = 2 ^ 21) :
-    ∃ k next, (layer masked).family.prog (code, x) = .read 5 k ∧
-      k ((cells m tp 8).take 5) = .commit next := by
-  have hs : SessionOk (code, x) := ⟨by change code.length = _; simp only [hc]; decide, hx⟩
-  rw [h.1]
-  cases masked
-  · change ∃ k next, (if SessionOk (code, x) then
-        plainProg (row liftConfig) (some liftProfile) (code, x) else .fail) = .read 5 k ∧ _
-    rw [ite_eq_left hs, plainProg, plainBodyP]
-    simp only [hc]
-    exact ⟨_, _, rfl, rfl⟩
-  · change ∃ k next, (if SessionOk (code, x) ∧ (some stepProfile).all (·.valid) = true then
-        zkProg (row stepConfig) (some stepProfile) (code, x) else .fail) = .read 5 k ∧ _
-    rw [ite_eq_left ⟨hs, rfl⟩, zkProg, zkBodyP]
-    simp only [hc]
-    exact ⟨_, _, rfl, rfl⟩
 
 end ZkGuest.Reader

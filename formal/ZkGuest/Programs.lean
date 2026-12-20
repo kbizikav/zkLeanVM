@@ -6,8 +6,6 @@ public import ZkGuest.Node.GenReduce
 public import ZkGuest.Lift.GenReduce
 public import ZkGuest.Step0.GenReduce
 public import ZkGuest.Step1.GenReduce
-public import ZkGuest.ReductionSound
-public import ZkGuest.Resume
 public import ZkGuest.Lift.GenZk
 public import ZkGuest.Step0.GenZk
 public import ZkGuest.Step1.GenZk
@@ -16,6 +14,8 @@ public import ZkGuest.Step0.Main
 public import ZkGuest.Step1.Main
 public import ZkGuest.Node.Inputs
 public import ZkLeanVM.Sound
+public import ZkGuest.ChallengeRun
+public import ZkGuest.ClaimReduction
 
 @[expose] public section
 
@@ -29,9 +29,9 @@ in `ClaimReduction.Computed`. Together they justify the return assumptions
 used by the proofs of the four `main` functions.
 
 `terminal_chain_programs` concerns a Node execution with the submitted region
-and both table claims true. An application of `chain_sound` still needs an
-ideal family containing that execution. The sample Step rules accept any
-eight-field statement.
+and both table claims true (`Results.Terminal`). An application of
+`chain_sound` still needs an ideal family containing that execution
+(`Results.Application`). The sample Step rules accept any eight-field statement.
 -/
 
 namespace ZkGuest
@@ -328,80 +328,6 @@ noncomputable def programs : Programs BClaim where
 
 theorem capOf_lift : programs.capOf programs.lift = Node.liftCap := ite_eq_left rfl
 
-/-- The executable check uses the program constants directly because the
-general `programs` record also contains noncomputable proof relations. -/
-abbrev CapacitiesMatch : Prop :=
-  Reader.CapacitiesMatch Lift.program ![Step0.program, Step1.program] Node.liftCap Node.halfCap
-
-/-- The claim returned to a caller, the VM slice, and the verifier
-state all refer to one frame. The two step targets have equal bytecode
-lengths, so selecting the first commitment works for either half. -/
-theorem verified_prefix {e cap x c} (h : programs.Verified e cap x c) :
-    ∃ caller pc masked d fp front,
-      ProofSite e caller pc masked fp cap x c ∧
-      After Poseidon.permute caller e.memory e.steps d ⟨pc, fp⟩ ∧
-      claimAt e.memory (cell e.memory (fp + 4)) 21 = c ∧
-      e.memory.readSlice (cell e.memory (fp + 6)) (if masked then 16 else 24) = some front ∧
-      (∀ i, let target := if masked then programs.step i else programs.lift
-            (Reader.capacityFor (if masked then Reader.stepProfile else Reader.liftProfile)
-              target = some cap → Reader.Resumes e.memory masked fp target x cap front) ∧
-              ∃ k next, (Reader.layer masked).family.prog (target.bytecode, x) = .read 5 k ∧
-                k (front.take 5) = .commit next) ∧
-      ∀ (proof : Proof) suffix, proof.transcript.toList = front ++ suffix →
-        let start := State.start cap proof
-        let post := cell e.memory (fp + if masked then 98 else 40)
-        (Reader.readPrefix masked x).run start =
-          pure (Reader.commitmentAt e.memory fp masked, { start with
-            sponge := cells e.memory post 16, rateFresh := true, offset := if masked then 16 else 24 }) := by
-  obtain ⟨caller, pc, z, fp, site, ⟨d, call, rfl, rfl, rfl⟩, header⟩ := h
-  refine ⟨caller, pc, z, d, fp, _, site, call, rfl, header.read_slice, ?_,
-    fun _ _ ht => (header.verifier ht).2⟩
-  intro i target
-  have len : target.bytecode.length = 2 ^ 21 := by
-    rw [length_bytecode]
-    dsimp only [target]
-    split
-    · fin_cases i
-      · exact congrArg (16 * ·) Step0.size_eq
-      · exact congrArg (16 * ·) Step1.size_eq
-    · exact congrArg (16 * ·) Lift.size_eq
-  obtain ⟨k, next, first, rest⟩ := header.1.1.first_commit (length_cells _ _ _) len
-  refine ⟨header.resume len, k, next, first, ?_⟩
-  have take (n : ℕ) (hn : 5 ≤ n) : (cells e.memory (cell e.memory (fp + 6)) n).take 5 =
-      cells e.memory (cell e.memory (fp + 6)) 5 := by
-    obtain ⟨j, rfl⟩ := Nat.exists_eq_add_of_le hn
-    rw [cells_add, take_cells_append]
-  rw [take 8 (by decide)] at rest
-  rw [take _ (by split <;> decide)]
-  exact rest
-
-/-- The node always passes its fixed lift capacity. Only the masked reads
-need the parent record to identify which of the two steps is being read. -/
-theorem verified_resume (caps : CapacitiesMatch) {e cap x c} (h : programs.Verified e cap x c) :
-    ∃ caller pc masked fp front,
-      ProofSite e caller pc masked fp cap x c ∧
-      e.memory.readSlice (cell e.memory (fp + 6)) (if masked then 16 else 24) = some front ∧
-      ∀ i, (masked = true → cap = Node.halfCap i) →
-        Reader.Resumes e.memory masked fp (if masked then programs.step i else programs.lift)
-          x cap front := by
-  obtain ⟨caller, pc, masked, _, fp, front, site, _, _, slice, resume, _⟩ := verified_prefix h
-  refine ⟨caller, pc, masked, fp, front, site, slice, fun i inherited => (resume i).1 ?_⟩
-  cases masked
-  · cases site
-    exact caps.1
-  · rw [inherited rfl]
-    exact caps.2 i
-
-/-- A reduction of the compiled programs can only hide an incorrect
-input at an exceptional draw of the transcript of that execution. -/
-theorem reduction_bad {e : Execution} {cs : List BClaim} {out : BClaim} {p : Program}
-    (h : programs.Reduced e cs out) (ht : programs.TrueOf p out)
-    (hw : ¬ ∀ c ∈ cs, programs.TrueOf p c) :
-    ∃ fs cap, ReductionSite e fs cap cs out ∧
-      ClaimReduction.BadChallenge e.memory fs p cs out := by
-  obtain ⟨fs, cap, hc⟩ := h
-  exact ⟨fs, cap, hc, hc.computed.bad_of_false (p := p) ht hw⟩
-
 theorem capOf_step (i : Fin 2) : programs.capOf (programs.step i) = Node.halfCap i := by
   fin_cases i
   · exact (ite_eq_right step0_ne_lift).trans (ite_eq_left rfl)
@@ -540,39 +466,6 @@ theorem reader_target_wellFormed {p : Program}
 
 abbrev Node.Witness (N : ℕ) (b : TInput) (e : Execution) : Prop :=
   NodeWitness programs N 17 Node.liftCap b e
-
-/-- Even if the input is presented with different names for its claims,
-the values of both are determined by its public memory. -/
-theorem Node.Witness.claims_eq {N b e spark lift} (w : Witness N b e)
-    (h : NodeInput N 17 liftCap b spark lift) :
-    nodeLift e = lift ∧ nodePair e = spark := by
-  obtain ⟨_, hs, hl, _, _, hr⟩ := h
-  exact Node.region rfl hl hs (hr ▸ w.region)
-
-/-- The entire region is readable by the VM, including the padding.
-Equality of the unrestricted cell functions alone would not imply this. -/
-theorem Node.Witness.read_region {N b e} (w : Witness N b e) :
-    e.memory.readSlice 4096 256 = some b.region.values := by
-  obtain ⟨_, hs, hl, _, _, hr⟩ := w.input
-  have start : b.region.start = 4096 := by rw [hr]; rfl
-  have len : b.region.values.length = 256 := by
-    rw [hr]
-    simp only [nodeRegion, flatClaim, List.length_append, List.length_replicate,
-      length_flatMap_toList, List.length_cons, List.length_nil, w.valid.2.1, hs, hl]
-    decide +kernel
-  rw [readSlice_eq_some]
-  constructor
-  · obtain ⟨k, hk, lo, _⟩ := w.valid.1
-    intro i hi
-    unfold In
-    rw [hk]
-    refine lt_of_lt_of_le ?_ (Nat.pow_le_pow_right (by decide : 0 < 2) lo)
-    change (4096 + i % P) % P < 2 ^ 16
-    unfold P
-    omega
-  · have c := cells_of_region e.memory w.region 0 256 (by omega) (by rw [start]; decide)
-    rw [start, List.drop_zero, List.take_of_length_le len.le] at c
-    exact c
 
 /-- Bound the joint event of Node acceptance and absence of a matching
 terminal witness. The witness leaves recursive coverage conditional. -/

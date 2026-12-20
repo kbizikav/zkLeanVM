@@ -1,6 +1,14 @@
 module
-
-public import ZkGuest.ReaderMaskedWhir
+public import ZkLeanVM.Whir.ZkSteps
+public import ZkGuest.ReaderWhirStart
+public import ZkLeanVM.Fs.Zk
+public import ZkGuest.MaskedAir
+public import ZkLeanVM.Air
+public import ZkLeanVM.Tables
+public import ZkGuest.ReaderTailPadding
+public import ZkGuest.ReaderItems
+public import ZkGuest.ReaderMaskedWrites
+public import ZkGuest.ReaderMaskedDirectory
 
 @[expose] public section
 

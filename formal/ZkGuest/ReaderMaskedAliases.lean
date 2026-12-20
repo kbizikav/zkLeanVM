@@ -38,19 +38,6 @@ theorem counter (a : Assigned m fp i j slots keys) : j = i + natToF slots.length
     rw [ih, List.length_cons, Nat.add_comm, natToF_add, add_assoc]
     rfl
 
-theorem agrees (a : Assigned m fp i j slots keys) (t : EF) (n : ℕ) (start : i = natToF n) :
-    (values n 1 (MaskedInput.values m fp slots)).map
-        (LinearSem.pads (scale m fp t)).sem = keys.map (wired m fp t) := by
-  induction a generalizing n with
-  | nil => rfl
-  | @cons i j slot key slots keys c w _ ih =>
-    have inc : i + 1 = natToF (n + 1) := by rw [natToF_add, start]; rfl
-    change (values n 1 ([fieldAt m fp slot] ++ MaskedInput.values m fp slots)).map _ = _
-    rw [values_append, List.map_append, List.length_singleton, List.map_cons, ← ih _ inc]
-    change (LinearSem.pads _).sem (sealedAt m fp n slot) :: _ = wired _ _ _ _ :: _
-    rw [sample_eval, wired, sample, scale, fieldAt, fieldAt, fieldAt, c, w, start, pad, natToF_mul]
-    rfl
-
 end Assigned
 
 end ZkGuest.Reader.Masked

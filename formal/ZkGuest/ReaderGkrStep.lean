@@ -1,7 +1,7 @@
 module
 
-public import ZkGuest.ReaderSumcheck
 public import ZkLeanVM.Layout
+public import ZkGuest.ChallengeRun
 
 @[expose] public section
 
@@ -88,34 +88,5 @@ theorem efs_four (m : Memory) (a : F) :
   rw [efs_succ, efs_succ, efs_succ, efs_succ]
   simp [efs, natToF_zero]
   exact ⟨rfl, rfl, rfl⟩
-
-theorem layer_span {fp : F} (zero : cells m 8 8 = List.replicate 8 0)
-    (h : GkrStep.Spec Poseidon.permute m fp) (size : n < 32) (arg : cell m (fp + 3) = natToF n) :
-    Span m (cell m (fp + 2)) (cell m (fp + 7)) false false (n * 24 + 24)
-      (gkrLayer n (efs m (cell m (fp + 4)) n, ef m (cell m (fp + 5)), ef m (cell m (fp + 6))))
-      (.yield (efs m (cell m (fp + 8)) (n + 1), ef m (cell m (fp + 9)), ef m (cell m (fp + 10)))) := by
-  obtain ⟨k, s1, s2, t, last, a, w, _, hk, eq, perm, tp, target, rounds, read, pad, value,
-    table, num, den, beta⟩ := h
-  have same : k = n := natToF_inj (by unfold P; omega) (by unfold P; omega) (eq.symm.trans arg)
-  subst k
-  have claim : ef m last = eqPoly (efs m (cell m (fp + 4)) n) (efs m (cell m (fp + 8)) n) *
-      (ef m (s1 + 8) * ef m (a + 10) * ef m (a + 15) + ef m a * ef m (a + 15) +
-        ef m (a + 5) * ef m (a + 10)) := by
-    rw [value, eq_prod]
-    ring
-  rw [gkrLayer]
-  refine (advanceSpan zero perm tp).start ?_
-  refine squeeze.start ?_
-  simp only [← target]
-  refine (sumcheck_span rounds).bind (k := 24) ?_
-  have hr := receive (n := 4) (b := false) (k := 2) rfl read pad
-  rw [efs_four] at hr
-  refine hr.bind (k := 0) ?_
-  simp only [List.reverse_reverse, ← claim, beq_self_eq_true,
-    show (require true : VerifierM Id Unit) = pure () from rfl, pure_bind]
-  refine squeeze.bind (k := 0) ?_
-  rw [num, den, dot_pair table, dot_pair table, efs_succ, natToF_mul, show natToF 5 = 5 from rfl,
-    beta, add_assoc a (10 : F) 5, show (10 : F) + 5 = 15 from rfl]
-  exact Span.result _
 
 end ZkGuest.Reader

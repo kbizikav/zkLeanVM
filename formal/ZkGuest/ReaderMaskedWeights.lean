@@ -24,21 +24,6 @@ def tally (m : Memory) (fp : F) (t : EF) (nc nw dc dw : ℕ) : EF × EF :=
 
 variable {m : Memory} {fp frame v out : F}
 
-theorem sample_eval (t : EF) (i slot : ℕ) :
-    (LinearSem.pads (scale m fp t)).sem (sealedAt m fp i slot) = sample m fp t i slot := by
-  change padEval _ _ = _
-  simp [sealedAt, sample, value, padEval, sub_eq_add_neg]
-
-theorem form_of_scale (f : Affine) (c w : EF)
-    (h : ∀ t, padEval (scale m fp t) f = c - t * w) :
-    Form (pad m (cell m (fp + 123))) f c w := by
-  constructor
-  · simpa [padEval, scale] using h 0
-  · have same : scale m fp 1 = pad m (cell m (fp + 123)) := by
-      funext i
-      exact one_mul _
-    simpa only [same, one_mul] using h 1
-
 structure Weights (m : Memory) (fp : F) : Prop where
   one : ef m 32 = 1
   gamma : ef m (fp + 113) = gammaAt m true fp

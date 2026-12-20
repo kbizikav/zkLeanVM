@@ -7,10 +7,9 @@ public import ZkLeanVM.Chain.Probability
 /-!
 # Recursion on a recorded log of fixed Poseidon calls
 
-`Protocol.ideal` builds an ideal family from the log of a random
-permutation. Here the log is arbitrary: typically the calls a prover made
-to fixed Poseidon, newest first. Three local faults of that log replace
-`Protocol.Good`.
+The log is arbitrary: typically the calls a prover made to fixed Poseidon,
+newest first. Three local faults of that log are what the recursion needs of
+it.
 
 * `ReaderFault`: a Lift or Step verifier accepts with its calls in a suffix,
   but no committed word of the next shorter suffix decodes to a valid
@@ -24,12 +23,11 @@ Each is a test of the log alone. None compares it with a random
 permutation. When none occurs and the calls of the visited executions are
 in the log (`CallsLogged`), the decoded executions form an ideal family
 (`ideal_of_safe`). The family can start from several roots, for an
-application that accepts many terminal proofs against one log
-(`coversAll_of_safe`).
+application that accepts many terminal proofs against one log.
 
-The probability of the three faults is the named assumption about fixed
-Poseidon (`pr_not_coversAll`). Under a lazily sampled permutation they cost
-at most `logError` together (`pr_local_fault`).
+The probabilities of the three faults are the named assumptions about fixed
+Poseidon (`Results.Application`). Under a lazily sampled permutation they
+cost at most `logError` together (`pr_local_fault`).
 -/
 
 namespace ZkLeanVM.Chain.Protocol
@@ -157,55 +155,5 @@ theorem ideal_of_safe (hT : C.TrueOf = trueOf) (safe : ¬ D.LocalFault C E)
     obtain ⟨_, h₁⟩ := log.leaf he ha
     obtain ⟨_, h₂⟩ := log.leaf he' hb
     exact eq_of_safe (fun h => safe (.inr (.inr h))) h₁ (hh.symm ▸ h₂)
-
-/-! ## What an application assumes -/
-
-/-- The terminal facts about a Node execution for a statement. -/
-def NodeFacts {Claim : Type} (C : Programs Claim) (e : Execution) (s : List F) : Prop :=
-  Execution.Valid Poseidon.permute C.node s e ∧ C.TrueOf C.lift (C.nodeLift e) ∧
-    C.TrueOf C.pair (C.nodePair e)
-
-/-- One ideal family containing a Node execution for every accepted
-statement. An application that hashes what the executions read needs a
-single family for all of them, since `Ideal` is not closed under unions. -/
-def CoversAll {Claim : Type} (C : Programs Claim) (acc : List F → Prop) : Prop :=
-  ∃ (E : Execution → Prop) (rank : Execution → ℕ), C.Ideal E rank ∧
-    ∀ s, acc s → ∃ e, E e ∧ NodeFacts C e s
-
-theorem coversAll_of_safe (hT : C.TrueOf = trueOf) (safe : ¬ D.LocalFault C E)
-    (log : D.CallsLogged C E roots) {acc : List F → Prop}
-    (hroots : ∀ s, acc s → ∃ e, roots e ∧ NodeFacts C e s) : CoversAll C acc :=
-  ⟨_, _, ideal_of_safe hT safe log, fun s hs =>
-    let ⟨e, hr, h⟩ := hroots s hs
-    ⟨e, seenFrom_root hr, h⟩⟩
-
-variable (D C) in
-/-- **Recursion with named assumptions on fixed Poseidon.** The roots and
-the log can be any functions of the outcome. The first term is the
-terminal error. The next three are the local faults of the log, and the
-last asks that the log hold the calls of the executions it reaches. -/
-theorem pr_not_coversAll {α : Type} (hT : C.TrueOf = trueOf) (coins : Coins α)
-    (log : α → Edges) (roots : α → Execution → Prop) (acc : α → List F → Prop) :
-    Pr coins (fun o => ¬ CoversAll C (acc o)) ≤
-      Pr coins (fun o => ¬ ∀ s, acc o s → ∃ e, roots o e ∧ NodeFacts C e s) +
-        Pr coins (fun o => D.ReaderFault C (log o)) + Pr coins (fun o => D.ReductionFault (log o)) +
-        Pr coins (fun o => CollisionFault (log o)) +
-        Pr coins (fun o => ¬ D.CallsLogged C (log o) (roots o)) := by
-  refine le_trans (pr_cover _ (q := fun o => (((¬ ∀ s, acc o s → ∃ e, roots o e ∧ NodeFacts C e s) ∨
-      D.ReaderFault C (log o)) ∨ D.ReductionFault (log o)) ∨ CollisionFault (log o)) ?_)
-    (add_le_add (le_trans (pr_cover _ fun _ h => h) (add_le_add
-      (le_trans (pr_cover _ fun _ h => h) (add_le_add
-        (pr_cover _ fun _ h => h) le_rfl)) le_rfl)) le_rfl)
-  intro o bad
-  by_cases hr : ∀ s, acc o s → ∃ e, roots o e ∧ NodeFacts C e s
-  · by_cases hl : D.CallsLogged C (log o) (roots o)
-    · by_cases hf : D.LocalFault C (log o)
-      · rcases hf with h | h | h
-        · exact .inl (.inl (.inl (.inr h)))
-        · exact .inl (.inl (.inr h))
-        · exact .inl (.inr h)
-      · exact absurd (coversAll_of_safe hT hf hl hr) bad
-    · exact .inr hl
-  · exact .inl (.inl (.inl (.inl hr)))
 
 end ZkLeanVM.Chain.Protocol

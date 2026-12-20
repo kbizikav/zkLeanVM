@@ -1,8 +1,8 @@
 module
 
 public import ZkGuest.Challenges
-public import ZkGuest.Commitment
 public import ZkLeanVM.Chain.Permutation
+public import ZkGuest.Parameters
 
 @[expose] public section
 

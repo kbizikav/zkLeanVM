@@ -89,14 +89,14 @@ Projects compiling the Solidity sources directly should carry over the optimizer
 
 ## Formal Verification
 
-Start with the [Lean 4 proof guide](formal/README.md) for the assumptions and reproduction steps. From the repository root, run the full suite with Lean, Python 3, Cargo, and Foundry installed.
+Start with the [Lean 4 proof guide](formal/README.md) for the results, what to review and reproduction steps. From the repository root, run the full suite with Lean, Python 3, Cargo, and Foundry installed.
 
 ```sh
 ./formal/check-all.sh lean vectors guest solidity
 ```
 
-- [One masked execution](formal/Extraction.md) has an executable extractor that runs the prover once in the random-permutation model.
-- [One-level extraction](formal/OneLevel.md) uses two query logs. A successful return certifies one Node and both Lift executions. The failure bound includes a gap between fixed and ideal permutations. [Deeper recursion](formal/Recursion.md) requires evidence for the selected execution and its descendants.
+- [Terminal soundness](formal/Results/Terminal.lean): acceptance by the terminal verifier without a valid Node execution with true claims costs below `2^-61` at `2^40` hash queries, with a random oracle for Keccak-256.
+- [Recursion](formal/Recursion.md): the Lift executions and two trees of Step executions exist except for the terminal error and four named terms about the prover's record of its fixed Poseidon calls, which Lean does not bound for fixed Poseidon.
 - [Solidity acceptance](formal/Solidity.md) implies Lean terminal acceptance for the selected program in the source model. The proof reconstructs the paths from the same calldata. It trusts the compiler, the source translation and the specified behavior of low-level operations. A proof from deployed bytecode remains open.
 
 ## Prover Profiles

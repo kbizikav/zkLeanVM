@@ -24,11 +24,6 @@ theorem Node.vectorConfig_spec :
 
 namespace Recursion
 
-def liftInput (e : Execution) (j : Fin 2) := hashLeaf Poseidon.permute (Node.leaves e j)
-
-def liftPrefix (e : Execution) (j : Fin 2) : Array F :=
-  (cells e.memory (cell e.memory (Node.reader e j + 6)) 16).toArray
-
 end Recursion
 
 end ZkGuest

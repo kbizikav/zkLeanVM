@@ -141,95 +141,6 @@ def LogupOkZk (gamma : EF) (beta betaEq : List EF) (logMemory : ℕ) (bytecode :
 
 variable {m : Type → Type} [Monad m] [MonadSupport m] (π : List F → m (List F))
 
-/-- **What the masked LogUp verifier's code does.** If `verifyLogupZk` returns, it read a masked
-GKR transcript `τ` and added checks to the ledger such that, on pads on which they hold, the top
-numerator of `τ` vanishes and the checks of `τ` hold with, as the two claims handed on, the
-closed forms of the values the forms read stand for. -/
-theorem retZ_verifyLogupZk (hπ : PermWF π) {gamma : EF} {beta betaEq : List EF} {logMemory : ℕ}
-    {bytecode : List F} {tables : List (Table × ℕ)} {l l' : Ledger} {s s' : State}
-    {claims : LogupClaims Affine}
-    (h : RetZ (verifyLogupZk π gamma beta betaEq logMemory bytecode tables) l s claims l' s')
-    (hs : WF s) (hshape : ∀ x ∈ tables, TableShape x.1)
-    (h5 : 5 ≤ logupNVars logMemory (Nat.log2 bytecode.length - 4) tables) :
-    let lb := Nat.log2 bytecode.length - 4
-    let lbPad := max lb (((sortTablesByHeight tables).head?.map (·.2)).getD 0)
-    let sorted := sortTablesByHeight tables
-    claims.gkrPoint.length = logupNVars logMemory lb tables
-      ∧ claims.precompileNums.length = tables.length
-      ∧ claims.precompileDens.length = tables.length
-      ∧ List.Forall₂ Found tables claims.columnEvals
-      ∧ ∃ (τ : ZkGkrTranscript) (rels : List Affine), l'.relations = l.relations ++ rels
-        ∧ τ.point.length + τ.layers.length = logupNVars logMemory lb tables
-        ∧ ∀ pad : ℕ → EF, (∀ r ∈ rels, padEval pad r = 0) →
-          τ.top pad = 0 ∧ τ.Ok pad (claims.gkrPoint,
-            claimsNum (LinearSem.pads pad) claims.gkrPoint claims.gkrPoint.length logMemory lb
-              (offsets sorted (2 ^ logMemory + 2 ^ lbPad)) tables claims,
-            claimsDen (LinearSem.pads pad) gamma betaEq claims.gkrPoint claims.gkrPoint.length
-              logMemory lb lbPad (sectionsEnd sorted (2 ^ logMemory + 2 ^ lbPad),
-                offsets sorted (2 ^ logMemory + 2 ^ lbPad)) beta bytecode tables claims) := by
-  intro lb lbPad sorted
-  unfold verifyLogupZk at h
-  simp only [retZ_bind, retZ_pure, retZ_assertZero] at h
-  obtain ⟨⟨top, gkrPoint, claimNum, claimDen⟩, l₁, s₁, hgkr, _, la, _, ⟨hla, rfl⟩,
-    ⟨claims', num, den⟩, l₂, s₂, hclaims, _, lc, _, ⟨hlc, rfl⟩, _, ld, _, ⟨hld, rfl⟩, rfl, hl',
-    rfl⟩ := h
-  obtain ⟨_, τ, rels, hrels, hvars, hplen, hτ⟩ := retZ_verifyGkrQuotientZk π hπ hgkr hs
-  -- reading the claims adds no check
-  have hkeep : l₂.relations = la.relations :=
-    keeps_logupClaims (n := ZkM m) (R := SameChecks) SameChecks.refl SameChecks.trans
-      (fun s a s' hf => absurd hf (by
-        show ¬ Ret ((failure : ZkM m _).run s.1) s.2 (a, s'.1) s'.2
-        rw [StateT.run_failure]
-        exact not_ret_failure _ _ _))
-      _ (fun k => Keeps.mapM (R := SameChecks) SameChecks.refl SameChecks.trans _
-        (fun _ s a s' hr => (retZ_readSealed π hπ hr).2.1) _)
-      gamma beta betaEq logMemory bytecode tables gkrPoint (la, _) _ (l₂, _) hclaims
-  have hsem := fun pad : ℕ → EF => ret_logupClaims (n := ZkM m) (LinearSem.pads pad) gamma betaEq
-    gkrPoint _ (fun k s l s' hl => by simpa using length_mapM _ _ hl) beta logMemory bytecode
-    tables hshape (s := (la, _)) (s' := (l₂, _)) hclaims
-  obtain ⟨hpoint, hpn, hpd, -, hfound, -, -⟩ := hsem fun _ => 0
-  subst hpoint
-  have hlen : claims.gkrPoint.length = logupNVars logMemory lb tables := by
-    rw [show claims.gkrPoint.length = _ from hplen]
-    exact max_eq_right h5
-  have hlay : layout logMemory lb tables
-      = (sectionsEnd sorted (2 ^ logMemory + 2 ^ lbPad),
-          offsets sorted (2 ^ logMemory + 2 ^ lbPad)) := by
-    rw [layout, foldl_layoutStep, List.nil_append]
-  refine ⟨hlen, hpn, hpd, hfound, τ, rels ++ [top, Affine.combine [(1, num), (0 - 1, claimNum)],
-    Affine.combine [(1, den), (0 - 1, claimDen)]], ?_, by rw [hvars]; exact max_eq_right h5,
-    fun pad hzero => ?_⟩
-  · rw [hl', hld, hlc, hkeep, hla, hrels]
-    simp
-  · obtain ⟨-, -, -, -, -, hnumEq, hdenEq⟩ := hsem pad
-    have hok := (hτ pad).2 fun r hr => hzero r (List.mem_append_left _ hr)
-    have h1 := hzero top (by simp)
-    have h2 := hzero (Affine.combine [(1, num), (0 - 1, claimNum)]) (by simp)
-    have h3 := hzero (Affine.combine [(1, den), (0 - 1, claimDen)]) (by simp)
-    rw [padEval_combine] at h2 h3
-    simp only [List.map_cons, List.map_nil, List.sum_cons, List.sum_nil] at h2 h3
-    have hn : padEval pad claimNum = padEval pad num := by linear_combination -h2
-    have hd : padEval pad claimDen = padEval pad den := by linear_combination -h3
-    have hn' : padEval pad num = _ := hnumEq
-    have hd' : padEval pad den = _ := hdenEq
-    rw [show layout logMemory (Nat.log2 bytecode.length - 4) tables = _ from hlay, ← hlen]
-      at hn' hd'
-    dsimp only at hok
-    rw [hn, hd, hn', hd'] at hok
-    exact ⟨((hτ pad).1.symm.trans h1), hok⟩
-
-/-- The masked LogUp verifier's code establishes its checks. -/
-theorem logupOkZk_of_ret (hπ : PermWF π) {gamma : EF} {beta betaEq : List EF} {logMemory : ℕ}
-    {bytecode : List F} {tables : List (Table × ℕ)} {l l' : Ledger} {s s' : State}
-    {claims : LogupClaims Affine}
-    (h : RetZ (verifyLogupZk π gamma beta betaEq logMemory bytecode tables) l s claims l' s')
-    (hs : WF s) (hshape : ∀ x ∈ tables, TableShape x.1)
-    (h5 : 5 ≤ logupNVars logMemory (Nat.log2 bytecode.length - 4) tables) :
-    ∃ (τ : ZkGkrTranscript) (rels : List Affine), l'.relations = l.relations ++ rels
-      ∧ LogupOkZk gamma beta betaEq logMemory bytecode tables claims τ rels := by
-  obtain ⟨h1, h2, h3, h4, τ, rels, hrels, hvars, hτ⟩ := retZ_verifyLogupZk π hπ h hs hshape h5
-  exact ⟨τ, rels, hrels, h1, h2, h3, h4, hvars, hτ⟩
-
 /-! ## The masked AIR sumcheck -/
 
 /-- A line's image as written by the verifier is the image at the challenge, the values the
@@ -486,7 +397,6 @@ theorem piop_sound_zk {gamma alpha : EF} {beta : List EF} {logMemory : ℕ}
           rw [hpden x (hperm.subset hx), ← hptup x (hperm.subset hx) row hrow]
           simp [constraintTable, List.getD, hrow]⟩)
       (fun x hx => hcols x (hperm.subset hx)) hnumer hgamma hbetaAv
-
 
 /-! ## The lines' degrees -/
 

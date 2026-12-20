@@ -4,13 +4,12 @@ import Lean
 import ZkSolidity.Interchange
 import ZkSolidity.Node
 
-/-! # Dependencies of the acceptance and independent representation theorems -/
+/-! # Dependencies of the acceptance and independent representation theorems
+
+`Results/Axioms.lean` checks the Node form, `Results.returned_implies_verifyTerminal`. -/
 
 /-- info: 'ZkSolidity.Calldata.returned_implies_verifyTerminal' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms ZkSolidity.Calldata.returned_implies_verifyTerminal
-
-/-- info: 'ZkSolidity.Node.returned_implies_verifyTerminal' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs in #print axioms ZkSolidity.Node.returned_implies_verifyTerminal
 
 /-- info: 'ZkSolidity.Wire.evaluation_round_trip' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms ZkSolidity.Wire.evaluation_round_trip

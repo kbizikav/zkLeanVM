@@ -1,11 +1,13 @@
 # From verifier checks to VM execution
 
-[Proof index](README.md) · [Direct extraction](Extraction.md) · [Node extraction](OneLevel.md)
+[Proof index](README.md) · [Recursion](Recursion.md) · [Compiled guests](Guest.md)
 
-Two verifiers share the VM execution relation. The direct verifier uses
-a permutation for the transcript and Merkle trees. The terminal verifier
-uses a byte-oriented random oracle, grouped LogUp and three commitments.
-They account for different queries and have separate soundness bounds.
+Two kinds of verifier share the VM execution relation. The terminal verifier
+uses a byte-oriented random oracle, grouped LogUp and three commitments; its
+soundness is [`Results.terminal_error`](Results/Terminal.lean). The Lift and
+Step verifiers run inside the guest, with a permutation for the transcript and
+Merkle trees; their soundness bounds the named assumptions of the recursion
+under a random permutation (`Protocol.pr_local_fault`).
 
 ## Statement and trust boundary
 
@@ -15,7 +17,7 @@ It defines [KoalaBear and its extension](ZkStatement/Field.lean),
 [bytecode](ZkStatement/Encoding.lean), the [execution verifier](ZkStatement/Verifier/Execution.lean)
 and the [permutation experiment](ZkStatement/Soundness.lean). The proofs use
 the libraries pinned in [`lakefile.toml`](lakefile.toml). The
-[axiom checks](ZkLeanVM/Axioms.lean) record dependencies of the main results.
+[axiom check](Results/Axioms.lean) records the dependencies of the main results.
 
 `Program.WellFormed` bounds a Poseidon offset by `2^26` and an extension
 operation's size by `2^24`, both strictly. This keeps compile-time parameters
@@ -49,11 +51,11 @@ verifier is to accept a bad candidate.
    the program counters and the public memory prefix. The
    [VM proofs](ZkLeanVM/Vm/) include Poseidon and extension instructions.
 
-[`verifier_valid` and `verifier_valid_zk`](ZkLeanVM/Sound.lean) combine
-these steps. They still require a polynomial satisfying the opening
-statements and challenges satisfying `Good` or `GoodZk`. The masked path
-also needs the pad claim and the ledger's batching condition. The witness
-is the execution. The pads only enter the verification argument.
+[`verifier_valid`](ZkLeanVM/Sound.lean) combines these steps. It still
+requires a polynomial satisfying the opening statements and challenges
+satisfying `Good`. The masked path also needs the pad claim and the ledger's
+batching condition. The witness is the execution. The pads only enter the
+verification argument.
 
 ### Exceptional challenges
 
@@ -71,11 +73,7 @@ for the masked proof before the union over candidates.
 | Bus γ and tuple coordinate | Fraction count minus one | `card_busGammaBad_le`, `card_busBetaBad_le` |
 | Ledger η | Check count minus one | `card_coeffsBad_le` |
 
-## WHIR and Fiat–Shamir
-
-[`knowledge_soundness`](ZkLeanVM/Fs/Size.lean) combines the plain,
-plain-with-hiding and masked cases. Its `Assumptions` include
-`WhirSound` and `ZkWhirSound`. A masked proof requires a hiding opening.
+## The Lift and Step verifiers
 
 - [`whirSound`](ZkLeanVM/Whir/Open.lean) derives plain opening soundness
   from `Params`. [`roundCode_domPt`](ZkLeanVM/Whir/Base.lean) supplies the
@@ -85,55 +83,25 @@ plain-with-hiding and masked cases. Its `Assumptions` include
   [`colCode_domPt`](ZkLeanVM/Whir/ColsArk.lean).
   [`holds_of_zkHoldsW`](ZkLeanVM/Fs/Zk.lean) relates the weighted checks
   to the corrected statements and the pad claim.
-- [`knowledge_soundness_params`](ZkLeanVM/Whir/ZkOpen.lean) uses these
-  results. Its caller provides the configuration parameters, list and
-  agreement bounds, out-of-domain sample counts, challenge inequalities
-  and an opening cost bound. The [direct instance](ZkLeanVM/Extract/Direct.lean)
-  checks all 14 masked rows in Lean. Comparing them with Rust is a
-  separate step in `./check-all.sh vectors`.
+- [`liftLayer` and `stepLayer`](ZkGuest/Parameters.lean) apply them to the
+  checked Lift row and masked Step row, each with error `ε = 2^-100`. Their sets of near words are what `ReaderFault` calls a
+  decodable word.
 
 The [Fiat–Shamir proof](ZkLeanVM/Fs/) represents each verifier session as a
 tree of transcript operations. The prover can query the same permutation
 in either direction. [`fs_bound`](ZkLeanVM/Fs/Potential.lean) charges
 each additional edge for the largest per-group error `ε` and for
-permutation events. [`verifier_size`](ZkLeanVM/Fs/Size.lean) converts an
-opening budget `CW` into bounds on verifier calls and accepted proof chunks.
-
-For `N < stateCount = p^16`, [`fsBound`](ZkLeanVM/Fs/Experiment.lean)
-uses the following expression. At larger budgets it returns 1.
+permutation events. For `N < stateCount = p^16` a log of `N` calls is
+reliable for a verifier family except with probability `N × fsDelta ε N`,
+where
 
 ```text
-N = Q + verifierCalls CW
-T = proofChunks CW
-fsBound = N × (fsDelta ε N + moveDelta T N)
 fsDelta ε N = ε + failF N + failI N + N / (p^16 − N)
-moveDelta T N = 2 T p^8 / (p^16 − N) + failI N
 ```
 
-[`failF` and `failI`](ZkLeanVM/Fs/Log.lean) bound events on fresh
-forward and inverse queries. `moveDelta` accounts for changes to words
-under submitted roots during verification. The group estimates correspond
-to the maximum per transition in the [security accounting notes](../leanvm/SECURITY_ACCOUNTING.md).
-For a first-list bound `L`, extension field size `D` and opening contribution
-`κ`, the generic theorem requires each of these quantities to be at most `ε`.
-
-| Group | Bound used in `knowledge_soundness_params` |
-| --- | --- |
-| LogUp γ and β | `5 L 2^30 / D` |
-| GKR | `6 L (32 + 145) / D` |
-| Constraint mixing | `145 L / D` |
-| AIR sumcheck | `11 L / D` |
-| Public input and opening | `κ + 57 L / D` |
-
-### Witness selection
-
-[`logExtractor`](ZkLeanVM/Fs/Experiment.lean) uses classical choice to
-select a valid candidate from a root in the log. It ignores the proof.
-The generic theorem therefore supplies no algorithm for finding that
-candidate. [`ks_of_run`](ZkLeanVM/Fs/Experiment.lean) lets an explicit
-extractor use the same probability analysis. The [direct implementation](Extraction.md)
-decodes the submitted first commitment, checks agreement and replays
-candidates without rewinding the prover.
+and [`failF` and `failI`](ZkLeanVM/Fs/Log.lean) bound events on fresh
+forward and inverse queries. [`logError`](ZkLeanVM/Chain/Probability.lean)
+sums this over the two families and the reduction keys.
 
 ## Terminal verifier
 
@@ -187,5 +155,5 @@ inequalities into `MParams`. For the [Node table](ZkLeanVM/Chain/TableData.lean)
 check `ε = 2^-102`, a first-list bound of 937 and an opening cost bound
 of 36,847,541,540. The full probability bound includes the hash charges
 above. [`terminal_chain_programs`](ZkGuest/Programs.lean) applies this
-argument to the [compiled programs](Guest.md). Recovering the two Lift
-executions requires the additional [local analysis](OneLevel.md).
+argument to the [compiled programs](Guest.md), and
+[`Results.terminal_error`](Results/Terminal.lean) states it.

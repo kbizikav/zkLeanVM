@@ -2,7 +2,7 @@
 
 [Proof index](README.md) · [Terminal proof system](ProofGuide.md#terminal-verifier)
 
-The [Node theorem](ZkSolidity/Node.lean) covers every byte array accepted by
+The [Node theorem](Results/Solidity.lean) covers every byte array accepted by
 the source model of [`LeanVmGroupedTerminalVerifier.verify`](../verifier/src/leanvm/LeanVmGroupedTerminalVerifier.sol)
 with the selected Node parameters. The result is one-way. It constructs an
 input accepted by the existing [`verifyTerminal`](ZkLeanVM/Terminal/Grouped.lean).
@@ -11,7 +11,7 @@ The connection from a deployment to the source model has a
 
 ## Using the theorem
 
-`ZkSolidity.Node.returned_implies_verifyTerminal` has two premises.
+`Results.returned_implies_verifyTerminal` has two premises.
 
 1. `Node.selects data capacity lifted root` fixes the execution configuration,
    the two capacities and the secondary commitment. The [Node configuration](ZkSolidity/NodeConfig.lean)
@@ -49,7 +49,8 @@ matches the intended public input. The theorem does not establish the
 value of `keccak256(abi.encode(program))` returned to the caller or derive
 equality of programs from equality of identifiers.
 It does not prove a withdrawal policy, knowledge extraction, or a bound on
-the probability of accepting a false claim.
+the probability of accepting a false claim: [`Results.Terminal`](Results/Terminal.lean)
+bounds that for `tVerify`, with a random oracle in place of Keccak-256.
 
 ## How the proof works
 
@@ -75,9 +76,9 @@ sequences are unlikely.
 
 ## Trust boundary
 
-The proof starts at a source-specific executable model. Its
-[axiom check](ZkSolidity/Axioms.lean) allows only `propext`,
-`Classical.choice` and `Quot.sound` for both acceptance theorems.
+The proof starts at a source-specific executable model. Its axiom checks
+([general](ZkSolidity/Axioms.lean), [Node](Results/Axioms.lean)) allow only
+`propext`, `Classical.choice` and `Quot.sound` for both acceptance theorems.
 It also checks that the return flag reaches the source operations without
 calling the reference terminal, grouped evaluation, WHIR or path verifiers.
 The following interpretation of the model still needs external review.

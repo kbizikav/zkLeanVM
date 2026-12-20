@@ -1,6 +1,5 @@
 module
-
-public import ZkGuest.ReaderInitial
+public import ZkGuest.ReaderFingerprint
 
 @[expose] public section
 
@@ -59,49 +58,6 @@ theorem subtotal_append (h : ℕ) (xs ys : List Item) (start : ℕ) :
         start + (xs.length * 2 ^ h + 2 ^ h) by omega]
 
 end BusPoint
-
-def liftBuses (m : Memory) (fp : F) : BusPoint :=
-  ⟨gammaAt m false fp, evalEq (betaAt m false fp), (busClaims m fp).2.1, 23⟩
-
-abbrev single (m : Memory) (fp : F) := (liftBuses m fp).single
-
-abbrev subtotal (m : Memory) (fp : F) := (liftBuses m fp).subtotal
-
-theorem subtotal_eq (h : ℕ) (val : ℕ → EF) (terms : List (Bus × ℕ)) (off : ℕ) :
-    subtotal m fp h off (entries val terms) =
-      (termsNum (busClaims m fp).2.1 23 h terms off,
-       termsDen (gammaAt m false fp) (evalEq (betaAt m false fp))
-         (busClaims m fp).2.1 23 h val terms off) :=
-  (liftBuses m fp).subtotal_eq h val terms off
-
-theorem accum_cons {a b c : EF × EF} {x : Item} {xs : List Item} {off h : ℕ}
-    (step : b = a + single m fp h off x)
-    (rest : c = b + subtotal m fp h (off + 2 ^ h) xs) :
-    c = a + subtotal m fp h off (x :: xs) := by
-  rw [rest, step, add_assoc]; rfl
-
-theorem add_lookup {h off n : ℕ} {row : List EF}
-    {sel pn prevN prevD num den buf prod tag t scale code delta diff weighted : F}
-    (w : Weights m fp) (dom : ℕ) (pos : 0 < n) (size : n ≤ 16)
-    (weight : ef m sel = prefAt (busClaims m fp).2.1 23 off h)
-    (before : cell m pn = prevN)
-    (addN : ef m num = ef m (cell m pn) + ef m sel)
-    (values : efs m buf n = row)
-    (dot : ef m prod = extVal m .dotProduct false buf (cell m (fp + 69)) 0 n)
-    (tagAddr : cell m tag = t) (id : natToF dom = cell m t)
-    (scaled : ef m scale = EF.ofBase (cell m (cell m tag)) * ef m (cell m (fp + 277)))
-    (mix : ef m code = ef m prod + ef m scale)
-    (address : cell m delta = diff)
-    (difference : ef m (cell m (fp + 45)) = ef m code + ef m diff)
-    (term : ef m weighted = ef m sel * ef m (cell m delta))
-    (addD : ef m den = ef m prevD + ef m weighted) :
-    (ef m num, ef m den) = (ef m prevN, ef m prevD) + single m fp h off (dom, row) := by
-  rw [tagAddr, ← id] at scaled
-  rw [dotSum_of m pos dot, scaled] at mix
-  rw [w.gamma, w.fingerprint size mix, values] at difference
-  rw [term, weight, address, ← sub_eq_of_eq_add' difference] at addD
-  rw [before, weight] at addN
-  exact Prod.ext addN addD
 
 theorem copied_pair (w : Weights m fp) {a b x ptr buf next : F}
     (addr : cell m a = x) (val : cell m b = x + 5)

@@ -19,9 +19,9 @@ with what the node states (`nodeRegion`).
 
 Here: the statements, holding of the fixed polynomial, are evaluations of its two tables
 (`nodeStatements_hold`); and the terminal verifier's soundness for a fixed polynomial
-(`Terminal.terminal_sound_fixed`) with the chain's (`chain_sound`): an accepted input so built
-gives a valid execution with true claims. A bound on failure to cover that execution by
-an ideal family gives the bound for the two derivations (`pr_not_derived`).
+(`Terminal.terminal_sound_fixed`): an accepted input so built gives a valid execution with
+true claims (`terminal_chain_sound`). Covering that execution by an ideal family, for the
+two derivations of `chain_sound`, is `Results.Application`'s.
 -/
 
 namespace ZkLeanVM.Chain
@@ -197,37 +197,6 @@ structure NodeWitness (C : Programs BClaim) (N bytecodeLog : ℕ) (cap : List F)
   input : NodeInput N bytecodeLog cap b (C.nodePair e) (C.nodeLift e)
   region : ∀ i, (hi : i < b.region.values.length) →
     e.memory.cell (b.region.start + i) = b.region.values[i]
-
-/-- Deriving both trees requires a family containing the very execution that has the
-two true claims. A separate existential for each fact would lose this connection. -/
-def Covered {Claim : Type} (C : Programs Claim) (st : List F) : Prop :=
-  ∃ e, NodeEvidence C e st ∧ ∃ E rank, C.Ideal E rank ∧ E e
-
-theorem derived_of_covered {Claim : Type} {C : Programs Claim} {st : List F}
-    (h : Covered C st) : ∀ i, Derivable (C.rule i) (C.maxChildren i) st := by
-  obtain ⟨e, he, E, rank, hI, hm⟩ := h
-  exact he.chained E rank hI hm
-
-/-- The terminal error covers missing evidence. The separate recursion error covers
-accepted statements with evidence but no witness in an ideal family. No independence
-between these events is required. -/
-theorem pr_not_derived {α Claim : Type} (C : Programs Claim) (coins : Rpm.Coins α)
-    (accepted : α → Prop) (st : α → List F) {ε δ : ℚ}
-    (terminal : Pr coins (fun o => accepted o ∧ ¬ ∃ e, NodeEvidence C e (st o)) ≤ ε)
-    (recursion : Pr coins (fun o => accepted o ∧ (∃ e, NodeEvidence C e (st o))
-      ∧ ¬ Covered C (st o)) ≤ δ) :
-    Pr coins (fun o => accepted o ∧ ¬ ∀ i, Derivable (C.rule i) (C.maxChildren i) (st o))
-      ≤ ε + δ := by
-  classical
-  refine le_trans ?_ (add_le_add terminal recursion)
-  rw [Fs.pr_eq_ex, Fs.pr_eq_ex, Fs.pr_eq_ex, ← Fs.ex_add]
-  refine Fs.ex_mono coins fun o => ?_
-  by_cases h : accepted o ∧ ¬ ∀ i, Derivable (C.rule i) (C.maxChildren i) (st o)
-  · have hn : ¬ Covered C (st o) := fun hc => h.2 (derived_of_covered hc)
-    rw [ite_eq_left h]
-    by_cases he : ∃ e, NodeEvidence C e (st o) <;> simp [h.1, hn, he]
-  · rw [ite_eq_right h]
-    split_ifs <;> norm_num
 
 /-- A fixed polynomial binds the node's instructions and both table claims. The bound
 counts accepted node inputs whose fixed commitment opens to that polynomial but for which

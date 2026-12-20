@@ -98,27 +98,6 @@ private theorem rename_challenge (iv : Half) (e : Edge) :
   rw [show (edge iv e).2 = splitEquiv.symm (Equiv.swap iv unitIv (capH e.2), rateH e.2)
     from rfl, rateH_symm]
 
-/-- Before the first coordinate of the output point is drawn, all input
-claims and the first two coefficient chunks have been absorbed. -/
-theorem Key.Checked.first {k : Key} {cs : List BClaim} {out : BClaim}
-    (hc : k.Checked E cs out) (hn : 0 < k.n) :
-    ∃ (b : Edge) (x y : List F) (nonce : Fin 7 → F),
-      out.1.headD 0 = challenge b ∧
-      Fs.Chain (relabel (rename k.iv) E) (1 :: List.replicate 7 0)
-        (natToF cs.length :: List.ofFn nonce)
-        (absStep y :: absStep x :: (chunks8 (cs.flatMap flatClaim)).reverse.map absStep) b := by
-  obtain ⟨s, e, rfl, hl, hs, hr⟩ := hc
-  generalize out.2 * claimsWeight (challenge e) s.points out.1 = final at hr
-  generalize evalUnivariate s.values (challenge e) = init at hr
-  generalize out.1 = point at hl hr ⊢
-  cases hr with
-  | done => simp at hl; omega
-  | @step _ a b x y _ _ _ _ hx hy _ _ _ =>
-    have h : Fs.Chain E (List.ofFn k.iv) s.countBlock
-        ((y :: x :: s.chunks.reverse).map absStep) b :=
-      .step (.step hs hx.1 hx.2) hy.1 hy.2
-    exact ⟨_, x, y, s.nonce, (rename_challenge k.iv b).symm, rename_seed h⟩
-
 private theorem Rounds.rename (iv : Half) {v point final} (h : Rounds E e v point final) :
     Rounds (relabel (Reduction.rename iv) E) (edge iv e) v point final := by
   induction h with
