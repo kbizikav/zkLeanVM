@@ -135,7 +135,8 @@ library LeanVmTwoCommitmentExecution {
         );
         require(
             variables != 0 && variables < 256 && dimensions[0] + 1 <= variables
-                && dimensions[1] + 1 == dimensions[0] && dimensions[2] == dimensions[1],
+                && dimensions[1] + 1 == dimensions[0] && dimensions[2] == dimensions[1]
+                && config.bytecodeLog + 4 == dimensions[2],
             "TWO_COMMITMENT_LAYOUT"
         );
         uint256 fullLength = uint256(1) << variables;

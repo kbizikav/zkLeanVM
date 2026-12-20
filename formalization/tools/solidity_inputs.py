@@ -143,7 +143,9 @@ def validation(d: Deployment) -> str:
     check(tests == [
         "modeTag==TWO_COMMITMENT_MODE_TAG&&batchingPowBits==TWO_COMMITMENT_BATCHING_POW_BITS",
         "variables!=0&&variables<256&&dimensions[0]+1<=variables&&"
-        "dimensions[1]+1==dimensions[0]&&dimensions[2]==dimensions[1]",
+        # The last term is not in the model, which accepts more. Key.program has it.
+        "dimensions[1]+1==dimensions[0]&&dimensions[2]==dimensions[1]"
+        "&&config.bytecodeLog+4==dimensions[2]",
         "secondaryActualDataLength==programLength&&programLength<=fullLength",
         "secondaryStatementPublicMemoryOffsets[0]==16+liftClaimPaddedLength&&"
         "secondaryStatementPublicMemoryOffsets[1]==8&&"

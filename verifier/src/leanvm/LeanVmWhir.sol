@@ -89,6 +89,28 @@ library LeanVmWhir {
         uint256 codec;
     }
 
+    /// @dev Rejects the values of `config` that the rounds cannot tell apart, so that a proof
+    /// is accepted under one `config` only, apart from lower proof-of-work bits. The rounds
+    /// use a generator modulo the field size and a domain size without its low `fold` bits,
+    /// and read neither `ood` nor `foldingPow` of the final round. Those two fields hold what
+    /// leanvm/crates/whir/src/config.rs writes there.
+    function validateConfig(Config memory config) internal pure {
+        uint256 count = config.rounds.length;
+        Round memory round = config.finalRound;
+        require(round.foldingPow == 0 && round.ood == config.rounds[count - 1].ood, "WHIR_CONFIG");
+        for (uint256 i; i <= count; ++i) {
+            if (i != 0) {
+                round = config.rounds[i - 1];
+            }
+            // A fold of 256 or more makes the subtraction revert.
+            require(
+                round.generator < MODULUS
+                    && (round.domainSize & ((uint256(1) << round.fold) - 1)) == 0,
+                "WHIR_CONFIG"
+            );
+        }
+    }
+
     function dense(uint256 variables, uint256[] memory point, uint256 value)
         internal
         pure

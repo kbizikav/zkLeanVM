@@ -119,6 +119,19 @@ contract LeanVmGroupedTerminalVerifier {
         returns (bytes32 programId)
     {
         Program memory program = pinned;
+        // The offsets of `transcript`, `openings`, `sparkPoint` and `liftPoint`. solc reads the
+        // offset of a member of a calldata struct as a signed number, so a negative one is
+        // accepted. It can name bytes before the calldata, where `verify` reads an empty array
+        // and, behind the head `claimProof` prepends, EXECUTION_CLAIMS reads that head. (The
+        // offsets inside `pinned` are checked by the copy to memory above.)
+        uint256 offsets;
+        assembly ("memory-safe") {
+            offsets := or(
+                or(calldataload(proof), calldataload(add(proof, 0x20))),
+                or(calldataload(add(proof, 0x140)), calldataload(add(proof, 0x180)))
+            )
+        }
+        require(offsets < 1 << 64, "PROOF_OFFSET");
         Grouped.Claimed memory claimed = claimProof(pinned, proof);
         Execution.FixedProgramClaims memory claims = Execution.FixedProgramClaims({
             sparkPoint: proof.sparkPoint,

@@ -79,10 +79,10 @@ Check runtime sizes after any compiler or source change. With solc 0.8.39 the de
 
 | Contract | Bytes | Bytes below the 24,576-byte limit |
 | --- | ---: | ---: |
-| `LeanVmGroupedTerminalVerifier` | 21,285 | 3,291 |
-| `TerminalDemo` (demo entry point) | 21,369 | 3,207 |
+| `LeanVmGroupedTerminalVerifier` | 21,319 | 3,257 |
+| `TerminalDemo` (demo entry point) | 21,403 | 3,173 |
 | `LeanVmConstraints` | 24,511 | 65 |
-| `LeanVmExecutionClaims` | 17,817 | 6,759 |
+| `LeanVmExecutionClaims` | 18,443 | 6,133 |
 | `LeanVmWhirRounds` | 24,211 | 365 |
 
 Projects compiling the Solidity sources directly should carry over the optimizer settings in [foundry.toml](verifier/foundry.toml). Without the custom Yul optimizer steps, the WHIR verifier does not compile (stack too deep).

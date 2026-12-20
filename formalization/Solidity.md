@@ -29,7 +29,8 @@ For another supported key, [`Calldata.returned_implies_verifyTerminal`](Solidity
 takes equality of the decoded program with `k.program` and [`Key.Pinned`](Solidity/Program.lean).
 The latter checks the profile, table row, schedule and array widths.
 Decoding normalizes two unused final-round fields, `ood` and `foldingPow`.
-They still contribute to the Solidity program identifier.
+The contract accepts one value of each: `foldingPow` is zero and `ood`
+equals the `ood` of the last round.
 
 Both theorems give a submission `b` and a terminal proof `out` satisfying
 all of the following for the same key and call.
@@ -66,6 +67,15 @@ proves the implication for a typed submission and a pinned key. Its
 | [Compressed openings](Solidity/Opening.lean) | Each batch yields individual paths in the sampled order, including duplicates. [Recording](Solidity/BatchSize.lean) cannot add a failure after a successful root check. [Three batches](Solidity/ThreeBatches.lean) with shared offsets can be replayed serially. |
 | [Transcript](Solidity/TranscriptProof.lean) | Each read and draw returns the same value and updates the challenger as in the [Lean transcript](LeanVM/Terminal/Transcript.lean). [`runK`](LeanVM/Terminal/Pure.lean) evaluates the terminal step with a deterministic hash. |
 | Composition | [`Replays`](Solidity/Replay.lean) permits any suffix after the paths consumed by a step. [`ReplaysToEnd`](Solidity/ExecutionProof.lean) uses the empty suffix once the transcript and compressed openings are exhausted. |
+
+The model accepts some calls that the contracts reject. It leaves out two
+checks of the program: `Whir.validateConfig` refuses a domain size with any
+of its low `fold` bits set and the final-round values above, and
+`validateTwoCommitmentConfig` compares `bytecodeLog` with the program
+dimensions. `verify` also bounds the four offsets in the head of the proof
+by `2^64`, as [`Calldata.offset`](Solidity/Calldata.lean) does for every
+offset. Without that bound solc accepts a negative offset, which the two
+contracts would read from different bytes.
 
 The [sampler](../verifier/src/transcript/KeccakChallenger.sol) in this
 revision caps each coefficient at `2^20` draws, as the Lean verifier does.

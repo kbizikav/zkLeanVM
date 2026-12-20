@@ -248,6 +248,16 @@ def opening(d: Deployment) -> list[str]:
     return lines
 
 
+# verify bounds the four offsets in the head of the proof, words 0, 1, 10 and 12, which solc
+# reads as signed. Calldata.offset has the same bound on every offset it reads.
+PROOF_OFFSETS = (
+    "uint256offsets",
+    'assembly("memory-safe"){offsets:=or(or(calldataload(proof),calldataload(add(proof,0x20))),'
+    "or(calldataload(add(proof,0x140)),calldataload(add(proof,0x180))))}",
+    'require(offsets<1<<64,"PROOF_OFFSET")',
+)
+
+
 def verify(d: Deployment) -> list[str]:
     f = d.functions[TERMINAL + "verify"]
     lines = []
@@ -264,7 +274,8 @@ def verify(d: Deployment) -> list[str]:
             call = f.call(s, "LeanVmTwoCommitmentExecution.FixedProgramClaims")
             check([f.compact(a) for a in call["arguments"]] == ["proof." + n for n in call["names"]],
                   "fixed claims must be those of the proof")
-        elif f.compact(s) not in {"Programmemoryprogram=pinned", "returnkeccak256(abi.encode(program))"}:
+        elif f.compact(s) not in {"Programmemoryprogram=pinned", "returnkeccak256(abi.encode(program))",
+                                  *PROOF_OFFSETS}:
             raise f.error(s, "unhandled verify operation")
     return lines
 
@@ -299,13 +310,18 @@ def execution(d: Deployment) -> str:
     matches(outer, outer.body[-1], "returnClaimed(claimed)")
     claim = d.functions[GROUPED + "claim"]
     claim.call(claim.body[1], "LeanVmTwoCommitmentExecution.validateTwoCommitmentConfig")
-    claim.call(claim.body[2], "LeanVmTwoCommitmentExecution.validateFixedProgramPublicMemory")
-    claim.call(claim.body[3], "KoalaBearExt5.validatePacked")
-    matches(claim, claim.body[4], "Transcript.Statememorystate=Transcript.initialize(config.capacity)")
-    matches(claim, claim.body[7], "uint256regionLog=Poly.log2(publicMemory.length)")
-    matches(claim, claim.body[11], "header[1]=publicMemoryOffset")
-    matches(claim, claim.body[12], "header[2]=publicMemory.length")
-    matches(claim, claim.body[18], "Grouped.Layoutmemoryl=Grouped.layoutOf(dimensions,"
+    # Not in the model, which accepts more: this call only rejects. It refuses a generator
+    # that is no field element (as Codec.field does on decoding), the low bits of a domain
+    # size (Abi.Round.params drops them) and the two fields of the final round that
+    # Abi.Program.normalized clears.
+    matches(claim, claim.body[2], "Whir.validateConfig(config.whir)")
+    claim.call(claim.body[3], "LeanVmTwoCommitmentExecution.validateFixedProgramPublicMemory")
+    claim.call(claim.body[4], "KoalaBearExt5.validatePacked")
+    matches(claim, claim.body[5], "Transcript.Statememorystate=Transcript.initialize(config.capacity)")
+    matches(claim, claim.body[8], "uint256regionLog=Poly.log2(publicMemory.length)")
+    matches(claim, claim.body[12], "header[1]=publicMemoryOffset")
+    matches(claim, claim.body[13], "header[2]=publicMemory.length")
+    matches(claim, claim.body[19], "Grouped.Layoutmemoryl=Grouped.layoutOf(dimensions,"
                                   "config.bytecodeLog,config.whir.variables)")
     first = next(i for i, s in enumerate(claim.body) if claim.calls(s, TRANSCRIPT + "readBase"))
     steps = [claim_step(claim, s, offset) for s in claim.body[first:]]

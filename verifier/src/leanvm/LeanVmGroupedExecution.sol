@@ -240,6 +240,7 @@ library LeanVmGroupedExecution {
     ) internal view returns (Claimed memory claimed) {
         require(publicMemory.length != 0, "PUBLIC_MEMORY_EMPTY");
         Core.validateTwoCommitmentConfig(config, fixedConfig);
+        Whir.validateConfig(config.whir);
         Core.validateFixedProgramPublicMemory(publicMemory, fixedConfig, fixedClaims);
         EF.validatePacked(fixedBytecodeValue);
         Transcript.State memory state = Transcript.initialize(config.capacity);
