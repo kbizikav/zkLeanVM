@@ -16,7 +16,6 @@ The deterministic input exercises indexing and correlations, not randomness qual
 namespace ZeroKnowledgeCheck
 
 open LeanVMStatement LeanVMStatement.Verifier LeanVM.ZeroKnowledge Guest.Reader
-open Results (stepShape)
 
 def bytecodeLength : ℕ := 2 ^ (17 + 4)
 

@@ -22,6 +22,10 @@ theorem next_vars (c : WhirConfig) (i : ℕ) :
     (c.oracle (i + 1)).vars = (c.oracle i).vars - (c.oracle i).fold :=
   oracle_vars_succ c i
 
+private theorem length_table (v : Input c) (i : Switch c) :
+    (List.ofFn (v.tables i.castSucc)).length = 2 ^ (c.oracle (i.val + 1)).vars := by
+  rw [List.length_ofFn, next_vars]; rfl
+
 private theorem trn_low (low high : List EF) :
     trn low.length (ofCoeffs (low ++ high)) = ofCoeffs low := by
   ext i
@@ -45,10 +49,8 @@ private theorem switch_vals (he : Encoding d v) (rho : OOD c)
     x.2.2 ≤ (c.oracle i.val).randomness + oodCount c i ∧
     swVal (c.oracle (i.val + 1)).vars (List.ofFn (v.tables i.castSucc))
       (ofCoeffs (switchLow d b e o i ++ high)) x = x.2.1 := by
-  have ht : (List.ofFn (v.tables i.castSucc)).length = 2 ^ (c.oracle (i.val + 1)).vars := by
-    rw [List.length_ofFn, next_vars]; rfl
   unfold answers swAnswers at hx
-  rw [swVal, eval_swPoly ht]
+  rw [swVal, eval_swPoly (length_table v i)]
   rcases List.mem_append.mp hx with h | h
   · obtain ⟨a, ha, rfl⟩ := List.mem_map.mp h
     obtain ⟨j, rfl⟩ := from_zip ha
@@ -97,9 +99,7 @@ theorem switch_advance (he : Encoding d v) (rho : OOD c)
   rw [List.drop_eq_getElem_cons hlt, List.cons.injEq] at hdrop
   constructor
   · have h := switch_vals he rho b e o r i high
-    have ht : (List.ofFn (v.tables i.castSucc)).length = 2 ^ (c.oracle (i.val + 1)).vars := by
-      rw [List.length_ofFn, next_vars]; rfl
-    apply (switch_rel _ ht rel hlen _ (fun x hx => (h x hx).1)).mpr
+    apply (switch_rel _ (length_table v i) rel hlen _ (fun x hx => (h x hx).1)).mpr
     unfold RelAt at hr
     rw [hr, sub_self, List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hlt, Option.getD_some,
       hdrop.1]

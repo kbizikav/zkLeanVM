@@ -78,7 +78,7 @@ private theorem scheduled (d : Draws c) (v : Input c) (b : Initial c) (e : Later
   refine ⟨Nat.zero_le _, List.forall₂_iff_get.mpr ⟨by simp [Base.polynomials], ?_⟩⟩
   intro i hi hi'
   refine ⟨List.ofFn (m ⟨i, by simpa using hi⟩), ?_⟩
-  simp only [List.get_eq_getElem, Base.polynomials, List.getElem_ofFn, List.getElem_map, secret,
+  simp only [List.get_eq_getElem, Base.polynomials, Base.reveal, List.getElem_ofFn, List.getElem_map, secret,
     List.ofFn_fin_append, low]
 
 /-- The final relation and the last row equation follow for *all* masking coins. -/

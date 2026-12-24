@@ -47,7 +47,7 @@ private theorem quadratic_eq {g : List EF → EF} (hg : DegLE 2 g) (n : ℕ) (bo
     conv_lhs => rw [← hq, eval_ofCoeffs]
     simp only [q, restore, tail, List.ofFn_succ, List.ofFn_zero, evalUnivariate, List.foldr_cons,
       List.foldr_nil, List.headD_cons, zero_mul, zero_add, Fin.val_succ, Fin.val_zero]
-  have h2 : (2 : EF) ≠ 0 := by simpa using two_pow_ne_zero_EF 1
+  have h2 := two_ne
   have hx : (fun x => cubeSum n fun y => g (y ++ x :: bound)) = fun x => p.eval x :=
     funext fun x => (eval_roundPoly hg n bound x).symm
   rw [hx]

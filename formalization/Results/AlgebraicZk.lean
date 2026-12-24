@@ -10,10 +10,10 @@ namespace Results
 
 open LeanVM.Fs LeanVM.ZeroKnowledge Guest.Reader
 
-/-- With independent public coins, the test sees the verifier tape, execution
-messages and WHIR opening together. `Valid` requires true, well-formed
-opening claims whenever replay reaches WHIR. See `ZeroKnowledge.md` for
-the experiment and its boundary with the compiled proof. -/
+/-- The test sees the verifier's coins, the execution messages and the WHIR
+opening together. `Valid` says that the claims passed to the opening are
+well-formed and true whenever the verifier gets that far. `ZeroKnowledge.md`
+describes the two experiments and what they leave out of the Rust proof. -/
 theorem step_algebraic_zk (p : Public stepShape stepConfig)
     (w : Tape stepShape stepConfig → Prover stepShape)
     (ok : ∀ a, Good a → Valid a p (w a))

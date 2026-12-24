@@ -38,8 +38,7 @@ private theorem centered (f : F → ℚ) (hf : ∀ x, 0 ≤ f x ∧ f x ≤ 1) (
   rw [Fin.sum_univ_add]
   simp only [Fin.val_castAdd, full, zero_add]
   refine (Finset.abs_sum_le_sum_abs ..).trans ?_
-  have hb : 0 ≤ avg f := avg_nonneg fun i => (hf i).1
-  have ht : avg f ≤ 1 := avg_le fun i => (hf i).2
+  obtain ⟨hb, ht⟩ := avg_unit hf
   have h (x : F) : |f x - avg f| ≤ 1 := abs_sub_le_iff.mpr
     ⟨(sub_le_self _ hb).trans (hf x).2, (sub_le_self _ (hf x).1).trans ht⟩
   exact (Finset.sum_le_sum (fun i _ => h _)).trans (by simp)
@@ -61,8 +60,7 @@ private theorem word (f : F → ℚ) (hf : ∀ x, 0 ≤ f x ∧ f x ≤ 1) :
 
 private theorem average {X : Type} [Fintype X] [Nonempty X] {f g : X → ℚ} {b : ℚ}
     (h : ∀ x, |f x - g x| ≤ b) : |avg f - avg g| ≤ b := by
-  rw [show avg f - avg g = avg (fun x => f x - g x) by
-    unfold avg; rw [Finset.sum_sub_distrib, sub_div], abs_le]
+  rw [avg_sub, abs_le]
   exact ⟨(avg_const (ι := X) _).ge.trans (avg_mono fun x => (abs_le.mp (h x)).1),
     avg_le fun x => (abs_le.mp (h x)).2⟩
 
@@ -77,8 +75,7 @@ theorem distance {n : ℕ} (f : Vec n F → ℚ) (hf : ∀ x, 0 ≤ f x ∧ f x 
     rw [← avg_equiv (Fin.consEquiv (n := n) fun _ => Word), avg_prod,
       ← avg_equiv (Fin.consEquiv (n := n) fun _ => F) f, avg_prod]
     let g := fun x : F => avg fun v : Vec n F => f (Fin.cons x v)
-    have hg (x) : 0 ≤ g x ∧ g x ≤ 1 :=
-      ⟨avg_nonneg fun _ => (hf _).1, avg_le fun _ => (hf _).2⟩
+    have hg (x) : 0 ≤ g x ∧ g x ≤ 1 := avg_unit fun _ => hf _
     rw [Nat.cast_succ, add_mul, one_mul]
     refine (abs_sub_le _ (avg fun x : Word => g (natToF x.val)) _).trans
       (add_le_add (average fun x => ?_) (word g hg))

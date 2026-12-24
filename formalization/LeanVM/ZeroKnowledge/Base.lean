@@ -29,11 +29,12 @@ abbrev View (c : WhirConfig) := EF × Secret c × Last c × MaskRows c
 
 variable {c : WhirConfig} {n : ℕ}
 
-noncomputable def polynomials (s : Secret c) : List EF[X] :=
-  List.ofFn fun i => ofCoeffs (List.ofFn (Fin.append (s.2.2.1 i) (s.2.2.2 i)))
-
+/-- All coefficients of one mask, the high ones last. -/
 def reveal (s : Secret c) (i : Mask c) : List EF :=
   List.ofFn (Fin.append (s.2.2.1 i) (s.2.2.2 i))
+
+noncomputable def polynomials (s : Secret c) : List EF[X] :=
+  List.ofFn fun i => ofCoeffs (reveal s i)
 
 /-- Compute the linear functional directly on vectors, with the high coefficients
 outside the matching covectors. -/
@@ -90,7 +91,7 @@ private theorem polynomial_mix (a b : Vec n EF) (g : EF) :
 private theorem polynomials_mix (a b : Secret c) (g : EF) :
     polynomials (a + g • b) =
       List.zipWith (fun x y => x + C g * y) (polynomials a) (polynomials b) := by
-  unfold polynomials
+  unfold polynomials reveal
   apply List.ext_getElem
   · simp
   intro i hi hi'

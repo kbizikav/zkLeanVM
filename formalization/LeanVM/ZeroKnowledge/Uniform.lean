@@ -18,6 +18,14 @@ open LeanVM.Fs
 
 variable {A B C D : Type} [Fintype A] [Fintype B] [Fintype C] [Fintype D]
 
+theorem avg_sub (f g : A → ℚ) : avg f - avg g = avg (fun a => f a - g a) := by
+  unfold avg
+  rw [Finset.sum_sub_distrib, sub_div]
+
+theorem avg_unit [Nonempty A] {f : A → ℚ} (h : ∀ a, 0 ≤ f a ∧ f a ≤ 1) :
+    0 ≤ avg f ∧ avg f ≤ 1 :=
+  ⟨avg_nonneg fun a => (h a).1, avg_le fun a => (h a).2⟩
+
 /-- The image of uniform coins has exactly the uniform law. -/
 def Uniform (f : A → B) : Prop := ∀ test : B → ℚ, avg (fun a => test (f a)) = avg test
 

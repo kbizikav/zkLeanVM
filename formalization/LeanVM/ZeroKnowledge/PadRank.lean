@@ -222,8 +222,6 @@ private theorem covered {q : Point} (h : ¬ Good q) : q ∈ Set.range exceptions
 def error : ℚ :=
   (3 * P * (P ^ 5) ^ 2 + P ^ 5 * (P ^ 2 * (P + 1)) ^ 2 : ℚ) / (P ^ 5) ^ 3
 
-theorem error_lt : error < 1 / 2 ^ 121 := by decide +kernel
-
 private theorem range_bound {A B : Type} [Fintype A] [Fintype B] (f : A → B)
     (p : B → Prop) [DecidablePred p] (h : ∀ b, ¬ p b → b ∈ Set.range f) :
     avg (fun b => if p b then (0 : ℚ) else 1) ≤ (Fintype.card A : ℚ) / Fintype.card B := by

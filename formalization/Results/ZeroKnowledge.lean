@@ -10,10 +10,9 @@ namespace Results
 
 open LeanVM.Fs LeanVM.ZeroKnowledge Guest.Reader
 
-/-- Under the same opening assumptions as `step_algebraic_zk`, `sample` generates
-the verifier tape and the joint view from 6,371,200 independent bits. The bound
-includes the bias of reducing the random words to field elements.
-See `ZeroKnowledge.md` for the public-coin model and its scope. -/
+/-- Under the assumptions of `step_algebraic_zk`, `sample` computes the verifier's
+coins and the whole view from 6,371,200 independent bits. The bound includes the
+bias from reducing the random words to field elements. -/
 theorem step_sample_zk (p : Public stepShape stepConfig)
     (w : Tape stepShape stepConfig → Prover stepShape)
     (ok : ∀ a, Good a → Valid a p (w a))

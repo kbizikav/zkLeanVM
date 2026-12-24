@@ -71,7 +71,7 @@ def sent (v : Input n d) (r : Coins n d EF) : View n d :=
   (fun i j => v.eps * v.plain i j + 2 ^ (n - 1 - i.val) * r.1 i j,
    v.eps * v.claim + total r)
 
-private theorem two_ne : (2 : EF) ≠ 0 := by simpa using Whir.two_pow_ne_zero_EF 1
+theorem two_ne : (2 : EF) ≠ 0 := by simpa using Whir.two_pow_ne_zero_EF 1
 
 private theorem heads_uniform (hn : 0 < n) : Uniform (fun r : Vec n EF => ∑ i, r i) := by
   apply uniform_of_surjective

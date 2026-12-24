@@ -7,7 +7,8 @@
 # vectors  Generate Rust fixtures, replay them through the Lean VM, verifier and
 #          terminal verifier, and compare the Node parameter table.
 # guest    Generate Lean from the four compiled programs, build the guest proofs
-#          and the main theorems (Results), with their axiom audit.
+#          and the main theorems (Results), with their axiom audit, and run the
+#          zero-knowledge simulator on a synthetic input.
 # solidity Check the source translation, the acceptance theorem and raw calldata replay.
 #
 # Run vectors before guest or for the extra Node replay. All but lean and guest need Forge.
@@ -78,6 +79,8 @@ for target in "$@"; do
     step "what the guest programs' executions do, and the main theorems"
     python3 -I tools/escape-scan.py Results
     lake build Guest TerminalInput Results
+    step "the zero-knowledge simulator on a synthetic input"
+    lake env lean --run cli/ZeroKnowledgeCheck.lean
     ;;
   solidity)
     step "the Solidity entry points and pinned source translation"

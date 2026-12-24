@@ -130,10 +130,6 @@ theorem simulate (a : Tape s c) (p : Public s c) (w : Prover s)
       (fun o => test (execution a p w cells, some (Opening.disclose p.draws (oodPoints a)
         (Whir.startRel stm (some pc) c.numVariables p.alpha) p.finalPoint o)))
 
-private theorem avg_unit {I : Type} [Fintype I] [Nonempty I] {f : I → ℚ}
-    (h : ∀ i, 0 ≤ f i ∧ f i ≤ 1) : 0 ≤ avg f ∧ avg f ≤ 1 :=
-  ⟨avg_nonneg fun i => (h i).1, avg_le fun i => (h i).2⟩
-
 /-- Every [0,1]-valued rational test, including every event, sees at most `error s c`
 difference. The test sees the verifier tape and **both** parts of the view together. -/
 theorem algebraic_zk (p : Public s c) (w : Tape s c → Prover s)

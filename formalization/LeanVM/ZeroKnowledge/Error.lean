@@ -95,8 +95,7 @@ theorem distance_le (real sim : Tape s c → ℚ) (hr : ∀ a, 0 ≤ real a ∧ 
   classical
   have one (f g : Tape s c → ℚ) (hf : ∀ a, f a ≤ 1) (hg : ∀ a, 0 ≤ g a)
       (he : ∀ a, Good a → f a = g a) : avg f - avg g ≤ error s c := by
-    rw [show avg f - avg g = avg (fun a => f a - g a) by
-      unfold avg; rw [Finset.sum_sub_distrib, sub_div]]
+    rw [avg_sub]
     refine le_trans (avg_mono fun a => ?_) (bad_le s c)
     split
     · next ha => rw [he _ ha, sub_self]

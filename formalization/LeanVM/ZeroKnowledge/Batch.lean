@@ -42,7 +42,7 @@ private theorem step (eps target delta : EF) (p : Vec d EF) (r : Coins (n+1) d E
       (List.ofFn fun j => eps * p j + 2 ^ n * r.1 0 j)) x =
     eps * evalUnivariate (restore target (List.ofFn p)) x +
       (delta / 2 + 2 ^ n * value r 0 x) + total (rest r) := by
-  have h2 : (2 : EF) ≠ 0 := by simpa using two_pow_ne_zero_EF 1
+  have h2 := two_ne
   simp only [restore, value, eval_cons, sum_eq, List.sum_ofFn, total_succ, add_mul,
     mul_assoc, Finset.sum_add_distrib, ← Finset.mul_sum]
   field_simp
@@ -55,7 +55,7 @@ theorem replay_masked (eps target delta : EF) (p : Tails n d EF) (r : Coins n d 
   induction n generalizing target delta with
   | zero => simp [rounds, total, replay]
   | succ n ih =>
-    have h2 : (2 : EF) ≠ 0 := by simpa using two_pow_ne_zero_EF 1
+    have h2 := two_ne
     have hn := two_pow_ne_zero_EF n
     rw [rounds, rounds, List.ofFn_succ, List.ofFn_succ, replay, replay]
     simp only [sent, Nat.add_sub_cancel, Fin.val_zero, Nat.sub_zero, Fin.val_succ]

@@ -11,6 +11,11 @@ Group the coins by dependency rather than by wire order. The query answers and t
 case reuse randomness. Eliminate the base case first, then the mask rows, masked batches,
 OOD pads and finally the oracle rows. In particular, no step assumes that a committed
 mask is still uniform after seeing a function of it.
+
+The coins keep the same short names in all files on the opening: `b` and `e` blind the
+base-field oracle and the later extension-field oracles, `o` holds the fresh coefficients
+for the OOD answers, `r` the sumcheck masks and `m` the high coefficients of every mask.
+In the simulator, `r` holds the sumcheck messages themselves.
 -/
 
 namespace LeanVM.ZeroKnowledge.Opening

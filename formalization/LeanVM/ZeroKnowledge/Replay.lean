@@ -39,7 +39,7 @@ theorem replay_checked (target : EF) (rs : List (List EF × EF)) :
   | cons a rest ih =>
     obtain ⟨tail, x⟩ := a
     have h : (restore target tail).headD 0 + Verifier.sum (restore target tail) = target := by
-      have h2 : (2 : EF) ≠ 0 := by simpa using Whir.two_pow_ne_zero_EF 1
+      have h2 := two_ne
       simp only [restore, List.headD_cons, sum_eq, List.sum_cons]
       field_simp
       ring

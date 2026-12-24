@@ -4,7 +4,7 @@ This directory contains Lean 4 proofs about zkLeanVM's terminal verifier and the
 proofs beneath it. This is the part of zkLeanVM that an application built on recursive proofs
 relies on.
 
-The soundness and recursion proofs establish three results.
+In short, the proofs about soundness show three things:
 
 1. If the Solidity verifier accepts a proof, the Lean version of the terminal verifier accepts
    it too.
@@ -13,8 +13,9 @@ The soundness and recursion proofs establish three results.
 3. Below that Node execution there are valid executions of the Lift and Step programs, forming
    two trees, provided that four named assumptions about the Poseidon hash hold.
 
-A separate [statistical simulation proof](ZeroKnowledge.md) covers the field messages
-of a masked direct proof with independent verifier coins.
+A separate proof is a first step towards zero knowledge. It shows that the field elements sent
+in a masked Step proof can be simulated without the witness. It does not cover hashes or
+Fiat–Shamir ([details](ZeroKnowledge.md)).
 
 ## Main theorems
 
@@ -42,12 +43,13 @@ statement, a short explanation and the proof.
   and two Step programs reads its child proofs and claims in the way the recursion argument
   expects. [`Guest.spec`](Guest/Programs.lean) is this for the sample Step 0 and Step 1.
 - **[`step_algebraic_zk`](Results/AlgebraicZk.lean).** For the Step reader's masked
-  parameters, the joint field view differs from a witness-free simulation by less than
-  `2^-121` in statistical distance. This assumes independent uniform coins and the
-  [well-formedness and correctness of the opening claims](ZeroKnowledge.md).
+  parameters, the field elements that the verifier sees can be simulated without the witness.
+  The statistical distance between the real and simulated views is below `2^-121`. This
+  assumes that the verifier's challenges are independent and uniform, and that the
+  [claims passed to the opening are true](ZeroKnowledge.md#the-correctness-assumption).
 - **[`step_sample_zk`](Results/ZeroKnowledge.lean).** Under the same conditions, the
-  executable simulator achieves the same bound using
-  [6,371,200 independent bits](Guest/StepZeroKnowledge.lean), including the verifier tape.
+  simulator can be run on [6,371,200 random bits](Guest/StepZeroKnowledge.lean), which also
+  give the verifier's challenges. The distance is still below `2^-121`.
 
 Lean checks all of these proofs. They use only Lean's three standard axioms (`propext`,
 `Classical.choice` and `Quot.sound`). [`Results/Axioms.lean`](Results/Axioms.lean) checks this
@@ -58,9 +60,9 @@ on every build, and [`tools/escape-scan.py`](tools/escape-scan.py) rejects `sorr
 
 - They show that the execution trees exist. They do not give an efficient algorithm that finds
   them.
-- The simulation result excludes commitment digests and authentication paths, Fiat–Shamir,
-  prover randomness generation, and the recursive wrappers. Zero knowledge of the
-  serialized proof remains open.
+- They do not show that the proof as sent is zero-knowledge. The simulation leaves out Merkle
+  roots and paths, Fiat–Shamir, the prover's random number generator and the recursive proofs
+  around the Step.
 - The sample Step programs accept any statement of eight field elements, so the trees say
   nothing specific to an application. An application gives what the chain needs of its own two
   Step programs (`StepPrograms` in [`Guest/NodeChain.lean`](Guest/NodeChain.lean)).
@@ -72,10 +74,14 @@ Lean guarantees that each theorem follows from its definitions and hypotheses. I
 whether those definitions mean what we intend. This section lists the definitions and
 assumptions that the theorem statements depend on.
 
-For the soundness results, the proofs discharge the intermediate steps about the VM
-argument, LogUp, GKR, the AIR, WHIR, Fiat–Shamir and the bytecode. For the simulation
-result, review the [two experiments and the public view](ZeroKnowledge.md), including
-the correspondence between their messages and the prover.
+The sections below are about the soundness results. Everything they do not list is proved and
+does not need review. This includes the VM argument, LogUp, GKR, the AIR, WHIR, Fiat–Shamir and
+the proofs about the bytecode. None of them appears in a soundness theorem, so a mistake in one
+of them would make a proof fail. It could not make a theorem say less than it appears to.
+
+The two zero-knowledge theorems depend on different definitions: the real and simulated
+experiments, and what the verifier sees in them. [ZeroKnowledge.md](ZeroKnowledge.md) lists them
+and the Rust code that they are meant to match.
 
 ### 1. The VM semantics
 
@@ -220,7 +226,8 @@ statement has a valid Node execution in `E` with true claims.
   - `Run`, `Logup/`, `Gkr`, `Air`, `Piop`, `Stacked` and `Vm/` go from the verifier's checks to
     a valid execution ([proof guide](ProofGuide.md)).
   - `Whir/` and `Fs/` cover polynomial openings and Fiat–Shamir.
-  - [`ZeroKnowledge/`](LeanVM/ZeroKnowledge/) covers statistical simulation of the masked field messages.
+  - [`ZeroKnowledge/`](LeanVM/ZeroKnowledge/) shows that the field elements of a
+    masked proof can be simulated ([guide](ZeroKnowledge.md)).
   - `Terminal/` covers the terminal verifier.
   - `Chain/` covers the Node's input and the recursion.
   - `Guest/` (that is, `LeanVM/Guest/`) has general tools for reasoning about bytecode.
@@ -229,7 +236,8 @@ statement has a valid Node execution in `E` with true claims.
   `ExecutionTree.lean` its trees. `Node/`, `Lift/`, `Step0/` and `Step1/` hold one
   program each. The other files specify the functions that the programs call.
 - `Solidity/`: the Lean model of the Solidity verifier ([guide](Solidity.md)).
-- `cli/`: programs that replay the Rust test fixtures.
+- `cli/`: programs that replay the Rust test fixtures, and a test run of the zero-knowledge
+  simulator.
 - `tools/`: code generators and checks.
 
 ## Running the checks
@@ -247,7 +255,7 @@ Run these from `formalization/`. You need Bash, Python 3 and the Lean version in
 | --- | --- |
 | `lean` | Scans for proof escapes, checks that `LeanVMStatement` imports nothing outside itself, and builds `LeanVMStatement` and `LeanVM`. |
 | `vectors` | Has the Rust prover write executions and proofs, runs them through the Lean VM, verifier and terminal verifier, compares the Node's WHIR parameters, and runs Forge's `testLeanVector`. |
-| `guest` | Generates the four programs' code and proofs, builds `Guest` and `Results`, and checks the axioms. |
+| `guest` | Generates the four programs' code and proofs, builds `Guest` and `Results`, checks the axioms, and runs the zero-knowledge simulator on a synthetic input. |
 | `solidity` | Checks the pinned Solidity translation, builds `Solidity`, runs the translator's tests and replays raw calldata. |
 
 `guest` uses files that `vectors` generates, so run `vectors` first. The script runs targets
