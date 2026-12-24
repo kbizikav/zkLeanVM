@@ -4,6 +4,7 @@ import Results.Solidity
 import Results.Terminal
 import Results.Recursion
 import Results.Application
+import Results.ZeroKnowledge
 
 /-!
 # The axioms the main theorems depend on
@@ -26,3 +27,9 @@ fails otherwise. Axioms are inherited, so this covers every lemma they use.
 
 /-- info: 'Guest.spec' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms Guest.spec
+
+/-- info: 'Results.step_algebraic_zk' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms Results.step_algebraic_zk
+
+/-- info: 'Results.step_sample_zk' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms Results.step_sample_zk
