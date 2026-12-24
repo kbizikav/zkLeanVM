@@ -263,8 +263,10 @@ impl<EF: KoalaBearExtension, P: FSProver<EF>> FSProver<EF> for ZkProver<'_, EF, 
     fn state(&self) -> String {
         self.fs.state()
     }
+    /// With pads, everything sent goes through [`Self::seal`], [`Self::line`] or
+    /// [`Self::sumcheck`]: a value written here would reach the verifier unmasked.
     fn add_base_scalars(&mut self, scalars: &[PF<EF>]) {
-        assert!(self.mask.is_none(), "a value sent in the clear during a masked sumcheck");
+        assert!(self.pads.is_empty(), "a value sent in the clear in a masked proof");
         self.fs.add_base_scalars(scalars);
     }
     fn observe_scalars(&mut self, scalars: &[PF<EF>]) {
@@ -282,6 +284,7 @@ impl<EF: KoalaBearExtension, P: FSProver<EF>> FSProver<EF> for ZkProver<'_, EF, 
 
     fn add_sumcheck_polynomial(&mut self, coeffs: &[EF], eq_alpha: Option<EF>) {
         let Some(mask) = &mut self.mask else {
+            assert!(self.pads.is_empty(), "a sumcheck run unmasked in a masked proof");
             return self.fs.add_sumcheck_polynomial(coeffs, eq_alpha);
         };
         assert!(mask.pending.is_none());
@@ -358,5 +361,38 @@ impl<'a, EF: KoalaBearExtension, V: FSVerifier<EF>> ZkVerifier<'a, EF, V> {
         self.fs.duplex();
         let eta = self.fs.sample();
         self.ledger.finish(eta)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    type EF = QuinticExtensionFieldKB;
+
+    /// With pads, a plain value written to the transcript would reach the verifier unmasked.
+    #[test]
+    #[should_panic(expected = "in the clear")]
+    fn a_masked_proof_sends_nothing_in_the_clear() {
+        let mut fs = ProverState::<EF, _>::new(get_poseidon16().clone(), Default::default());
+        let pads = [EF::ONE; 4];
+        ZkProver::new(&mut fs, &pads).add_extension_scalar(EF::TWO);
+    }
+
+    /// A sumcheck outside [`ZkProver::sumcheck`] would send its plain round polynomials.
+    #[test]
+    #[should_panic(expected = "unmasked")]
+    fn a_masked_proof_runs_no_plain_sumcheck() {
+        let mut fs = ProverState::<EF, _>::new(get_poseidon16().clone(), Default::default());
+        let pads = [EF::ONE; 4];
+        ZkProver::new(&mut fs, &pads).add_sumcheck_polynomial(&[EF::ONE, EF::TWO], None);
+    }
+
+    /// Without pads the prover is the plain one, and writes what it is given.
+    #[test]
+    fn a_plain_proof_sends_values() {
+        let mut fs = ProverState::<EF, _>::new(get_poseidon16().clone(), Default::default());
+        ZkProver::new(&mut fs, &[]).add_extension_scalar(EF::TWO);
+        assert_eq!(fs.into_proof().transcript_mut().len(), 5);
     }
 }

@@ -60,16 +60,23 @@ For a growing family of instances, polynomial-time simulation also requires the 
 
 ## Scope and gaps
 
-Target Rust modules (correspondence with the Lean definitions has not been verified against compiled code):
-- [`leanvm/crates/lean_prover/src/prove_execution.rs`](../leanvm/crates/lean_prover/src/prove_execution.rs): pad allocation and evaluation
-- [`leanvm/crates/sub_protocols/src/zk_pads.rs`](../leanvm/crates/sub_protocols/src/zk_pads.rs): transcript masking
-- [`leanvm/crates/backend/fiat-shamir/src/prover.rs`](../leanvm/crates/backend/fiat-shamir/src/prover.rs): sumcheck messages without constant coefficients
-- [`leanvm/crates/whir/src/zk.rs`](../leanvm/crates/whir/src/zk.rs): hiding WHIR prover
+The Rust prover was compared with the Lean definitions by reading the code, not by running both on the same inputs:
+
+| Lean | Rust |
+| --- | --- |
+| `Pad.eval` on 8 uniform base cells at the shared point | `prove_execution.rs`: cells drawn by rejection sampling, `pad_zeta` sampled after the commitment |
+| `seal_uniform` (`values + pads`) | `ZkProver::seal` |
+| `Line.sent` | `ZkProver::line`: coefficients plus pads, then `t`, then `values + t * direction` |
+| `Batch.sent` (tails `eps * plain + 2^(n-1-i) * mask`, scalar `eps * claim + total`) | `ZkProver::sumcheck` and its `add_sumcheck_polynomial`; the transcript drops each constant coefficient |
+| `Piop.messages` order: top line, GKR layers, sealed values, AIR sumcheck, AIR line | `prove_gkr_quotient_zk`, `prove_generic_logup_zk`, the masked branch of `prove_execution_inner` |
+| `Opening.real`, `Opening.disclose` | `ZkWhirConfig::prove` in `whir/src/zk.rs` |
+
+When there are pads, `ZkProver` refuses any other transcript write and any sumcheck outside `ZkProver::sumcheck`, so a new protocol step cannot send a plain value without failing.
 
 Not covered by the Lean proofs:
 - Merkle roots, salts, authentication paths, and unopened code symbols
 - Fiat–Shamir hash states, grinding, and serialization
-- prover RNG (modeled as ideal randomness)
+- prover RNG (modeled as ideal randomness; Rust uses `rand::rng()`, and draws each tree's salts from a ChaCha seed)
 - implementation bugs and timing side channels
 - malicious verifier challenges
 - recursive proofs wrapping the Step
