@@ -58,6 +58,12 @@ Running time is not formalized in Lean; from inspecting the code:
 
 For a growing family of instances, polynomial-time simulation also requires the schedule (column counts, final table size) to remain polynomial.
 
+## Salted leaves
+
+[`LeanVM.Hiding.leaves_hide`](LeanVM/Hiding/Commit.lean) proves, in the random-permutation model the soundness proofs use, that the digests of salted leaves hide their rows. A leaf is a row followed by at least 4 uniform field elements, hashed as the verifier hashes it (`spongeHash` on its chunks of 8, last to first, so the salt is absorbed first). Any computation given the digests, with at most `Q` permutation calls, tells two choices of `L` rows apart with probability about `2·L·Q/P^4`, plus terms in `1/P^8` and `1/P^16`. The computation may build the Merkle tree, open other leaves and do anything else with the digests.
+
+The proof replaces one leaf at a time ([`ex_many`](LeanVM/Hiding/Many.lean)). The sponge's answers are first made independent and uniform, then removed from the permutation's table ([`ex_hidden`](LeanVM/Hiding/Hidden.lean)). The removal costs the probability that the computation queries one of their edges, which the salt keeps at `1/P^4` per query.
+
 ## Scope and gaps
 
 The Rust prover was compared with the Lean definitions by reading the code, not by running both on the same inputs:
@@ -74,7 +80,7 @@ The Rust prover was compared with the Lean definitions by reading the code, not 
 When there are pads, `ZkProver` refuses any other transcript write and any sumcheck outside `ZkProver::sumcheck`, so a new protocol step cannot send a plain value without failing.
 
 Not covered by the Lean proofs:
-- Merkle roots, salts, authentication paths, and unopened code symbols
+- Merkle roots, authentication paths, and unopened code symbols, as part of the simulated view: salted leaves hide their rows ([Salted leaves](#salted-leaves)), but that result is not yet combined with the simulation of the field elements
 - Fiat–Shamir hash states, grinding, and serialization
 - prover RNG (modeled as ideal randomness; Rust uses `rand::rng()`, and draws each tree's salts from a ChaCha seed)
 - implementation bugs and timing side channels
