@@ -26,8 +26,11 @@ Poseidon, newest first. The bound has five terms.
   is an assumption about the prover, which can compute outside its log.
 
 The family is `Protocol.seenFrom`: the roots and the executions decoded from
-committed words of the log. Collisions among what they read are therefore
-found from the prover's output.
+committed words of the log. With extracted roots (`Results.Extracted`), collisions
+among what the family reads are found from the prover's output. With every Node
+execution that matches a statement as a root, such collisions always exist, as cells
+that an execution never reads can hold any values. An application that assumes there
+are none then says nothing.
 -/
 
 namespace Results

@@ -56,7 +56,8 @@ theorem execution_trees (A : TracedProver programs Q q) :
   have ht : Pr coins (fun o => accepted 23 (outcome o) ∧
       ¬ ∃ e, Witness 23 (input (outcome o)) e) ≤ nodeError 23 17 8 Q :=
     (public_marginal A (fun o => accepted 23 o ∧ ¬ ∃ e, Witness 23 (input o) e)).trans_le
-      (terminal_knowledge_soundness Node.compiled samples A.forget)
+      (le_trans (Terminal.pr_mono _ fun _ ⟨ha, hn⟩ => ⟨ha, fun ⟨e, w, _⟩ => hn ⟨e, w⟩⟩)
+        (terminal_knowledge_soundness Node.compiled samples A.forget))
   refine le_trans (Protocol.pr_cover _ (q := fun o =>
       (((accepted 23 (outcome o) ∧ ¬ ∃ e, Witness 23 (input (outcome o)) e) ∨
         protocol.ReaderFault programs (recorded o)) ∨

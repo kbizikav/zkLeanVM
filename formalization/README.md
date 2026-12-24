@@ -7,7 +7,7 @@ Formalization of zkLeanVM's terminal verifier, recursive proof chain (Node / Lif
 | Theorem | File | Statement |
 | --- | --- | --- |
 | `returned_implies_verifyTerminal` | [`Results/Solidity.lean`](Results/Solidity.lean) | Acceptance by the Lean model of the Solidity verifier on calldata implies acceptance by `verifyTerminal` (with concrete Keccak-256) for the same application root, public inputs, and selected program commitment. |
-| `terminal_knowledge_soundness_40`, `terminal_error` | [`Results/Terminal.lean`](Results/Terminal.lean) | Against any prover with total hash-query cost `Q` (including setup) in a random-oracle model, the probability that `tVerify` accepts without a matching valid Node execution and true claims is `≤ nodeError 23 17 8 Q` (`< 2^-61` at `Q = 2^40`). Holds for the Node compiled with any two Step programs (`programsOf k S`). |
+| `terminal_knowledge_soundness_40`, `terminal_error` | [`Results/Terminal.lean`](Results/Terminal.lean) | Against any prover with total hash-query cost `Q` (including setup) in a random-oracle model, the probability that `tVerify` accepts without a matching valid Node execution with true claims that decodes from the submitted proof (`Extracted`) is `≤ nodeError 23 17 8 Q` (`< 2^-61` at `Q = 2^40`). Holds for the Node compiled with any two Step programs (`programsOf k S`). |
 | `execution_trees_40`, `execution_trees` | [`Results/Recursion.lean`](Results/Recursion.lean) | For a prover that logs its Poseidon calls, acceptance without a complete `ExecutionTree` (Node, both Lifts, and both finite trees of Steps) has probability `≤ nodeError 23 17 8 Q` (or `< 2^-61` at `Q = 2^40`) plus the four terms in [Poseidon assumptions](#poseidon-assumptions). |
 | `pr_not_coversAll` | [`Results/Application.lean`](Results/Application.lean) | Same bound packaged as `CoversAll C acc`: a single `Ideal` execution family covering every accepted statement. |
 | `Guest.specOf`, `Guest.spec` | [`Guest/NodeChain.lean`](Guest/NodeChain.lean), [`Guest/Programs.lean`](Guest/Programs.lean) | Valid executions of the compiled Node, Lift, and Step programs make their child-proof checks, record reads, and claim reductions at the expected sites. `Guest.spec` instantiates this for the sample Step 0 / Step 1 pair. |
@@ -17,7 +17,7 @@ Formalization of zkLeanVM's terminal verifier, recursive proof chain (Node / Lif
 [`Results/Axioms.lean`](Results/Axioms.lean) enforces at build time that the main entry points (`returned_implies_verifyTerminal`, `terminal_knowledge_soundness_40`, `execution_trees_40`, `pr_not_coversAll`, `Guest.spec`, `step_algebraic_zk`, `step_sample_zk`) depend only on Lean's standard axioms (`propext`, `Classical.choice`, `Quot.sound`). [`tools/escape-scan.py`](tools/escape-scan.py) rejects `sorry`, `native_decide`, and similar kernel bypasses.
 
 Limitations:
-- Soundness theorems prove existence of execution trees, not efficient extraction.
+- The terminal theorem ties the Node execution to the submitted proof and the prover's hash queries (`Extracted`), and `execution_trees` proves that execution trees exist. Neither says that extraction is efficient.
 - The four Poseidon assumptions in `execution_trees` / `pr_not_coversAll` are unproved for concrete Poseidon.
 - The sample Step programs accept any 8-element statement; application-specific meaning comes from supplying your own `StepPrograms`.
 - The zero-knowledge theorems cover field elements only, not Merkle roots/paths, Fiat–Shamir, the prover's RNG, or surrounding recursive proofs ([`ZeroKnowledge.md`](ZeroKnowledge.md)).
@@ -85,7 +85,7 @@ To reason about an application's own pair of Step programs:
 1. Compile the Node and Lift with those Step programs (only the 24 constants in `Node.Caps` change in the Node; the Lift is unchanged).
 2. Provide a `StepPrograms` instance in the style of [`Guest/Programs.lean`](Guest/Programs.lean) for the two Step programs and their compiled constants.
 3. `Guest.specOf` and `Results.terminal_error` then apply directly to `programsOf k S`.
-4. Use `Results.pr_not_coversAll` to obtain a single `CoversAll C accepted` family covering all accepted statements (needed because `Programs.Ideal` is not closed under unions).
+4. Use `Results.pr_not_coversAll`, with `Results.Extracted` executions as the roots, to obtain a single `CoversAll C accepted` family covering all accepted statements (needed because `Programs.Ideal` is not closed under unions).
 
 ## Directory layout
 
