@@ -1,8 +1,9 @@
 # What the zero-knowledge proof covers
 
-[Results.step_algebraic_zk](Results/ZeroKnowledge.lean) bounds the statistical
+[Results.step_algebraic_zk](Results/AlgebraicZk.lean) bounds the statistical
 distance between two **joint field-message views** of a masked direct proof.
-It uses the Step reader's dimensions and [WHIR parameters](Guest/Parameters.lean).
+It uses the Step reader's [dimensions](Guest/Reader.lean) and
+[WHIR parameters](Guest/Parameters.lean).
 The bound is strictly below `2^-121` under the hypotheses below. It measures the
 simulation error of this projection. It gives no security level for a deployed system.
 
@@ -43,7 +44,8 @@ the pads satisfy the ledger's linear equation. These are deterministic condition
 [Start](LeanVM/ZeroKnowledge/Start.lean) and [Correctness](LeanVM/ZeroKnowledge/Correctness.lean)
 derive the opening identities, including the last folded rows, from these conditions.
 The generic theorem also requires positive execution height, positive fold lengths
-and a consistent folding schedule. Lean checks the latter three for Step.
+and a consistent folding schedule. [StepZeroKnowledge](Guest/StepZeroKnowledge.lean)
+checks these conditions and the numerical bounds for Step.
 
 For the concrete layout, take `Prover.table := Piop.stack data unused`, where
 `data` ends at the start of the aligned pad region and `unused` fills its suffix.
@@ -145,9 +147,11 @@ for the transcript-dependent challenges.
 ## Checking
 
 From this directory, run `./check-all.sh lean` for the core proof and its axiom
-guards. Run `lake build Results.ZeroKnowledge` for Step and
+guards. `import Results.ZeroKnowledge` provides both Step theorems.
+Run `lake build Results.ZeroKnowledge` to build them and
 `lake env lean --run cli/ZeroKnowledgeCheck.lean` for the executable check with
-`2^21` synthetic bytecode elements. The first timer includes generation and
+`2^21` synthetic bytecode elements. Lean checks that the fixture has the
+same shape as the two theorems. The first timer includes generation and
 materialization of the entire view, including the varying verifier tape.
 The check expects 10,240 base and 6,200 extension elements, equivalent to
 41,240 base elements. The second timer also includes replay, distinct and

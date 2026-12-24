@@ -16,12 +16,19 @@ The deterministic input exercises indexing and correlations, not randomness qual
 namespace ZeroKnowledgeCheck
 
 open LeanVMStatement LeanVMStatement.Verifier LeanVM.ZeroKnowledge Guest.Reader
+open Results (stepShape)
 
-def program : Piop.Instance :=
-  ⟨List.replicate (2 ^ (17 + 4)) 0, 0, 20, ![19, 18, 15]⟩
+def bytecodeLength : ℕ := 2 ^ (17 + 4)
 
-def inputs (eps : EF) : Public program.shape stepConfig :=
-  { program, shape := rfl
+-- Check the shape on the length alone, so Lean never normalizes the synthetic bytecode.
+def inputsFor (eps : EF) (bytecode : List F) (size : bytecode.length = bytecodeLength) :
+    Public stepShape stepConfig :=
+  { program := ⟨bytecode, 0, 20, ![19, 18, 15]⟩
+    shape := by
+      simp only [Piop.Instance.shape, Piop.Instance.logBytecode, size, stepShape]
+      -- Match each table height before the shape calculation combines them.
+      apply congrArg (Piop.shape _ _)
+      rfl
     piop := ⟨11, 1, 1, fun _ => ⟨3, eps, 1, 5⟩, 7, eps, 1, 1, 9⟩
     alpha := 13
     -- Query zero twice, then use distinct positions in the same code.
@@ -29,8 +36,11 @@ def inputs (eps : EF) : Public program.shape stepConfig :=
       fun _ => 7, fun _ j => EF.ofBase (natToF (j.val + 2)), fun _ => 5, 3⟩
     finalPoint := ![2, 3, 4] }
 
+def inputs (eps : EF) : Public stepShape stepConfig :=
+  inputsFor eps (List.replicate bytecodeLength 0) List.length_replicate
+
 /-- The first three extension elements are X, X² and X³. -/
-def seed : Seed program.shape stepConfig := fun i =>
+def seed : Seed stepShape stepConfig := fun i =>
   let v := if i.val < 15 then (if i.val ∈ [1, 7, 13] then 1 else 0) else P + i.val + 1
   ⟨v % (2 ^ Bits.width), Nat.mod_lt _ (by positivity)⟩
 
@@ -64,7 +74,7 @@ def fields {s : Piop.Shape} {c : WhirConfig} (a : Tape s c) (pre : Piop.View s)
     entries out.finalRounds List.ofFn
   entries out.pre.first List.ofFn ++ extension.flatMap EF.toList
 
-def checkRows (p : Public program.shape stepConfig)
+def checkRows (p : Public stepShape stepConfig)
     (out : Opening.Disclosure stepConfig) : Bool :=
   let last := Opening.lastFold p.draws out.pre.first out.pre.next
   let pos := p.draws.positions

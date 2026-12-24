@@ -41,12 +41,13 @@ statement, a short explanation and the proof.
 - **[`specOf`](Guest/NodeChain.lean).** Every valid execution of the compiled Node, the Lift
   and two Step programs reads its child proofs and claims in the way the recursion argument
   expects. [`Guest.spec`](Guest/Programs.lean) is this for the sample Step 0 and Step 1.
-- **[`step_algebraic_zk`](Results/ZeroKnowledge.lean).** For the Step reader's masked
+- **[`step_algebraic_zk`](Results/AlgebraicZk.lean).** For the Step reader's masked
   parameters, the joint field view differs from a witness-free simulation by less than
   `2^-121` in statistical distance. This assumes independent uniform coins and the
   [well-formedness and correctness of the opening claims](ZeroKnowledge.md).
-  The companion theorem `step_sample_zk` gives the same bound for an executable
-  simulator using a fixed number of independent random bits.
+- **[`step_sample_zk`](Results/ZeroKnowledge.lean).** Under the same conditions, the
+  executable simulator achieves the same bound using
+  [6,371,200 independent bits](Guest/StepZeroKnowledge.lean), including the verifier tape.
 
 Lean checks all of these proofs. They use only Lean's three standard axioms (`propext`,
 `Classical.choice` and `Quot.sound`). [`Results/Axioms.lean`](Results/Axioms.lean) checks this
