@@ -2,7 +2,7 @@
 
 [`Results.step_algebraic_zk`](Results/AlgebraicZk.lean) and [`Results.step_sample_zk`](Results/ZeroKnowledge.lean) prove statistical simulation of the **field elements** in a masked Step proof for the Step reader's [dimensions](Guest/Reader.lean) and [WHIR config](Guest/Parameters.lean), with statistical distance `< 2^-121`.
 
-Hashes, Merkle paths, Fiat–Shamir, the prover's RNG, and surrounding recursive proofs are excluded ([Scope and gaps](#scope-and-gaps)), so `2^-121` is not a full-proof ZK security bound for the Rust prover.
+Hashes, Merkle paths, Fiat–Shamir, the prover's RNG, and surrounding recursive proofs are excluded ([Scope and gaps](#scope-and-gaps)), so `2^-121` is not a full-proof ZK security bound for the Rust prover. Two parts are proved on their own in the random-permutation model but not yet combined with it: [salted leaves](#salted-leaves) hide their rows, and [Fiat–Shamir](#fiat-shamir) keeps zero knowledge.
 
 ## Experiment definitions
 
@@ -64,6 +64,14 @@ For a growing family of instances, polynomial-time simulation also requires the 
 
 The proof replaces one leaf at a time ([`ex_many`](LeanVM/Hiding/Many.lean)). The sponge's answers are first made independent and uniform, then removed from the permutation's table ([`ex_hidden`](LeanVM/Hiding/Hidden.lean)). The removal costs the probability that the computation queries one of their edges, which the salt keeps at `1/P^4` per query.
 
+## Fiat–Shamir
+
+[`LeanVM.Hiding.fiat_shamir_zk`](LeanVM/Hiding/Programming.lean) proves, in the same model, that Fiat–Shamir keeps zero knowledge for the verifier's duplex sponge. In that sponge, a message of 8 elements overwrites the rate and the state is permuted (`observe`). A challenge is the rate of the state just permuted (`sampleRate`).
+
+The prover is a strategy that draws each message from the events so far. Suppose a simulator approaches the interactive protocol with uniform challenges within `δ`. Then a simulator approaches the non-interactive proof within `δ + badS`. It draws the events from the first simulator, then programs the permutation with a uniform state for each step, whose rate is the challenge. Anything computed from the proof and the permutation counts, including a verifier recomputing the challenges. `badS` is the probability that a sponge input is already in the table. [`badS_le`](LeanVM/Hiding/Programming.lean) bounds it by the first input's chance of being in the table, plus `n·(|E| + n)·(1/P^8 + 2/P^16)` for `n` steps and `|E|` edges.
+
+The strategy flips coins but calls no permutation. A prover that hashes Merkle trees or grinds calls it, so the result does not yet apply to the Step's prover as it stands.
+
 ## Scope and gaps
 
 The Rust prover was compared with the Lean definitions by reading the code, not by running both on the same inputs:
@@ -81,14 +89,14 @@ When there are pads, `ZkProver` refuses any other transcript write and any sumch
 
 Not covered by the Lean proofs:
 - Merkle roots, authentication paths, and unopened code symbols, as part of the simulated view: salted leaves hide their rows ([Salted leaves](#salted-leaves)), but that result is not yet combined with the simulation of the field elements
-- Fiat–Shamir hash states, grinding, and serialization
+- Fiat–Shamir for the Step's prover: the programming theorem ([Fiat–Shamir](#fiat-shamir)) covers provers that call no permutation, while the Step's prover hashes Merkle trees and grinds; serialization
 - prover RNG (modeled as ideal randomness; Rust uses `rand::rng()`, and draws each tree's salts from a ChaCha seed)
 - implementation bugs and timing side channels
 - malicious verifier challenges
 - recursive proofs wrapping the Step
 - public data (program, public inputs, dimensions)
 
-Extending this to serialized proofs requires jointly simulating commitments with openings and justifying transcript-derived challenges.
+Extending this to serialized proofs requires a Lean model of the Step's prover as a strategy that calls the permutation, combining the three results.
 
 ## Running checks
 
