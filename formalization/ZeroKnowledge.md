@@ -1,177 +1,95 @@
-# What the zero-knowledge proof covers
+# Zero-knowledge simulation proof (masked Step)
 
-A Step proof is masked so that it does not reveal the witness. The Lean proof shows this for
-the field elements in the proof: a simulator that never sees the witness produces almost the
-same distribution. [`Results.step_algebraic_zk`](Results/AlgebraicZk.lean) bounds the
-statistical distance by `2^-121`, for the Step reader's [dimensions](Guest/Reader.lean) and
-[WHIR parameters](Guest/Parameters.lean).
+[`Results.step_algebraic_zk`](Results/AlgebraicZk.lean) and [`Results.step_sample_zk`](Results/ZeroKnowledge.lean) prove statistical simulation of the **field elements** in a masked Step proof for the Step reader's [dimensions](Guest/Reader.lean) and [WHIR config](Guest/Parameters.lean), with statistical distance `< 2^-121`.
 
-The result does not cover hashes, Merkle paths or Fiat–Shamir, so it is not a proof that the
-Rust proof is zero-knowledge, and `2^-121` is not a security level for a deployed system.
-[What is left out](#what-is-left-out) gives the full list.
+Hashes, Merkle paths, Fiat–Shamir, the prover's RNG, and surrounding recursive proofs are excluded ([Scope and gaps](#scope-and-gaps)), so `2^-121` is not a full-proof ZK security bound for the Rust prover.
 
-## The two experiments
+## Experiment definitions
 
-The definitions to review are `Public`, `Prover`, `Valid`, `real` and `simulator` in
-[Security](LeanVM/ZeroKnowledge/Security.lean).
+Review [`LeanVM/ZeroKnowledge/Security.lean`](LeanVM/ZeroKnowledge/Security.lean): `Public`, `Prover`, `Valid`, `real`, `simulator`, and `View`.
 
-The program, public input, memory and table sizes and the opening configuration are public
-and fixed. The verifier's challenges do not depend on the prover's masks. The theorem averages
-over the challenges that matter for the bound, called the *tape*:
-
-- the point at which all pads are evaluated (three extension elements);
-- one challenge for each masked line;
+Program, public input, memory/table sizes, and opening config are public and fixed. Challenges are independent of the prover's masks. The bound averages over the challenge *tape*:
+- the common pad evaluation point (3 extension-field elements),
+- one challenge per masked line,
 - all out-of-domain (OOD) points.
 
-The other challenges and the query positions can have any fixed values, and positions may
-repeat.
+All other verifier challenges and query positions may be fixed arbitrarily (repeated query positions are allowed).
 
-**The real experiment** (`real`) runs the masked prover. Its private data give the unmasked
-execution values and sumcheck polynomials, and a table that contains the sampled pad cells.
-These data may depend on the tape. The unmasked values do not depend on the pads, except that
-each line polynomial may depend on that line's random direction. The execution messages
-determine the claims to open, and the [honest opening](LeanVM/ZeroKnowledge/Honest.lean) uses
-the same table throughout.
+- **`real`**: runs the masked prover with private unmasked execution values, sumcheck polynomials, and a table holding the sampled pad cells. These may depend on the tape, except that unmasked values may not depend on the pads (a line polynomial may depend on its own line challenge). Execution messages fix the claims passed to the [honest opening](LeanVM/ZeroKnowledge/Honest.lean), using the same table throughout.
+- **`simulator`**: takes only public inputs, the tape, and fresh coins (no witness, table, or pads). It samples execution messages, derives the opening claims the way the verifier does, and samples a consistent opening.
+- **Distinguisher**: any function `test : Tape → View → ℚ` valued in `[0, 1]`, unbounded in computation. It sees the tape, execution messages, and full [opening disclosure](LeanVM/ZeroKnowledge/Disclosure.lean) (opened rows, OOD answers, sumcheck messages, blind claim, final coefficients, mask polynomials, blinding rows). On rejected execution messages, both experiments output `(pre, none)`.
 
-**The simulator** (`simulator`) receives the public data, the tape and its own random coins. It
-has no argument for the witness, the table or the pads. It generates the execution messages,
-computes the claims to open from them exactly as the verifier does, and generates an opening
-that is consistent with those claims.
+### `Valid` hypothesis
 
-**The test** tries to tell the two apart. It sees the tape, all execution messages and the whole
-[opening](LeanVM/ZeroKnowledge/Disclosure.lean) together: opened rows, OOD answers, sumcheck
-messages, the blind claim, the final coefficients, the mask polynomials and the blinding rows.
-If the verifier rejects the execution messages, both experiments return those messages and no
-opening. The bound holds for every function into the rationals between 0 and 1, whatever it
-costs to compute.
+Both theorems assume `Valid` for every tape outside the exceptional set: whenever the verifier accepts the execution messages and proceeds to opening,
+- the table has the configured length and claim dimensions satisfy `PadClaim.fits`,
+- the opening claims hold on the table after pad corrections, and the pads satisfy [`ZkHoldsW`](LeanVM/Fs/Zk.lean).
 
-### The correctness assumption
+These are purely deterministic conditions; [Start](LeanVM/ZeroKnowledge/Start.lean) and [Correctness](LeanVM/ZeroKnowledge/Correctness.lean) derive the remaining honest-opening invariants from them. The generic theorem also requires positive execution height, positive fold lengths, and a consistent folding schedule, discharged for the Step in [`Guest/StepZeroKnowledge.lean`](Guest/StepZeroKnowledge.lean).
 
-The theorem assumes `Valid` for every tape outside the small exceptional set. It says that
-whenever the verifier accepts the execution messages and reaches the opening:
+For the prover's pad layout, instantiate `Prover.table := Piop.stack data unused` (with `data` ending at the pad region start); [`Piop.stack_pad`](LeanVM/ZeroKnowledge/Cells.lean) proves the verifier's weighted sum recovers each pad index.
 
-- the table has the configured size, and the claims have matching dimensions (`PadClaim.fits`);
-- the claims are true for the table after the pad corrections, and the pads satisfy the
-  verifier's linear equation ([`ZkHoldsW`](LeanVM/Fs/Zk.lean)).
+The Lean proof does not verify that every Rust execution satisfies `Valid`, that proving succeeds, or that a prover cannot abort and retry after seeing challenges.
 
-These conditions involve no probability. [Start](LeanVM/ZeroKnowledge/Start.lean) and
-[Correctness](LeanVM/ZeroKnowledge/Correctness.lean) derive everything else about the honest
-opening from them. The generic theorem also needs a positive execution height, positive fold
-lengths and a consistent folding schedule.
-[StepZeroKnowledge](Guest/StepZeroKnowledge.lean) checks these for the Step.
+## Proof outline
 
-Lean does not prove that every Rust execution satisfies `Valid`, or that an execution
-succeeds. The theorem also does not cover a prover that sees the challenges, discards some
-attempts and retries.
+1. **Uniform pads** ([`PadRank.lean`](LeanVM/ZeroKnowledge/PadRank.lean)): each pad evaluates 8 random base-field cells at the shared 3-coordinate point. Outside the exceptional set, a 4-dimensional subspace containing `1` multiplied by a non-base element spans the prime-degree-5 extension, so each pad is uniform and distinct pads are independent.
+2. **Uniform execution messages** ([`Messages.lean`](LeanVM/ZeroKnowledge/Messages.lean), [`Piop.lean`](LeanVM/ZeroKnowledge/Piop.lean)): sealed values, lines, and masked sumchecks (without constant coefficients) are jointly uniform. [`Ledger.lean`](LeanVM/ZeroKnowledge/Ledger.lean) reconstructs constant coefficients and runs [`zkArgumentP`](LeanVM/Fs/CodeZk.lean) with independent challenges instead of hashing.
+3. **Blinded zero rows** ([`Rows.lean`](LeanVM/ZeroKnowledge/Rows.lean), [`Whir.lean`](LeanVM/ZeroKnowledge/Whir.lean)): interpolation over distinct query points shows opened rows match rows of a blinded zero codeword, even with repeated queries. Elimination proceeds from the last oracle backwards because each code switch reuses the previous oracle's randomness.
+4. **Final reveal** ([`Base.lean`](LeanVM/ZeroKnowledge/Base.lean)): reveals `blind + gamma * secret`, which is uniform. The simulator samples this sum first, subtracts `gamma` times the public target and opened rows to form the blind claim and blind rows, and finishes with the plain sumcheck over the revealed table and public weights.
 
-`Valid` allows any table. For the layout that the prover uses, take
-`Prover.table := Piop.stack data unused`, where `data` ends where the pads start and `unused`
-fills the rest. [`Piop.stack_pad`](LeanVM/ZeroKnowledge/Cells.lean) proves that the verifier's
-weighted sum over this table gives the pad used at each index.
+For any tape outside the exceptional set, `real` and `simulator` induce identical distributions. [`Error.lean`](LeanVM/ZeroKnowledge/Error.lean) bounds the exceptional set (bad pad point, or zero line challenge / OOD point). With `P = 2130706433` (`|EF| = P^5`), 19 GKR layers (21 line challenges), and 4 OOD points:
 
-## Why the simulation works
-
-1. **Pads are uniform.** A pad is the evaluation of eight random base-field cells at the common
-   point. [PadRank](LeanVM/ZeroKnowledge/PadRank.lean) proves that it is a uniform extension
-   element unless the point is exceptional. The proof takes a four-dimensional space that
-   contains 1. Multiplying it by an element outside the base field must enlarge it, because the
-   extension has prime degree five. Different pads use different cells, so they are independent.
-2. **Execution messages are uniform.** [Messages](LeanVM/ZeroKnowledge/Messages.lean) and
-   [Piop](LeanVM/ZeroKnowledge/Piop.lean) show this for the sealed values, lines and masked
-   sumchecks together. The prover does not send the constant coefficients.
-   [Ledger](LeanVM/ZeroKnowledge/Ledger.lean) recomputes them and runs
-   [`zkArgumentP`](LeanVM/Fs/CodeZk.lean), the verifier from the soundness proof, on the
-   messages. It uses independent challenges instead of hashing.
-3. **Opened rows look like rows of a blinded zero message.**
-   [Rows](LeanVM/ZeroKnowledge/Rows.lean) proves this by interpolation on the distinct query
-   points, so repeated queries are allowed. [Whir](LeanVM/ZeroKnowledge/Whir.lean) applies it to
-   each part of the opening, starting from the last. The order matters because a code switch
-   reuses the randomness of the previous oracle.
-4. **The final reveal hides the secret.** The prover reveals `blind + gamma * secret`, which is
-   uniform. The simulator in [Base](LeanVM/ZeroKnowledge/Base.lean) samples this sum first. It
-   then computes the blind claim and blind rows by subtracting `gamma` times the public target
-   and the opened rows. The last sumcheck uses only the revealed table and public weights.
-
-For any tape outside the exceptional set, the two distributions are equal.
-[Error](LeanVM/ZeroKnowledge/Error.lean) bounds the probability of the exceptional set: a bad
-common point, or a line challenge or OOD point equal to zero. The base field has
-`P = 2130706433` elements and the extension has `P^5`. The Step has 19 GKR layers, which give 21
-line challenges, and four OOD points. The bound is
-
-```
-(3 + (1 + 1/P)^2) / P^4 + (21 + 4) / P^5  ≈ 1.94073 × 10^-37.
+```text
+(3 + (1 + 1/P)^2) / P^4 + (21 + 4) / P^5  ≈ 1.94073 × 10^-37
 ```
 
-## The cost of the simulator
+## Sampler and cost
 
-[`sample`](LeanVM/ZeroKnowledge/Sampler.lean) computes the tape and the view from a fixed number
-of random bits. For the Step, the tape takes 140 base-field elements and the simulator 36,060.
-[Tape](LeanVM/ZeroKnowledge/Tape.lean) proves that each element is used exactly once.
-[Bits](LeanVM/ZeroKnowledge/Bits.lean) makes each element from a 176-bit word reduced modulo `P`,
-so the input has 6,371,200 bits. The reduction adds a bias of at most `P / 2^176` per word.
-[`Results.step_sample_zk`](Results/ZeroKnowledge.lean) includes this bias, and the total is still
-below `2^-121`.
+[`sample`](LeanVM/ZeroKnowledge/Sampler.lean) produces `(tape, view)` from a fixed bit string:
+- Tape: 140 base-field elements; simulator: 36,060 base-field elements ([`Tape.lean`](LeanVM/ZeroKnowledge/Tape.lean) proves each element is consumed exactly once).
+- [`Bits.lean`](LeanVM/ZeroKnowledge/Bits.lean) reduces one 176-bit word modulo `P` per element, for `36,200 × 176 = 6,371,200` bits total, with bias `≤ P / 2^176` per word.
+- [`step_sample_zk`](Results/ZeroKnowledge.lean) includes that reduction bias and stays `< 2^-121`.
 
-Lean proves the distribution and the number of random bits. It does not prove a running time. The
-following estimate, in field operations, comes from reading the code:
+Running time is not formalized in Lean; from inspecting the code:
+- Ledger checking performs one multilinear evaluation linear in the public bytecode length; the remaining loops follow the public schedule and never allocate the `2^25`-element private table.
+- A column with `q` queries takes `O(q^2 + q log(1 + offset))` field operations (Horner + binary powering in [`Rows.lean`](LeanVM/ZeroKnowledge/Rows.lean)). Oracle 0 has 64 columns × 160 queries.
+- With `r` final variables, the blind claim sums over `2^r` points and the final [sumcheck](LeanVM/ZeroKnowledge/Plain.lean) evaluates `3(2^r - 1)` points (`r = 3` for Step: 8 and 21 points).
 
-- Checking the execution messages includes one multilinear evaluation that is linear in the
-  length of the public bytecode. The other loops follow the public schedule. The private table
-  of `2^25` elements is never built.
-- A column with `q` queries takes `O(q² + q log(1 + offset))` operations. The
-  [compiled code](LeanVM/ZeroKnowledge/Rows.lean) uses Horner's rule and binary powering. The
-  first oracle has 64 columns with 160 queries each.
-- With `r` final variables, the blind claim is a sum over `2^r` points, and the final
-  [sumcheck](LeanVM/ZeroKnowledge/Plain.lean) evaluates its summand at `3(2^r - 1)` points. Each
-  evaluation reads the final table and the public weights. For the Step `r = 3`, which gives 8
-  and 21 points.
+For a growing family of instances, polynomial-time simulation also requires the schedule (column counts, final table size) to remain polynomial.
 
-So the work is polynomial in the size of the public data and the messages.
-[Honest-verifier zero knowledge](https://cseweb.ucsd.edu/classes/fa02/cse208/lec3.html) requires
-a polynomial-time simulator. For a family of growing instances, the schedule, including the
-column counts and the final table, would also need polynomial size.
+## Scope and gaps
 
-## What is left out
+Target Rust modules (correspondence with the Lean definitions has not been verified against compiled code):
+- [`leanvm/crates/lean_prover/src/prove_execution.rs`](../leanvm/crates/lean_prover/src/prove_execution.rs): pad allocation and evaluation
+- [`leanvm/crates/sub_protocols/src/zk_pads.rs`](../leanvm/crates/sub_protocols/src/zk_pads.rs): transcript masking
+- [`leanvm/crates/backend/fiat-shamir/src/prover.rs`](../leanvm/crates/backend/fiat-shamir/src/prover.rs): sumcheck messages without constant coefficients
+- [`leanvm/crates/whir/src/zk.rs`](../leanvm/crates/whir/src/zk.rs): hiding WHIR prover
 
-The messages are meant to match these parts of the Rust prover. This has not been checked
-against the compiled code.
+Not covered by the Lean proofs:
+- Merkle roots, salts, authentication paths, and unopened code symbols
+- Fiat–Shamir hash states, grinding, and serialization
+- prover RNG (modeled as ideal randomness)
+- implementation bugs and timing side channels
+- malicious verifier challenges
+- recursive proofs wrapping the Step
+- public data (program, public inputs, dimensions)
 
-- [Pad allocation and evaluation](../leanvm/crates/lean_prover/src/prove_execution.rs)
-- [Masking of the transcript](../leanvm/crates/sub_protocols/src/zk_pads.rs)
-- [Sumcheck messages without constants](../leanvm/crates/backend/fiat-shamir/src/prover.rs)
-- [The hiding WHIR prover](../leanvm/crates/whir/src/zk.rs)
+Extending this to serialized proofs requires jointly simulating commitments with openings and justifying transcript-derived challenges.
 
-The following are not covered:
+## Running checks
 
-- Merkle roots, salts and authentication paths, and code symbols that are not opened;
-- Fiat–Shamir hash states, grinding and serialization;
-- the prover's random number generator, which is replaced by ideal randomness;
-- implementation errors and timing;
-- verifiers that choose their challenges maliciously;
-- the recursive proofs around the Step;
-- privacy of the program, public inputs and dimensions, which are public.
-
-To extend the result to the serialized proof, one would have to simulate the commitments together
-with the openings, and justify challenges that are computed from the transcript.
-
-## Running the checks
-
-Run these from `formalization/`.
+Run from `formalization/`:
 
 ```sh
-./check-all.sh lean                          # the generic proof and its axiom check
-lake build Results.ZeroKnowledge             # both Step theorems
-lake env lean --run cli/ZeroKnowledgeCheck.lean   # run the simulator (after the build)
+./check-all.sh lean
+lake build Results.ZeroKnowledge
+lake env lean --run cli/ZeroKnowledgeCheck.lean
 ```
 
-`./check-all.sh guest` also does the last two. The last command runs the simulator on fixed
-input with a synthetic bytecode of `2^21` elements. It does not use Rust test vectors. Lean
-checks that this input has the same shape as in the two theorems. The program then checks:
+`./check-all.sh guest` also runs the last two commands. [`cli/ZeroKnowledgeCheck.lean`](cli/ZeroKnowledgeCheck.lean) runs `sample` on fixed input with synthetic bytecode of length `2^21` (matching the theorem's shape, no Rust vectors) and checks:
+- output length: 10,240 base-field + 6,200 extension-field elements (41,240 base elements total),
+- final opening equations with both repeated and distinct query positions,
+- that rejected execution messages yield no opening.
 
-- that the view and tape have 10,240 base-field and 6,200 extension elements, or 41,240
-  base-field elements in total;
-- the final opening equations, with both repeated and distinct query positions;
-- that execution messages the verifier rejects give no opening.
-
-It prints the time to generate the whole view, and the time including the checks. Neither includes
-Lean's startup.
+It prints view-generation time and total time including checks (both exclude Lean startup).
