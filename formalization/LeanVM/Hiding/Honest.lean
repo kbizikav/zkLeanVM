@@ -11,7 +11,7 @@ public import LeanVM.Hiding.Stages
 The algebraic model's view is a function of all the challenges. The honest prover computes each
 message from the challenges read before it, so its moves are on the schedule by construction. The
 argument's inputs are the prover's on the challenges read so far (`inputOf`); the opening's are
-the honest opening's, which reads only the challenges before each value (`Stages`). Its moves are
+the honest opening's, which reads only the challenges before each value (`Upto`). Its moves are
 then the view's on the challenges the proof reads.
 -/
 
@@ -144,12 +144,9 @@ def layerReads (l : Seg.LayerDraws) : List EF := [l.1, l.2.1] ++ l.2.2.1 ++ [l.2
 
 theorem sendEFs_pat (n : ℕ) (xs : List EF) : (Seg.sendEFs n xs).pat = (Seg.sendEFs n []).pat := rfl
 
+/-- `same_send` stated on sends of extension elements, so that what follows splits the rates by them. -/
 theorem same_sendEFs (n : ℕ) (xs ys : List EF) : Same (Seg.sendEFs n xs) (Seg.sendEFs n ys) :=
   same_send _ _ _
-
-theorem same_lineH {n d : ℕ} (v : Line.Input n d) (r : Line.Coins n d EF) (m : Line.Coins n d EF) :
-    Same (Seg.lineH v r) (Seg.line m) :=
-  (same_send _ _ _).bind fun _ => (Same.refl _).bind fun _ => (same_send _ _ _).bind fun _ => Same.refl _
 
 /-! What a wire segment reads and when, written on one choice of its messages. -/
 
@@ -218,11 +215,30 @@ theorem lineH_eq {n d : ℕ} (v : Line.Input n d) (r : Line.Coins n d EF) (m₀ 
   simp only [Seg.lineH, Seg.line, Seg.bind, Seg.ret, Line.sent]
   rfl
 
+/-- **Masked rounds whose tails read the challenges before them move as the rounds on the sent
+tails**, when each tail `B` sends is `v`'s on the challenges read before its round. -/
+theorem roundsH_batchTail {n d : ℕ} (bits : ℕ) (v : List EF → Batch.Input n d) (h : List EF) (eps : EF)
+    (r : Batch.Coins n d EF) (B : Batch.Input n d) (target : EF) (R : List Half)
+    (hB : ∀ j, B.plain j = (v (h ++ ((Seg.rounds d bits (List.replicate n []) 0).val R).take j)).plain j) :
+    (Seg.roundsH d bits (Seg.batchTail v h eps r) n [] target).mv R =
+      (Seg.rounds d bits (List.ofFn fun j => List.ofFn ((Batch.sent { B with eps } r).1 j)) target).mv R := by
+  have := roundsH_eq d bits (Seg.batchTail v h eps r)
+    (List.ofFn fun j => List.ofFn ((Batch.sent { B with eps } r).1 j)) [] target R
+  simp only [List.length_ofFn] at this
+  refine this fun j hj => ?_
+  have hlen : ((Seg.rounds d bits (List.replicate n []) 0).val R).length = n := by
+    rw [rounds_val_length, List.length_replicate]
+  rw [(same_rounds_ofFn _ _ _ _).2]
+  generalize (Seg.rounds d bits (List.replicate n []) 0).val R = ys at hlen hB ⊢
+  have hj' : (List.take j ys).length = j := by simp; omega
+  simp only [List.nil_append, Seg.batchTail, hj', hj, dite_true, List.getElem_ofFn, Batch.sent, hB]
+
 theorem batchH_eq {n d : ℕ} (v : List EF → Batch.Input n d) (h : List EF) (r : Batch.Coins n d EF)
     (m₀ : Batch.View n d) {R : List Half} {e : EF} {xs : List EF} (he : e = ((Seg.batch m₀).val R).1)
     (hx : xs = ((Seg.batch m₀).val R).2) :
     (Seg.batchH v h r).mv R = (Seg.batch (Batch.sent { batchOn v h e xs with eps := e } r)).mv R := by
-  simp only [Seg.batch, Seg.val_bind, Seg.ret] at he hx
+  simp only [Seg.batch, Seg.val_bind, Seg.ret, (same_rounds_ofFn _ _ _ _).1, (same_rounds_ofFn _ _ _ _).2,
+    sendEFs_pat] at he hx
   unfold Seg.batchH Seg.batch
   refine Seg.mv_bind_congr _ (Seg.mv_bind_congr _ ?_)
   generalize Seg.ef.val _ = E at he hx ⊢
@@ -231,18 +247,11 @@ theorem batchH_eq {n d : ℕ} (v : List EF → Batch.Input n d) (h : List EF) (r
     (List.ofFn fun j => List.ofFn ((Batch.sent { batchOn v h e xs with eps := e } r).1 j)) []
     (Batch.sent { batchOn v h e xs with eps := e } r).2 (Batch.sent { batchOn v h e xs with eps := e } r).2
   simp only [List.length_ofFn] at hs
-  refine Seg.mv_bind_same (same_sendEFs _ _ _) rfl (Seg.mv_bind_same hs ?_ rfl)
-  have := roundsH_eq d 0 (Seg.batchTail v (h ++ [e]) e r)
-    (List.ofFn fun j => List.ofFn ((Batch.sent { batchOn v h e xs with eps := e } r).1 j)) []
-    (Batch.sent { batchOn v h e xs with eps := e } r).2
-  simp only [List.length_ofFn] at this
-  refine this _ fun j hj => ?_
-  simp only [(same_rounds_ofFn _ _ _ _).1, (same_rounds_ofFn _ _ _ _).2, sendEFs_pat] at hx ⊢
-  generalize hy : (Seg.rounds d 0 (List.replicate n []) 0).val _ = ys at hx ⊢
-  have hlen : ys.length = n := by rw [← hy, rounds_val_length, List.length_replicate]
-  subst hx
-  have hj' : (List.take j xs).length = j := by simp; omega
-  simp only [List.nil_append, Seg.batchTail, hj', hj, dite_true, List.getElem_ofFn, Batch.sent, batchOn]
+  refine Seg.mv_bind_same (same_sendEFs _ _ _) rfl
+    (Seg.mv_bind_same hs (roundsH_batchTail _ _ _ _ _ _ _ _ fun j => ?_) rfl)
+  simp only [(same_rounds_ofFn _ _ _ _).1, sendEFs_pat]
+  rw [← hx]
+  rfl
 
 theorem layerH_eq {n : ℕ} (v : List EF → Batch.Input n 3 × Line.Input 4 2) (h : List EF)
     (r : Batch.Coins n 3 EF × Line.Coins 4 2 EF) (m₀ : Batch.View n 3 × Line.Coins 4 2 EF)
@@ -329,8 +338,8 @@ def inputOf (w : List EF → Piop.Input s) (sd : StepDraws) : Piop.Input s :=
     air := batchOn (fun h => (w h).air) (h₂ ++ [sd.arg.alpha]) sd.arg.eps sd.arg.point
     columns := (w (h₂ ++ [sd.arg.alpha, sd.arg.eps] ++ sd.arg.point)).columns }
 
-/-- The argument whose inputs `w` reads the challenges read so far, `h` before it, on the pads `pd`
-(`Piop.messages`). -/
+/-- The argument on the pads `pd` (`Piop.messages`), each input `w`'s on the challenges read so far:
+`h` before the argument, then its own. -/
 def Seg.argumentH (w : List EF → Piop.Input s) (h : List EF) (pd : Piop.Coins s EF) : Seg ArgDraws :=
   (lineH (w h).top pd.1).bind fun top => (efs 5).bind fun topPoint =>
   let h₁ := h ++ top :: topPoint
@@ -435,6 +444,8 @@ theorem argumentH_eq (w : List EF → Piop.Input s) (pd : Piop.Coins s EF) (sd :
   exact Seg.mv_bind_same (fullLike_lineH _ _ _).2
     (lineH_eq _ _ M.2.2.2.2 (by rw [hl, lines_tapeOf_last, hsd]; rfl)) rfl
 
+/-! ## The opening -/
+
 /-- **An honest round's tail reads only the challenges before it.** -/
 theorem plain_prefix (g : List EF → EF) : ∀ {n : ℕ} (bound : List EF) (xs ys : Vec n EF) (k : Fin n),
     (∀ i : Fin n, i.val < k.val → xs i = ys i) → Batch.plain g bound xs k = Batch.plain g bound ys k
@@ -479,25 +490,21 @@ theorem openingH_eq {n : ℕ} (bits : ℕ) (target : EF) (m : ℕ) (rel : Relati
       (Seg.opening bits target (Batch.sent ⟨0, E, P⟩ r)).mv R := by
   have hm : (Batch.sent ⟨0, E, P⟩ r).2 = Batch.total r := by
     simp only [Batch.sent, mul_zero, zero_add]
+  simp only [Seg.opening, Seg.val_bind, Seg.ret, (same_rounds_ofFn _ _ _ _).1, (same_rounds_ofFn _ _ _ _).2,
+    sendEFs_pat] at hE hP
   unfold Seg.openingH Seg.opening
   simp only [hm]
-  have hs := fun x target' => same_roundsH (zkWhirEll - 1) bits (openingTail m rel T x r)
-    (List.ofFn fun j => List.ofFn ((Batch.sent ⟨0, E, P⟩ r).1 j)) [] (x * target + Batch.total r) target'
-  simp only [List.length_ofFn] at hs
-  refine Seg.mv_bind_congr _ (Seg.mv_bind_congr _ (Seg.mv_bind_same (hs _ _) ?_ rfl))
-  have := fun x => roundsH_eq (zkWhirEll - 1) bits (openingTail m rel T x r)
-    (List.ofFn fun j => List.ofFn ((Batch.sent ⟨0, E, P⟩ r).1 j)) []
-  simp only [List.length_ofFn] at this
-  refine this _ _ _ fun j hj => ?_
-  simp only [Seg.opening, Seg.val_bind, Seg.ret, (same_rounds_ofFn _ _ _ _).1, (same_rounds_ofFn _ _ _ _).2,
-    sendEFs_pat] at hE hP ⊢
-  generalize hx : ((Seg.rounds (zkWhirEll - 1) bits (List.replicate n []) 0).val _) = xs at hE hP ⊢
-  have hlen : xs.length = n := by rw [← hx, rounds_val_length, List.length_replicate]
+  refine Seg.mv_bind_congr _ (Seg.mv_bind_congr _ ?_)
+  simp only [sendEFs_pat] at hE hP ⊢
+  generalize Seg.ef.val _ = X at hE hP ⊢
   subst hE
-  have hj' : (List.take j xs).length = j := by simp; omega
-  simp only [List.nil_append, openingTail, Seg.batchTail, hj', hj, dite_true, List.getElem_ofFn, Batch.sent, hP,
-    product_take]
-  rfl
+  have hs := same_roundsH (zkWhirEll - 1) bits (openingTail m rel T E r)
+    (List.ofFn fun j => List.ofFn ((Batch.sent ⟨0, E, P⟩ r).1 j)) [] (E * target + Batch.total r)
+    (E * target + Batch.total r)
+  simp only [List.length_ofFn] at hs
+  refine Seg.mv_bind_same hs (roundsH_batchTail _ _ _ _ _ ⟨0, E, P⟩ _ _ fun j => funext fun k => ?_) rfl
+  simp only [(same_rounds_ofFn _ _ _ _).1, hP, List.nil_append]
+  exact congrFun (product_take m rel T _ j.isLt).symm k
 
 /-! ## Rows put in as the trees are committed -/
 
@@ -540,7 +547,7 @@ theorem Seg.mv_bind_rows_skip {s t : Seg α} {f g : α → Seg β} (hst : Same s
     (s.bind f).mv R = withRows A k ((t.bind g).mv R) :=
   Seg.mv_bind_rows hst ht (by rw [h1, withRows_of_trees _ _ _ (ht _)]) (by simpa using h2)
 
-/-! ## Segments in turn, each on what those before it read -/
+/-! ## Segments in turn, each on what those before it read, with the rows of their trees -/
 
 /-- `Seg.mv_bind_rows` before a value only. -/
 theorem Seg.mv_bind_rows_ret {γ δ : Type} {s t : Seg α} {f : α → γ} {g : α → δ} (hst : Same s t)

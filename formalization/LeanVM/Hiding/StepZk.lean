@@ -128,7 +128,7 @@ section
 variable (program : Piop.Instance) (shape : program.shape = s) (dims : List F)
   (w : StepDraws → Prover s)
 
-/-- The real view on the rates `R`, of the prover on the challenges they are. -/
+/-- The real view on the rates `R`: the view of the prover `w sd`, `sd` the challenges `R` gives. -/
 def stepView (ω : ProverCoins s c) (R : List Half) : ZeroKnowledge.View s c :=
   let sd := readOf s c program shape dims R
   realView (tapeOf sd) (publicOf program shape sd) (w sd) ω
@@ -233,7 +233,8 @@ theorem step_bad (hsealed : 0 < s.sealed) (hdeg : 1 < s.degree) (hcols : 0 < s.c
 
 theorem step_view (height : 0 < s.height) (folds : ∀ i : Round c, 0 < (c.oracle i.val).fold)
     (fits : Opening.Fits c)
-    (ok : ∀ sd, ZeroKnowledge.Good (tapeOf (s := s) (c := c) sd) → Valid (tapeOf sd) (publicOf (c := c) program shape sd) (w sd))
+    (ok : ∀ R, let sd := readOf s c program shape dims R
+      ZeroKnowledge.Good (tapeOf (s := s) (c := c) sd) → Valid (tapeOf sd) (publicOf (c := c) program shape sd) (w sd))
     (R : List Half) (g : ZeroKnowledge.View s c → ℚ) (hg : ∀ v, 0 ≤ g v ∧ g v ≤ 1) :
     |Ex (uniformC (ProverCoins s c)) (fun ω => g (stepView program shape dims w ω R))
       - Ex (uniformC (ZeroKnowledge.Coins s c)) (fun ωs => g (stepSimView program shape dims ωs R))|
@@ -242,7 +243,7 @@ theorem step_view (height : 0 < s.height) (folds : ∀ i : Round c, 0 < (c.oracl
   simp only [stepView, stepSimView, avg_realView, stepBad]
   split
   · next h =>
-    rw [ZeroKnowledge.simulate _ _ _ height folds fits h (ok _ h), ZeroKnowledge.simulation, sub_self, abs_zero]
+    rw [ZeroKnowledge.simulate _ _ _ height folds fits h (ok R h), ZeroKnowledge.simulation, sub_self, abs_zero]
   · have h1 := avg_unit (A := ProverCoins s c) fun ω => hg (realView (tapeOf (readOf s c program shape dims R))
       (publicOf program shape (readOf s c program shape dims R)) (w (readOf s c program shape dims R)) ω)
     rw [avg_realView] at h1
@@ -331,8 +332,8 @@ theorem step_zk {β : Type} (D : List Event → Comp β) {f : β → ℚ} (hf : 
     (a₀ r₀ : Half) (E₀ : Edges) (hE₀ : Inj E₀)
     (height : 0 < s.height) (folds : ∀ i : Round c, 0 < (c.oracle i.val).fold)
     (fits : Opening.Fits c)
-    (ok : ∀ sd, ZeroKnowledge.Good (tapeOf (s := s) (c := c) sd) →
-      Valid (tapeOf sd) (publicOf (c := c) program shape sd) (w sd))
+    (ok : ∀ R, let sd := readOf s c program shape dims R
+      ZeroKnowledge.Good (tapeOf (s := s) (c := c) sd) → Valid (tapeOf sd) (publicOf (c := c) program shape sd) (w sd))
     (hcausal : ∀ ω, Causal (stepPat s c program shape dims) (stepReal program shape dims w rowsReal ω))
     (hrows : ∀ ω R, R.length = draws (stepPat s c program shape dims) → ∀ t j,
       (t, j) ∈ reveals ((stepSeg s c program shape dims (stepView program shape dims w ω R)
@@ -377,8 +378,8 @@ theorem step_zk_fresh {β : Type} (D : List Event → Comp β) {f : β → ℚ} 
     (r₀ : Half) (E₀ : Edges) (hE₀ : Inj E₀)
     (height : 0 < s.height) (folds : ∀ i : Round c, 0 < (c.oracle i.val).fold)
     (fits : Opening.Fits c)
-    (ok : ∀ sd, ZeroKnowledge.Good (tapeOf (s := s) (c := c) sd) →
-      Valid (tapeOf sd) (publicOf (c := c) program shape sd) (w sd))
+    (ok : ∀ R, let sd := readOf s c program shape dims R
+      ZeroKnowledge.Good (tapeOf (s := s) (c := c) sd) → Valid (tapeOf sd) (publicOf (c := c) program shape sd) (w sd))
     (hcausal : ∀ ω, Causal (stepPat s c program shape dims) (stepReal program shape dims w rowsReal ω))
     (hrows : ∀ ω R, R.length = draws (stepPat s c program shape dims) → ∀ t j,
       (t, j) ∈ reveals ((stepSeg s c program shape dims (stepView program shape dims w ω R)

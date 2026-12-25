@@ -25,7 +25,7 @@ All other verifier challenges and query positions may be fixed arbitrarily (repe
 
 #### `Valid` hypothesis
 
-`algebraic_zk` and `step_proof_zk` assume `Valid` for every tape outside the exceptional set: whenever the verifier accepts the execution messages and proceeds to opening,
+`algebraic_zk` assumes `Valid` for every tape outside the exceptional set, and `step_proof_zk` for every line of challenges the proof reads outside it: whenever the verifier accepts the execution messages and proceeds to opening,
 - the table has the configured length and claim dimensions satisfy `PadClaim.fits`,
 - the opening claims hold on the table after pad corrections, and the pads satisfy [`ZkHoldsW`](LeanVM/Fs/Zk.lean).
 

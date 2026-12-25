@@ -217,8 +217,8 @@ theorem step_zk_honest {β : Type} (D : List Event → Comp β) {f : β → ℚ}
     (a₀ r₀ : Half) (E₀ : Edges) (hE₀ : Inj E₀)
     (height : 0 < s.height) (folds : ∀ i : Round c, 0 < (c.oracle i.val).fold)
     (fits : Opening.Fits c)
-    (ok : ∀ sd, ZeroKnowledge.Good (tapeOf (s := s) (c := c) sd) →
-      Valid (tapeOf sd) (publicOf (c := c) program shape sd) (w.on sd))
+    (ok : ∀ R, let sd := readOf s c program shape dims R
+      ZeroKnowledge.Good (tapeOf (s := s) (c := c) sd) → Valid (tapeOf sd) (publicOf (c := c) program shape sd) (w.on sd))
     (hfit : ShapesFit M (stepTrees c true))
     (hsealed : 0 < s.sealed) (hdeg : 1 < s.degree) (hcols : 0 < s.columns)
     (hNE : E₀.length + costOfShapes (stepTrees c true) ≤ NE) (hN : NE + QD ≤ N)
@@ -247,8 +247,8 @@ theorem step_zk_fresh_honest {β : Type} (D : List Event → Comp β) {f : β �
     (r₀ : Half) (E₀ : Edges) (hE₀ : Inj E₀)
     (height : 0 < s.height) (folds : ∀ i : Round c, 0 < (c.oracle i.val).fold)
     (fits : Opening.Fits c)
-    (ok : ∀ sd, ZeroKnowledge.Good (tapeOf (s := s) (c := c) sd) →
-      Valid (tapeOf sd) (publicOf (c := c) program shape sd) (w.on sd))
+    (ok : ∀ R, let sd := readOf s c program shape dims R
+      ZeroKnowledge.Good (tapeOf (s := s) (c := c) sd) → Valid (tapeOf sd) (publicOf (c := c) program shape sd) (w.on sd))
     (hfit : ShapesFit M (stepTrees c true))
     (hsealed : 0 < s.sealed) (hdeg : 1 < s.degree) (hcols : 0 < s.columns)
     (hNE : E₀.length + costOfShapes (stepTrees c true) ≤ NE) (hN : NE + QD ≤ N)
