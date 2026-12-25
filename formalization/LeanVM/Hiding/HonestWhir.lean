@@ -1,0 +1,199 @@
+module
+
+public import LeanVM.Hiding.HonestRows
+
+@[expose] public section
+
+/-!
+# The honest opening, as it runs
+
+Each message and tree of the opening is computed from the challenges read before it: the
+challenges so far stand in for all of them (`partialW`), which the stages each value reads
+(`Upto`) allow.
+-/
+
+namespace LeanVM.Hiding
+
+open LeanVMStatement LeanVMStatement.Verifier LeanVM.Fs LeanVM.Whir LeanVM.ZeroKnowledge
+  LeanVM.ZeroKnowledge.Opening
+
+variable {c : WhirConfig}
+
+/-- A tree of `2 ^ height` rows of `width` elements, its rows `rows` put in (`withRows`). -/
+def Seg.commitH (rows : ℕ → List F) (width height : ℕ) : Seg Unit :=
+  act (.commit (fitRows (8 * (leafWidth width / 8 - 1 + 1) - (leafWidth width - width)) height rows)
+    (leafWidth width - width) (leafWidth width / 8 - 1) height)
+
+theorem same_commitH (rows : ℕ → List F) (width height : ℕ) :
+    Same (Seg.commitH rows width height) (Seg.commit width height) := ⟨rfl, rfl⟩
+
+theorem commitH_eq {rows A : ℕ → ℕ → List F} {k : ℕ} (width height : ℕ) (h : rows k = A k) (R : List Half) :
+    (Seg.commitH (rows k) width height).mv R = withRows A k ((Seg.commit width height).mv R) := by
+  simp only [Seg.commitH, Seg.commit, Seg.act, withRows, h]
+
+/-- What the opening has read so far: its multiplier, its first batch's and the switches'. -/
+def partialW (alpha : EF) (first : EF × List EF) (sws : List SwitchDraws) : WhirDraws :=
+  ⟨alpha, first, sws, 0, [], 0, [], []⟩
+
+/-- **The challenges read so far agree with all of them** on the stages they hold: those before
+switch `i`, and its own reads when they are there. -/
+theorem upto_partial {W : WhirDraws} {sws : List SwitchDraws} {k i : ℕ} (hk : k ≤ 2 * i + 2)
+    (hpre : ∀ j < i, sws.getD j ([], [], 0, 0, []) = W.switches.getD j ([], [], 0, 0, []))
+    (hcur : 2 * i + 1 < k → (sws.getD i ([], [], 0, 0, [])).1 = (W.switches.getD i ([], [], 0, 0, [])).1 ∧
+      (sws.getD i ([], [], 0, 0, [])).2.1 = (W.switches.getD i ([], [], 0, 0, [])).2.1 ∧
+      (sws.getD i ([], [], 0, 0, [])).2.2.1 = (W.switches.getD i ([], [], 0, 0, [])).2.2.1) :
+    Upto k (drawsOf (c := c) (partialW W.alpha W.first sws)) (drawsOf W) (rhoOf (partialW W.alpha W.first sws))
+      (rhoOf W) := by
+  refine upto_drawsOf rfl (fun j hj => ?_) fun j hj => ?_
+  · simp only [partialW, hpre j (by omega)]
+  · by_cases hji : j < i
+    · simp only [partialW, hpre j hji, and_self]
+    · obtain rfl : j = i := by omega
+      exact hcur hj
+
+theorem rhoOf_partial {W : WhirDraws} {sws : List SwitchDraws} (i : Switch c)
+    (h : (sws.getD i.val ([], [], 0, 0, [])).1 = (W.switches.getD i.val ([], [], 0, 0, [])).1) :
+    rhoOf (c := c) (partialW W.alpha W.first sws) i = rhoOf W i := by
+  funext x; simp only [rhoOf, partialW, h]
+
+theorem getD_take_append {α : Type} (l : List α) (a d₀ : α) {i j : ℕ} (hi : i ≤ l.length) (hj : j < i) :
+    (l.take i ++ [a]).getD j d₀ = l.getD j d₀ := by
+  rw [List.getD_append _ _ _ _ (by simp; omega), List.getD_eq_getElem?_getD, List.getElem?_take_of_lt hj,
+    ← List.getD_eq_getElem?_getD]
+
+section
+variable (T : List F) (startF : EF → Relation) (b : Initial c) (e : Later c) (o : OOD c)
+  (r : BatchCoins c) (m : MaskRows c) (blind : Base.Secret c)
+
+/-- **The honest switch `i`**, after the multiplier `alpha`, the first batch's reads `first` and
+the switches' `prev`. -/
+def Seg.switchH (alpha : EF) (first : EF × List EF) (prev : List SwitchDraws) (i : Switch c) :
+    Seg SwitchDraws :=
+  let old := c.oracle i.val
+  let new := c.oracle (i.val + 1)
+  let params := c.rounds.getD i.val default
+  let start := startF alpha
+  let rows := honestRows (drawsOf (c := c) (partialW alpha first prev)) T b e o r m blind
+  (commitH (rows (2 * i.val + 2)) (5 * 2 ^ new.fold) new.logHeight).bind fun _ =>
+  (commitH (rows (2 * i.val + 3)) (5 * groupSize c (i.val + 1)) c.maskLogDomain).bind fun _ =>
+  (efs params.oodSamples).bind fun rhos =>
+  let w₁ := partialW alpha first (prev ++ [(rhos, [], 0, 0, [])])
+  (sendEFs params.oodSamples (List.ofFn
+    ((preH (drawsOf (c := c) w₁) (rhoOf w₁) start T b e o r).answers i))).bind fun _ =>
+  (grind params.queryPowBits).bind fun _ =>
+  (indices old.logHeight old.randomness).bind fun idx =>
+  (reveal [2 * i.val] old.randomness idx).bind fun _ =>
+  (act .dup).bind fun _ => ef.bind fun nu =>
+  let w₂ := partialW alpha first (prev ++ [(rhos, idx, nu, 0, [])])
+  let d₂ := drawsOf (c := c) w₂
+  let rho₂ := rhoOf w₂
+  (openingH (c.rounds.getD (i.val + 1) default).foldingPowBits
+    (afterSwitch d₂ rho₂ start (preH d₂ rho₂ start T b e o r) i).target new.vars
+    (weights d₂ rho₂ start i.succ) (table d₂ T (i.val + 1)) (r i.succ)).bind
+    fun b' => ret (rhos, idx, nu, b'.1, b'.2)
+
+theorem same_openingH {n : ℕ} (bits : ℕ) (target target' : EF) (m' : ℕ) (rel : Relation) (T' : List EF)
+    (r' : Batch.Coins n (zkWhirEll - 1) EF) (m₀ : Batch.View n (zkWhirEll - 1)) :
+    Same (Seg.openingH bits target m' rel T' r') (Seg.opening bits target' m₀) := by
+  unfold Seg.openingH Seg.opening
+  have hs := fun x t' => same_roundsH (zkWhirEll - 1) bits (openingTail m' rel T' x r')
+    (List.ofFn fun j => List.ofFn (m₀.1 j)) [] (x * target + Batch.total r') t'
+  simp only [List.length_ofFn] at hs
+  exact (same_send _ _ _).bind fun _ => (Same.refl _).bind fun x => (hs x _).bind fun _ => Same.refl _
+
+theorem same_switchH (alpha : EF) (first : EF × List EF) (prev : List SwitchDraws) (i : Switch c)
+    (v : Disclosure c) (d : Draws c) (rho : OOD c) (start : Relation) :
+    Same (Seg.switchH T startF b e o r m blind alpha first prev i) (Seg.switch v d rho start i) := by
+  unfold Seg.switchH Seg.switch
+  exact (same_commitH _ _ _).bind fun _ => (same_commitH _ _ _).bind fun _ => (Same.refl _).bind fun _ =>
+    (same_send _ _ _).bind fun _ => (Same.refl _).bind fun _ => (Same.refl _).bind fun _ =>
+    (Same.refl _).bind fun _ => (Same.refl _).bind fun _ => (Same.refl _).bind fun _ =>
+    (same_openingH _ _ _ _ _ _ _ _).bind fun _ => Same.refl _
+
+/-- The real disclosure on the challenges `W` and the last point `point`. -/
+def realD (W : WhirDraws) (point : Vec (Base.finalVars c) EF) : Disclosure c :=
+  let d := drawsOf (c := c) W
+  let rho := rhoOf W
+  disclose d rho (startF W.alpha) point
+    (Opening.real d rho (startF W.alpha) (honest d rho (startF W.alpha) T) b e o r m blind)
+
+/-- **The honest switch moves as the switch on the real disclosure**, with the rows of its trees
+put in, wherever it reads what the whole opening `W` read there. -/
+theorem switchH_eq (W : WhirDraws) (point : Vec (Base.finalVars c) EF) (i : Switch c) (R : List Half)
+    (hlen : i.val < W.switches.length)
+    (hcur : W.switches.getD i.val ([], [], 0, 0, []) =
+      (Seg.switch (realD T startF b e o r m blind W point) (drawsOf W) (rhoOf W) (startF W.alpha) i).val R) :
+    (Seg.switchH T startF b e o r m blind W.alpha W.first (W.switches.take i.val) i).mv R =
+      withRows (honestRows (drawsOf W) T b e o r m blind) (2 * i.val + 2)
+        ((Seg.switch (realD T startF b e o r m blind W point) (drawsOf W) (rhoOf W) (startF W.alpha) i).mv R) := by
+  have hpre : ∀ j < i.val, (W.switches.take i.val).getD j ([], [], 0, 0, []) = W.switches.getD j ([], [], 0, 0, []) :=
+    fun j hj => by
+      rw [List.getD_eq_getElem?_getD, List.getElem?_take_of_lt hj, ← List.getD_eq_getElem?_getD]
+  have U0 := upto_partial (W := W) (c := c) (k := 2 * i.val + 1) (by omega) hpre (by omega)
+  unfold Seg.switch at hcur
+  unfold Seg.switchH Seg.switch
+  refine Seg.mv_bind_rows (same_commitH _ _ _) (hasTrees_commit _ _) (commitH_eq _ _ ?_ _) ?_
+  · exact honestRows_agree _ _ _ _ _ _ _ (by omega) fun j hj => (U0.1 j (by omega)).2
+  simp only [List.length_singleton]
+  refine Seg.mv_bind_rows (same_commitH _ _ _) (hasTrees_commit _ _) (commitH_eq _ _ ?_ _) ?_
+  · exact honestRows_agree _ _ _ _ _ _ _ (by omega) fun j hj => (U0.1 j (by omega)).2
+  simp only [List.length_singleton]
+  refine Seg.mv_bind_rows_skip (Same.refl _) (hasTrees_efs _) rfl ?_
+  rw [Seg.val_bind, Seg.val_bind, Seg.val_bind] at hcur
+  generalize (Seg.efs _).val _ = rhos at hcur ⊢
+  generalize List.drop _ (List.drop _ (List.drop _ R)) = R at hcur ⊢
+  have htake : (W.switches.take i.val).length = i.val := by simp; omega
+  have hr : (W.switches.getD i.val ([], [], 0, 0, [])).1 = rhos := by rw [hcur]; rfl
+  have hpre' : ∀ (x : SwitchDraws), ∀ j < i.val,
+      (W.switches.take i.val ++ [x]).getD j ([], [], 0, 0, []) = W.switches.getD j ([], [], 0, 0, []) :=
+    fun x j hj => getD_take_append _ _ _ (by omega) hj
+  have hlast : ∀ x : SwitchDraws, (W.switches.take i.val ++ [x]).getD i.val ([], [], 0, 0, []) = x := by
+    intro x; rw [List.getD_append_right _ _ _ _ (by omega)]; simp [htake]
+  -- the OOD answers
+  have U1 := upto_partial (W := W) (c := c) (k := 2 * i.val + 1) (by omega) (hpre' (rhos, [], 0, 0, [])) (by omega)
+  have ha := answersH_agree (startF W.alpha) T b e o r i U1
+    (rhoOf_partial i (by rw [hlast, hr]))
+  refine Seg.mv_bind_rows_skip (same_send _ _ _) (hasTrees_send _ _) (by rw [ha]; rfl) ?_
+  rw [Seg.val_bind] at hcur
+  simp only [Seg.sendEFs] at hcur ⊢
+  generalize List.drop _ R = R at hcur ⊢
+  refine Seg.mv_bind_rows_skip (Same.refl _) (hasTrees_grind _) rfl ?_
+  rw [Seg.val_bind] at hcur
+  generalize List.drop _ R = R at hcur ⊢
+  refine Seg.mv_bind_rows_skip (Same.refl _) (hasTrees_indices _ _) rfl ?_
+  rw [Seg.val_bind] at hcur
+  generalize (Seg.indices _ _).val _ = idx at hcur ⊢
+  generalize List.drop _ R = R at hcur ⊢
+  refine Seg.mv_bind_rows_skip (Same.refl _) (hasTrees_reveal _ _ _) rfl ?_
+  rw [Seg.val_bind] at hcur
+  generalize List.drop _ R = R at hcur ⊢
+  refine Seg.mv_bind_rows_skip (Same.refl _) (hasTrees_act (x := .dup) id) rfl ?_
+  rw [Seg.val_bind] at hcur
+  generalize List.drop _ R = R at hcur ⊢
+  refine Seg.mv_bind_rows_skip (Same.refl _) hasTrees_ef rfl ?_
+  rw [Seg.val_bind] at hcur
+  generalize Seg.ef.val _ = nu at hcur ⊢
+  generalize List.drop _ R = R at hcur ⊢
+  have hidx : (W.switches.getD i.val ([], [], 0, 0, [])).2.1 = idx := by rw [hcur]; rfl
+  have hnu : (W.switches.getD i.val ([], [], 0, 0, [])).2.2.1 = nu := by rw [hcur]; rfl
+  have U2 := upto_partial (W := W) (c := c) (k := 2 * i.val + 2) le_rfl (hpre' (rhos, idx, nu, 0, []))
+    fun _ => by rw [hlast]; exact ⟨hr.symm, hidx.symm, hnu.symm⟩
+  refine Seg.mv_bind_rows_ret (same_openingH _ _ _ _ _ _ _ _) ?_
+  rw [withRows_of_trees _ _ _ (hasTrees_opening _ _ _ _)]
+  have hw := weights_agree (startF W.alpha) i.succ (U2.mono (by simp; omega))
+  have ht := table_agree T (n := i.val + 1) (upto_gammas U2 (by omega))
+  rw [afterSwitchH_agree (startF W.alpha) T b e o r i U2, hw, ht]
+  refine openingH_eq _ _ _ _ _ _ ((realD T startF b e o r m blind W point).pre.batches i.succ)
+    (E := (drawsOf (c := c) W).eps i.succ)
+    (P := ordinaryTails (drawsOf W) (rhoOf W) (startF W.alpha) T i.succ) ?_ fun j k => ?_
+  · simp only [drawsOf, Fin.val_succ, Nat.add_one_ne_zero, ite_false, Nat.add_sub_cancel]
+    rw [hcur]; rfl
+  · simp only [ordinaryTails, Fin.val_succ]
+    congr 1
+    funext l
+    simp only [drawsOf, Fin.val_succ, Nat.add_one_ne_zero, ite_false, Nat.add_sub_cancel, vecOf]
+    rw [hcur]; rfl
+
+end
+
+end LeanVM.Hiding

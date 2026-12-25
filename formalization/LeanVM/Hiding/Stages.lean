@@ -131,6 +131,17 @@ theorem row_agree {d d' : Draws c} {rho rho' : OOD c} (start : Relation) (t : Li
     simp only [row, Fin.cases_succ, beforeBase, Code.rows, Pi.map, later, hp, honest, fromTable,
       column_agree t _ ht]
 
+/-- The honest OOD answers of switch `j` read the stages before it and its own points. -/
+theorem answersH_agree {d d' : Draws c} {rho rho' : OOD c} (start : Relation) (t : List F)
+    (b : Initial c) (e : Later c) (o : OOD c) (r : BatchCoins c) (j : Switch c)
+    (h : Upto (2 * j.val + 1) d d' rho rho') (hr : rho j = rho' j) :
+    (preH d rho start t b e o r).answers j = (preH d' rho' start t b e o r).answers j := by
+  have hg := (h.1 j.castSucc (by simp)).2
+  have ht := table_agree t (n := j.val + 1) fun j' hj' => (h.1 j' (by omega)).2
+  have htab : (honest d rho start t).tables j.castSucc = (honest d' rho' start t).tables j.castSucc := by
+    funext x; simp only [honest, fromTable, foldedTable, Fin.val_castSucc, ht]
+  simp only [preH, beforeBase, Code.rows, Pi.map, ood, hr, oodPolynomial_agree b e j htab hg]
+
 /-- **The honest prefix reads only the stages before what the relation reads of it.** -/
 theorem preH_agree {k : ℕ} {d d' : Draws c} {rho rho' : OOD c} (start : Relation) (t : List F)
     (b : Initial c) (e : Later c) (o : OOD c) (r : BatchCoins c) (h : Upto k d d' rho rho') :
@@ -138,11 +149,7 @@ theorem preH_agree {k : ℕ} {d d' : Draws c} {rho rho' : OOD c} (start : Relati
   refine ⟨fun j hj => ?_, fun j hj => ⟨?_, ?_⟩⟩
   · simp only [preH, beforeBase, batchMessages, Pi.map, honest, fromTable, (h.1 j hj).1,
       ordinaryTails_agree start t j (h.mono (by omega))]
-  · have hg := (h.1 j.castSucc (by simp; omega)).2
-    have ht := table_agree t (n := j.val + 1) (upto_gammas h (by omega))
-    have htab : (honest d rho start t).tables j.castSucc = (honest d' rho' start t).tables j.castSucc := by
-      funext x; simp only [honest, fromTable, foldedTable, Fin.val_castSucc, ht]
-    simp only [preH, beforeBase, Code.rows, Pi.map, ood, (h.2 j hj).2.2, oodPolynomial_agree b e j htab hg]
+  · exact answersH_agree start t b e o r j (h.mono (by omega)) (h.2 j hj).2.2
   · exact row_agree start t b e o r _ (h.2 j hj).2.1
       (table_agree t (upto_gammas h (by simp; omega)))
 
