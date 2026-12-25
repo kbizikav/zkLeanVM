@@ -184,7 +184,7 @@ theorem allSalts_agree : ∀ (c : ℕ) (ms ms' : List Move), Agree c ms ms' → 
   | _, [], _ :: _, h => absurd h id
   | _, _ :: _, [], h => by cases ‹Move› <;> exact absurd h id
 
-theorem hiddenThen_rows (s₀ : PoseidonState) (k n : ℕ) :
+theorem hiddenThen_rows {α : Type} (s₀ : PoseidonState) (k n : ℕ) :
     ∀ (rows rows' : List (List F)) (bs : List Bool) (σs : List (List F))
       (K : List (Half × Option (List F)) → Comp α), rows.length = rows'.length →
       (∀ j, bs.getD j false = true → rows.getD j [] = rows'.getD j []) →
