@@ -122,4 +122,33 @@ def publicOf (program : Piop.Instance) (shape : program.shape = s) (sd : StepDra
     Public s c :=
   ⟨program, shape, piopOf sd, sd.whir.alpha, drawsOf sd, vecOf sd.whir.finalPoint _⟩
 
+/-- The row of slot `k` at the first slot whose position `js k` is the leaf `j`; no row at a leaf
+no slot reads. -/
+def leafAt {m : ℕ} (js : Vec m ℕ) (row : Fin m → List F) (j : ℕ) : List F :=
+  ((List.finRange m).find? fun k => js k = j).elim [] row
+
+/-- The first mask of group `g`: the groups hold the masks in `sources` order. -/
+def groupStart (c : WhirConfig) (g : ℕ) : ℕ := ((List.range g).map (groupSize c)).sum
+
+/-- **The rows a view opens**, by tree (`Seg.whir`'s places) and leaf, at the positions the
+challenges `sd` read: the oracles' opened rows, the masks' rows by group, the fresh code's rows and
+the blinds' rows, each extension element as its five base coordinates. -/
+def viewRows (v : ZeroKnowledge.View s c) (sd : StepDraws) (t : ℕ) : ℕ → List F :=
+  let o := v.2.getD silent
+  let p := (drawsOf (c := c) sd).positions
+  let n := c.nRounds
+  let mask (m : ℕ) (k : Fin c.maskQueries) : EF :=
+    if h : m < (sources c).length then o.masks ⟨m, h⟩ k else 0
+  if t = 2 * n + 3 then
+    leafAt p.masks fun k => (List.ofFn fun m => o.blinds m k).flatMap EF.toList
+  else if t = 2 * n + 2 then leafAt (p.oracle (Fin.last _)) fun k => (o.fresh k).toList
+  else if t % 2 = 1 then
+    leafAt p.masks fun k =>
+      (List.range (groupSize c (t / 2))).flatMap fun l => (mask (groupStart c (t / 2) + l) k).toList
+  else if t = 0 then leafAt (p.oracle 0) fun k => List.ofFn fun col => o.pre.first col k
+  else if h : t / 2 - 1 < n then
+    leafAt (p.oracle (Fin.succ ⟨t / 2 - 1, h⟩)) fun k =>
+      (List.ofFn fun col => o.pre.next ⟨⟨t / 2 - 1, h⟩, col⟩ k).flatMap EF.toList
+  else fun _ => []
+
 end LeanVM.Hiding

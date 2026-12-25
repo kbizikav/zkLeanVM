@@ -78,9 +78,9 @@ The model's proof of work returns the smallest nonce that works, and the prover 
 
 ## The whole proof
 
-[`LeanVM.Hiding.step_zk`](LeanVM/Hiding/StepZk.lean) proves zero knowledge of the proof the verifier reads, in the random-permutation model. The prover is a tree of moves in the verifier's order (`zkBodyP`, `zkArgumentP`, `verifyZkWhirP`): messages, duplexes, challenges read from the rate, proof of work, Merkle trees of salted rows, and openings ([`StepWire.lean`](LeanVM/Hiding/StepWire.lean)). Its messages are the algebraic model's view on the challenges it reads. The simulator draws uniform states, simulates the view on the challenges their rates give, and sends the moves that view fixes, with the opened rows in its trees.
+[`LeanVM.Hiding.step_zk`](LeanVM/Hiding/StepZk.lean) proves zero knowledge of the proof the verifier reads, in the random-permutation model. The prover is a tree of moves in the verifier's order (`zkBodyP`, `zkArgumentP`, `verifyZkWhirP`): messages, duplexes, challenges read from the rate, proof of work, Merkle trees of salted rows, and openings ([`StepWire.lean`](LeanVM/Hiding/StepWire.lean)). Its messages are the algebraic model's view on the challenges it reads. The simulator draws uniform states, simulates the view on the challenges their rates give, and sends the moves that view fixes, its trees holding the rows the view opens (`viewRows`) and no others.
 
-The prover is any one that is complete (`Valid`), whose moves depend only on the challenges before them (`hcausal`), and whose trees hold the view's rows at the leaves it opens (`hrows`). The error (`stepError`) adds up:
+The prover is any one that is complete (`Valid`), whose moves depend only on the challenges before them (`hcausal`), and whose trees hold the rows `viewRows` reads from the view at the leaves it opens (`hrows`). The error (`stepError`) adds up:
 - the algebraic simulation's error ([`step_bad`](LeanVM/Hiding/StepZk.lean)): each challenge is read from a rate no challenge read before, so the tape is uniform. This needs sealed values, an AIR degree above one, and columns, which the Step has;
 - `shownBound` per leaf of the salted trees;
 - the sponge's terms in `1/P^8` and `1/P^16`;

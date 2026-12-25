@@ -45,7 +45,7 @@ theorem saltsC_saltedRow (k n : ℕ) : ∀ rows rows' : List (List F), rows.leng
     simp only [List.map_cons, saltsC, saltsC_saltedRow k n rows rows' (by simpa using h)]
     rfl
 
-theorem allSalts_withRows (A : ℕ → List (List F)) :
+theorem allSalts_withRows (A : ℕ → ℕ → List F) :
     ∀ (c : ℕ) (ms : List Move), allSalts (withRows A c ms) = saltsOf (trees ms)
   | _, [] => rfl
   | c, .commit _ k n h :: ms => by
@@ -69,7 +69,7 @@ def leavesOfShapes (ts : List Shape) : ℕ := (ts.map fun t => 2 ^ t.2.2).sum
 /-- The calls of trees of these shapes. -/
 def costOfShapes (ts : List Shape) : ℕ := (ts.map fun t => 2 ^ t.2.2 * (t.2.1 + 1) + 2 ^ t.2.2).sum
 
-theorem leavesOf_withRows (A : ℕ → List (List F)) :
+theorem leavesOf_withRows (A : ℕ → ℕ → List F) :
     ∀ (c : ℕ) (ms : List Move), leavesOf (withRows A c ms) = leavesOfShapes (trees ms)
   | _, [] => rfl
   | c, .commit _ k n h :: ms => by
@@ -79,7 +79,7 @@ theorem leavesOf_withRows (A : ℕ → List (List F)) :
   | c, .grind _ :: ms => by simpa [withRows, leavesOf, trees] using leavesOf_withRows A c ms
   | c, .reveal .. :: ms => by simpa [withRows, leavesOf, trees] using leavesOf_withRows A c ms
 
-theorem costL_withRows (A : ℕ → List (List F)) :
+theorem costL_withRows (A : ℕ → ℕ → List F) :
     ∀ (c : ℕ) (ms : List Move), costL (withRows A c ms) = costOfShapes (trees ms)
   | _, [] => rfl
   | c, .commit _ k n h :: ms => by
@@ -92,7 +92,7 @@ theorem costL_withRows (A : ℕ → List (List F)) :
 /-- Trees salted by at least four elements, their leaves at most `8 (M + 1)` long. -/
 def ShapesFit (M : ℕ) (ts : List Shape) : Prop := ∀ t ∈ ts, 4 ≤ t.1 ∧ t.2.1 ≤ M ∧ t.1 ≤ 8 * (t.2.1 + 1)
 
-theorem fits_withRows (A : ℕ → List (List F)) {M : ℕ} :
+theorem fits_withRows (A : ℕ → ℕ → List F) {M : ℕ} :
     ∀ (c : ℕ) (ms : List Move), ShapesFit M (trees ms) → Fits M (withRows A c ms)
   | _, [], _ => trivial
   | c, .commit _ k n h :: ms, hf => by
