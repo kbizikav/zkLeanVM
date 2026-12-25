@@ -140,6 +140,14 @@ theorem Full.bind' {α β : Type} {s : Seg α} {f : α → Seg β} (hs : Full s)
     (hf : ∀ a, Full (f a)) : Full (s.bind f) :=
   hs.bind hp hf
 
+/-- Segments in turn whose second may stop: the moves stay fixed by the challenges before them. -/
+theorem causal_bind {α β : Type} {s : Seg α} {f : α → Seg β} (hs : Full s)
+    (hp : ∀ a, (f a).pat = (f (s.val (List.replicate (draws s.pat) default))).pat)
+    (hf : ∀ a, Causal (f a).pat (f a).mv) : Causal (s.bind f).pat (s.bind f).mv := by
+  have hc := causal_append (p₂ := (f (s.val (List.replicate (draws s.pat) default))).pat) s.pat s.mv
+    (fun R₁ R₂ => (f (s.val R₁)).mv R₂) hs.1 hs.2 fun R₁ => hp (s.val R₁) ▸ hf (s.val R₁)
+  simpa only [Seg.bind] using hc
+
 /-- **A segment stops** where `ok` fails on what came before; it then makes no more moves. -/
 theorem causal_guard {s : Seg α} (hs : Full s) (ok : Bool) :
     Causal s.pat fun R => if ok then s.mv R else [] := by
