@@ -46,6 +46,10 @@ def treeC : ℕ → List (List F) → Comp (List (List (List F)))
     let rest ← treeC n up
     pure (ds :: rest)
 
+/-- The levels of a tree of height `n` on the first `2 ^ n` digests: no more calls than that,
+whatever the digests. -/
+def levelsC (n : ℕ) (ds : List (List F)) : Comp (List (List (List F))) := treeC n (ds.take (2 ^ n))
+
 /-- A committed tree: its rows, their salts, and its levels. -/
 structure Tree where
   rows : List (List F)
@@ -67,12 +71,13 @@ instance : Inhabited Tree := ⟨⟨[], [], []⟩⟩
 
 /-! ## Moves -/
 
-/-- A move of the prover that reads no challenge. -/
+/-- A move of the prover that reads no challenge. A tree's leaves are its rows salted by `k`
+elements, `8 * (n + 1)` in all. -/
 inductive Move where
   | send (m : List F)
   | dup
   | grind (bits : ℕ)
-  | commit (rows : List (List F)) (height : ℕ)
+  | commit (rows : List (List F)) (k n height : ℕ)
   | reveal (tree j : ℕ)
 
 /-- A tree of the prover's moves: a challenge drawn is the current rate. -/
@@ -91,15 +96,30 @@ def liftT (c : Comp α) : Pr α := StateT.lift (liftTalk c)
 /-- The salts of the trees to come, and the trees committed. -/
 abbrev Store := List (List (List F)) × List Tree
 
+/-- A move other than a tree, given the trees committed. -/
+def moveP (ts : List Tree) : Move → Pr Unit
+  | .send m => readT m
+  | .dup => duplexT
+  | .grind bits => grindT bits
+  | .commit .. => pure ()
+  | .reveal i j => cmdT (.note ((ts.getD i default).opening j))
+
 /-- One move. A tree takes the next salts, and is stored. -/
 def stepM : Move → Store → Pr Store
-  | .send m, s => readT m >>= fun _ => pure s
-  | .dup, s => duplexT >>= fun _ => pure s
-  | .grind bits, s => grindT bits >>= fun _ => pure s
-  | .commit rows n, (σss, ts) => liftT (leavesThen (treeC n) rows (σss.headD [])) >>= fun levels =>
+  | .commit rows _ _ height, (σss, ts) =>
+      liftT (leavesThen (levelsC height) rows (σss.headD [])) >>= fun levels =>
       absorbT (Tree.root ⟨rows, σss.headD [], levels⟩) >>= fun _ =>
         pure (σss.tail, ts ++ [⟨rows, σss.headD [], levels⟩])
-  | .reveal i j, s => cmdT (.note ((s.2.getD i default).opening j)) >>= fun _ => pure s
+  | x, s => moveP s.2 x >>= fun _ => pure s
+
+/-- A move is a tree, or reads the trees only to open one. -/
+def Move.IsTree : Move → Prop
+  | .commit .. => True
+  | _ => False
+
+theorem stepM_moveP {x : Move} (hx : ¬ x.IsTree) (s : Store) :
+    stepM x s = moveP s.2 x >>= fun _ => pure s := by
+  cases x <;> first | rfl | exact absurd trivial hx
 
 /-- The script of the moves. -/
 def exec : Store → Tr → Pr Unit
@@ -122,8 +142,8 @@ def after : Move → Half → List PoseidonState → Half × List PoseidonState
       match us.drop P with
       | [] => (r, [])
       | v :: us' => (rateS v, us')
-  | .commit _ _, r, [] => (r, [])
-  | .commit _ _, _, v :: us => (rateS v, us)
+  | .commit .., r, [] => (r, [])
+  | .commit .., _, v :: us => (rateS v, us)
   | .reveal _ _, r, us => (r, us)
 
 /-- The moves with every challenge the rate of the states `us`, from the rate `r`. -/
@@ -217,29 +237,28 @@ theorem goes_const {p : Pr α} {r r' : Half} {h h' : List Event} {us us' : List 
     {a : α} {st : List Step} (hp : Goes p r h us a r' h' us' st) (b : β) :
     Goes (p >>= fun _ => pure b) r h us b r' h' us' st := goes_then hp fun _ => b
 
-/-- **One move, then two continuations that agree wherever the move leaves off.** -/
-theorem skelWith_stepM (x : Move) (s : Store) {f f' : Store → Pr Unit} (r : Half) (h : List Event)
-    (us : List PoseidonState)
-    (hf : ∀ s' h', skelWith ((f s').run (after x r us).1) h' (after x r us).2
-      = skelWith ((f' s').run (after x r us).1) h' (after x r us).2) :
-    skelWith ((stepM x s >>= f).run r) h us = skelWith ((stepM x s >>= f').run r) h us := by
+/-- A move other than a tree, from the states `us`: it stops, or leaves off where `after` says. -/
+theorem moveP_cases {x : Move} (hx : ¬ x.IsTree) (ts : List Tree) (r : Half) (h : List Event)
+    (us : List PoseidonState) :
+    Stops (moveP ts x) r h us ∨
+      ∃ h' st, Goes (moveP ts x) r h us () (after x r us).1 h' (after x r us).2 st := by
   cases x with
   | send m =>
     by_cases hl : (chunks8 m).length ≤ us.length
-    · exact skelWith_goes (goes_const (goes_read m r h us hl) s) (hf s _)
-    · exact skelWith_stops (stops_bind_left (stops_forM _ r h us (by omega)))
+    · exact Or.inr ⟨_, _, goes_read m r h us hl⟩
+    · exact Or.inl (stops_forM _ r h us (by omega))
   | dup =>
     cases us with
-    | nil => exact skelWith_stops (stops_bind_left (stops_absorb _ r h))
-    | cons v us => exact skelWith_goes (goes_const (goes_duplex r h v us) s) (hf s _)
+    | nil => exact Or.inl (stops_absorb _ r h)
+    | cons v us => exact Or.inr ⟨_, _, goes_duplex r h v us⟩
   | grind bits =>
     by_cases hb : bits = 0
     · subst hb
-      exact skelWith_goes (goes_const (goes_pure () r h us) s) (hf s _)
+      exact Or.inr ⟨_, _, goes_pure () r h us⟩
     · have ha : after (.grind bits) r us = match us.drop P with
           | [] => (r, [])
           | v :: us' => (rateS v, us') := by simp only [after, hb, ↓reduceIte]
-      rw [ha] at hf
+      rw [ha]
       have hcmd : ∀ n, (searchL bits 0 (us.take P)).1 = some n →
           Goes (cmdT (.grind bits)) r h us n r (h ++ [.ground n]) (us.drop P)
             (searchL bits 0 (us.take P)).2 := by
@@ -252,8 +271,8 @@ theorem skelWith_stepM (x : Move) (s : Store) {f f' : Store → Pr Unit} (r : Ha
         simp only [Out.after, List.append_nil]
       cases hs : (searchL bits 0 (us.take P)).1 with
       | none =>
-        refine skelWith_stops (stops_bind_left ?_)
-        unfold grindT
+        refine Or.inl ?_
+        unfold moveP grindT
         simp only [hb, ↓reduceIte]
         refine stops_bind_left ⟨h, (searchL bits 0 (us.take P)).2, ?_⟩
         show (searchL bits 0 (us.take P)).1.elim _ _ = _
@@ -262,29 +281,100 @@ theorem skelWith_stepM (x : Move) (s : Store) {f f' : Store → Pr Unit} (r : Ha
       | some n =>
         cases hd : us.drop P with
         | nil =>
-          refine skelWith_stops (stops_bind_left ?_)
-          unfold grindT
+          refine Or.inl ?_
+          unfold moveP grindT
           simp only [hb, ↓reduceIte]
           have h1 := hcmd n hs
           rw [hd] at h1
           exact stops_bind_right (f := fun _ => duplexT) h1 (stops_absorb _ r _)
-        | cons v us' =>
-          rw [hd] at hf
-          exact skelWith_goes (goes_const (goes_grind hb r h hs hd) s) (hf s _)
-  | commit rows n =>
+        | cons v us' => exact Or.inr ⟨_, _, goes_grind hb r h hs hd⟩
+  | commit rows k n height => exact absurd trivial hx
+  | reveal i j => exact Or.inr ⟨_, _, goes_note _ r h us⟩
+
+theorem skelWith_goes_eq {p : Pr α} {f : α → Pr β} {r r' : Half} {h h' : List Event}
+    {us us' : List PoseidonState} {a : α} {st : List Step} (hp : Goes p r h us a r' h' us' st) :
+    skelWith ((p >>= f).run r) h us
+      = skelWith ((f a).run r') h' us' >>= fun q => pure (q.1, st ++ q.2) := by
+  unfold Goes at hp
+  rw [StateT.run_bind, skelWith_bind, hp, pure_bind]
+  rfl
+
+theorem skelWith_stops_eq {p : Pr α} {r : Half} {h : List Event}
+    {us : List PoseidonState} (hp : Stops p r h us) :
+    ∃ q, ∀ f : α → Pr β, skelWith ((p >>= f).run r) h us = pure q := by
+  obtain ⟨h', st, e⟩ := hp
+  exact ⟨(h', st), fun f => by rw [StateT.run_bind, skelWith_bind, e, pure_bind]; rfl⟩
+
+theorem skelWith_liftT_bind (c : Comp α) (f : α → Pr β) (r : Half) (h : List Event)
+    (us : List PoseidonState) :
+    skelWith ((liftT c >>= f).run r) h us = c >>= fun x => skelWith ((f x).run r) h us := by
+  rw [StateT.run_bind, skelWith_bind, skelOut_liftTalk, bind_assoc]
+  congr 1
+  funext x
+  rw [pure_bind]
+  show skelWith ((f x).run r) h us >>= _ = _
+  conv_rhs => rw [← bind_pure (skelWith ((f x).run r) h us)]
+  rfl
+
+/-- Calls, then a root absorbed, then the rest. -/
+theorem skelWith_lift_absorb {γ : Type} (c : Comp γ) (root : γ → List F) (s' : γ → Store)
+    (f : Store → Pr β) (r : Half) (h : List Event) (us : List PoseidonState) :
+    skelWith (((liftT c >>= fun x => absorbT (root x) >>= fun _ => pure (s' x)) >>= f).run r) h us
+      = c >>= fun x =>
+        match us with
+        | [] => pure (h, [])
+        | v :: us' =>
+          skelWith ((f (s' x)).run (rateS v)) (h ++ [.sent (toHalf (pad8 (root x))) (rateS v)]) us'
+            >>= fun q => pure (q.1, [(toHalf (pad8 (root x)), rateS v, true)] ++ q.2) := by
+  rw [bind_assoc, skelWith_liftT_bind]
+  congr 1
+  funext x
+  cases us with
+  | nil => rfl
+  | cons v us => rw [skelWith_goes_eq (goes_const (goes_absorb _ r h v us) _)]
+
+/-- A tree, then the rest: its leaves and levels, then the root absorbed. -/
+theorem skelWith_commit (rows : List (List F)) (k n height : ℕ) (σss : List (List (List F)))
+    (ts : List Tree) (f : Store → Pr β) (r : Half) (h : List Event) (us : List PoseidonState) :
+    skelWith ((stepM (.commit rows k n height) (σss, ts) >>= f).run r) h us
+      = leavesThen (levelsC height) rows (σss.headD []) >>= fun levels =>
+        match us with
+        | [] => pure (h, [])
+        | v :: us' =>
+          skelWith ((f (σss.tail, ts ++ [⟨rows, σss.headD [], levels⟩])).run (rateS v))
+            (h ++ [.sent (toHalf (pad8 (Tree.root ⟨rows, σss.headD [], levels⟩))) (rateS v)]) us'
+            >>= fun q => pure (q.1,
+              [(toHalf (pad8 (Tree.root ⟨rows, σss.headD [], levels⟩)), rateS v, true)] ++ q.2) :=
+  skelWith_lift_absorb _ _ _ f r h us
+
+/-- **One move, then two continuations that agree wherever the move leaves off.** -/
+theorem skelWith_stepM (x : Move) (s : Store) {f f' : Store → Pr Unit} (r : Half) (h : List Event)
+    (us : List PoseidonState)
+    (hf : ∀ s' h', skelWith ((f s').run (after x r us).1) h' (after x r us).2
+      = skelWith ((f' s').run (after x r us).1) h' (after x r us).2) :
+    skelWith ((stepM x s >>= f).run r) h us = skelWith ((stepM x s >>= f').run r) h us := by
+  by_cases hx : ∃ rows k n height, x = .commit rows k n height
+  · obtain ⟨rows, k, n, height, rfl⟩ := hx
     obtain ⟨σss, ts⟩ := s
-    let g (levels : List (List (List F))) : Pr Store :=
-      absorbT (Tree.root ⟨rows, σss.headD [], levels⟩) >>= fun _ =>
-        pure (σss.tail, ts ++ [⟨rows, σss.headD [], levels⟩])
-    show skelWith ((liftT (leavesThen (treeC n) rows (σss.headD [])) >>= g >>= f).run r) h us
-      = skelWith ((liftT (leavesThen (treeC n) rows (σss.headD [])) >>= g >>= f').run r) h us
-    rw [bind_assoc, bind_assoc]
-    refine skelWith_lift _ fun levels => ?_
+    rw [skelWith_commit, skelWith_commit]
+    congr 1
+    funext levels
     cases us with
-    | nil => exact skelWith_stops (stops_bind_left (stops_absorb _ r h))
-    | cons v us => exact skelWith_goes (goes_const (goes_absorb _ r h v us) _) (hf _ _)
-  | reveal i j =>
-    exact skelWith_goes (goes_const (goes_note _ r h us) s) (hf s _)
+    | nil => rfl
+    | cons v us =>
+      have e := hf (σss.tail, ts ++ [⟨rows, σss.headD [], levels⟩])
+        (h ++ [.sent (toHalf (pad8 (Tree.root ⟨rows, σss.headD [], levels⟩))) (rateS v)])
+      simp only [after] at e
+      show skelWith _ _ _ >>= _ = skelWith _ _ _ >>= _
+      rw [e]
+  · have hx' : ¬ x.IsTree := by
+      intro ht
+      cases x <;> first | exact ht.elim | exact hx ⟨_, _, _, _, rfl⟩
+    rw [stepM_moveP hx', bind_assoc, bind_assoc]
+    simp only [pure_bind]
+    rcases moveP_cases hx' s.2 r h us with hs | ⟨h', st, hg⟩
+    · exact skelWith_stops hs
+    · exact skelWith_goes hg (hf s h')
 
 /-- **On given states, the moves run as their straight moves.** -/
 theorem skelWith_straight : ∀ (tr : Tr) (s : Store) (r : Half) (h : List Event)
