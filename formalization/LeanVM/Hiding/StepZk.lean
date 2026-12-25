@@ -11,7 +11,7 @@ public import LeanVM.Hiding.StepRates
 
 The prover's coins are those of the algebraic model (`Security.real`): pad cells and the
 opening's coins, drawn uniformly, with the salts of its trees. On each line of challenges it
-sends the algebraic model's view on the coins those challenges are (`publicOf`, `tapeOf`), in the
+sends the algebraic model's view of its prover on those challenges (`publicOf`, `tapeOf`), in the
 verifier's order (`Seg.step`), and commits trees whose opened rows are the view's. The algebraic
 simulation then holds on each line of challenges but the exceptional tapes, whose chance the
 proof's fresh rates bound (`step_bad`), and the sponge, the salted trees and the leading block
@@ -126,12 +126,12 @@ end
 
 section
 variable (program : Piop.Instance) (shape : program.shape = s) (dims : List F)
-  (w : Prover s)
+  (w : StepDraws → Prover s)
 
-/-- The real view on the rates `R`. -/
+/-- The real view on the rates `R`, of the prover on the challenges they are. -/
 def stepView (ω : ProverCoins s c) (R : List Half) : ZeroKnowledge.View s c :=
   let sd := readOf s c program shape dims R
-  realView (tapeOf sd) (publicOf program shape sd) w ω
+  realView (tapeOf sd) (publicOf program shape sd) (w sd) ω
 
 /-- The simulated view on the rates `R`. -/
 def stepSimView (ωs : ZeroKnowledge.Coins s c) (R : List Half) : ZeroKnowledge.View s c :=
@@ -233,7 +233,7 @@ theorem step_bad (hsealed : 0 < s.sealed) (hdeg : 1 < s.degree) (hcols : 0 < s.c
 
 theorem step_view (height : 0 < s.height) (folds : ∀ i : Round c, 0 < (c.oracle i.val).fold)
     (fits : Opening.Fits c)
-    (ok : ∀ sd, ZeroKnowledge.Good (tapeOf (s := s) (c := c) sd) → Valid (tapeOf sd) (publicOf (c := c) program shape sd) w)
+    (ok : ∀ sd, ZeroKnowledge.Good (tapeOf (s := s) (c := c) sd) → Valid (tapeOf sd) (publicOf (c := c) program shape sd) (w sd))
     (R : List Half) (g : ZeroKnowledge.View s c → ℚ) (hg : ∀ v, 0 ≤ g v ∧ g v ≤ 1) :
     |Ex (uniformC (ProverCoins s c)) (fun ω => g (stepView program shape dims w ω R))
       - Ex (uniformC (ZeroKnowledge.Coins s c)) (fun ωs => g (stepSimView program shape dims ωs R))|
@@ -244,7 +244,7 @@ theorem step_view (height : 0 < s.height) (folds : ∀ i : Round c, 0 < (c.oracl
   · next h =>
     rw [ZeroKnowledge.simulate _ _ _ height folds fits h (ok _ h), ZeroKnowledge.simulation, sub_self, abs_zero]
   · have h1 := avg_unit (A := ProverCoins s c) fun ω => hg (realView (tapeOf (readOf s c program shape dims R))
-      (publicOf program shape (readOf s c program shape dims R)) w ω)
+      (publicOf program shape (readOf s c program shape dims R)) (w (readOf s c program shape dims R)) ω)
     rw [avg_realView] at h1
     have h2 := avg_unit (A := ZeroKnowledge.Coins s c) fun ωs => hg (ZeroKnowledge.simulator
       (tapeOf (readOf s c program shape dims R)) (publicOf program shape (readOf s c program shape dims R)) ωs)
@@ -332,7 +332,7 @@ theorem step_zk {β : Type} (D : List Event → Comp β) {f : β → ℚ} (hf : 
     (height : 0 < s.height) (folds : ∀ i : Round c, 0 < (c.oracle i.val).fold)
     (fits : Opening.Fits c)
     (ok : ∀ sd, ZeroKnowledge.Good (tapeOf (s := s) (c := c) sd) →
-      Valid (tapeOf sd) (publicOf (c := c) program shape sd) w)
+      Valid (tapeOf sd) (publicOf (c := c) program shape sd) (w sd))
     (hcausal : ∀ ω, Causal (stepPat s c program shape dims) (stepReal program shape dims w rowsReal ω))
     (hrows : ∀ ω R, R.length = draws (stepPat s c program shape dims) → ∀ t j,
       (t, j) ∈ reveals ((stepSeg s c program shape dims (stepView program shape dims w ω R)
@@ -378,7 +378,7 @@ theorem step_zk_fresh {β : Type} (D : List Event → Comp β) {f : β → ℚ} 
     (height : 0 < s.height) (folds : ∀ i : Round c, 0 < (c.oracle i.val).fold)
     (fits : Opening.Fits c)
     (ok : ∀ sd, ZeroKnowledge.Good (tapeOf (s := s) (c := c) sd) →
-      Valid (tapeOf sd) (publicOf (c := c) program shape sd) w)
+      Valid (tapeOf sd) (publicOf (c := c) program shape sd) (w sd))
     (hcausal : ∀ ω, Causal (stepPat s c program shape dims) (stepReal program shape dims w rowsReal ω))
     (hrows : ∀ ω R, R.length = draws (stepPat s c program shape dims) → ∀ t j,
       (t, j) ∈ reveals ((stepSeg s c program shape dims (stepView program shape dims w ω R)

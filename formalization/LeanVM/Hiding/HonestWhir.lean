@@ -523,45 +523,12 @@ theorem full_switchH (alpha : EF) (first : EF × List EF) (prev : List SwitchDra
   refine full_ef.bind' (fun _ => by simp only [Seg.bind, Seg.ret, openingH_pat]) fun _ => ?_
   exact (full_openingH _ _ _ _ _ _).bind' (fun _ => rfl) fun _ => full_ret _
 
-theorem full_seqH {α ι : Type} {f : List α → ι → Seg α} {g : ι → Seg α} (hs : ∀ acc i, Same (f acc i) (g i))
-    (hf : ∀ acc i, Full (f acc i)) : ∀ (is : List ι) (acc : List α), Full (Seg.seqH f is acc)
-  | [], _ => full_ret _
-  | i :: is, acc => (hf acc i).bind' (fun a => by
-        simp only [Seg.bind, Seg.ret, (same_seqH hs is (acc ++ [a])).1, (same_seqH hs is (acc ++ [_])).1])
-      fun a => (full_seqH hs hf is _).bind' (fun _ => rfl) fun _ => full_ret _
-
-/-- `s` makes moves fixed by the challenges before them, on the schedule and reads of `t`. -/
-def FullLike {α : Type} (s t : Seg α) : Prop := Full s ∧ Same s t
-
-theorem FullLike.bind {α β : Type} {s t : Seg α} {f g : α → Seg β} (hs : FullLike s t)
-    (hf : ∀ a, FullLike (f a) (g a))
-    (hg : ∀ a, (g a).pat = (g (t.val (List.replicate (draws t.pat) default))).pat) :
-    FullLike (s.bind f) (t.bind g) := by
-  obtain ⟨hfs, hp, hv⟩ := hs
-  refine ⟨hfs.bind' (fun a => ?_) fun a => (hf a).1, Same.bind (s := s) ⟨hp, hv⟩ fun a => (hf a).2⟩
-  rw [(hf a).2.1, hg a, hp, hv, ← (hf _).2.1]
-
-theorem causal_bind_like {α β : Type} {s t : Seg α} {f g : α → Seg β} (hs : FullLike s t)
-    (hf : ∀ a, Causal (f a).pat (f a).mv ∧ Same (f a) (g a))
-    (hg : ∀ a, (g a).pat = (g (t.val (List.replicate (draws t.pat) default))).pat) :
-    Causal (s.bind f).pat (s.bind f).mv ∧ Same (s.bind f) (t.bind g) := by
-  obtain ⟨hfs, hp, hv⟩ := hs
-  refine ⟨causal_bind hfs (fun a => ?_) fun a => (hf a).1, Same.bind (s := s) ⟨hp, hv⟩ fun a => (hf a).2⟩
-  rw [(hf a).2.1, hg a, hp, hv, ← (hf _).2.1]
-
-theorem fullLike_ret {α : Type} (a : α) : FullLike (Seg.ret a) (Seg.ret a) := ⟨full_ret _, Same.refl _⟩
-
-theorem fullLike_seqH {α ι : Type} {f : List α → ι → Seg α} {g : ι → Seg α} (hs : ∀ acc i, Same (f acc i) (g i))
-    (hf : ∀ acc i, Full (f acc i)) (is : List ι) (acc : List α) :
-    FullLike (Seg.seqH f is acc) (Seg.seq (is.map g)) :=
-  ⟨full_seqH hs hf is acc, same_seqH hs is acc⟩
-
 theorem full_whirH : Full (Seg.whirH T startF b e o r m blind) := by
   refine (?_ : FullLike _ (Seg.whir (silent (c := c)) (drawsOf (c := c) (partialW 0 (0, []) [])) 0
     ⟨0, [], [], []⟩)).1
   unfold Seg.whirH Seg.whir
-  refine FullLike.bind ⟨full_act _, Same.refl _⟩ (fun _ => ?_) fun _ => rfl
-  refine FullLike.bind ⟨full_ef, Same.refl _⟩ (fun alpha => ?_) fun _ => rfl
+  refine FullLike.bind (fullLike_refl (full_act _)) (fun _ => ?_) fun _ => rfl
+  refine FullLike.bind (fullLike_refl full_ef) (fun alpha => ?_) fun _ => rfl
   refine FullLike.bind ⟨full_commitH _ _ _, same_commitH _ _ _⟩ (fun _ => ?_) fun _ => rfl
   refine FullLike.bind ⟨full_openingH _ _ _ _ _ _, same_openingH _ _ _ _ _ _ _ _⟩ (fun first => ?_) fun _ => rfl
   refine FullLike.bind (fullLike_seqH (fun acc i => same_switchH T startF b e o r m blind alpha first acc i _ _ _ _)
@@ -569,20 +536,20 @@ theorem full_whirH : Full (Seg.whirH T startF b e o r m blind) := by
   refine FullLike.bind ⟨full_commitH _ _ _, same_commitH _ _ _⟩ (fun _ => ?_) fun _ => rfl
   refine FullLike.bind ⟨full_commitH _ _ _, same_commitH _ _ _⟩ (fun _ => ?_) fun _ => rfl
   refine FullLike.bind ⟨full_sendEFs _ _, same_send _ _ _⟩ (fun _ => ?_) fun _ => rfl
-  refine FullLike.bind ⟨full_ef, Same.refl _⟩ (fun _ => ?_) fun _ => rfl
+  refine FullLike.bind (fullLike_refl full_ef) (fun _ => ?_) fun _ => rfl
   refine FullLike.bind ⟨full_sendEFs _ _, same_send _ _ _⟩ (fun _ => ?_) fun _ => rfl
   refine FullLike.bind ⟨full_seq _ ?_, same_seq _ _ ?_⟩ (fun _ => ?_) fun _ => rfl
   · simp only [List.mem_ofFn]; rintro _ ⟨_, rfl⟩; exact full_sendEFs _ _
   · rw [List.forall₂_iff_get]
     exact ⟨by simp, fun i _ _ => by simp only [List.get_eq_getElem, List.getElem_ofFn]; exact same_send _ _ _⟩
-  refine FullLike.bind ⟨full_grind _, Same.refl _⟩ (fun _ => ?_) fun _ => rfl
-  refine FullLike.bind ⟨full_indices _ _, Same.refl _⟩ (fun _ => ?_) fun _ => rfl
-  refine FullLike.bind ⟨full_reveal _ _ _, Same.refl _⟩ (fun _ => ?_) fun _ => rfl
-  refine FullLike.bind ⟨full_act _, Same.refl _⟩ (fun _ => ?_) fun _ => rfl
-  refine FullLike.bind ⟨full_ef, Same.refl _⟩ (fun _ => ?_) fun _ => rfl
-  refine FullLike.bind ⟨full_act _, Same.refl _⟩ (fun _ => ?_) fun _ => rfl
-  refine FullLike.bind ⟨full_indices _ _, Same.refl _⟩ (fun _ => ?_) fun _ => rfl
-  refine FullLike.bind ⟨full_reveal _ _ _, Same.refl _⟩ (fun _ => ?_) fun _ => rfl
+  refine FullLike.bind (fullLike_refl (full_grind _)) (fun _ => ?_) fun _ => rfl
+  refine FullLike.bind (fullLike_refl (full_indices _ _)) (fun _ => ?_) fun _ => rfl
+  refine FullLike.bind (fullLike_refl (full_reveal _ _ _)) (fun _ => ?_) fun _ => rfl
+  refine FullLike.bind (fullLike_refl (full_act _)) (fun _ => ?_) fun _ => rfl
+  refine FullLike.bind (fullLike_refl full_ef) (fun _ => ?_) fun _ => rfl
+  refine FullLike.bind (fullLike_refl (full_act _)) (fun _ => ?_) fun _ => rfl
+  refine FullLike.bind (fullLike_refl (full_indices _ _)) (fun _ => ?_) fun _ => rfl
+  refine FullLike.bind (fullLike_refl (full_reveal _ _ _)) (fun _ => ?_) fun _ => rfl
   have hs := fun tail target => same_roundsH 2 0 tail
     (List.ofFn fun j => List.ofFn ((silent (c := c)).finalRounds j)) [] target
     (messageClaim (silent (c := c)) (drawsOf (c := c) (partialW 0 (0, []) [])) 0 ⟨0, [], [], []⟩)

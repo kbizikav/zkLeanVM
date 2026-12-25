@@ -9,8 +9,10 @@ public import LeanVM.Hiding.Stages
 # The honest prover, written as it runs
 
 The algebraic model's view is a function of all the challenges. The honest prover computes each
-message from the challenges read before it, so its moves are on the schedule by construction;
-they are the view's moves because each message of the view reads only those challenges.
+message from the challenges read before it, so its moves are on the schedule by construction. The
+argument's inputs are the prover's on the challenges read so far (`inputOf`); the opening's are
+the honest opening's, which reads only the challenges before each value (`Stages`). Its moves are
+then the view's on the challenges the proof reads.
 -/
 
 namespace LeanVM.Hiding
@@ -26,30 +28,6 @@ theorem Seg.mv_bind_congr (s : Seg α) {f g : α → Seg β} {R : List Half}
     (s.bind f).mv R = (s.bind g).mv R := by
   rw [Seg.mv_bind, Seg.mv_bind, h]
 
-namespace Seg
-
-/-- A line on its inputs and pads (`Line.sent`), the point computed once the challenge is read. -/
-def lineH {n d : ℕ} (v : Line.Input n d) (r : Line.Coins n d EF) : Seg EF :=
-  (sendEFs d (List.ofFn (v.coeffs r.1 + r.2))).bind fun _ => ef.bind fun t =>
-    (sendEFs n (List.ofFn fun i => v.values i + t * r.1 i)).bind fun _ => ret t
-
-/-- A masked sumcheck after its multiplier is read. -/
-def batchRest {n d : ℕ} (m : Batch.View n d) (eps : EF) : Seg (EF × List EF) :=
-  (sendEFs 1 [m.2]).bind fun _ =>
-    (rounds d 0 (List.ofFn fun j => List.ofFn (m.1 j)) m.2).bind fun xs => ret (eps, xs)
-
-/-- A masked sumcheck on its input and masks (`Batch.sent`), the multiplier its own. -/
-def batchH {n d : ℕ} (v : Batch.Input n d) (r : Batch.Coins n d EF) : Seg (EF × List EF) :=
-  (act .dup).bind fun _ => ef.bind fun eps => batchRest (Batch.sent { v with eps } r) eps
-
-/-- A GKR layer on its inputs and pads, its challenges read as it runs. -/
-def layerH {n : ℕ} (v : Batch.Input n 3 × Line.Input 4 2) (r : Batch.Coins n 3 EF × Line.Coins 4 2 EF) :
-    Seg LayerDraws :=
-  (act .dup).bind fun _ => ef.bind fun alpha => (batchH v.1 r.1).bind fun ep =>
-    (lineH v.2 r.2).bind fun t => ef.bind fun beta => ret (alpha, ep.1, ep.2, t, beta)
-
-end Seg
-
 /-- Segments in turn whose first parts draw alike and move alike on the challenges given. -/
 theorem Seg.mv_bind_same {s t : Seg α} {f g : α → Seg β} (hst : Same s t) {R : List Half}
     (h1 : s.mv (R.take (draws t.pat)) = t.mv (R.take (draws t.pat)))
@@ -59,210 +37,7 @@ theorem Seg.mv_bind_same {s t : Seg α} {f g : α → Seg β} (hst : Same s t) {
   obtain ⟨hp, hv⟩ := hst
   rw [Seg.mv_bind, Seg.mv_bind, hp, hv, h1, h2]
 
-theorem batch_eq {n d : ℕ} (m : Batch.View n d) :
-    Seg.batch m = (Seg.act .dup).bind fun _ => Seg.ef.bind fun eps => Seg.batchRest m eps := rfl
-
-theorem same_lineH {n d : ℕ} (v : Line.Input n d) (r : Line.Coins n d EF) (m : Line.Coins n d EF) :
-    Same (Seg.lineH v r) (Seg.line m) :=
-  (same_send _ _ _).bind fun _ => (Same.refl _).bind fun _ => (same_send _ _ _).bind fun _ => Same.refl _
-
-theorem same_batchH {n d : ℕ} (v : Batch.Input n d) (r : Batch.Coins n d EF) (m : Batch.View n d) :
-    Same (Seg.batchH v r) (Seg.batch m) :=
-  (Same.refl _).bind fun _ => (Same.refl _).bind fun _ => (same_send _ _ _).bind fun _ =>
-    (same_rounds _ _ _ _ _ _ (by simp)).bind fun _ => Same.refl _
-
-/-! What a wire segment reads and when, written on one choice of its messages. -/
-
-theorem line_pat {n d : ℕ} (m : Line.Coins n d EF) : (Seg.line m).pat = (Seg.line (n := n) (d := d) 0).pat :=
-  (same_line _ _).1
-theorem line_val {n d : ℕ} (m : Line.Coins n d EF) : (Seg.line m).val = (Seg.line (n := n) (d := d) 0).val :=
-  (same_line _ _).2
-theorem batch_pat {n d : ℕ} (m : Batch.View n d) : (Seg.batch m).pat = (Seg.batch (n := n) (d := d) 0).pat :=
-  (same_batch _ _).1
-theorem batch_val {n d : ℕ} (m : Batch.View n d) : (Seg.batch m).val = (Seg.batch (n := n) (d := d) 0).val :=
-  (same_batch _ _).2
-
-theorem lineH_eq {n d : ℕ} (v : Line.Input n d) (r : Line.Coins n d EF) (m₀ : Line.Coins n d EF)
-    {R : List Half} {t : EF} (ht : t = (Seg.line m₀).val R) :
-    (Seg.lineH v r).mv R = (Seg.line (Line.sent v t r)).mv R := by
-  subst ht
-  simp only [Seg.lineH, Seg.line, Seg.bind, Seg.ret, Line.sent]
-  rfl
-
-theorem batchH_eq {n d : ℕ} (v : Batch.Input n d) (r : Batch.Coins n d EF) (m₀ : Batch.View n d)
-    {R : List Half} {e : EF} (he : e = ((Seg.batch m₀).val R).1) :
-    (Seg.batchH v r).mv R = (Seg.batch (Batch.sent { v with eps := e } r)).mv R := by
-  subst he
-  simp only [Seg.batchH, batch_eq, Seg.batchRest, Seg.bind, Seg.ret]
-
-theorem layerH_eq {n : ℕ} (v : Batch.Input n 3 × Line.Input 4 2)
-    (r : Batch.Coins n 3 EF × Line.Coins 4 2 EF) (m₀ : Batch.View n 3 × Line.Coins 4 2 EF)
-    {R : List Half} {e t : EF} (he : e = ((Seg.layer m₀).val R).2.1)
-    (ht : t = ((Seg.layer m₀).val R).2.2.2.1) :
-    (Seg.layerH v r).mv R =
-      (Seg.layer (Batch.sent { v.1 with eps := e } r.1, Line.sent v.2 t r.2)).mv R := by
-  refine Seg.mv_bind_congr _ (Seg.mv_bind_congr _ ?_)
-  refine Seg.mv_bind_same (same_batchH _ _ _) (batchH_eq _ _ 0 ?_) ?_
-  · rw [he]; simp only [Seg.layer, Seg.val_bind, batch_pat, batch_val, line_pat, line_val]; rfl
-  refine Seg.mv_bind_same (same_lineH _ _ _) (lineH_eq _ _ 0 ?_) rfl
-  rw [ht]; simp only [Seg.layer, Seg.val_bind, batch_pat, batch_val, line_pat, line_val]; rfl
-
-theorem layer_val {n : ℕ} (m : Batch.View n 3 × Line.Coins 4 2 EF) :
-    (Seg.layer m).val = (Seg.layer (n := n) 0).val := (same_layer _ _).2
-
-theorem same_layerH {n : ℕ} (v : Batch.Input n 3 × Line.Input 4 2)
-    (r : Batch.Coins n 3 EF × Line.Coins 4 2 EF) (m : Batch.View n 3 × Line.Coins 4 2 EF) :
-    Same (Seg.layerH v r) (Seg.layer m) :=
-  (Same.refl _).bind fun _ => (Same.refl _).bind fun _ => (same_batchH _ _ _).bind fun _ =>
-    (same_lineH _ _ _).bind fun _ => (Same.refl _).bind fun _ => Same.refl _
-
-/-- **Segments in turn move alike** when each moves alike wherever it reads what the whole read
-there. -/
-theorem seq_mv_eq {P : ℕ → α → Prop} (d₀ : α) : ∀ {ss ts : List (Seg α)} (hst : List.Forall₂ Same ss ts),
-    (∀ i (h : i < ts.length) R, P i ((ts[i]'h).val R) →
-      (ss[i]'(by rw [hst.length_eq]; exact h)).mv R = (ts[i]'h).mv R) →
-    ∀ R, (∀ i, i < ts.length → P i (((Seg.seq ts).val R).getD i d₀)) →
-      (Seg.seq ss).mv R = (Seg.seq ts).mv R
-  | [], [], .nil, _, _, _ => rfl
-  | s :: ss, t :: ts, .cons hst hsts, h, R, hP => by
-    refine Seg.mv_bind_same hst (h 0 (by simp) _ (by simpa [Seg.seq, Seg.val_bind, Seg.ret] using hP 0 (by simp))) ?_
-    refine Seg.mv_bind_same (same_seq _ _ hsts) ?_ rfl
-    refine seq_mv_eq (P := fun i => P (i + 1)) d₀ hsts (fun i hi R' hR' => h (i + 1) (by simp; omega) R' hR')
-      _ fun i hi => ?_
-    simpa [Seg.seq, Seg.val_bind, Seg.ret] using hP (i + 1) (by simp; omega)
-
-variable {s : Piop.Shape} {c : WhirConfig}
-
-/-- The argument on the honest inputs `w` and the pads `pd` (`Piop.messages`). -/
-def Seg.argumentH (w : Piop.Input s) (pd : Piop.Coins s EF) : Seg ArgDraws :=
-  (lineH w.top pd.1).bind fun top => (efs 5).bind fun topPoint =>
-  (seq ((List.finRange s.layers).map fun i => layerH (w.layer i) (pd.2.1 i))).bind fun ls =>
-  (seq ((List.ofFn (w.values + pd.2.2.1)).map fun x => sendEFs 1 [x])).bind fun _ =>
-  ef.bind fun alpha => (batchH w.air pd.2.2.2.1).bind fun ep =>
-  (lineH w.columns pd.2.2.2.2).bind fun last =>
-  (efs 3).bind fun memory => (act .dup).bind fun _ => ef.bind fun eta =>
-  ret ⟨top, topPoint, ls, alpha, ep.1, ep.2, last, memory, eta⟩
-
-/-- The layers of a shape on one choice of their messages. -/
-def layersRef (n : ℕ) : Seg (List Seg.LayerDraws) :=
-  Seg.seq ((List.finRange n).map fun i => Seg.layer (n := 5 + i.val) 0)
-
-theorem same_seq_layer {n : ℕ} (f : ∀ i : Fin n, Batch.View (5 + i.val) 3 × Line.Coins 4 2 EF) :
-    Same (Seg.seq ((List.finRange n).map fun i => Seg.layer (f i))) (layersRef n) := by
-  refine same_seq _ _ ?_
-  simp only [List.forall₂_map_left_iff, List.forall₂_map_right_iff]
-  exact List.forall₂_same.mpr fun _ _ => same_layer _ _
-
-/-- Sealed values on one choice of them. -/
-def sealedRef (n : ℕ) : Seg (List Unit) := Seg.seq ((List.ofFn (0 : Vec n EF)).map fun x => Seg.sendEFs 1 [x])
-
-theorem same_sealed {n : ℕ} (v : Vec n EF) :
-    Same (Seg.seq ((List.ofFn v).map fun x => Seg.sendEFs 1 [x])) (sealedRef n) := by
-  refine same_seq _ _ ?_
-  rw [List.forall₂_iff_get]
-  exact ⟨by simp, fun i _ _ => by simp only [List.get_eq_getElem, List.getElem_map]; exact same_send _ _ _⟩
-
-theorem lines_tapeOf_zero (sd : StepDraws) : lines (tapeOf (s := s) (c := c) sd) 0 = sd.arg.top := rfl
-
-theorem lines_tapeOf_layer (sd : StepDraws) (i : Fin s.layers) :
-    lines (tapeOf (s := s) (c := c) sd) i.succ.castSucc =
-      (sd.arg.layers.getD i.val (0, 0, [], 0, 0)).2.2.2.1 := by
-  simp [lines, tapeOf, Nat.succ_le_of_lt i.isLt]
-
-theorem lines_tapeOf_last (sd : StepDraws) :
-    lines (tapeOf (s := s) (c := c) sd) (Fin.last _) = sd.arg.last := by
-  simp [lines, tapeOf]
-
-/-- **The honest argument moves as the view's** on the challenges `sd`, wherever the argument
-reads `sd`'s. -/
-theorem argumentH_eq (w : Piop.Input s) (pd : Piop.Coins s EF) (sd : StepDraws) {R : List Half}
-    (hsd : sd.arg = (Seg.argument (s := s) 0).val R) :
-    (Seg.argumentH w pd).mv R = (Seg.argument (Piop.messages (Piop.withDraws (piopOf sd) w)
-      (lines (tapeOf (c := c) sd)) pd)).mv R := by
-  have hv := congrArg (fun ad => ad) hsd
-  simp only [Seg.argument, Seg.val_bind, Seg.ret, line_pat, line_val, batch_pat, batch_val] at hv
-  unfold Seg.argumentH Seg.argument
-  refine Seg.mv_bind_same (same_lineH _ _ _) (lineH_eq _ _ 0 ?_) ?_
-  · simp only [lines_tapeOf_zero, hv, line_pat]
-  refine Seg.mv_bind_congr _ ?_
-  have hst : List.Forall₂ Same ((List.finRange s.layers).map fun i => Seg.layerH (w.layer i) (pd.2.1 i))
-      ((List.finRange s.layers).map fun i => Seg.layer
-        ((Piop.messages (Piop.withDraws (piopOf sd) w) (lines (tapeOf (c := c) sd)) pd).2.1 i)) := by
-    simp only [List.forall₂_map_left_iff, List.forall₂_map_right_iff]
-    exact List.forall₂_same.mpr fun i _ => same_layerH _ _ _
-  refine Seg.mv_bind_same (same_seq _ _ hst) (seq_mv_eq (P := fun i ld => ∀ h : i < s.layers,
-    ((piopOf (s := s) sd).layer ⟨i, h⟩).eps = ld.2.1 ∧
-      lines (tapeOf (c := c) sd) (Fin.succ ⟨i, h⟩).castSucc = ld.2.2.2.1)
-    ((0, 0, [], 0, 0) : Seg.LayerDraws) hst ?_ _ ?_) ?_
-  · intro i hi R' hR'
-    have hi' : i < s.layers := by simpa using hi
-    simp only [List.getElem_map] at hR' ⊢
-    generalize hk : (List.finRange s.layers)[i]'(by simpa using hi) = k at *
-    obtain rfl : k = ⟨i, hi'⟩ := by rw [← hk]; ext; simp
-    obtain ⟨he, ht⟩ := hR' hi'
-    rw [layer_val] at he ht
-    exact layerH_eq _ _ 0 he ht
-  · intro i _ h
-    have hl := congrArg (fun ad => ad.layers.getD i ((0, 0, [], 0, 0) : Seg.LayerDraws)) hv
-    simp only [(same_seq_layer _).1, (same_seq_layer _).2, line_pat] at hl ⊢
-    exact ⟨hl ▸ rfl, by rw [lines_tapeOf_layer, hl]⟩
-  refine Seg.mv_bind_same (Same.refl _) rfl (Seg.mv_bind_congr _ ?_)
-  refine Seg.mv_bind_same (same_batchH _ _ _) (batchH_eq _ _ 0 ?_) ?_
-  · show sd.arg.eps = _
-    simp only [hv, (same_seq_layer _).1, (same_sealed _).1, line_pat, batch_pat]
-  refine Seg.mv_bind_same (same_lineH _ _ _) (lineH_eq _ _ 0 ?_) rfl
-  simp only [lines_tapeOf_last, hv, (same_seq_layer _).1, (same_sealed _).1, line_pat, batch_pat]
-
-theorem same_argumentH (w : Piop.Input s) (pd : Piop.Coins s EF) (v : Piop.View s) :
-    Same (Seg.argumentH w pd) (Seg.argument v) := by
-  unfold Seg.argumentH Seg.argument
-  refine (same_lineH _ _ _).bind fun _ => (Same.refl _).bind fun _ => ?_
-  refine (same_seq _ _ ?_).bind fun _ => ?_
-  · simp only [List.forall₂_map_left_iff, List.forall₂_map_right_iff]
-    exact List.forall₂_same.mpr fun i _ => same_layerH _ _ _
-  refine (same_seq _ _ ?_).bind fun _ => ?_
-  · rw [List.forall₂_iff_get]
-    exact ⟨by simp, fun i _ _ => by simp only [List.get_eq_getElem, List.getElem_map]; exact same_send _ _ _⟩
-  exact (Same.refl _).bind fun _ => (same_batchH _ _ _).bind fun _ => (same_lineH _ _ _).bind fun _ =>
-    (Same.refl _).bind fun _ => (Same.refl _).bind fun _ => (Same.refl _).bind fun _ => Same.refl _
-
-theorem full_lineH {n d : ℕ} (v : Line.Input n d) (r : Line.Coins n d EF) : Full (Seg.lineH v r) :=
-  (full_sendEFs _ _).bind' (fun _ => rfl) fun _ => full_ef.bind' (fun _ => rfl) fun _ =>
-    (full_sendEFs _ _).bind' (fun _ => rfl) fun _ => full_ret _
-
-theorem batchRest_pat {n d : ℕ} (m m' : Batch.View n d) (eps eps' : EF) :
-    (Seg.batchRest m eps).pat = (Seg.batchRest m' eps').pat := by
-  simp only [Seg.batchRest, Seg.bind, Seg.ret, (same_rounds d 0 (List.ofFn fun j => List.ofFn (m.1 j))
-    (List.ofFn fun j => List.ofFn (m'.1 j)) m.2 m'.2 (by simp)).1]
-  rfl
-
-theorem full_batchH {n d : ℕ} (v : Batch.Input n d) (r : Batch.Coins n d EF) : Full (Seg.batchH v r) :=
-  (full_act _).bind' (fun _ => rfl) fun _ => full_ef.bind' (fun _ => batchRest_pat _ _ _ _) fun _ =>
-    (full_sendEFs _ _).bind' (fun _ => rfl) fun _ => (full_rounds _ _ _ _).bind' (fun _ => rfl)
-      fun _ => full_ret _
-
-theorem full_layerH {n : ℕ} (v : Batch.Input n 3 × Line.Input 4 2)
-    (r : Batch.Coins n 3 EF × Line.Coins 4 2 EF) : Full (Seg.layerH v r) :=
-  (full_act _).bind' (fun _ => rfl) fun _ => full_ef.bind' (fun _ => rfl) fun _ =>
-    (full_batchH _ _).bind' (fun _ => rfl) fun _ => (full_lineH _ _).bind' (fun _ => rfl) fun _ =>
-      full_ef.bind' (fun _ => rfl) fun _ => full_ret _
-
-theorem full_argumentH (w : Piop.Input s) (pd : Piop.Coins s EF) : Full (Seg.argumentH w pd) := by
-  unfold Seg.argumentH
-  refine (full_lineH _ _).bind' (fun _ => rfl) fun _ => ?_
-  refine (full_efs _).bind' (fun _ => rfl) fun _ => ?_
-  refine (full_seq _ ?_).bind' (fun _ => rfl) fun _ => ?_
-  · simp only [List.mem_map]; rintro _ ⟨i, -, rfl⟩; exact full_layerH _ _
-  refine (full_seq _ ?_).bind' (fun _ => rfl) fun _ => ?_
-  · simp only [List.mem_map]; rintro _ ⟨x, -, rfl⟩; exact full_sendEFs _ _
-  refine full_ef.bind' (fun _ => rfl) fun _ => ?_
-  refine (full_batchH _ _).bind' (fun _ => rfl) fun _ => ?_
-  refine (full_lineH _ _).bind' (fun _ => rfl) fun _ => ?_
-  refine (full_efs _).bind' (fun _ => rfl) fun _ => ?_
-  refine (full_act _).bind' (fun _ => rfl) fun _ => ?_
-  exact full_ef.bind' (fun _ => rfl) fun _ => full_ret _
-
-/-! ## The opening -/
+/-! ## Sumcheck rounds, each on the challenges read before it -/
 
 /-- Sumcheck rounds whose `j`-th tail is `tail` of the `j` challenges read before it, after the
 challenges `xs`. -/
@@ -278,6 +53,29 @@ theorem same_roundsH (d bits : ℕ) (tail : List EF → List EF) : ∀ (ts : Lis
   | [], _, _, _ => Same.refl _
   | _ :: ts, xs, _, _ => (same_send _ _ _).bind fun _ => (Same.refl _).bind fun _ =>
       (Same.refl _).bind fun x => (same_roundsH d bits tail ts (xs ++ [x]) _ _).bind fun _ => Same.refl _
+
+theorem roundsH_pat (d bits : ℕ) (tail : List EF → List EF) (k : ℕ) (xs : List EF) (target : EF) :
+    (Seg.roundsH d bits tail k xs target).pat = (Seg.rounds d bits (List.replicate k []) 0).pat := by
+  have := (same_roundsH d bits tail (List.replicate k []) xs target 0).1
+  rwa [List.length_replicate] at this
+
+theorem full_roundsH (d bits : ℕ) (tail : List EF → List EF) : ∀ (k : ℕ) (xs : List EF) (target : EF),
+    Full (Seg.roundsH d bits tail k xs target)
+  | 0, _, _ => full_ret _
+  | k + 1, xs, target => (full_sendEFs _ _).bind' (fun _ => rfl) fun _ =>
+      (full_grind _).bind' (fun _ => rfl) fun _ =>
+      full_ef.bind' (fun _ => by simp only [Seg.bind, roundsH_pat, Seg.ret]) fun _ =>
+        (full_roundsH d bits tail k _ _).bind' (fun _ => rfl) fun _ => full_ret _
+
+theorem rounds_val_length (d bits : ℕ) : ∀ (ts : List (List EF)) (target : EF) (R : List Half),
+    ((Seg.rounds d bits ts target).val R).length = ts.length
+  | [], _, _ => rfl
+  | _ :: ts, _, _ => by
+    simp only [Seg.rounds, Seg.val_bind, Seg.ret, List.length_cons, rounds_val_length d bits ts]
+
+theorem same_rounds_ofFn {n : ℕ} (d bits : ℕ) (f : Fin n → List EF) (target : EF) :
+    Same (Seg.rounds d bits (List.ofFn f) target) (Seg.rounds d bits (List.replicate n []) 0) :=
+  same_rounds _ _ _ _ _ _ (by simp)
 
 /-- **Rounds whose tails read only the challenges before them move as the rounds on all the
 tails.** -/
@@ -295,6 +93,348 @@ theorem roundsH_eq (d bits : ℕ) (tail : List EF → List EF) : ∀ (ts : List 
     simp only [Seg.rounds, Seg.val_bind, Seg.ret, List.take_succ_cons, List.getElem_cons_succ] at this
     simpa [List.append_assoc] using this
 
+/-! ## The argument's parts, each input on the challenges read before it -/
+
+namespace Seg
+
+/-- A line on its inputs and pads (`Line.sent`), the point computed once the challenge is read. -/
+def lineH {n d : ℕ} (v : Line.Input n d) (r : Line.Coins n d EF) : Seg EF :=
+  (sendEFs d (List.ofFn (v.coeffs r.1 + r.2))).bind fun _ => ef.bind fun t =>
+    (sendEFs n (List.ofFn fun i => v.values i + t * r.1 i)).bind fun _ => ret t
+
+/-- The masked tail (`Batch.sent`) of round `xs.length` of a sumcheck whose input `v` reads the
+challenges `h`, then the rounds' `xs`, on the multiplier `eps` and the masks `r`. -/
+def batchTail {n d : ℕ} (v : List EF → Batch.Input n d) (h : List EF) (eps : EF)
+    (r : Batch.Coins n d EF) (xs : List EF) : List EF :=
+  if hx : xs.length < n then List.ofFn fun k => eps * (v (h ++ xs)).plain ⟨xs.length, hx⟩ k +
+    2 ^ (n - 1 - xs.length) * r.1 ⟨xs.length, hx⟩ k else []
+
+/-- A masked sumcheck (`Batch.sent`) whose input `v` reads the challenges `h` read before it, then
+its multiplier, then its rounds' challenges. -/
+def batchH {n d : ℕ} (v : List EF → Batch.Input n d) (h : List EF) (r : Batch.Coins n d EF) :
+    Seg (EF × List EF) :=
+  (act .dup).bind fun _ => ef.bind fun eps =>
+    let target := eps * (v (h ++ [eps])).claim + Batch.total r
+    (sendEFs 1 [target]).bind fun _ =>
+      (roundsH d 0 (batchTail v (h ++ [eps]) eps r) n [] target).bind fun xs => ret (eps, xs)
+
+/-- A GKR layer whose inputs `v` read the challenges `h` read before it, then its own. -/
+def layerH {n : ℕ} (v : List EF → Batch.Input n 3 × Line.Input 4 2) (h : List EF)
+    (r : Batch.Coins n 3 EF × Line.Coins 4 2 EF) : Seg LayerDraws :=
+  (act .dup).bind fun _ => ef.bind fun alpha =>
+    (batchH (fun h => (v h).1) (h ++ [alpha]) r.1).bind fun ep =>
+    (lineH (v (h ++ [alpha, ep.1] ++ ep.2)).2 r.2).bind fun t => ef.bind fun beta =>
+      ret (alpha, ep.1, ep.2, t, beta)
+
+end Seg
+
+/-- The input a sumcheck sends on the challenges `h` read before it, its multiplier `eps` and its
+rounds' challenges `xs`: each round's tail is `v`'s on the challenges read before that round. -/
+def batchOn {n d : ℕ} (v : List EF → Batch.Input n d) (h : List EF) (eps : EF) (xs : List EF) :
+    Batch.Input n d :=
+  { v (h ++ [eps]) with plain := fun j => (v (h ++ [eps] ++ xs.take j)).plain j }
+
+/-- The inputs a GKR layer sends on the challenges `h` read before it and its own `l`. -/
+def layerOn {n : ℕ} (v : List EF → Batch.Input n 3 × Line.Input 4 2) (h : List EF) (l : Seg.LayerDraws) :
+    Batch.Input n 3 × Line.Input 4 2 :=
+  (batchOn (fun h => (v h).1) (h ++ [l.1]) l.2.1 l.2.2.1, (v (h ++ [l.1, l.2.1] ++ l.2.2.1)).2)
+
+/-- What a GKR layer reads, in order. -/
+def layerReads (l : Seg.LayerDraws) : List EF := [l.1, l.2.1] ++ l.2.2.1 ++ [l.2.2.2.1, l.2.2.2.2]
+
+theorem sendEFs_pat (n : ℕ) (xs : List EF) : (Seg.sendEFs n xs).pat = (Seg.sendEFs n []).pat := rfl
+
+theorem same_sendEFs (n : ℕ) (xs ys : List EF) : Same (Seg.sendEFs n xs) (Seg.sendEFs n ys) :=
+  same_send _ _ _
+
+theorem same_lineH {n d : ℕ} (v : Line.Input n d) (r : Line.Coins n d EF) (m : Line.Coins n d EF) :
+    Same (Seg.lineH v r) (Seg.line m) :=
+  (same_send _ _ _).bind fun _ => (Same.refl _).bind fun _ => (same_send _ _ _).bind fun _ => Same.refl _
+
+/-! What a wire segment reads and when, written on one choice of its messages. -/
+
+theorem line_pat {n d : ℕ} (m : Line.Coins n d EF) : (Seg.line m).pat = (Seg.line (n := n) (d := d) 0).pat :=
+  (same_line _ _).1
+theorem line_val {n d : ℕ} (m : Line.Coins n d EF) : (Seg.line m).val = (Seg.line (n := n) (d := d) 0).val :=
+  (same_line _ _).2
+theorem batch_pat {n d : ℕ} (m : Batch.View n d) : (Seg.batch m).pat = (Seg.batch (n := n) (d := d) 0).pat :=
+  (same_batch _ _).1
+theorem batch_val {n d : ℕ} (m : Batch.View n d) : (Seg.batch m).val = (Seg.batch (n := n) (d := d) 0).val :=
+  (same_batch _ _).2
+theorem layer_val {n : ℕ} (m : Batch.View n 3 × Line.Coins 4 2 EF) :
+    (Seg.layer m).val = (Seg.layer (n := n) 0).val := (same_layer _ _).2
+
+/-- `s` makes moves fixed by the challenges before them, on the schedule and reads of `t`. -/
+def FullLike {α : Type} (s t : Seg α) : Prop := Full s ∧ Same s t
+
+theorem FullLike.bind {α β : Type} {s t : Seg α} {f g : α → Seg β} (hs : FullLike s t)
+    (hf : ∀ a, FullLike (f a) (g a))
+    (hg : ∀ a, (g a).pat = (g (t.val (List.replicate (draws t.pat) default))).pat) :
+    FullLike (s.bind f) (t.bind g) := by
+  obtain ⟨hfs, hp, hv⟩ := hs
+  refine ⟨hfs.bind' (fun a => ?_) fun a => (hf a).1, Same.bind (s := s) ⟨hp, hv⟩ fun a => (hf a).2⟩
+  rw [(hf a).2.1, hg a, hp, hv, ← (hf _).2.1]
+
+theorem causal_bind_like {α β : Type} {s t : Seg α} {f g : α → Seg β} (hs : FullLike s t)
+    (hf : ∀ a, Causal (f a).pat (f a).mv ∧ Same (f a) (g a))
+    (hg : ∀ a, (g a).pat = (g (t.val (List.replicate (draws t.pat) default))).pat) :
+    Causal (s.bind f).pat (s.bind f).mv ∧ Same (s.bind f) (t.bind g) := by
+  obtain ⟨hfs, hp, hv⟩ := hs
+  refine ⟨causal_bind hfs (fun a => ?_) fun a => (hf a).1, Same.bind (s := s) ⟨hp, hv⟩ fun a => (hf a).2⟩
+  rw [(hf a).2.1, hg a, hp, hv, ← (hf _).2.1]
+
+theorem fullLike_refl {α : Type} {s : Seg α} (hs : Full s) : FullLike s s := ⟨hs, Same.refl _⟩
+
+theorem fullLike_ret {α : Type} (a : α) : FullLike (Seg.ret a) (Seg.ret a) := fullLike_refl (full_ret _)
+
+theorem fullLike_lineH {n d : ℕ} (v : Line.Input n d) (r : Line.Coins n d EF) (m : Line.Coins n d EF) :
+    FullLike (Seg.lineH v r) (Seg.line m) :=
+  FullLike.bind ⟨full_sendEFs _ _, same_send _ _ _⟩ (fun _ => FullLike.bind (fullLike_refl full_ef)
+    (fun _ => FullLike.bind ⟨full_sendEFs _ _, same_send _ _ _⟩ (fun _ => fullLike_ret _) fun _ => rfl)
+    fun _ => rfl) fun _ => rfl
+
+theorem fullLike_batchH {n d : ℕ} (v : List EF → Batch.Input n d) (h : List EF) (r : Batch.Coins n d EF)
+    (m : Batch.View n d) : FullLike (Seg.batchH v h r) (Seg.batch m) := by
+  have hs := fun eps target => same_roundsH d 0 (Seg.batchTail v (h ++ [eps]) eps r)
+    (List.ofFn fun j => List.ofFn (m.1 j)) [] target m.2
+  simp only [List.length_ofFn] at hs
+  exact FullLike.bind (fullLike_refl (full_act _)) (fun _ => FullLike.bind (fullLike_refl full_ef)
+    (fun _ => FullLike.bind ⟨full_sendEFs _ _, same_send _ _ _⟩ (fun _ => FullLike.bind
+      ⟨full_roundsH _ _ _ _ _ _, hs _ _⟩ (fun _ => fullLike_ret _) fun _ => rfl) fun _ => rfl)
+    fun _ => rfl) fun _ => rfl
+
+theorem fullLike_layerH {n : ℕ} (v : List EF → Batch.Input n 3 × Line.Input 4 2) (h : List EF)
+    (r : Batch.Coins n 3 EF × Line.Coins 4 2 EF) (m : Batch.View n 3 × Line.Coins 4 2 EF) :
+    FullLike (Seg.layerH v h r) (Seg.layer m) :=
+  FullLike.bind (fullLike_refl (full_act _)) (fun _ => FullLike.bind (fullLike_refl full_ef)
+    (fun _ => FullLike.bind (fullLike_batchH _ _ _ _) (fun _ => FullLike.bind (fullLike_lineH _ _ _)
+      (fun _ => FullLike.bind (fullLike_refl full_ef) (fun _ => fullLike_ret _) fun _ => rfl)
+      fun _ => rfl) fun _ => rfl) fun _ => rfl) fun _ => rfl
+
+theorem lineH_eq {n d : ℕ} (v : Line.Input n d) (r : Line.Coins n d EF) (m₀ : Line.Coins n d EF)
+    {R : List Half} {t : EF} (ht : t = (Seg.line m₀).val R) :
+    (Seg.lineH v r).mv R = (Seg.line (Line.sent v t r)).mv R := by
+  subst ht
+  simp only [Seg.lineH, Seg.line, Seg.bind, Seg.ret, Line.sent]
+  rfl
+
+theorem batchH_eq {n d : ℕ} (v : List EF → Batch.Input n d) (h : List EF) (r : Batch.Coins n d EF)
+    (m₀ : Batch.View n d) {R : List Half} {e : EF} {xs : List EF} (he : e = ((Seg.batch m₀).val R).1)
+    (hx : xs = ((Seg.batch m₀).val R).2) :
+    (Seg.batchH v h r).mv R = (Seg.batch (Batch.sent { batchOn v h e xs with eps := e } r)).mv R := by
+  simp only [Seg.batch, Seg.val_bind, Seg.ret] at he hx
+  unfold Seg.batchH Seg.batch
+  refine Seg.mv_bind_congr _ (Seg.mv_bind_congr _ ?_)
+  generalize Seg.ef.val _ = E at he hx ⊢
+  subst he
+  have hs := same_roundsH d 0 (Seg.batchTail v (h ++ [e]) e r)
+    (List.ofFn fun j => List.ofFn ((Batch.sent { batchOn v h e xs with eps := e } r).1 j)) []
+    (Batch.sent { batchOn v h e xs with eps := e } r).2 (Batch.sent { batchOn v h e xs with eps := e } r).2
+  simp only [List.length_ofFn] at hs
+  refine Seg.mv_bind_same (same_sendEFs _ _ _) rfl (Seg.mv_bind_same hs ?_ rfl)
+  have := roundsH_eq d 0 (Seg.batchTail v (h ++ [e]) e r)
+    (List.ofFn fun j => List.ofFn ((Batch.sent { batchOn v h e xs with eps := e } r).1 j)) []
+    (Batch.sent { batchOn v h e xs with eps := e } r).2
+  simp only [List.length_ofFn] at this
+  refine this _ fun j hj => ?_
+  simp only [(same_rounds_ofFn _ _ _ _).1, (same_rounds_ofFn _ _ _ _).2, sendEFs_pat] at hx ⊢
+  generalize hy : (Seg.rounds d 0 (List.replicate n []) 0).val _ = ys at hx ⊢
+  have hlen : ys.length = n := by rw [← hy, rounds_val_length, List.length_replicate]
+  subst hx
+  have hj' : (List.take j xs).length = j := by simp; omega
+  simp only [List.nil_append, Seg.batchTail, hj', hj, dite_true, List.getElem_ofFn, Batch.sent, batchOn]
+
+theorem layerH_eq {n : ℕ} (v : List EF → Batch.Input n 3 × Line.Input 4 2) (h : List EF)
+    (r : Batch.Coins n 3 EF × Line.Coins 4 2 EF) (m₀ : Batch.View n 3 × Line.Coins 4 2 EF)
+    {R : List Half} {l : Seg.LayerDraws} {t : EF} (hl : l = (Seg.layer m₀).val R) (ht : t = l.2.2.2.1) :
+    (Seg.layerH v h r).mv R = (Seg.layer (Batch.sent { (layerOn v h l).1 with eps := l.2.1 } r.1,
+      Line.sent (layerOn v h l).2 t r.2)).mv R := by
+  subst ht
+  rw [layer_val] at hl
+  unfold Seg.layer at hl
+  simp only [Seg.val_bind, Seg.ret, batch_pat, batch_val, line_pat, line_val] at hl
+  unfold Seg.layerH Seg.layer
+  refine Seg.mv_bind_congr _ (Seg.mv_bind_congr _ ?_)
+  generalize Seg.ef.val _ = alpha at hl ⊢
+  generalize List.drop _ (List.drop _ R) = R at hl ⊢
+  subst hl
+  refine Seg.mv_bind_same (fullLike_batchH _ _ _ _).2 (batchH_eq _ _ _ 0 ?_ ?_) ?_
+  · simp only [batch_pat]
+  · simp only [batch_pat]
+  simp only [batch_pat, batch_val]
+  refine Seg.mv_bind_same (fullLike_lineH _ _ _).2 (lineH_eq _ _ 0 ?_) rfl
+  simp only [line_pat]
+
+/-! ## Segments in turn, each on what those before it read -/
+
+/-- Segments in turn, the one at `i` chosen by what those before it read. -/
+def Seg.seqH {ι : Type} (f : List α → ι → Seg α) : List ι → List α → Seg (List α)
+  | [], _ => ret []
+  | i :: is, acc => (f acc i).bind fun a => (seqH f is (acc ++ [a])).bind fun as => ret (a :: as)
+
+theorem same_seqH {ι : Type} {f : List α → ι → Seg α} {g : ι → Seg α} (hf : ∀ acc i, Same (f acc i) (g i)) :
+    ∀ (is : List ι) (acc : List α), Same (Seg.seqH f is acc) (Seg.seq (is.map g))
+  | [], _ => Same.refl _
+  | _ :: is, _ => (hf _ _).bind fun _ => (same_seqH hf is _).bind fun _ => Same.refl _
+
+theorem full_seqH {ι : Type} {f : List α → ι → Seg α} {g : ι → Seg α} (hs : ∀ acc i, Same (f acc i) (g i))
+    (hf : ∀ acc i, Full (f acc i)) : ∀ (is : List ι) (acc : List α), Full (Seg.seqH f is acc)
+  | [], _ => full_ret _
+  | i :: is, acc => (hf acc i).bind' (fun a => by
+        simp only [Seg.bind, Seg.ret, (same_seqH hs is (acc ++ [a])).1, (same_seqH hs is (acc ++ [_])).1])
+      fun a => (full_seqH hs hf is _).bind' (fun _ => rfl) fun _ => full_ret _
+
+theorem fullLike_seqH {ι : Type} {f : List α → ι → Seg α} {g : ι → Seg α} (hs : ∀ acc i, Same (f acc i) (g i))
+    (hf : ∀ acc i, Full (f acc i)) (is : List ι) (acc : List α) :
+    FullLike (Seg.seqH f is acc) (Seg.seq (is.map g)) :=
+  ⟨full_seqH hs hf is acc, same_seqH hs is acc⟩
+
+theorem seq_val_cons (t : Seg α) (ts : List (Seg α)) (R : List Half) :
+    (Seg.seq (t :: ts)).val R =
+      t.val (R.take (draws t.pat)) :: (Seg.seq ts).val ((R.drop (draws t.pat)).take (draws (Seg.seq ts).pat)) := rfl
+
+/-- **Segments in turn, each on what those before it read, move as the segments on what the
+whole read**, when each moves as its segment wherever it reads what the whole read there. -/
+theorem seqH_mv_eq {ι : Type} {f : List α → ι → Seg α} {g : ι → Seg α} (hf : ∀ acc i, Same (f acc i) (g i))
+    (d₀ : α) (P : List α → ι → α → Prop) (h : ∀ acc i R, P acc i ((g i).val R) → (f acc i).mv R = (g i).mv R) :
+    ∀ (is : List ι) (acc : List α) (R : List Half),
+      (∀ k (hk : k < is.length), P (acc ++ ((Seg.seq (is.map g)).val R).take k) is[k]
+        (((Seg.seq (is.map g)).val R).getD k d₀)) →
+      (Seg.seqH f is acc).mv R = (Seg.seq (is.map g)).mv R
+  | [], _, _, _ => rfl
+  | i :: is, acc, R, hP => by
+    have h0 := hP 0 (by simp)
+    simp only [List.map_cons, seq_val_cons, List.take_zero, List.append_nil, List.getD_cons_zero] at h0
+    refine Seg.mv_bind_same (hf acc i) (h _ _ _ h0) (Seg.mv_bind_same (same_seqH hf is _) ?_ rfl)
+    refine seqH_mv_eq hf d₀ P h is _ _ fun k hk => ?_
+    have := hP (k + 1) (by simp; omega)
+    simp only [List.map_cons, seq_val_cons, List.take_succ_cons, List.getElem_cons_succ,
+      List.getD_cons_succ] at this
+    simpa [List.append_assoc] using this
+
+variable {s : Piop.Shape} {c : WhirConfig}
+
+/-! ## The argument -/
+
+/-- **The inputs the prover `w` sends** on the challenges `sd`: each is `w`'s on the challenges read
+before it is sent. -/
+def inputOf (w : List EF → Piop.Input s) (sd : StepDraws) : Piop.Input s :=
+  let h := sd.zeta ++ [sd.gamma] ++ sd.beta
+  let h₁ := h ++ sd.arg.top :: sd.arg.topPoint
+  let h₂ := h₁ ++ sd.arg.layers.flatMap layerReads
+  { top := (w h).top
+    layer := fun i => layerOn (fun h => (w h).layer i) (h₁ ++ (sd.arg.layers.take i).flatMap layerReads)
+      (sd.arg.layers.getD i (0, 0, [], 0, 0))
+    values := (w h₂).values
+    air := batchOn (fun h => (w h).air) (h₂ ++ [sd.arg.alpha]) sd.arg.eps sd.arg.point
+    columns := (w (h₂ ++ [sd.arg.alpha, sd.arg.eps] ++ sd.arg.point)).columns }
+
+/-- The argument whose inputs `w` reads the challenges read so far, `h` before it, on the pads `pd`
+(`Piop.messages`). -/
+def Seg.argumentH (w : List EF → Piop.Input s) (h : List EF) (pd : Piop.Coins s EF) : Seg ArgDraws :=
+  (lineH (w h).top pd.1).bind fun top => (efs 5).bind fun topPoint =>
+  let h₁ := h ++ top :: topPoint
+  (seqH (fun acc i => layerH (fun h => (w h).layer i) (h₁ ++ acc.flatMap layerReads) (pd.2.1 i))
+    (List.finRange s.layers) []).bind fun ls =>
+  let h₂ := h₁ ++ ls.flatMap layerReads
+  (seq ((List.ofFn ((w h₂).values + pd.2.2.1)).map fun x => sendEFs 1 [x])).bind fun _ =>
+  ef.bind fun alpha => (batchH (fun h => (w h).air) (h₂ ++ [alpha]) pd.2.2.2.1).bind fun ep =>
+  (lineH (w (h₂ ++ [alpha, ep.1] ++ ep.2)).columns pd.2.2.2.2).bind fun last =>
+  (efs 3).bind fun memory => (act .dup).bind fun _ => ef.bind fun eta =>
+  ret ⟨top, topPoint, ls, alpha, ep.1, ep.2, last, memory, eta⟩
+
+theorem fullLike_sealed {n : ℕ} (v v' : Vec n EF) :
+    FullLike (Seg.seq ((List.ofFn v).map fun x => Seg.sendEFs 1 [x]))
+      (Seg.seq ((List.ofFn v').map fun x => Seg.sendEFs 1 [x])) := by
+  refine ⟨full_seq _ ?_, same_seq _ _ ?_⟩
+  · simp only [List.mem_map]; rintro _ ⟨x, -, rfl⟩; exact full_sendEFs _ _
+  · rw [List.forall₂_iff_get]
+    exact ⟨by simp, fun i _ _ => by simp only [List.get_eq_getElem, List.getElem_map]; exact same_send _ _ _⟩
+
+theorem fullLike_argumentH (w : List EF → Piop.Input s) (h : List EF) (pd : Piop.Coins s EF)
+    (v : Piop.View s) : FullLike (Seg.argumentH w h pd) (Seg.argument v) := by
+  unfold Seg.argumentH Seg.argument
+  refine (fullLike_lineH _ _ _).bind (fun _ => ?_) fun _ => rfl
+  refine (fullLike_refl (full_efs _)).bind (fun _ => ?_) fun _ => rfl
+  refine (fullLike_seqH (fun _ i => (fullLike_layerH _ _ _ (v.2.1 i)).2) (fun _ i => (fullLike_layerH _ _ _ 0).1)
+    _ _).bind (fun _ => ?_) fun _ => rfl
+  refine (fullLike_sealed _ _).bind (fun _ => ?_) fun _ => rfl
+  refine (fullLike_refl full_ef).bind (fun _ => ?_) fun _ => rfl
+  refine (fullLike_batchH _ _ _ _).bind (fun _ => ?_) fun _ => rfl
+  refine (fullLike_lineH _ _ _).bind (fun _ => ?_) fun _ => rfl
+  refine (fullLike_refl (full_efs _)).bind (fun _ => ?_) fun _ => rfl
+  refine (fullLike_refl (full_act _)).bind (fun _ => ?_) fun _ => rfl
+  exact (fullLike_refl full_ef).bind (fun _ => fullLike_ret _) fun _ => rfl
+
+theorem lines_tapeOf_zero (sd : StepDraws) : lines (tapeOf (s := s) (c := c) sd) 0 = sd.arg.top := rfl
+
+theorem lines_tapeOf_layer (sd : StepDraws) (i : Fin s.layers) :
+    lines (tapeOf (s := s) (c := c) sd) i.succ.castSucc =
+      (sd.arg.layers.getD i.val (0, 0, [], 0, 0)).2.2.2.1 := by
+  simp [lines, tapeOf, Nat.succ_le_of_lt i.isLt]
+
+theorem lines_tapeOf_last (sd : StepDraws) :
+    lines (tapeOf (s := s) (c := c) sd) (Fin.last _) = sd.arg.last := by
+  simp [lines, tapeOf]
+
+/-- **The honest argument moves as the view's** on the challenges `sd`, wherever the argument
+reads `sd`'s. -/
+theorem argumentH_eq (w : List EF → Piop.Input s) (pd : Piop.Coins s EF) (sd : StepDraws) {R : List Half}
+    (hsd : sd.arg = (Seg.argument (s := s) 0).val R) :
+    (Seg.argumentH w (sd.zeta ++ [sd.gamma] ++ sd.beta) pd).mv R =
+      (Seg.argument (Piop.messages (Piop.withDraws (piopOf sd) (inputOf w sd))
+        (lines (tapeOf (c := c) sd)) pd)).mv R := by
+  rw [← (same_argument (Piop.messages (Piop.withDraws (piopOf sd) (inputOf w sd))
+    (lines (tapeOf (c := c) sd)) pd) 0).2] at hsd
+  set M := Piop.messages (Piop.withDraws (piopOf sd) (inputOf w sd)) (lines (tapeOf (c := c) sd)) pd
+  unfold Seg.argument at hsd ⊢
+  unfold Seg.argumentH
+  rw [Seg.val_bind] at hsd
+  generalize htop : (Seg.line _).val _ = top at hsd
+  refine Seg.mv_bind_same (fullLike_lineH _ _ _).2 (lineH_eq _ _ M.1 ?_) ?_
+  · rw [htop, lines_tapeOf_zero, hsd]; rfl
+  rw [htop]
+  have h1 : sd.arg.top = top := by rw [hsd]; rfl
+  subst h1
+  rw [Seg.val_bind] at hsd
+  generalize htp : (Seg.efs 5).val _ = topPoint at hsd
+  refine Seg.mv_bind_same (Same.refl _) rfl ?_
+  rw [htp]
+  have h2 : sd.arg.topPoint = topPoint := by rw [hsd]; rfl
+  subst h2
+  rw [Seg.val_bind] at hsd
+  generalize hL : (Seg.seq _).val _ = ls at hsd
+  have h3 : sd.arg.layers = ls := by rw [hsd]; rfl
+  refine Seg.mv_bind_same (same_seqH (fun _ i => (fullLike_layerH _ _ _ (M.2.1 i)).2) _ _)
+    (seqH_mv_eq (fun _ i => (fullLike_layerH _ _ _ (M.2.1 i)).2) ((0, 0, [], 0, 0) : Seg.LayerDraws)
+      (fun acc i l => acc = sd.arg.layers.take i ∧ l = sd.arg.layers.getD i (0, 0, [], 0, 0)) ?_ _ _ _ ?_) ?_
+  · rintro acc i R' ⟨rfl, hl⟩
+    exact layerH_eq _ _ _ _ hl.symm (lines_tapeOf_layer sd i)
+  · intro k hk
+    rw [hL, ← h3]
+    simp only [List.length_finRange] at hk
+    simp [List.getElem_finRange]
+  rw [hL]
+  subst h3
+  rw [Seg.val_bind] at hsd
+  refine Seg.mv_bind_same (fullLike_sealed _ _).2 rfl ?_
+  rw [Seg.val_bind] at hsd
+  generalize ha : Seg.ef.val _ = alpha at hsd
+  refine Seg.mv_bind_same (Same.refl _) rfl ?_
+  rw [ha]
+  have h4 : sd.arg.alpha = alpha := by rw [hsd]; rfl
+  subst h4
+  rw [Seg.val_bind] at hsd
+  generalize hB : (Seg.batch _).val _ = ep at hsd
+  have h5 : ep = (sd.arg.eps, sd.arg.point) := by rw [hsd]; rfl
+  subst h5
+  refine Seg.mv_bind_same (fullLike_batchH _ _ _ _).2 (batchH_eq _ _ _ _ (by rw [hB]) (by rw [hB])) ?_
+  rw [hB]
+  rw [Seg.val_bind] at hsd
+  generalize hl : (Seg.line _).val _ = last at hsd
+  exact Seg.mv_bind_same (fullLike_lineH _ _ _).2
+    (lineH_eq _ _ M.2.2.2.2 (by rw [hl, lines_tapeOf_last, hsd]; rfl)) rfl
+
 /-- **An honest round's tail reads only the challenges before it.** -/
 theorem plain_prefix (g : List EF → EF) : ∀ {n : ℕ} (bound : List EF) (xs ys : Vec n EF) (k : Fin n),
     (∀ i : Fin n, i.val < k.val → xs i = ys i) → Batch.plain g bound xs k = Batch.plain g bound ys k
@@ -311,18 +451,11 @@ theorem product_take (m : ℕ) (rel : Relation) (T : List EF) (xs : List EF) {n 
       Batch.product m rel T (fun i : Fin n => xs.getD i.val 0) ⟨j, hj⟩ :=
   plain_prefix _ _ _ _ _ fun i hi => by simp [List.getD_eq_getElem?_getD, hi]
 
-theorem rounds_val_length (d bits : ℕ) : ∀ (ts : List (List EF)) (target : EF) (R : List Half),
-    ((Seg.rounds d bits ts target).val R).length = ts.length
-  | [], _, _ => rfl
-  | _ :: ts, _, _ => by
-    simp only [Seg.rounds, Seg.val_bind, Seg.ret, List.length_cons, rounds_val_length d bits ts]
-
-/-- The honest tail of round `xs.length` of a masked batch on the product sumcheck of `rel` and
-`T`, its multiplier `eps` and its masks `r`. -/
+/-- The honest tails of a masked batch on the product sumcheck of `rel` and `T`, its multiplier
+`eps` and its masks `r`. -/
 def openingTail {n : ℕ} (m : ℕ) (rel : Relation) (T : List EF) (eps : EF)
-    (r : Batch.Coins n (zkWhirEll - 1) EF) (xs : List EF) : List EF :=
-  if h : xs.length < n then List.ofFn fun k => eps * Batch.product m rel T (fun i => xs.getD i.val 0)
-    ⟨xs.length, h⟩ k + 2 ^ (n - 1 - xs.length) * r.1 ⟨xs.length, h⟩ k else []
+    (r : Batch.Coins n (zkWhirEll - 1) EF) : List EF → List EF :=
+  Seg.batchTail (fun xs => ⟨0, 0, Batch.product m rel T fun i => xs.getD i.val 0⟩) [] eps r
 
 /-- A masked batch of the opening on the honest product sumcheck (`Opening.honest`). -/
 def Seg.openingH {n : ℕ} (bits : ℕ) (target : EF) (m : ℕ) (rel : Relation) (T : List EF)
@@ -330,25 +463,6 @@ def Seg.openingH {n : ℕ} (bits : ℕ) (target : EF) (m : ℕ) (rel : Relation)
   (sendEFs 1 [Batch.total r]).bind fun _ => ef.bind fun eps =>
     (roundsH (zkWhirEll - 1) bits (openingTail m rel T eps r) n [] (eps * target + Batch.total r)).bind
       fun xs => ret (eps, xs)
-
-theorem sendEFs_pat (n : ℕ) (xs : List EF) : (Seg.sendEFs n xs).pat = (Seg.sendEFs n []).pat := rfl
-
-theorem same_rounds_ofFn {n : ℕ} (d bits : ℕ) (f : Fin n → List EF) (target : EF) :
-    Same (Seg.rounds d bits (List.ofFn f) target) (Seg.rounds d bits (List.replicate n []) 0) :=
-  same_rounds _ _ _ _ _ _ (by simp)
-
-theorem roundsH_pat (d bits : ℕ) (tail : List EF → List EF) (k : ℕ) (xs : List EF) (target : EF) :
-    (Seg.roundsH d bits tail k xs target).pat = (Seg.rounds d bits (List.replicate k []) 0).pat := by
-  have := (same_roundsH d bits tail (List.replicate k []) xs target 0).1
-  rwa [List.length_replicate] at this
-
-theorem full_roundsH (d bits : ℕ) (tail : List EF → List EF) : ∀ (k : ℕ) (xs : List EF) (target : EF),
-    Full (Seg.roundsH d bits tail k xs target)
-  | 0, _, _ => full_ret _
-  | k + 1, xs, target => (full_sendEFs _ _).bind' (fun _ => rfl) fun _ =>
-      (full_grind _).bind' (fun _ => rfl) fun _ =>
-      full_ef.bind' (fun _ => by simp only [Seg.bind, roundsH_pat, Seg.ret]) fun _ =>
-        (full_roundsH d bits tail k _ _).bind' (fun _ => rfl) fun _ => full_ret _
 
 theorem full_openingH {n : ℕ} (bits : ℕ) (target : EF) (m : ℕ) (rel : Relation) (T : List EF)
     (r : Batch.Coins n (zkWhirEll - 1) EF) : Full (Seg.openingH bits target m rel T r) :=
@@ -381,7 +495,7 @@ theorem openingH_eq {n : ℕ} (bits : ℕ) (target : EF) (m : ℕ) (rel : Relati
   have hlen : xs.length = n := by rw [← hx, rounds_val_length, List.length_replicate]
   subst hE
   have hj' : (List.take j xs).length = j := by simp; omega
-  simp only [List.nil_append, openingTail, hj', hj, dite_true, List.getElem_ofFn, Batch.sent, hP,
+  simp only [List.nil_append, openingTail, Seg.batchTail, hj', hj, dite_true, List.getElem_ofFn, Batch.sent, hP,
     product_take]
   rfl
 
@@ -428,16 +542,6 @@ theorem Seg.mv_bind_rows_skip {s t : Seg α} {f g : α → Seg β} (hst : Same s
 
 /-! ## Segments in turn, each on what those before it read -/
 
-/-- Segments in turn, the one at `i` chosen by what those before it read. -/
-def Seg.seqH {ι : Type} (f : List α → ι → Seg α) : List ι → List α → Seg (List α)
-  | [], _ => ret []
-  | i :: is, acc => (f acc i).bind fun a => (seqH f is (acc ++ [a])).bind fun as => ret (a :: as)
-
-theorem same_seqH {ι : Type} {f : List α → ι → Seg α} {g : ι → Seg α} (hf : ∀ acc i, Same (f acc i) (g i)) :
-    ∀ (is : List ι) (acc : List α), Same (Seg.seqH f is acc) (Seg.seq (is.map g))
-  | [], _ => Same.refl _
-  | _ :: is, _ => (hf _ _).bind fun _ => (same_seqH hf is _).bind fun _ => Same.refl _
-
 /-- `Seg.mv_bind_rows` before a value only. -/
 theorem Seg.mv_bind_rows_ret {γ δ : Type} {s t : Seg α} {f : α → γ} {g : α → δ} (hst : Same s t)
     {A : ℕ → ℕ → List F} {k : ℕ} {R : List Half}
@@ -446,10 +550,6 @@ theorem Seg.mv_bind_rows_ret {γ δ : Type} {s t : Seg α} {f : α → γ} {g : 
   obtain ⟨hp, -⟩ := hst
   rw [Seg.mv_bind, Seg.mv_bind, hp, h1]
   simp only [Seg.ret, List.append_nil]
-
-theorem seq_val_cons (t : Seg α) (ts : List (Seg α)) (R : List Half) :
-    (Seg.seq (t :: ts)).val R =
-      t.val (R.take (draws t.pat)) :: (Seg.seq ts).val ((R.drop (draws t.pat)).take (draws (Seg.seq ts).pat)) := rfl
 
 /-- **Segments in turn, each on what those before it read, move as the segments on what the
 whole read**, with the rows of their trees put in: each of `m` trees, from tree `k₀` on. -/

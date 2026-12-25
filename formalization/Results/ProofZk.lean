@@ -17,17 +17,19 @@ set_option synthInstance.maxSize 1024
 /-- In the random-permutation model, the honest prover's Step proof, with its salted Merkle trees
 and Fiat–Shamir, followed by any distinguisher `D` that calls the permutation at most `QD` times,
 satisfies `f` as often as the simulator's, which sees only the public data, up to `NE / P^8` and
-`stepError`. The starting capacity is drawn independently of the table, as a fresh answer of the
-permutation is. `Valid` (`ok`) is the prover's completeness. `stepError` adds the sponge's terms,
+`stepError`. The prover `w` commits its table, then computes each input of the argument from the
+challenges read before it. The starting capacity is drawn independently of the table, as a fresh
+answer of the permutation is. `Valid` (`ok`) is the prover's completeness on each line of
+challenges. `stepError` adds the sponge's terms,
 `shownBound` per salted leaf and the algebraic simulation's error, below `2^-121` for the Step
 (`step_error_lt`). -/
 theorem step_proof_zk (program : Piop.Instance) (shape : program.shape = stepShape) (dims : List F)
-    (w : Prover stepShape) {β : Type} (D : List Event → Comp β) {f : β → ℚ}
+    (w : StepProver stepShape) {β : Type} (D : List Event → Comp β) {f : β → ℚ}
     (hf : ∀ b, 0 ≤ f b ∧ f b ≤ 1)
     {M QD NE N : ℕ} (hD : ∀ τ, Free.QueryCostAtMost permutationCallCost (D τ) QD)
     (r₀ : Half) (E₀ : Edges) (hE₀ : Inj E₀)
     (ok : ∀ sd, Good (tapeOf (s := stepShape) (c := stepConfig) sd) →
-      Valid (tapeOf sd) (publicOf (c := stepConfig) program shape sd) w)
+      Valid (tapeOf sd) (publicOf (c := stepConfig) program shape sd) (w.on sd))
     (hfit : ShapesFit M (stepTrees stepConfig true))
     (hNE : E₀.length + costOfShapes (stepTrees stepConfig true) ≤ NE) (hN : NE + QD ≤ N)
     (hNL : N + costS (stepPat stepShape stepConfig program shape dims) < stateCount)

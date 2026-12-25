@@ -1,6 +1,6 @@
 # Zero knowledge of the Step proof
 
-[`Results.step_proof_zk`](Results/ProofZk.lean) proves, in the random-permutation model, that the Step proof the verifier reads can be simulated from the public data alone, for the Step reader's [dimensions](Guest/Reader.lean) and [WHIR config](Guest/Parameters.lean). It covers the masked field elements, the salted Merkle trees and Fiat–Shamir together. The prover is the honest one written in Lean, and the theorem assumes only that it is complete (`Valid`). The error is `NE / P^8` plus `stepError`.
+[`Results.step_proof_zk`](Results/ProofZk.lean) proves, in the random-permutation model, that the Step proof the verifier reads can be simulated from the public data alone, for the Step reader's [dimensions](Guest/Reader.lean) and [WHIR config](Guest/Parameters.lean). It covers the masked field elements, the salted Merkle trees and Fiat–Shamir together. The prover is the honest one written in Lean: it commits its table, then computes each input of the argument from the challenges read before it. The theorem assumes only that it is complete (`Valid`). The error is `NE / P^8` plus `stepError`.
 
 The proof has three parts: the [algebraic simulation](#algebraic-simulation) of the field elements, [salted leaves](#salted-leaves) and [Fiat–Shamir](#fiat-shamir). [The whole proof](#the-whole-proof) joins them. [Scope and gaps](#scope-and-gaps) lists what it leaves out.
 
@@ -31,7 +31,7 @@ All other verifier challenges and query positions may be fixed arbitrarily (repe
 
 These are purely deterministic conditions; [Start](LeanVM/ZeroKnowledge/Start.lean) and [Correctness](LeanVM/ZeroKnowledge/Correctness.lean) derive the remaining honest-opening invariants from them. The generic theorem also requires positive execution height, positive fold lengths, and a consistent folding schedule, discharged for the Step in [`Guest/StepZeroKnowledge.lean`](Guest/StepZeroKnowledge.lean).
 
-For the prover's pad layout, instantiate `Prover.table := Piop.stack data unused` (with `data` ending at the pad region start); [`Piop.stack_pad`](LeanVM/ZeroKnowledge/Cells.lean) proves the verifier's weighted sum recovers each pad index.
+For the prover's pad layout, instantiate `table := Piop.stack data unused` (with `data` ending at the pad region start); [`Piop.stack_pad`](LeanVM/ZeroKnowledge/Cells.lean) proves the verifier's weighted sum recovers each pad index.
 
 The Lean proof does not verify that every Rust execution satisfies `Valid`, that proving succeeds, or that a prover cannot abort and retry after seeing challenges.
 
@@ -81,7 +81,7 @@ The model's proof of work returns the smallest nonce that works, and the prover 
 
 [`LeanVM.Hiding.step_zk`](LeanVM/Hiding/StepZk.lean) proves zero knowledge of the proof the verifier reads, in the random-permutation model. The prover is a tree of moves in the verifier's order (`zkBodyP`, `zkArgumentP`, `verifyZkWhirP`): messages, duplexes, challenges read from the rate, proof of work, Merkle trees of salted rows, and openings ([`StepWire.lean`](LeanVM/Hiding/StepWire.lean)). Its messages are the algebraic model's view on the challenges it reads. The simulator draws uniform states, simulates the view on the challenges their rates give, and sends the moves that view fixes, its trees holding the rows the view opens (`viewRows`) and no others.
 
-The prover is any one that is complete (`Valid`), whose moves depend only on the challenges before them (`hcausal`), and whose trees hold the rows `viewRows` reads from the view at the leaves it opens (`hrows`). The honest prover has the last two properties: [`step_zk_honest`](LeanVM/Hiding/HonestStep.lean) and `step_zk_fresh_honest` need only its completeness, and [`Results.step_proof_zk`](Results/ProofZk.lean) states the latter for the Step. It computes each message and tree from the coins and the challenges read before it (`Seg.stepH`), and its trees hold the real codewords of the table, the masks and the blinds (`honestRows`). The error (`stepError`) adds up:
+The prover is any one that is complete (`Valid`), whose moves depend only on the challenges before them (`hcausal`), and whose trees hold the rows `viewRows` reads from the view at the leaves it opens (`hrows`). The honest prover has the last two properties: [`step_zk_honest`](LeanVM/Hiding/HonestStep.lean) and `step_zk_fresh_honest` need only its completeness, and [`Results.step_proof_zk`](Results/ProofZk.lean) states the latter for the Step. It computes each message and tree from the coins and the challenges read before it (`Seg.stepH`): the argument's inputs are a function of the challenges read so far (`StepProver`), each taken when it is sent (`inputOf`). Its trees hold the real codewords of the table, the masks and the blinds (`honestRows`). The error (`stepError`) adds up:
 - the algebraic simulation's error ([`step_bad`](LeanVM/Hiding/StepZk.lean)): each challenge is read from a rate no challenge read before, so the tape is uniform. This needs sealed values, an AIR degree above one, and columns, which the Step has;
 - `shownBound` per leaf of the salted trees;
 - the sponge's terms in `1/P^8` and `1/P^16`;
