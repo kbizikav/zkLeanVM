@@ -36,19 +36,22 @@ def line {n d : ℕ} (m : Line.Coins n d EF) : Seg EF :=
   (sendEFs d (List.ofFn m.2)).bind fun _ => ef.bind fun t =>
     (sendEFs n (List.ofFn m.1)).bind fun _ => ret t
 
-/-- Sumcheck rounds of degree `d` from the claim `target`: each round's coefficients, the
-constant restored, and its challenge. -/
-def rounds (d : ℕ) : List (List EF) → EF → Seg (List EF)
+/-- Proof of work of `bits` bits (`checkPowGrindingP`), none for none. -/
+def grind (bits : ℕ) : Seg Unit := if bits = 0 then ret () else act (.grind bits)
+
+/-- Sumcheck rounds of degree `d` from the claim `target` (`verifySumcheckP`): each round's
+coefficients, the constant restored, proof of work, and its challenge. -/
+def rounds (d bits : ℕ) : List (List EF) → EF → Seg (List EF)
   | [], _ => ret []
   | tail :: rest, target =>
     let coeffs := Batch.restore target tail
-    (sendEFs (d + 1) coeffs).bind fun _ => ef.bind fun x =>
-      (rounds d rest (evalUnivariate coeffs x)).bind fun xs => ret (x :: xs)
+    (sendEFs (d + 1) coeffs).bind fun _ => (grind bits).bind fun _ => ef.bind fun x =>
+      (rounds d bits rest (evalUnivariate coeffs x)).bind fun xs => ret (x :: xs)
 
 /-- A masked sumcheck (`zkSumcheckP`): a duplex, its multiplier, the mask sum, the rounds. -/
 def batch {n d : ℕ} (m : Batch.View n d) : Seg (EF × List EF) :=
   (act .dup).bind fun _ => ef.bind fun eps => (sendEFs 1 [m.2]).bind fun _ =>
-    (rounds d (List.ofFn fun j => List.ofFn (m.1 j)) m.2).bind fun xs => ret (eps, xs)
+    (rounds d 0 (List.ofFn fun j => List.ofFn (m.1 j)) m.2).bind fun xs => ret (eps, xs)
 
 /-- What a GKR layer reads: its multiplier, the sumcheck's, its point, the line's challenge, and
 the next point's last coordinate. -/
@@ -103,20 +106,28 @@ theorem full_line {n d : ℕ} (m : Line.Coins n d EF) : Full (Seg.line m) :=
   (full_sendEFs _ _).bind' (fun _ => rfl) fun _ => full_ef.bind' (fun _ => rfl) fun _ =>
     (full_sendEFs _ _).bind' (fun _ => rfl) fun _ => full_ret _
 
-theorem rounds_pat (d : ℕ) : ∀ (ts : List (List EF)) (target target' : EF),
-    (Seg.rounds d ts target).pat = (Seg.rounds d ts target').pat
-  | [], _, _ => rfl
-  | _ :: ts, _, _ => by simp only [Seg.rounds, Seg.bind, Seg.sendEFs, Seg.send, Seg.ret, rounds_pat d ts _ (0 : EF)]
+theorem full_grind (bits : ℕ) : Full (Seg.grind bits) := by
+  unfold Seg.grind; split
+  · exact full_ret _
+  · exact full_act _
 
-theorem full_rounds (d : ℕ) : ∀ (ts : List (List EF)) (target : EF), Full (Seg.rounds d ts target)
+theorem rounds_pat (d bits : ℕ) : ∀ (ts : List (List EF)) (target target' : EF),
+    (Seg.rounds d bits ts target).pat = (Seg.rounds d bits ts target').pat
+  | [], _, _ => rfl
+  | _ :: ts, _, _ => by
+    simp only [Seg.rounds, Seg.bind, Seg.sendEFs, Seg.send, Seg.ret, rounds_pat d bits ts _ (0 : EF)]
+
+theorem full_rounds (d bits : ℕ) : ∀ (ts : List (List EF)) (target : EF),
+    Full (Seg.rounds d bits ts target)
   | [], _ => full_ret _
   | ts :: rest, target => (full_sendEFs _ _).bind' (fun _ => rfl) fun _ =>
-      full_ef.bind' (fun _ => by simp only [Seg.bind, rounds_pat d rest _ 0]; rfl) fun _ =>
-        (full_rounds d rest _).bind' (fun _ => rfl) fun _ => full_ret _
+      (full_grind _).bind' (fun _ => rfl) fun _ =>
+      full_ef.bind' (fun _ => by simp only [Seg.bind, rounds_pat d bits rest _ 0]; rfl) fun _ =>
+        (full_rounds d bits rest _).bind' (fun _ => rfl) fun _ => full_ret _
 
 theorem full_batch {n d : ℕ} (m : Batch.View n d) : Full (Seg.batch m) :=
   (full_act _).bind' (fun _ => rfl) fun _ => full_ef.bind' (fun _ => rfl) fun _ =>
-    (full_sendEFs _ _).bind' (fun _ => rfl) fun _ => (full_rounds _ _ _).bind' (fun _ => rfl)
+    (full_sendEFs _ _).bind' (fun _ => rfl) fun _ => (full_rounds _ _ _ _).bind' (fun _ => rfl)
       fun _ => full_ret _
 
 theorem full_layer {n : ℕ} (m : Batch.View n 3 × Line.Coins 4 2 EF) : Full (Seg.layer m) :=
