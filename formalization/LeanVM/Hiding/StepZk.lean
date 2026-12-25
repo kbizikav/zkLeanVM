@@ -2,6 +2,7 @@ module
 
 public import LeanVM.Hiding.StepTrees
 public import LeanVM.Hiding.SchedZk
+public import LeanVM.Hiding.StepRates
 
 @[expose] public section
 
@@ -129,6 +130,105 @@ open Classical in
 noncomputable def stepBad (R : List Half) : ℚ :=
   if ZeroKnowledge.Good (tapeOf (c := c) (s := s) (readOf s c program shape dims R)) then 0 else 1
 
+/-- One uniform extension element is zero with chance `1 / P^5`. -/
+theorem avg_zero : avg (fun x : EF => if x = 0 then (1 : ℚ) else 0) = 1 / (P : ℚ) ^ 5 := by
+  unfold avg
+  rw [Finset.sum_ite_eq' Finset.univ (0 : EF) fun _ => (1 : ℚ)]
+  simp [card_EF]
+
+theorem Seg.mean_add {α : Type} (t : Seg α) (f g : α → ℚ) :
+    t.mean (fun a => f a + g a) = t.mean f + t.mean g := by
+  unfold Seg.mean avgList
+  exact Whir.avg_add _ _
+
+theorem Seg.mean_sum {α ι : Type} [Fintype ι] (t : Seg α) (f : ι → α → ℚ) :
+    t.mean (fun a => ∑ i, f i a) = ∑ i, t.mean (f i) := by
+  unfold Seg.mean avgList avg
+  rw [Finset.sum_comm]
+  simp only [Finset.sum_div]
+
+open Classical in
+/-- **The tape is exceptional with chance at most `error s c`**: on the proof's fresh rates, the
+pad point and each challenge the tape holds are uniform. -/
+theorem step_bad (hsealed : 0 < s.sealed) (hdeg : 1 < s.degree) (hcols : 0 < s.columns)
+    (r₀ : Half) :
+    Ex (statesC (costS (stepPat s c program shape dims)))
+      (fun us => stepBad (c := c) program shape dims (reads (stepPat s c program shape dims) r₀ us))
+      ≤ ZeroKnowledge.error s c := by
+  have hf : fresh false (stepPat s c program shape dims) ≠ none := by
+    obtain ⟨o, ho, -⟩ := fr_step hsealed hdeg hcols dims silentView (drawsOf (c := c) silentDraws)
+      (rhoOf silentDraws) (startOf (publicOf (c := c) program shape silentDraws)
+        (tapeOf silentDraws) silentView.1) false
+    unfold stepPat stepSeg
+    rw [ho]
+    simp
+  rw [ex_reads hf]
+  let t := stepSeg s c program shape dims silentView silentDraws
+  have point (h : EF → ℚ) (k : Fin (s.layers + 2)) :
+      t.mean (fun sd => h ((tapeOf (s := s) (c := c) sd).2 (.inl k))) = avg h := by
+    simp only [t, stepSeg, tapeOf]
+    rw [Seg.mean_step_arg (g := fun a => h (if k.val = 0 then a.top
+      else if k.val ≤ s.layers then (a.layers.getD (k.val - 1) (0, 0, [], 0, 0)).2.2.2.1
+      else a.last))]
+    split
+    · exact Seg.mean_argument_top _ h
+    · split
+      · exact Seg.mean_argument_layer _ (by omega) h
+      · exact Seg.mean_argument_last _ h
+  have ood (h : EF → ℚ) (i : Switch c) (j : Fin (oodCount c i)) :
+      t.mean (fun sd => h ((tapeOf (s := s) (c := c) sd).2 (.inr ⟨i, j⟩))) = avg h := by
+    simp only [t, stepSeg, tapeOf]
+    rw [Seg.mean_step_whir (g := fun w => h ((w.switches.getD i.val ([], [], 0, 0, [])).1.getD j.val 0)),
+      Seg.mean_whir_switch (g := fun x => h (x.1.getD j.val 0)),
+      Seg.mean_switch_rhos (g := fun l => h (l.getD j.val 0))]
+    exact avgList_getD 0 _ _ j.isLt h
+  have pad : t.mean (fun sd => if Pad.Good (tapeOf (s := s) (c := c) sd).1 then (0 : ℚ) else 1) ≤
+      Pad.error := by
+    simp only [t, stepSeg, tapeOf]
+    refine le_of_eq_of_le ((Seg.mean_step_zeta _ _ _ _ _ fun l =>
+      if Pad.Good (l.getD 0 0, l.getD 1 0, l.getD 2 0) then (0 : ℚ) else 1).trans ?_) Pad.bad_le
+    rw [show zkPadVars = 0 + 1 + 1 + 1 from rfl, avgList_cons, avg_prod]
+    refine congrArg avg (funext fun x => ?_)
+    rw [avgList_cons, avg_prod]
+    refine congrArg avg (funext fun y => ?_)
+    rw [avgList_cons]
+    refine congrArg avg (funext fun z => ?_)
+    rw [avgList_zero]
+    rfl
+  show t.mean (fun sd => if ZeroKnowledge.Good (tapeOf (s := s) (c := c) sd) then 0 else 1) ≤ _
+  refine (Seg.mean_mono t (h' := fun sd =>
+    (if Pad.Good (tapeOf (s := s) (c := c) sd).1 then (0 : ℚ) else 1) +
+      ∑ i, if (tapeOf (s := s) (c := c) sd).2 i = 0 then (1 : ℚ) else 0) fun sd => ?_).trans ?_
+  · have hs : ∀ i, (0 : ℚ) ≤ if (tapeOf (s := s) (c := c) sd).2 i = 0 then 1 else 0 :=
+      fun i => by split <;> norm_num
+    by_cases hp : Pad.Good (tapeOf (s := s) (c := c) sd).1
+    · by_cases hz : ∀ i, (tapeOf (s := s) (c := c) sd).2 i ≠ 0
+      · simp only [ZeroKnowledge.Good, hp, hz, ne_eq, not_false_eq_true, implies_true, and_self,
+          ↓reduceIte, zero_add]
+        simp
+      · push Not at hz
+        obtain ⟨i, hi⟩ := hz
+        simp only [ZeroKnowledge.Good, hp, true_and, ↓reduceIte, zero_add]
+        have hn : ¬ ∀ j, (tapeOf (s := s) (c := c) sd).2 j ≠ 0 := fun h => h i hi
+        simp only [hn, ↓reduceIte]
+        simpa [hi] using Finset.single_le_sum (f := fun j =>
+          if (tapeOf (s := s) (c := c) sd).2 j = 0 then (1 : ℚ) else 0) (fun j _ => hs j)
+          (Finset.mem_univ i)
+    · simp only [ZeroKnowledge.Good, hp, false_and, ↓reduceIte]
+      exact le_add_of_nonneg_right (Finset.sum_nonneg fun i _ => hs i)
+  rw [Seg.mean_add, Seg.mean_sum]
+  have hi : ∀ i : Index s c,
+      t.mean (fun sd => if (tapeOf (s := s) (c := c) sd).2 i = 0 then (1 : ℚ) else 0) =
+        1 / (P : ℚ) ^ 5 := by
+    rintro (k | ⟨i, j⟩)
+    · exact (point (fun x => if x = 0 then 1 else 0) k).trans avg_zero
+    · exact (ood (fun x => if x = 0 then 1 else 0) i j).trans avg_zero
+  simp only [hi, Finset.sum_const, Finset.card_univ, nsmul_eq_mul, ZeroKnowledge.error]
+  refine add_le_add pad (le_of_eq ?_)
+  simp only [Index, Fintype.card_sum, Fintype.card_sigma, Fintype.card_fin]
+  push_cast
+  ring
+
 theorem step_view (height : 0 < s.height) (folds : ∀ i : Round c, 0 < (c.oracle i.val).fold)
     (fits : Opening.Fits c)
     (ok : ∀ sd, ZeroKnowledge.Good (tapeOf (s := s) (c := c) sd) → Valid (tapeOf sd) (publicOf (c := c) program shape sd) (w sd))
@@ -191,10 +291,10 @@ followed by any distinguisher `D` that calls the permutation at most `QD` times 
 satisfy `f` as the simulator's, which sees only the public data, followed by uniform capacities,
 the sponge's edges built from them, and `D` answered from those edges first. The prover is any
 whose moves are fixed by the challenges before them (`hcausal`) and whose trees open the view's
-rows (`hrows`); the error adds to the algebraic simulation's (`hbad`) what the sponge, the
-salted trees and the prover's own first block leak. -/
+rows (`hrows`); the error adds to the algebraic simulation's (`error s c`, on the proof's fresh
+rates) what the sponge, the salted trees and the prover's own first block leak. -/
 theorem step_zk {β : Type} (D : List Event → Comp β) {f : β → ℚ} (hf : ∀ b, 0 ≤ f b ∧ f b ≤ 1)
-    {M QD NE N : ℕ} {ε : ℚ} (hD : ∀ τ, Free.QueryCostAtMost permutationCallCost (D τ) QD)
+    {M QD NE N : ℕ} (hD : ∀ τ, Free.QueryCostAtMost permutationCallCost (D τ) QD)
     (a₀ r₀ : Half) (E₀ : Edges) (hE₀ : Inj E₀)
     (height : 0 < s.height) (folds : ∀ i : Round c, 0 < (c.oracle i.val).fold)
     (fits : Opening.Fits c)
@@ -207,8 +307,7 @@ theorem step_zk {β : Type} (D : List Event → Comp β) {f : β → ℚ} (hf : 
       (rowsReal ω (readOf s c program shape dims R) t).getD j [] =
         (rowsView (stepView program shape dims w ω R) (readOf s c program shape dims R) t).getD j [])
     (hfit : ShapesFit M (stepTrees c true))
-    (hbad : Ex (statesC (costS (stepPat s c program shape dims)))
-      (fun us => stepBad (c := c) program shape dims (reads (stepPat s c program shape dims) r₀ us)) ≤ ε)
+    (hsealed : 0 < s.sealed) (hdeg : 1 < s.degree) (hcols : 0 < s.columns)
     (hNE : E₀.length + costOfShapes (stepTrees c true) ≤ NE) (hN : NE + QD ≤ N)
     (hNL : N + costS (stepPat s c program shape dims) < stateCount)
     (hM : N + (M + 1) < stateCount) :
@@ -231,12 +330,12 @@ theorem step_zk {β : Type} (D : List Event → Comp β) {f : β → ℚ} (hf : 
             stateCount) + (costOfShapes (stepTrees c true) + QD) *
             (costS (stepPat s c program shape dims) / ((stateCount : ℚ) - N)))
         + (leavesOfShapes (stepTrees c true) * shownBound ((1 / (P : ℚ)) ^ 4) M
-            (costOfShapes (stepTrees c true) + QD) N + ε) := by
+            (costOfShapes (stepTrees c true) + QD) N + ZeroKnowledge.error s c) := by
   have hb := fun ω => build_spec _ _ (hcausal ω)
   refine sched_zk _ _ _ _ r₀ _ _ _ _ D hf (stepBad (c := c) program shape dims) hD a₀ E₀ hE₀
     (fun ω => (hb ω).1) le_rfl (fun ω R hR => ?_) (fun ω R hR => ?_) (fun ω R hR => ?_)
     (fun ωs R _ => salts_stepMoves _ _ _ _ _ _) (fun R _ g hg => step_view _ _ _ _ height folds fits ok R g hg)
-    hbad hNE hN hNL hM
+    (step_bad program shape dims hsealed hdeg hcols r₀) hNE hN hNL hM
   · rw [(hb ω).2 R hR, stepReal, stepMoves]
     refine ⟨fits_withRows _ _ _ (by rw [trees_stepMoves]; exact shapesFit_step hfit _), ?_, ?_⟩
     · rw [costL_withRows, trees_stepMoves]; exact shapes_le _
