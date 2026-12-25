@@ -49,10 +49,6 @@ end Seg
 
 variable {c : WhirConfig}
 
-/-- The relation after the batch of round `i`. -/
-def relAfter (d : Draws c) (rho : OOD c) (start : Relation) (v : Prefix c) (i : ℕ) : Relation :=
-  ((List.finRange c.nRounds).take i).foldl (replaySwitch d rho v) (replayBatch d v start 0)
-
 /-- How many masks the tree of group `g` holds. -/
 def groupSize (c : WhirConfig) (g : ℕ) : ℕ := if g = 0 then (c.oracle 0).fold else 1 + (c.oracle g).fold
 
@@ -74,7 +70,7 @@ def Seg.switch (v : Disclosure c) (d : Draws c) (rho : OOD c) (start : Relation)
   (reveal [2 * i.val] old.randomness idx).bind fun _ =>
   (act .dup).bind fun _ => ef.bind fun nu =>
   (opening (c.rounds.getD (i.val + 1) default).foldingPowBits
-    (switchRel d rho v.pre (relAfter d rho start v.pre i.val) i).target (v.pre.batches i.succ)).bind
+    (afterSwitch d rho start v.pre i).target (v.pre.batches i.succ)).bind
     fun b => ret (rhos, idx, nu, b.1, b.2)
 
 /-- What the opening reads. -/
