@@ -66,11 +66,15 @@ The proof replaces one leaf at a time ([`ex_many`](LeanVM/Hiding/Many.lean)). Th
 
 ## Fiat–Shamir
 
-[`LeanVM.Hiding.fiat_shamir_zk`](LeanVM/Hiding/Programming.lean) proves, in the same model, that Fiat–Shamir keeps zero knowledge for the verifier's duplex sponge. In that sponge, a message of 8 elements overwrites the rate and the state is permuted (`observe`). A challenge is the rate of the state just permuted (`sampleRate`).
+[`LeanVM.Hiding.fiat_shamir_sponge`](LeanVM/Hiding/Programming.lean) proves, in the same model, that the verifier's duplex sponge may be programmed. In that sponge, a message of 8 elements overwrites the rate and the state is permuted (`observe`). A challenge is the rate of the state just permuted (`sampleRate`). Proof of work permutes nonces `0, 1, …` until one gives the required zero bits.
 
-The prover is a strategy that draws each message from the events so far. Suppose a simulator approaches the interactive protocol with uniform challenges within `δ`. Then a simulator approaches the non-interactive proof within `δ + badS`. It draws the events from the first simulator, then programs the permutation with a uniform state for each step, whose rate is the challenge. Anything computed from the proof and the permutation counts, including a verifier recomputing the challenges. `badS` is the probability that a sponge input is already in the table. [`badS_le`](LeanVM/Hiding/Programming.lean) bounds it by the first input's chance of being in the table, plus `n·(|E| + n)·(1/P^8 + 2/P^16)` for `n` steps and `|E|` edges.
+The prover computes each message from the events so far, and may call the permutation, as it does to hash Merkle trees. The theorem compares this run, followed by any computation on the permutation, with an ideal run. The ideal run draws every state the sponge reaches uniformly, runs the prover on a table without those edges, and gives them to the computation that follows. The two differ by the chance that the prover's own queries hit an input of the sponge's leading block, whose starting capacity the prover may know, plus terms in `1/P^8` and `1/P^16`.
 
-The strategy flips coins but calls no permutation. A prover that hashes Merkle trees or grinds calls it, so the result does not yet apply to the Step's prover as it stands.
+The proof runs the two side by side, call by call ([`ex_sponge`](LeanVM/Hiding/Programming.lean)), until the ideal run goes wrong: a state it draws meets the table. The prover sees only rates in the ideal run, so the capacities may be drawn once it is over, and they meet the table only by chance ([`ex_ideal_factor`](LeanVM/Hiding/Programming.lean), [`ex_bad_caps`](LeanVM/Hiding/Programming.lean)).
+
+[`fiat_shamir_zk`](LeanVM/Hiding/Programming.lean) turns a simulator of the interactive protocol, with uniform challenges and the prover's own permutation calls, into a simulator of the non-interactive proof, which draws the sponge's states and programs the permutation with them.
+
+The model's proof of work returns the smallest nonce that works, and the prover stops when none of `P` nonces works. Rust's search runs on several threads and may return another nonce that works.
 
 ## Scope and gaps
 
@@ -89,7 +93,7 @@ When there are pads, `ZkProver` refuses any other transcript write and any sumch
 
 Not covered by the Lean proofs:
 - Merkle roots, authentication paths, and unopened code symbols, as part of the simulated view: salted leaves hide their rows ([Salted leaves](#salted-leaves)), but that result is not yet combined with the simulation of the field elements
-- Fiat–Shamir for the Step's prover: the programming theorem ([Fiat–Shamir](#fiat-shamir)) covers provers that call no permutation, while the Step's prover hashes Merkle trees and grinds; serialization
+- Fiat–Shamir for the Step's prover: the programming theorem ([Fiat–Shamir](#fiat-shamir)) is not yet applied to a model of the Step's prover; serialization
 - prover RNG (modeled as ideal randomness; Rust uses `rand::rng()`, and draws each tree's salts from a ChaCha seed)
 - implementation bugs and timing side channels
 - malicious verifier challenges
