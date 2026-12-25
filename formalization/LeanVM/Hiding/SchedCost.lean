@@ -202,21 +202,28 @@ theorem fits_cons {M : ℕ} {x : Move} {ms : List Move} (h : Fits M (x :: ms)) :
   cases x <;> simp_all [Fits]
 
 /-- **The prover's own calls** are at most those of its moves on every draw. -/
-theorem pc_flat_call {M : ℕ} : ∀ (tr : Tr) (s : Store) (Q : ℕ),
-    (∀ R, Fits M (flat tr R) ∧ costL (flat tr R) ≤ Q) → PC callCost (exec s tr) Q
-  | .done, _, _, _ => fun _ => trivial
-  | .draw k, s, Q, h => by
-    have := pc_bind (cost := callCost) pc_get fun r => pc_flat_call (k r) s Q
-      fun R => by simpa [flat] using h (r :: R)
+theorem pc_flat_call {M : ℕ} : ∀ (tr : Tr) (pat : List Slot) (s : Store) (Q : ℕ), Follows tr pat →
+    (∀ R, R.length = draws pat → Fits M (flat tr R) ∧ costL (flat tr R) ≤ Q) →
+    PC callCost (exec s tr) Q
+  | .done, _, _, _, _, _ => fun _ => trivial
+  | .draw k, .draw :: pat, s, Q, hk, h => by
+    have := pc_bind (cost := callCost) pc_get fun r => pc_flat_call (k r) pat s Q (hk r)
+      fun R hR => by simpa [flat] using h (r :: R) (by simp [draws, hR])
     simpa [exec] using this
-  | .move x k, s, Q, h => by
-    have hx : ∀ R, Fits M (x :: flat k R) ∧ callsOf x + costL (flat k R) ≤ Q := fun R => by
-      simpa only [flat, costL_cons] using h R
-    have hfx := (fits_cons (hx []).1).1
+  | .move x k, .act c :: pat, s, Q, ⟨_, hk⟩, h => by
+    obtain ⟨R₀, hR₀⟩ : ∃ R : List Half, R.length = draws pat := ⟨List.replicate (draws pat) default, by simp⟩
+    have hx : ∀ R, R.length = draws pat → Fits M (x :: flat k R) ∧
+        callsOf x + costL (flat k R) ≤ Q := fun R hR => by
+      have := h R (by simpa [draws] using hR); rw [flat, costL_cons] at this; exact this
+    have hfx := (fits_cons (hx R₀ hR₀).1).1
     refine pc_mono ?_ (pc_bind (pc_stepM_call x s hfx) fun s' =>
-      pc_flat_call k s' (Q - callsOf x) fun R =>
-        ⟨(fits_cons (hx R).1).2, by have := (hx R).2; omega⟩)
-    have := (hx []).2
+      pc_flat_call k pat s' (Q - callsOf x) hk fun R hR =>
+        ⟨(fits_cons (hx R hR).1).2, by have := (hx R hR).2; omega⟩)
+    have := (hx R₀ hR₀).2
     omega
+  | .move _ _, [], _, _, h, _ => absurd h id
+  | .move _ _, .draw :: _, _, _, h, _ => absurd h id
+  | .draw _, [], _, _, h, _ => absurd h id
+  | .draw _, .act _ :: _, _, _, h, _ => absurd h id
 
 end LeanVM.Hiding

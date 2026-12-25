@@ -157,13 +157,13 @@ noncomputable def schedSim (L : ℕ) : Comp (List Event × List Step) :=
 theorem sched_sim {f : β → ℚ} (hf : ∀ b, 0 ≤ f b ∧ f b ≤ 1) (bad : List Half → ℚ)
     {M L LV QD Qp N : ℕ} {ε : ℚ} (E₀ : Edges) (hE₀ : Inj E₀)
     (hcost : ∀ ω, Follows (pr ω) pat) (hL : costS pat ≤ L)
-    (hmoves : ∀ ω R, Fits M (flat (pr ω) R) ∧ costL (flat (pr ω) R) ≤ Qp ∧
+    (hmoves : ∀ ω R, R.length = draws pat → Fits M (flat (pr ω) R) ∧ costL (flat (pr ω) R) ≤ Qp ∧
       leavesOf (flat (pr ω) R) ≤ LV)
-    (hagree : ∀ ω R, Agree 0 (flat (pr ω) R) (wire R (view ω R)))
-    (hS : ∀ ω R, ∃ T, S = allSalts (flat (pr ω) R) >>= fun a => T >>= fun b => pure (a ++ b))
-    (hSs : ∀ ωs R, ∃ T,
+    (hagree : ∀ ω R, R.length = draws pat → Agree 0 (flat (pr ω) R) (wire R (view ω R)))
+    (hS : ∀ ω R, R.length = draws pat → ∃ T, S = allSalts (flat (pr ω) R) >>= fun a => T >>= fun b => pure (a ++ b))
+    (hSs : ∀ ωs R, R.length = draws pat → ∃ T,
       S = allSalts (wire R (simView ωs R)) >>= fun a => T >>= fun b => pure (a ++ b))
-    (hview : ∀ R (g : Vw → ℚ), (∀ v, 0 ≤ g v ∧ g v ≤ 1) →
+    (hview : ∀ R, R.length = draws pat → ∀ g : Vw → ℚ, (∀ v, 0 ≤ g v ∧ g v ≤ 1) →
       |Ex W (fun ω => g (view ω R)) - Ex Ws (fun ωs => g (simView ωs R))| ≤ bad R)
     (hbad : Ex (statesC L) (fun us => bad (reads pat r₀ us)) ≤ ε)
     (hN : E₀.length + Qp + QD ≤ N) (hM : N + (M + 1) < stateCount)
@@ -207,7 +207,7 @@ theorem sched_sim {f : β → ℚ} (hf : ∀ b, 0 ≤ f b ∧ f b ≤ 1) (bad : 
           = skelWith ((execL (σss, []) (ms ω us)).run r₀) [] us := fun σss => by
         rw [schedTalk, skelWith_straight, straight_follows _ pat r₀ us (hcost ω) (by omega)]
       simp only [e]
-      obtain ⟨T, hT⟩ := hS ω (reads pat r₀ us)
+      obtain ⟨T, hT⟩ := hS ω (reads pat r₀ us) (reads_length ..)
       exact ex_salts_prefix S T (ms ω us) hT
         (fun σss => skelWith ((execL (σss, []) (ms ω us)).run r₀) [] us >>= K)
         (fun c => Ex ((c.interp lazyPermutation).run E₀) fun p => f p.1)
@@ -218,7 +218,7 @@ theorem sched_sim {f : β → ℚ} (hf : ∀ b, 0 ≤ f b ∧ f b ≤ 1) (bad : 
       (fun p => f p.1) = Ex (statesC L) fun us => Ex Ws fun ωs => G us (simView ωs (reads pat r₀ us)) := by
     simp only [schedSim, bind_assoc, ex_run_liftC_bind]
     refine congrArg (Ex (statesC L)) (funext fun us => congrArg (Ex Ws) (funext fun ωs => ?_))
-    obtain ⟨T, hT⟩ := hSs ωs (reads pat r₀ us)
+    obtain ⟨T, hT⟩ := hSs ωs (reads pat r₀ us) (reads_length ..)
     exact ex_salts_prefix S T _ hT
       (fun σss => skelWith ((execH (σss, []) (wire (reads pat r₀ us)
         (simView ωs (reads pat r₀ us)))).run r₀) [] us >>= K)
@@ -238,10 +238,10 @@ theorem sched_sim {f : β → ℚ} (hf : ∀ b, 0 ≤ f b ∧ f b ≤ 1) (bad : 
       ≤ LV * shownBound ((1 / (P : ℚ)) ^ 4) M (Qp + QD) N := by
     refine abs_ex_sub_le_of W fun ω => ?_
     have hm : Fits M (ms ω us) ∧ costL (ms ω us) ≤ Qp ∧ leavesOf (ms ω us) ≤ LV :=
-      hmoves ω (reads pat r₀ us)
+      hmoves ω (reads pat r₀ us) (reads_length ..)
     obtain ⟨hfit, hc, hlv⟩ := hm
     have ha : Agree 0 (ms ω us) (wire (reads pat r₀ us) (view ω (reads pat r₀ us))) :=
-      hagree ω (reads pat r₀ us)
+      hagree ω (reads pat r₀ us) (reads_length ..)
     have eG : G us (view ω (reads pat r₀ us)) = Ex (allSalts (ms ω us)) fun a =>
         Ex (((skelWith ((execH (a, []) (ms ω us)).run r₀) [] us >>= K).interp lazyPermutation).run E₀)
           (fun p => f p.1) := by
@@ -253,7 +253,7 @@ theorem sched_sim {f : β → ℚ} (hf : ∀ b, 0 ≤ f b ∧ f b ≤ 1) (bad : 
     rw [eG]
     refine (ex_unopened (Qmax := Qp + QD) hM hf (ms ω us) [] r₀ [] us E₀ K hK hfit (by omega) hE₀
       (by omega)).trans (mul_le_mul_of_nonneg_right (by exact_mod_cast hlv) hB)
-  have h2 := hview (reads pat r₀ us) (G us) (hG us)
+  have h2 := hview (reads pat r₀ us) (reads_length ..) (G us) (hG us)
   calc _ ≤ |Ex W (real us) - Ex W (fun ω => G us (view ω (reads pat r₀ us)))|
         + |Ex W (fun ω => G us (view ω (reads pat r₀ us)))
           - Ex Ws (fun ωs => G us (simView ωs (reads pat r₀ us)))| := abs_sub_le _ _ _
@@ -267,13 +267,13 @@ theorem sched_zk (D : List Event → Comp β) {f : β → ℚ} (hf : ∀ b, 0 �
     (hD : ∀ τ, Free.QueryCostAtMost permutationCallCost (D τ) QD) (a₀ : Half) (E₀ : Edges)
     (hE₀ : Inj E₀)
     (hcost : ∀ ω, Follows (pr ω) pat) (hL : costS pat ≤ L)
-    (hmoves : ∀ ω R, Fits M (flat (pr ω) R) ∧ costL (flat (pr ω) R) ≤ Qp ∧
+    (hmoves : ∀ ω R, R.length = draws pat → Fits M (flat (pr ω) R) ∧ costL (flat (pr ω) R) ≤ Qp ∧
       leavesOf (flat (pr ω) R) ≤ LV)
-    (hagree : ∀ ω R, Agree 0 (flat (pr ω) R) (wire R (view ω R)))
-    (hS : ∀ ω R, ∃ T, S = allSalts (flat (pr ω) R) >>= fun a => T >>= fun b => pure (a ++ b))
-    (hSs : ∀ ωs R, ∃ T,
+    (hagree : ∀ ω R, R.length = draws pat → Agree 0 (flat (pr ω) R) (wire R (view ω R)))
+    (hS : ∀ ω R, R.length = draws pat → ∃ T, S = allSalts (flat (pr ω) R) >>= fun a => T >>= fun b => pure (a ++ b))
+    (hSs : ∀ ωs R, R.length = draws pat → ∃ T,
       S = allSalts (wire R (simView ωs R)) >>= fun a => T >>= fun b => pure (a ++ b))
-    (hview : ∀ R (g : Vw → ℚ), (∀ v, 0 ≤ g v ∧ g v ≤ 1) →
+    (hview : ∀ R, R.length = draws pat → ∀ g : Vw → ℚ, (∀ v, 0 ≤ g v ∧ g v ≤ 1) →
       |Ex W (fun ω => g (view ω R)) - Ex Ws (fun ωs => g (simView ωs R))| ≤ bad R)
     (hbad : Ex (statesC L) (fun us => bad (reads pat r₀ us)) ≤ ε)
     (hNE : E₀.length + Qp ≤ NE) (hN : NE + QD ≤ N) (hNL : N + L < stateCount)
@@ -294,7 +294,7 @@ theorem sched_zk (D : List Event → Comp β) {f : β → ℚ} (hf : ∀ b, 0 �
     fun F => by simp only [ex_bind, ex_pure']
   have h := fiat_shamir_zk (W >>= fun ω => S >>= fun σss => pure (ω, σss))
     (fun ωσ => schedTalk r₀ pr ωσ.1 ωσ.2) D hf (Qp := Qp) (Ls := L) (QD := QD)
-    (fun ωσ => pc_flat_call (pr ωσ.1) _ Qp (fun R => ⟨(hmoves ωσ.1 R).1, (hmoves ωσ.1 R).2.1⟩) r₀)
+    (fun ωσ => pc_flat_call (pr ωσ.1) pat _ Qp (hcost ωσ.1) (fun R hR => ⟨(hmoves ωσ.1 R hR).1, (hmoves ωσ.1 R hR).2.1⟩) r₀)
     (fun ωσ => fqc_mono spongeCost hL (pc_follows_sponge (pr ωσ.1) pat _ (hcost ωσ.1) r₀))
     hD a₀ E₀ hE₀ hNE le_rfl hN hNL (schedSim Ws S pat r₀ simView wire L)
     (δ := LV * shownBound ((1 / (P : ℚ)) ^ 4) M (Qp + QD) N + ε) fun K hK => by

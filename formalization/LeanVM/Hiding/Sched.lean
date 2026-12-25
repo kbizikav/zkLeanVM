@@ -101,6 +101,94 @@ theorem straight_follows : ∀ (tr : Tr) (pat : List Slot) (r : Half) (us : List
   | .draw _, [], _, _, h, _ => absurd h id
   | .draw _, .act _ :: _, _, _, h, _ => absurd h id
 
+/-! ## A prover given by its moves on all the challenges -/
+
+/-- The draws of a schedule. -/
+def draws : List Slot → ℕ
+  | [] => 0
+  | .draw :: pat => draws pat + 1
+  | .act _ :: pat => draws pat
+
+theorem reads_length : ∀ (pat : List Slot) (r : Half) (us : List PoseidonState),
+    (reads pat r us).length = draws pat
+  | [], _, _ => rfl
+  | .draw :: pat, r, us => by simp [reads, draws, reads_length pat r us]
+  | .act c :: pat, r, us => by simp [reads, draws, reads_length pat _ _]
+
+/-- Moves on all the challenges that sit on a schedule: each move is fixed by the challenges
+drawn before it, takes the steps of its slot, and the moves may stop at a slot only as those
+challenges decide. -/
+def Causal : List Slot → (List Half → List Move) → Prop
+  | [], mv => ∀ R, mv R = []
+  | .draw :: pat, mv => ∀ r, Causal pat fun R => mv (r :: R)
+  | .act c :: pat, mv => (∀ R, mv R = []) ∨
+      ∃ x, x.cost = c ∧ (∀ R, (mv R).head? = some x) ∧ Causal pat fun R => (mv R).tail
+
+/-- The tree that plays such moves, each read from the challenges drawn so far. -/
+def build : List Slot → (List Half → List Move) → Tr
+  | [], _ => .done
+  | .draw :: pat, mv => .draw fun r => build pat fun R => mv (r :: R)
+  | .act _ :: pat, mv => match (mv []).head? with
+    | none => .done
+    | some x => .move x (build pat fun R => (mv R).tail)
+
+/-- **The tree follows the schedule and plays the moves.** -/
+theorem build_spec : ∀ (pat : List Slot) (mv : List Half → List Move), Causal pat mv →
+    Follows (build pat mv) pat ∧ ∀ R, R.length = draws pat → flat (build pat mv) R = mv R
+  | [], mv, h => ⟨trivial, fun R _ => by rw [h R]; rfl⟩
+  | .draw :: pat, mv, h => by
+    refine ⟨fun r => (build_spec pat _ (h r)).1, fun R hR => ?_⟩
+    obtain ⟨r, R, rfl⟩ := List.exists_cons_of_length_pos (show 0 < R.length by rw [hR, draws]; omega)
+    exact (build_spec pat _ (h r)).2 R (by simpa [draws] using hR)
+  | .act c :: pat, mv, .inl h => by
+    simp only [build, h, List.head?_nil]
+    exact ⟨trivial, fun R _ => rfl⟩
+  | .act c :: pat, mv, .inr ⟨x, hx, hh, hk⟩ => by
+    simp only [build, hh]
+    refine ⟨⟨hx, (build_spec pat _ hk).1⟩, fun R hR => ?_⟩
+    rw [flat, (build_spec pat _ hk).2 R (by simpa [draws] using hR)]
+    have := hh R
+    cases e : mv R with
+    | nil => rw [e] at this; cases this
+    | cons y ys => rw [e] at this; cases this; rfl
+
+/-- The moves of a schedule. -/
+def acts : List Slot → ℕ
+  | [] => 0
+  | .draw :: pat => acts pat
+  | .act _ :: pat => acts pat + 1
+
+/-- No moves sit on any schedule. -/
+theorem causal_nil : ∀ pat : List Slot, Causal pat fun _ => []
+  | [] => fun _ => rfl
+  | .draw :: pat => fun _ => causal_nil pat
+  | .act _ :: _ => .inl fun _ => rfl
+
+/-- **Moves on two schedules in turn**: all the first's moves, then moves that may read the
+first's challenges. -/
+theorem causal_append {p₂ : List Slot} : ∀ (p₁ : List Slot) (m₁ : List Half → List Move)
+    (m₂ : List Half → List Half → List Move), Causal p₁ m₁ → (∀ R, (m₁ R).length = acts p₁) →
+    (∀ R₁, Causal p₂ (m₂ R₁)) →
+    Causal (p₁ ++ p₂) fun R => m₁ (R.take (draws p₁)) ++ m₂ (R.take (draws p₁)) (R.drop (draws p₁))
+  | [], m₁, m₂, h₁, _, h₂ => by
+    simp only [draws, List.take_zero, List.drop_zero, List.nil_append, h₁ []]
+    exact h₂ []
+  | .draw :: p₁, m₁, m₂, h₁, hl, h₂ => fun r => by
+    simpa [draws] using causal_append p₁ (fun R => m₁ (r :: R)) (fun R₁ => m₂ (r :: R₁)) (h₁ r)
+      (fun R => hl (r :: R)) fun R₁ => h₂ (r :: R₁)
+  | .act c :: p₁, m₁, m₂, .inl h, hl, _ => absurd (hl []) (by simp [h, acts])
+  | .act c :: p₁, m₁, m₂, .inr ⟨x, hx, hh, hk⟩, hl, h₂ => by
+    refine .inr ⟨x, hx, fun R => ?_, ?_⟩
+    · cases e : m₁ (R.take (draws p₁)) with
+      | nil => simpa [e, acts] using hl (R.take (draws p₁))
+      | cons y ys => have := hh (R.take (draws p₁)); simp_all [draws]
+    · have := causal_append p₁ (fun R => (m₁ R).tail) m₂ hk
+        (fun R => by simp [hl R, acts]) h₂
+      refine (congrArg (Causal _) (funext fun R => ?_)).mp this
+      cases e : m₁ (R.take (draws p₁)) with
+      | nil => simpa [e, acts] using hl (R.take (draws p₁))
+      | cons y ys => simp [e, draws]
+
 /-! ## Lines of moves that differ only where nothing is opened -/
 
 /-- Two lines of moves, the same but for the rows of trees at leaves not opened; `c` trees
