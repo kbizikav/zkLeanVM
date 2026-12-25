@@ -2,7 +2,7 @@
 
 [`Results.step_algebraic_zk`](Results/AlgebraicZk.lean) and [`Results.step_sample_zk`](Results/ZeroKnowledge.lean) prove statistical simulation of the **field elements** in a masked Step proof for the Step reader's [dimensions](Guest/Reader.lean) and [WHIR config](Guest/Parameters.lean), with statistical distance `< 2^-121`.
 
-Hashes, Merkle paths, Fiat–Shamir, the prover's RNG, and surrounding recursive proofs are excluded ([Scope and gaps](#scope-and-gaps)), so `2^-121` is not a full-proof ZK security bound for the Rust prover. Two parts are proved on their own in the random-permutation model but not yet combined with it: [salted leaves](#salted-leaves) hide their rows, and [Fiat–Shamir](#fiat-shamir) keeps zero knowledge.
+Hashes, Merkle paths, Fiat–Shamir, the prover's RNG, and surrounding recursive proofs are excluded from that result ([Scope and gaps](#scope-and-gaps)), so `2^-121` is not a full-proof ZK security bound for the Rust prover. In the random-permutation model, [salted leaves](#salted-leaves) hide their rows and [Fiat–Shamir](#fiat-shamir) keeps zero knowledge; [the whole proof](#the-whole-proof) combines the three for any prover with the properties it states.
 
 ## Experiment definitions
 
@@ -76,6 +76,16 @@ The proof runs the two side by side, call by call ([`ex_sponge`](LeanVM/Hiding/P
 
 The model's proof of work returns the smallest nonce that works, and the prover stops when none of `P` nonces works. Rust's search runs on several threads and may return another nonce that works.
 
+## The whole proof
+
+[`LeanVM.Hiding.step_zk`](LeanVM/Hiding/StepZk.lean) proves zero knowledge of the proof the verifier reads, in the random-permutation model. The prover is a tree of moves in the verifier's order (`zkBodyP`, `zkArgumentP`, `verifyZkWhirP`): messages, duplexes, challenges read from the rate, proof of work, Merkle trees of salted rows, and openings ([`StepWire.lean`](LeanVM/Hiding/StepWire.lean)). Its messages are the algebraic model's view on the challenges it reads. The simulator draws uniform states, simulates the view on the challenges their rates give, and sends the moves that view fixes, with the opened rows in its trees.
+
+The prover is any one that is complete (`Valid`), whose moves depend only on the challenges before them (`hcausal`), and whose trees hold the view's rows at the leaves it opens (`hrows`). The error (`stepError`) adds up:
+- the algebraic simulation's error ([`step_bad`](LeanVM/Hiding/StepZk.lean)): each challenge is read from a rate no challenge read before, so the tape is uniform. This needs sealed values, an AIR degree above one, and columns, which the Step has;
+- `shownBound` per leaf of the salted trees;
+- the sponge's terms in `1/P^8` and `1/P^16`;
+- the chance that the table, at the end of the prover's run, holds an input of the sponge's leading block. [`step_zk_fresh`](LeanVM/Hiding/StepZk.lean) bounds it by `NE / P^8` on average over a starting capacity drawn independently of the table, as a fresh answer of the permutation is.
+
 ## Scope and gaps
 
 The Rust prover was compared with the Lean definitions by reading the code, not by running both on the same inputs:
@@ -92,15 +102,14 @@ The Rust prover was compared with the Lean definitions by reading the code, not 
 When there are pads, `ZkProver` refuses any other transcript write and any sumcheck outside `ZkProver::sumcheck`, so a new protocol step cannot send a plain value without failing.
 
 Not covered by the Lean proofs:
-- Merkle roots, authentication paths, and unopened code symbols, as part of the simulated view: salted leaves hide their rows ([Salted leaves](#salted-leaves)), but that result is not yet combined with the simulation of the field elements
-- Fiat–Shamir for the Step's prover: the programming theorem ([Fiat–Shamir](#fiat-shamir)) is not yet applied to a model of the Step's prover; serialization
+- that a model of the Rust prover has the properties [the whole proof](#the-whole-proof) states of the prover (`Valid`, `hcausal`, `hrows`)
+- a starting capacity that the table already holds inputs of, beyond the term `step_zk` leaves for it
+- byte serialization of the proof
 - prover RNG (modeled as ideal randomness; Rust uses `rand::rng()`, and draws each tree's salts from a ChaCha seed)
 - implementation bugs and timing side channels
 - malicious verifier challenges
 - recursive proofs wrapping the Step
 - public data (program, public inputs, dimensions)
-
-Extending this to serialized proofs requires a Lean model of the Step's prover as a strategy that calls the permutation, combining the three results.
 
 ## Running checks
 
