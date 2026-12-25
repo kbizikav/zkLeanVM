@@ -200,7 +200,7 @@ theorem skelWith_execL_congr : ∀ (ms : List Move) (σss : List (List (List F))
     | nil => rfl
     | cons v us =>
       show skelWith _ _ _ >>= _ = skelWith _ _ _ >>= _
-      rw [skelWith_execL_congr ms σss.tail _ (ts' ++ [⟨rows, σss.headD [], levels⟩]) _ _ _
+      rw [skelWith_execL_congr ms σss.tail _ (ts' ++ [⟨rows, fitted k σss, levels⟩]) _ _ _
         (by simp [hl])]
       intro ij hij
       rw [getD_append_singleton, getD_append_singleton, hl]
@@ -336,6 +336,17 @@ theorem may_allSalts_commit {rows : List (List F)} {k n height : ℕ} {ms : List
   obtain ⟨σss', hσss', h⟩ := (may_bind _ _ _).mp h
   exact ⟨σs, σss', (may_pure _ _).mp h, hσs, hσss'⟩
 
+theorem fitted_cons {rows : List (List F)} {k n : ℕ} {σs : List (List F)}
+    (hσ : May (saltsC (rows.map (saltedRow k n))) σs) (σss : List (List (List F))) :
+    fitted k (σs :: σss) = σs := by
+  have h := may_saltsC_rows rows σs hσ
+  simp only [fitted, List.headD_cons]
+  clear hσ
+  generalize rows.map (saltedRow k n) = ls at h
+  induction h with
+  | nil => rfl
+  | cons hl _ ih => rw [List.map_cons, fitSalt_eq hl, ih]
+
 theorem skelWith_stops_pure {p : Pr α} {f : α → Pr β} {r : Half} {h : List Event}
     {us : List PoseidonState} (hp : Stops p r h us) :
     ∃ q, skelWith ((p >>= f).run r) h us = pure q := by
@@ -367,8 +378,8 @@ theorem qc_execL {M : ℕ} : ∀ (ms : List Move) (σss : List (List (List F))) 
         obtain ⟨σs, σss', rfl, hσs, hσss'⟩ := may_allSalts_commit hmay
         obtain ⟨⟨_, _, hr⟩, hfit'⟩ := hfit
         show (skelWith ((stepM _ _ >>= fun s' => execL s' ms).run r) h us).QueryCostAtMost _ _
-        rw [skelWith_commit, leavesThen_bind]
-        simp only [List.headD_cons, List.tail_cons]
+        rw [skelWith_commit, leavesThen_bind, fitted_cons hσs]
+        simp only [List.tail_cons]
         rw [leavesThen_shown _ hr hσs (List.replicate rows.length false) (by simp)]
         refine qc_mono (le_of_eq ?_) (qc_shownThen (startState (8 * (n + 1))) (m := n)
           (Q := 2 ^ height + costL ms) _ σs _ (fun l hl θ => ?_) fun ds => ?_)
@@ -469,8 +480,8 @@ theorem execL_commit {rows : List (List F)} {k n height : ℕ} {ms : List Move}
   have hf2 := may_saltsC_rows rows σs hσ
   have hσl : σs.length = rows.length := by have := hf2.length_eq; simpa using this.symm
   show skelWith ((stepM _ _ >>= fun s' => execL s' ms).run r) h us = _
-  rw [skelWith_commit, leavesThen_bind]
-  simp only [List.headD_cons, List.tail_cons]
+  rw [skelWith_commit, leavesThen_bind, fitted_cons hσ]
+  simp only [List.tail_cons]
   rw [leavesThen_shown _ hr hσ _ (length_opened _ _ _)]
   refine shownThen_congr _ _ _ _ _ _ (by simp [length_opened]) (by simp [hσl]) fun ds hds => ?_
   congr 1

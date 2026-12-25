@@ -104,12 +104,16 @@ def moveP (ts : List Tree) : Move → Pr Unit
   | .commit .. => pure ()
   | .reveal i j => cmdT (.note ((ts.getD i default).opening j))
 
+/-- The next tree's salts, each fitted to its `k` elements: a salt of another length costs more
+calls than the tree's shape says. -/
+def fitted (k : ℕ) (σss : List (List (List F))) : List (List F) := (σss.headD []).map (fitSalt k)
+
 /-- One move. A tree takes the next salts, and is stored. -/
 def stepM : Move → Store → Pr Store
-  | .commit rows _ _ height, (σss, ts) =>
-      liftT (leavesThen (levelsC height) rows (σss.headD [])) >>= fun levels =>
-      absorbT (Tree.root ⟨rows, σss.headD [], levels⟩) >>= fun _ =>
-        pure (σss.tail, ts ++ [⟨rows, σss.headD [], levels⟩])
+  | .commit rows k _ height, (σss, ts) =>
+      liftT (leavesThen (levelsC height) rows (fitted k σss)) >>= fun levels =>
+      absorbT (Tree.root ⟨rows, fitted k σss, levels⟩) >>= fun _ =>
+        pure (σss.tail, ts ++ [⟨rows, fitted k σss, levels⟩])
   | x, s => moveP s.2 x >>= fun _ => pure s
 
 /-- A move is a tree, or reads the trees only to open one. -/
@@ -337,14 +341,14 @@ theorem skelWith_lift_absorb {γ : Type} (c : Comp γ) (root : γ → List F) (s
 theorem skelWith_commit (rows : List (List F)) (k n height : ℕ) (σss : List (List (List F)))
     (ts : List Tree) (f : Store → Pr β) (r : Half) (h : List Event) (us : List PoseidonState) :
     skelWith ((stepM (.commit rows k n height) (σss, ts) >>= f).run r) h us
-      = leavesThen (levelsC height) rows (σss.headD []) >>= fun levels =>
+      = leavesThen (levelsC height) rows (fitted k σss) >>= fun levels =>
         match us with
         | [] => pure (h, [])
         | v :: us' =>
-          skelWith ((f (σss.tail, ts ++ [⟨rows, σss.headD [], levels⟩])).run (rateS v))
-            (h ++ [.sent (toHalf (pad8 (Tree.root ⟨rows, σss.headD [], levels⟩))) (rateS v)]) us'
+          skelWith ((f (σss.tail, ts ++ [⟨rows, fitted k σss, levels⟩])).run (rateS v))
+            (h ++ [.sent (toHalf (pad8 (Tree.root ⟨rows, fitted k σss, levels⟩))) (rateS v)]) us'
             >>= fun q => pure (q.1,
-              [(toHalf (pad8 (Tree.root ⟨rows, σss.headD [], levels⟩)), rateS v, true)] ++ q.2) :=
+              [(toHalf (pad8 (Tree.root ⟨rows, fitted k σss, levels⟩)), rateS v, true)] ++ q.2) :=
   skelWith_lift_absorb _ _ _ f r h us
 
 /-- **One move, then two continuations that agree wherever the move leaves off.** -/
@@ -362,8 +366,8 @@ theorem skelWith_stepM (x : Move) (s : Store) {f f' : Store → Pr Unit} (r : Ha
     cases us with
     | nil => rfl
     | cons v us =>
-      have e := hf (σss.tail, ts ++ [⟨rows, σss.headD [], levels⟩])
-        (h ++ [.sent (toHalf (pad8 (Tree.root ⟨rows, σss.headD [], levels⟩))) (rateS v)])
+      have e := hf (σss.tail, ts ++ [⟨rows, fitted k σss, levels⟩])
+        (h ++ [.sent (toHalf (pad8 (Tree.root ⟨rows, fitted k σss, levels⟩))) (rateS v)])
       simp only [after] at e
       show skelWith _ _ _ >>= _ = skelWith _ _ _ >>= _
       rw [e]
