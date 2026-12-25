@@ -37,32 +37,32 @@ structure StepDraws where
   whir : WhirDraws
 
 /-- The proof (`zkBodyP` after its first element is read), on the dimensions `dims`, the view
-`v`, the challenges `d` and `rho`, the opening's first relation `start`, and the trees' rows. -/
+`v`, the challenges `d` and `rho`, and the opening's first relation `start`. -/
 def Seg.step (dims : List F) (v : ZeroKnowledge.View s c) (d : Draws c) (rho : OOD c)
-    (start : Relation) (rows : ℕ → List (List F)) : Seg StepDraws :=
+    (start : Relation) : Seg StepDraws :=
   (send dims.length dims).bind fun _ =>
-  (commit (2 ^ (c.oracle 0).fold) (c.oracle 0).logHeight (rows 0)).bind fun _ =>
+  (commit (2 ^ (c.oracle 0).fold) (c.oracle 0).logHeight).bind fun _ =>
   (efs zkPadVars).bind fun zeta => (act .dup).bind fun _ => ef.bind fun gamma =>
   (act .dup).bind fun _ => (efs 4).bind fun beta =>
   (argument v.1).bind fun arg =>
-  guard v.2.isSome ((whir (v.2.getD silent) d rho start rows).bind fun w =>
+  guard v.2.isSome ((whir (v.2.getD silent) d rho start).bind fun w =>
     ret ⟨zeta, gamma, beta, arg, w⟩)
 
 /-- **The proof's moves are on its schedule**, fixed by the challenges before them, as far as
-the view, the challenges given and the rows are. -/
+the view and the challenges given are. -/
 theorem causal_step (dims : List F) (v : ZeroKnowledge.View s c) (d : Draws c) (rho : OOD c)
-    (start : Relation) (rows : ℕ → List (List F)) :
-    Causal (Seg.step dims v d rho start rows).pat (Seg.step dims v d rho start rows).mv := by
+    (start : Relation) :
+    Causal (Seg.step dims v d rho start).pat (Seg.step dims v d rho start).mv := by
   unfold Seg.step
   refine causal_bind (full_send _ _) (fun _ => rfl) fun _ => ?_
-  refine causal_bind (full_commit _ _ _) (fun _ => rfl) fun _ => ?_
+  refine causal_bind (full_commit _ _) (fun _ => rfl) fun _ => ?_
   refine causal_bind (full_efs _) (fun _ => rfl) fun _ => ?_
   refine causal_bind (full_act _) (fun _ => rfl) fun _ => ?_
   refine causal_bind full_ef (fun _ => rfl) fun _ => ?_
   refine causal_bind (full_act _) (fun _ => rfl) fun _ => ?_
   refine causal_bind (full_efs _) (fun _ => rfl) fun _ => ?_
   refine causal_bind (full_argument _) (fun _ => rfl) fun _ => ?_
-  exact causal_guard ((full_whir _ _ _ _ _).bind' (fun _ => rfl) fun _ => full_ret _) _
+  exact causal_guard ((full_whir _ _ _ _).bind' (fun _ => rfl) fun _ => full_ret _) _
 
 /-- A list read as a vector, zeros past its end. -/
 def vecOf {α : Type} [Zero α] (l : List α) (n : ℕ) : Vec n α := fun j => l.getD j 0

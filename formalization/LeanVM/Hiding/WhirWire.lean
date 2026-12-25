@@ -8,8 +8,8 @@ public import LeanVM.Hiding.PiopWire
 # The hiding opening's messages, trees and challenges, in the verifier's order
 
 The opening's disclosure (`Opening.Disclosure`) is sent as `verifyZkWhirP` reads it. The rows of
-each tree are given apart (`rows`, by the tree's place): the prover has all of them, a view only
-those opened. The trees are, in order, the table's (place 0, committed before the argument), the
+each tree are put in apart, by the tree's place (`withRows`): the prover has all of them, a view
+only those opened. The trees are, in order, the table's (place 0, committed before the argument), the
 first masks' (1), then for each switch the next oracle's (2 i + 2) and its masks' (2 i + 3), and
 last the fresh code's (2 n + 2) and the blinds' (2 n + 3); so oracle `i` is at `2 i` and the
 masks of group `g` at `2 g + 1`. Each sumcheck's constants are restored from the relation the
@@ -27,10 +27,10 @@ namespace Seg
 def indices (bits n : ℕ) : Seg (List ℕ) :=
   (rates ((n + rate - 1) / rate)).bind fun flat => ret ((flat.take n).map fun x => x.val % 2 ^ bits)
 
-/-- A tree of `2 ^ height` rows of `width` elements, each leaf salted to a multiple of eight. -/
-def commit (width height : ℕ) (rows : List (List F)) : Seg Unit :=
-  act (.commit (((rows ++ List.replicate (2 ^ height) []).take (2 ^ height)).map (fitTo width))
-    (leafWidth width - width) (leafWidth width / 8 - 1) height)
+/-- A tree of `2 ^ height` rows of `width` elements, each leaf salted to a multiple of eight. Its
+rows are put in apart (`withRows`): here they are empty. -/
+def commit (width height : ℕ) : Seg Unit :=
+  act (.commit [] (leafWidth width - width) (leafWidth width / 8 - 1) height)
 
 /-- The first `n` of the leaves `js` of each tree in `trees`, a tree after another. -/
 def reveal (trees : List ℕ) (n : ℕ) (js : List ℕ) : Seg Unit :=
@@ -61,12 +61,12 @@ abbrev SwitchDraws := List EF × List ℕ × EF × EF × List EF
 
 /-- A code switch, round `i` (the loop of `verifyZkWhirP`). -/
 def Seg.switch (v : Disclosure c) (d : Draws c) (rho : OOD c) (start : Relation)
-    (rows : ℕ → List (List F)) (i : Switch c) : Seg SwitchDraws :=
+    (i : Switch c) : Seg SwitchDraws :=
   let old := c.oracle i.val
   let new := c.oracle (i.val + 1)
   let params := c.rounds.getD i.val default
-  (commit (5 * 2 ^ new.fold) new.logHeight (rows (2 * i.val + 2))).bind fun _ =>
-  (commit (5 * groupSize c (i.val + 1)) c.maskLogDomain (rows (2 * i.val + 3))).bind fun _ =>
+  (commit (5 * 2 ^ new.fold) new.logHeight).bind fun _ =>
+  (commit (5 * groupSize c (i.val + 1)) c.maskLogDomain).bind fun _ =>
   (efs params.oodSamples).bind fun rhos =>
   (sendEFs params.oodSamples (List.ofFn (v.pre.answers i))).bind fun _ =>
   (grind params.queryPowBits).bind fun _ =>
@@ -97,15 +97,15 @@ def messageClaim (v : Disclosure c) (d : Draws c) (rho : OOD c) (start : Relatio
 
 /-- The opening (`verifyZkWhirP`) after the table's tree. -/
 def Seg.whir (v : Disclosure c) (d : Draws c) (rho : OOD c) (start : Relation)
-    (rows : ℕ → List (List F)) : Seg WhirDraws :=
+    : Seg WhirDraws :=
   let n := c.nRounds
   let last := c.oracle n
   (act .dup).bind fun _ => ef.bind fun alpha =>
-  (commit (5 * groupSize c 0) c.maskLogDomain (rows 1)).bind fun _ =>
+  (commit (5 * groupSize c 0) c.maskLogDomain).bind fun _ =>
   (opening (c.rounds.getD 0 default).foldingPowBits start.target (v.pre.batches 0)).bind fun first =>
-  (seq ((List.finRange n).map (switch v d rho start rows))).bind fun switches =>
-  (commit 5 last.logHeight (rows (2 * n + 2))).bind fun _ =>
-  (commit (5 * (sources c).length) c.maskLogDomain (rows (2 * n + 3))).bind fun _ =>
+  (seq ((List.finRange n).map (switch v d rho start))).bind fun switches =>
+  (commit 5 last.logHeight).bind fun _ =>
+  (commit (5 * (sources c).length) c.maskLogDomain).bind fun _ =>
   (sendEFs 1 [v.blindClaim]).bind fun _ => ef.bind fun gamma =>
   (sendEFs (2 ^ Base.finalVars c + last.randomness) v.message).bind fun _ =>
   (seq (List.ofFn fun m : Mask c =>
@@ -124,8 +124,7 @@ def Seg.whir (v : Disclosure c) (d : Draws c) (rho : OOD c) (start : Relation)
 theorem full_indices (bits n : ℕ) : Full (Seg.indices bits n) :=
   (full_rates _).bind' (fun _ => rfl) fun _ => full_ret _
 
-theorem full_commit (width height : ℕ) (rows : List (List F)) :
-    Full (Seg.commit width height rows) := full_act _
+theorem full_commit (width height : ℕ) : Full (Seg.commit width height) := full_act _
 
 /-- Moves that read no challenge, each on its slot. -/
 theorem full_fixed : ∀ (ms : List Move), Full ⟨ms.map (fun x => .act x.cost), fun _ => ms, fun _ => ()⟩
@@ -152,10 +151,10 @@ theorem full_opening {n : ℕ} (bits : ℕ) (target : EF) (m : Batch.View n (zkW
       (full_rounds _ _ _ _).bind' (fun _ => rfl) fun _ => full_ret _
 
 theorem full_switch (v : Disclosure c) (d : Draws c) (rho : OOD c) (start : Relation)
-    (rows : ℕ → List (List F)) (i : Switch c) : Full (Seg.switch v d rho start rows i) := by
+    (i : Switch c) : Full (Seg.switch v d rho start i) := by
   unfold Seg.switch
-  refine (full_commit _ _ _).bind' (fun _ => rfl) fun _ => ?_
-  refine (full_commit _ _ _).bind' (fun _ => rfl) fun _ => ?_
+  refine (full_commit _ _).bind' (fun _ => rfl) fun _ => ?_
+  refine (full_commit _ _).bind' (fun _ => rfl) fun _ => ?_
   refine (full_efs _).bind' (fun _ => rfl) fun _ => ?_
   refine (full_sendEFs _ _).bind' (fun _ => rfl) fun _ => ?_
   refine (full_grind _).bind' (fun _ => rfl) fun _ => ?_
@@ -165,17 +164,17 @@ theorem full_switch (v : Disclosure c) (d : Draws c) (rho : OOD c) (start : Rela
   refine full_ef.bind' (fun _ => rfl) fun _ => ?_
   exact (full_opening _ _ _).bind' (fun _ => rfl) fun _ => full_ret _
 
-theorem full_whir (v : Disclosure c) (d : Draws c) (rho : OOD c) (start : Relation)
-    (rows : ℕ → List (List F)) : Full (Seg.whir v d rho start rows) := by
+theorem full_whir (v : Disclosure c) (d : Draws c) (rho : OOD c) (start : Relation) :
+    Full (Seg.whir v d rho start) := by
   unfold Seg.whir
   refine (full_act _).bind' (fun _ => rfl) fun _ => ?_
   refine full_ef.bind' (fun _ => rfl) fun _ => ?_
-  refine (full_commit _ _ _).bind' (fun _ => rfl) fun _ => ?_
+  refine (full_commit _ _).bind' (fun _ => rfl) fun _ => ?_
   refine (full_opening _ _ _).bind' (fun _ => rfl) fun _ => ?_
   refine (full_seq _ ?_).bind' (fun _ => rfl) fun _ => ?_
-  · simp only [List.mem_map]; rintro _ ⟨i, -, rfl⟩; exact full_switch _ _ _ _ _ _
-  refine (full_commit _ _ _).bind' (fun _ => rfl) fun _ => ?_
-  refine (full_commit _ _ _).bind' (fun _ => rfl) fun _ => ?_
+  · simp only [List.mem_map]; rintro _ ⟨i, -, rfl⟩; exact full_switch _ _ _ _ _
+  refine (full_commit _ _).bind' (fun _ => rfl) fun _ => ?_
+  refine (full_commit _ _).bind' (fun _ => rfl) fun _ => ?_
   refine (full_sendEFs _ _).bind' (fun _ => rfl) fun _ => ?_
   refine full_ef.bind' (fun _ => rfl) fun _ => ?_
   refine (full_sendEFs _ _).bind' (fun _ => rfl) fun _ => ?_

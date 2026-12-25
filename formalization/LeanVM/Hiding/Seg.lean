@@ -155,4 +155,56 @@ theorem causal_guard {s : Seg α} (hs : Full s) (ok : Bool) :
   · exact causal_nil s.pat
   · exact hs.1
 
+/-! ## Rows put into the trees of a line of moves -/
+
+/-- `rows` as a tree of height `h` holds them: `2 ^ h` rows of `w` elements. -/
+def fitRows (w h : ℕ) (rows : List (List F)) : List (List F) :=
+  (List.range (2 ^ h)).map fun j => fitTo w (rows.getD j [])
+
+/-- The moves with the rows of tree `c` and of those after it read from `A`. -/
+def withRows (A : ℕ → List (List F)) : ℕ → List Move → List Move
+  | _, [] => []
+  | c, .commit _ k n h :: ms => .commit (fitRows (8 * (n + 1) - k) h (A c)) k n h :: withRows A (c + 1) ms
+  | c, x :: ms => x :: withRows A c ms
+
+theorem reveals_withRows (A : ℕ → List (List F)) :
+    ∀ (c : ℕ) (ms : List Move), reveals (withRows A c ms) = reveals ms
+  | _, [] => rfl
+  | c, .commit .. :: ms => by simp only [withRows, reveals, reveals_withRows A (c + 1) ms]
+  | c, .send _ :: ms => by simp only [withRows, reveals, reveals_withRows A c ms]
+  | c, .dup :: ms => by simp only [withRows, reveals, reveals_withRows A c ms]
+  | c, .grind _ :: ms => by simp only [withRows, reveals, reveals_withRows A c ms]
+  | c, .reveal _ _ :: ms => by simp only [withRows, reveals, reveals_withRows A c ms]
+
+theorem fitRows_getD (w h : ℕ) {rows rows' : List (List F)} {j : ℕ}
+    (hj : rows.getD j [] = rows'.getD j []) :
+    (fitRows w h rows).getD j [] = (fitRows w h rows').getD j [] := by
+  simp only [fitRows, List.getD_eq_getElem?_getD, List.getElem?_map] at hj ⊢
+  by_cases hj' : j < 2 ^ h
+  · rw [List.getElem?_range hj']; simp only [Option.map_some, Option.getD_some, hj]
+  · rw [List.getElem?_eq_none (by simp; omega)]; rfl
+
+/-- **Moves agree with themselves on other rows** that are the same at every leaf opened. -/
+theorem agree_withRows (A B : ℕ → List (List F)) : ∀ (c : ℕ) (ms : List Move),
+    (∀ t j, (t, j) ∈ reveals ms → (A t).getD j [] = (B t).getD j []) →
+    Agree c (withRows A c ms) (withRows B c ms)
+  | _, [], _ => trivial
+  | c, .commit _ k n h :: ms, hr => by
+    refine ⟨rfl, rfl, rfl, by simp [fitRows], fun j hj => ?_, agree_withRows A B (c + 1) ms hr⟩
+    by_cases hm : (c, j) ∈ reveals ms
+    · exact fitRows_getD _ _ (hr c j hm)
+    · exfalso
+      simp only [opened, reveals_withRows, List.getD_eq_getElem?_getD, List.getElem?_map] at hj
+      by_cases hj' : j < (fitRows (8 * (n + 1) - k) h (A c)).length
+      · rw [List.getElem?_range hj'] at hj
+        simp only [Option.map_some, Option.getD_some, decide_eq_true_eq] at hj
+        exact hm hj
+      · rw [List.getElem?_eq_none (by simp only [List.length_range]; omega)] at hj
+        simp at hj
+  | c, .send _ :: ms, hr => ⟨rfl, id, agree_withRows A B c ms hr⟩
+  | c, .dup :: ms, hr => ⟨rfl, id, agree_withRows A B c ms hr⟩
+  | c, .grind _ :: ms, hr => ⟨rfl, id, agree_withRows A B c ms hr⟩
+  | c, .reveal i j :: ms, hr =>
+    ⟨rfl, id, agree_withRows A B c ms fun t j' h => hr t j' (by simp [reveals, h])⟩
+
 end LeanVM.Hiding
