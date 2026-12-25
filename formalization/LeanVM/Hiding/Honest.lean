@@ -1,0 +1,228 @@
+module
+
+public import LeanVM.Hiding.StepWire
+
+@[expose] public section
+
+/-!
+# The honest prover, written as it runs
+
+The algebraic model's view is a function of all the challenges. The honest prover computes each
+message from the challenges read before it, so its moves are on the schedule by construction;
+they are the view's moves because each message of the view reads only those challenges.
+-/
+
+namespace LeanVM.Hiding
+
+open LeanVMStatement LeanVMStatement.Rpm LeanVMStatement.Verifier LeanVM.Fs LeanVM.ZeroKnowledge
+
+variable {α β : Type}
+
+theorem Seg.mv_bind (s : Seg α) (f : α → Seg β) (R : List Half) :
+    (s.bind f).mv R = s.mv (R.take (draws s.pat)) ++
+      (f (s.val (R.take (draws s.pat)))).mv (R.drop (draws s.pat)) := rfl
+
+theorem Seg.val_bind (s : Seg α) (f : α → Seg β) (R : List Half) :
+    (s.bind f).val R = (f (s.val (R.take (draws s.pat)))).val (R.drop (draws s.pat)) := rfl
+
+/-- Two continuations that make the same moves on what the first segment read. -/
+theorem Seg.mv_bind_congr (s : Seg α) {f g : α → Seg β} {R : List Half}
+    (h : (f (s.val (R.take (draws s.pat)))).mv (R.drop (draws s.pat)) =
+      (g (s.val (R.take (draws s.pat)))).mv (R.drop (draws s.pat))) :
+    (s.bind f).mv R = (s.bind g).mv R := by
+  rw [Seg.mv_bind, Seg.mv_bind, h]
+
+namespace Seg
+
+/-- A line on its inputs and pads (`Line.sent`), the point computed once the challenge is read. -/
+def lineH {n d : ℕ} (v : Line.Input n d) (r : Line.Coins n d EF) : Seg EF :=
+  (sendEFs d (List.ofFn (v.coeffs r.1 + r.2))).bind fun _ => ef.bind fun t =>
+    (sendEFs n (List.ofFn fun i => v.values i + t * r.1 i)).bind fun _ => ret t
+
+/-- A masked sumcheck after its multiplier is read. -/
+def batchRest {n d : ℕ} (m : Batch.View n d) (eps : EF) : Seg (EF × List EF) :=
+  (sendEFs 1 [m.2]).bind fun _ =>
+    (rounds d 0 (List.ofFn fun j => List.ofFn (m.1 j)) m.2).bind fun xs => ret (eps, xs)
+
+/-- A masked sumcheck on its input and masks (`Batch.sent`), the multiplier its own. -/
+def batchH {n d : ℕ} (v : Batch.Input n d) (r : Batch.Coins n d EF) : Seg (EF × List EF) :=
+  (act .dup).bind fun _ => ef.bind fun eps => batchRest (Batch.sent { v with eps } r) eps
+
+def layerH {n : ℕ} (v : Batch.Input n 3 × Line.Input 4 2) (r : Batch.Coins n 3 EF × Line.Coins 4 2 EF) :
+    Seg LayerDraws :=
+  (act .dup).bind fun _ => ef.bind fun alpha => (batchH v.1 r.1).bind fun ep =>
+    (lineH v.2 r.2).bind fun t => ef.bind fun beta => ret (alpha, ep.1, ep.2, t, beta)
+
+end Seg
+
+/-- Segments in turn whose first parts draw alike and move alike on the challenges given. -/
+theorem Seg.mv_bind_same {s t : Seg α} {f g : α → Seg β} (hst : Same s t) {R : List Half}
+    (h1 : s.mv (R.take (draws t.pat)) = t.mv (R.take (draws t.pat)))
+    (h2 : (f (t.val (R.take (draws t.pat)))).mv (R.drop (draws t.pat)) =
+      (g (t.val (R.take (draws t.pat)))).mv (R.drop (draws t.pat))) :
+    (s.bind f).mv R = (t.bind g).mv R := by
+  obtain ⟨hp, hv⟩ := hst
+  rw [Seg.mv_bind, Seg.mv_bind, hp, hv, h1, h2]
+
+theorem batch_eq {n d : ℕ} (m : Batch.View n d) :
+    Seg.batch m = (Seg.act .dup).bind fun _ => Seg.ef.bind fun eps => Seg.batchRest m eps := rfl
+
+theorem same_lineH {n d : ℕ} (v : Line.Input n d) (r : Line.Coins n d EF) (m : Line.Coins n d EF) :
+    Same (Seg.lineH v r) (Seg.line m) :=
+  (same_send _ _ _).bind fun _ => (Same.refl _).bind fun _ => (same_send _ _ _).bind fun _ => Same.refl _
+
+theorem same_batchH {n d : ℕ} (v : Batch.Input n d) (r : Batch.Coins n d EF) (m : Batch.View n d) :
+    Same (Seg.batchH v r) (Seg.batch m) :=
+  (Same.refl _).bind fun _ => (Same.refl _).bind fun _ => (same_send _ _ _).bind fun _ =>
+    (same_rounds _ _ _ _ _ _ (by simp)).bind fun _ => Same.refl _
+
+/-! What a wire segment reads and when, written on one choice of its messages. -/
+
+theorem line_pat {n d : ℕ} (m : Line.Coins n d EF) : (Seg.line m).pat = (Seg.line (n := n) (d := d) 0).pat :=
+  (same_line _ _).1
+theorem line_val {n d : ℕ} (m : Line.Coins n d EF) : (Seg.line m).val = (Seg.line (n := n) (d := d) 0).val :=
+  (same_line _ _).2
+theorem batch_pat {n d : ℕ} (m : Batch.View n d) : (Seg.batch m).pat = (Seg.batch (n := n) (d := d) 0).pat :=
+  (same_batch _ _).1
+theorem batch_val {n d : ℕ} (m : Batch.View n d) : (Seg.batch m).val = (Seg.batch (n := n) (d := d) 0).val :=
+  (same_batch _ _).2
+
+theorem lineH_eq {n d : ℕ} (v : Line.Input n d) (r : Line.Coins n d EF) (m₀ : Line.Coins n d EF)
+    {R : List Half} {t : EF} (ht : t = (Seg.line m₀).val R) :
+    (Seg.lineH v r).mv R = (Seg.line (Line.sent v t r)).mv R := by
+  subst ht
+  simp only [Seg.lineH, Seg.line, Seg.bind, Seg.ret, Line.sent]
+  rfl
+
+theorem batchH_eq {n d : ℕ} (v : Batch.Input n d) (r : Batch.Coins n d EF) (m₀ : Batch.View n d)
+    {R : List Half} {e : EF} (he : e = ((Seg.batch m₀).val R).1) :
+    (Seg.batchH v r).mv R = (Seg.batch (Batch.sent { v with eps := e } r)).mv R := by
+  subst he
+  simp only [Seg.batchH, batch_eq, Seg.batchRest, Seg.bind, Seg.ret]
+
+theorem layerH_eq {n : ℕ} (v : Batch.Input n 3 × Line.Input 4 2)
+    (r : Batch.Coins n 3 EF × Line.Coins 4 2 EF) (m₀ : Batch.View n 3 × Line.Coins 4 2 EF)
+    {R : List Half} {e t : EF} (he : e = ((Seg.layer m₀).val R).2.1)
+    (ht : t = ((Seg.layer m₀).val R).2.2.2.1) :
+    (Seg.layerH v r).mv R =
+      (Seg.layer (Batch.sent { v.1 with eps := e } r.1, Line.sent v.2 t r.2)).mv R := by
+  refine Seg.mv_bind_congr _ (Seg.mv_bind_congr _ ?_)
+  refine Seg.mv_bind_same (same_batchH _ _ _) (batchH_eq _ _ 0 ?_) ?_
+  · rw [he]; simp only [Seg.layer, Seg.val_bind, batch_pat, batch_val, line_pat, line_val]; rfl
+  refine Seg.mv_bind_same (same_lineH _ _ _) (lineH_eq _ _ 0 ?_) rfl
+  rw [ht]; simp only [Seg.layer, Seg.val_bind, batch_pat, batch_val, line_pat, line_val]; rfl
+
+theorem layer_pat {n : ℕ} (m : Batch.View n 3 × Line.Coins 4 2 EF) :
+    (Seg.layer m).pat = (Seg.layer (n := n) 0).pat := (same_layer _ _).1
+theorem layer_val {n : ℕ} (m : Batch.View n 3 × Line.Coins 4 2 EF) :
+    (Seg.layer m).val = (Seg.layer (n := n) 0).val := (same_layer _ _).2
+
+theorem same_layerH {n : ℕ} (v : Batch.Input n 3 × Line.Input 4 2)
+    (r : Batch.Coins n 3 EF × Line.Coins 4 2 EF) (m : Batch.View n 3 × Line.Coins 4 2 EF) :
+    Same (Seg.layerH v r) (Seg.layer m) :=
+  (Same.refl _).bind fun _ => (Same.refl _).bind fun _ => (same_batchH _ _ _).bind fun _ =>
+    (same_lineH _ _ _).bind fun _ => (Same.refl _).bind fun _ => Same.refl _
+
+/-- **Segments in turn move alike** when each moves alike wherever it reads what the whole read
+there. -/
+theorem seq_mv_eq {P : ℕ → α → Prop} (d₀ : α) : ∀ {ss ts : List (Seg α)} (hst : List.Forall₂ Same ss ts),
+    (∀ i (h : i < ts.length) R, P i ((ts[i]'h).val R) →
+      (ss[i]'(by rw [hst.length_eq]; exact h)).mv R = (ts[i]'h).mv R) →
+    ∀ R, (∀ i, i < ts.length → P i (((Seg.seq ts).val R).getD i d₀)) →
+      (Seg.seq ss).mv R = (Seg.seq ts).mv R
+  | [], [], .nil, _, _, _ => rfl
+  | s :: ss, t :: ts, .cons hst hsts, h, R, hP => by
+    refine Seg.mv_bind_same hst (h 0 (by simp) _ (by simpa [Seg.seq, Seg.val_bind, Seg.ret] using hP 0 (by simp))) ?_
+    refine Seg.mv_bind_same (same_seq _ _ hsts) ?_ rfl
+    refine seq_mv_eq (P := fun i => P (i + 1)) d₀ hsts (fun i hi R' hR' => h (i + 1) (by simp; omega) R' hR')
+      _ fun i hi => ?_
+    simpa [Seg.seq, Seg.val_bind, Seg.ret] using hP (i + 1) (by simp; omega)
+
+variable {s : Piop.Shape} {c : WhirConfig}
+
+/-- The argument on the honest inputs `w` and the pads `pd` (`Piop.messages`). -/
+def Seg.argumentH (w : Piop.Input s) (pd : Piop.Coins s EF) : Seg ArgDraws :=
+  (lineH w.top pd.1).bind fun top => (efs 5).bind fun topPoint =>
+  (seq ((List.finRange s.layers).map fun i => layerH (w.layer i) (pd.2.1 i))).bind fun ls =>
+  (seq ((List.ofFn (w.values + pd.2.2.1)).map fun x => sendEFs 1 [x])).bind fun _ =>
+  ef.bind fun alpha => (batchH w.air pd.2.2.2.1).bind fun ep =>
+  (lineH w.columns pd.2.2.2.2).bind fun last =>
+  (efs 3).bind fun memory => (act .dup).bind fun _ => ef.bind fun eta =>
+  ret ⟨top, topPoint, ls, alpha, ep.1, ep.2, last, memory, eta⟩
+
+theorem argument_pat (v : Piop.View s) : (Seg.argument v).pat = (Seg.argument (s := s) 0).pat :=
+  (same_argument _ _).1
+theorem argument_val (v : Piop.View s) : (Seg.argument v).val = (Seg.argument (s := s) 0).val :=
+  (same_argument _ _).2
+
+/-- The layers of a shape on one choice of their messages. -/
+def layersRef (n : ℕ) : Seg (List Seg.LayerDraws) :=
+  Seg.seq ((List.finRange n).map fun i => Seg.layer (n := 5 + i.val) 0)
+
+theorem same_seq_layer {n : ℕ} (f : ∀ i : Fin n, Batch.View (5 + i.val) 3 × Line.Coins 4 2 EF) :
+    Same (Seg.seq ((List.finRange n).map fun i => Seg.layer (f i))) (layersRef n) := by
+  refine same_seq _ _ ?_
+  simp only [List.forall₂_map_left_iff, List.forall₂_map_right_iff]
+  exact List.forall₂_same.mpr fun _ _ => same_layer _ _
+
+/-- Sealed values on one choice of them. -/
+def sealedRef (n : ℕ) : Seg (List Unit) := Seg.seq ((List.ofFn (0 : Vec n EF)).map fun x => Seg.sendEFs 1 [x])
+
+theorem same_sealed {n : ℕ} (v : Vec n EF) :
+    Same (Seg.seq ((List.ofFn v).map fun x => Seg.sendEFs 1 [x])) (sealedRef n) := by
+  refine same_seq _ _ ?_
+  rw [List.forall₂_iff_get]
+  exact ⟨by simp, fun i _ _ => by simp only [List.get_eq_getElem, List.getElem_map]; exact same_send _ _ _⟩
+
+theorem lines_tapeOf_zero (sd : StepDraws) : lines (tapeOf (s := s) (c := c) sd) 0 = sd.arg.top := rfl
+
+theorem lines_tapeOf_layer (sd : StepDraws) (i : Fin s.layers) :
+    lines (tapeOf (s := s) (c := c) sd) i.succ.castSucc =
+      (sd.arg.layers.getD i.val (0, 0, [], 0, 0)).2.2.2.1 := by
+  simp [lines, tapeOf, Nat.succ_le_of_lt i.isLt]
+
+theorem lines_tapeOf_last (sd : StepDraws) :
+    lines (tapeOf (s := s) (c := c) sd) (Fin.last _) = sd.arg.last := by
+  simp [lines, tapeOf]
+
+/-- **The honest argument moves as the view's** on the challenges `sd`, wherever the argument
+reads `sd`'s. -/
+theorem argumentH_eq (w : Piop.Input s) (pd : Piop.Coins s EF) (sd : StepDraws) {R : List Half}
+    (hsd : sd.arg = (Seg.argument (s := s) 0).val R) :
+    (Seg.argumentH w pd).mv R = (Seg.argument (Piop.messages (Piop.withDraws (piopOf sd) w)
+      (lines (tapeOf (c := c) sd)) pd)).mv R := by
+  have hv := congrArg (fun ad => ad) hsd
+  simp only [Seg.argument, Seg.val_bind, Seg.ret, line_pat, line_val, batch_pat, batch_val] at hv
+  unfold Seg.argumentH Seg.argument
+  refine Seg.mv_bind_same (same_lineH _ _ _) (lineH_eq _ _ 0 ?_) ?_
+  · simp only [lines_tapeOf_zero, hv, line_pat]
+  refine Seg.mv_bind_congr _ ?_
+  have hst : List.Forall₂ Same ((List.finRange s.layers).map fun i => Seg.layerH (w.layer i) (pd.2.1 i))
+      ((List.finRange s.layers).map fun i => Seg.layer
+        ((Piop.messages (Piop.withDraws (piopOf sd) w) (lines (tapeOf (c := c) sd)) pd).2.1 i)) := by
+    simp only [List.forall₂_map_left_iff, List.forall₂_map_right_iff]
+    exact List.forall₂_same.mpr fun i _ => same_layerH _ _ _
+  refine Seg.mv_bind_same (same_seq _ _ hst) (seq_mv_eq (P := fun i ld => ∀ h : i < s.layers,
+    ((piopOf (s := s) sd).layer ⟨i, h⟩).eps = ld.2.1 ∧
+      lines (tapeOf (c := c) sd) (Fin.succ ⟨i, h⟩).castSucc = ld.2.2.2.1)
+    ((0, 0, [], 0, 0) : Seg.LayerDraws) hst ?_ _ ?_) ?_
+  · intro i hi R' hR'
+    have hi' : i < s.layers := by simpa using hi
+    simp only [List.getElem_map] at hR' ⊢
+    generalize hk : (List.finRange s.layers)[i]'(by simpa using hi) = k at *
+    obtain rfl : k = ⟨i, hi'⟩ := by rw [← hk]; ext; simp
+    obtain ⟨he, ht⟩ := hR' hi'
+    rw [layer_val] at he ht
+    exact layerH_eq _ _ 0 he ht
+  · intro i _ h
+    have hl := congrArg (fun ad => ad.layers.getD i ((0, 0, [], 0, 0) : Seg.LayerDraws)) hv
+    simp only [(same_seq_layer _).1, (same_seq_layer _).2, line_pat] at hl ⊢
+    exact ⟨hl ▸ rfl, by rw [lines_tapeOf_layer, hl]⟩
+  refine Seg.mv_bind_same (Same.refl _) rfl (Seg.mv_bind_congr _ ?_)
+  refine Seg.mv_bind_same (same_batchH _ _ _) (batchH_eq _ _ 0 ?_) ?_
+  · show sd.arg.eps = _
+    simp only [hv, (same_seq_layer _).1, (same_sealed _).1, line_pat, batch_pat]
+  refine Seg.mv_bind_same (same_lineH _ _ _) (lineH_eq _ _ 0 ?_) rfl
+  simp only [lines_tapeOf_last, hv, (same_seq_layer _).1, (same_sealed _).1, line_pat, batch_pat]
+
+end LeanVM.Hiding
