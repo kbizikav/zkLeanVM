@@ -577,6 +577,84 @@ theorem runs_skel (t : Talk α) : ∀ (h : List Event) (E : Edges) (q : List Eve
       exact ih () _ _ _ _ Qp Ls (by simpa [callCost] using hpk ())
         (by simpa [spongeCost] using hlk ()) hr
 
+/-! ## The rates drawn first -/
+
+/-- Proof of work on the given states: the nonce found, if any, and its steps. -/
+def searchL (bits : ℕ) : ℕ → List PoseidonState → Option ℕ × List Step
+  | _, [] => (none, [])
+  | n, v :: vs =>
+    if found bits v then (some n, [(nonceHalf n, rateS v, true)])
+    else ((searchL bits (n + 1) vs).1, (nonceHalf n, rateS v, false) :: (searchL bits (n + 1) vs).2)
+
+/-- The run on rates, each sponge step taking the next of the states `us`, proof of work `P` of
+them. -/
+def skelWith : Talk α → List Event → List PoseidonState → Comp (List Event × List Step)
+  | .pure _, h, _ => pure (h, [])
+  | .query (.call q) k, h, us => .query q fun x => skelWith (k x) h us
+  | .query (.send _) _, h, [] => pure (h, [])
+  | .query (.send c) k, h, v :: us =>
+      skelWith (k (rateS v)) (h ++ [.sent c (rateS v)]) us >>= fun r =>
+        pure (r.1, (c, rateS v, true) :: r.2)
+  | .query (.grind bits) k, h, us =>
+      let r := searchL bits 0 (us.take P)
+      r.1.elim (pure (h, r.2)) fun n =>
+        skelWith (k n) (h ++ [.ground n]) (us.drop P) >>= fun r' => pure (r'.1, r.2 ++ r'.2)
+  | .query (.note x) k, h, us => skelWith (k ()) (h ++ [.noted x]) us
+
+theorem ex_searchS_states (bits : ℕ) (F : Option ℕ × List Step → ℚ) :
+    ∀ fuel n, Ex (searchS bits n fuel) F = Ex (statesC fuel) fun vs => F (searchL bits n vs)
+  | 0, n => by rw [searchS.eq_1, statesC.eq_1, ex_pure', ex_pure', searchL.eq_1]
+  | fuel + 1, n => by
+    rw [searchS.eq_2, ex_bind, ex_statesC_succ]
+    refine congrArg (Ex anyState) (funext fun v => ?_)
+    by_cases hv : found bits v
+    · simp only [hv, ↓reduceIte, ex_pure', searchL.eq_2, ex_const]
+    · simp only [hv, Bool.false_eq_true, ↓reduceIte, ex_bind, ex_pure', searchL.eq_2]
+      exact ex_searchS_states bits _ fuel (n + 1)
+
+/-- **The run on rates may draw its states first**, as many as its sponge steps may take. -/
+theorem ex_skel_states (t : Talk α) : ∀ (h : List Event) (L : ℕ) (E : Edges)
+    (g : (List Event × List Step) × Edges → ℚ), Free.QueryCostAtMost spongeCost t L →
+    Ex (((skelRun t h).interp lazyPermutation).run E) g
+      = Ex (statesC L) fun us => Ex (((skelWith t h us).interp lazyPermutation).run E) g := by
+  induction t with
+  | pure _ =>
+    intro h L E g _
+    rw [skelRun.eq_1, ex_run_pure']
+    simp only [skelWith.eq_1, ex_run_pure', ex_const]
+  | query cmd k ih =>
+    intro h L E g hl
+    obtain ⟨hlc, hlk⟩ := hl
+    cases cmd with
+    | call q =>
+      rw [skelRun.eq_2, ex_run_query]
+      simp only [skelWith.eq_2, ex_run_query]
+      rw [ex_comm]
+      exact congrArg (Ex _) (funext fun p => ih p.1 h L p.2 g (by simpa [spongeCost] using hlk p.1))
+    | send c =>
+      obtain ⟨L, rfl⟩ : ∃ L', L = L' + 1 := ⟨L - 1, by simp only [spongeCost] at hlc; omega⟩
+      rw [skelRun.eq_3, ex_run_liftC_bind, ex_statesC_succ]
+      refine congrArg (Ex anyState) (funext fun v => ?_)
+      simp only [skelWith.eq_4, run_bind_eq, ex_bind]
+      exact ih _ _ L E _ (by simpa [spongeCost] using hlk (rateS v))
+    | grind bits =>
+      have hP : P ≤ L := hlc
+      obtain ⟨L, rfl⟩ : ∃ L', L = P + L' := ⟨L - P, by omega⟩
+      rw [skelRun.eq_4, ex_run_liftC_bind, ex_searchS_states, ex_statesC_append]
+      refine ex_congr_may _ fun vs hvs => ?_
+      have hlen := may_statesC_length _ _ hvs
+      simp only [skelWith.eq_5]
+      cases hr : (searchL bits 0 vs).1 with
+      | none =>
+        simp only [Option.elim, ex_run_pure', List.take_left' hlen, hr, ex_const]
+      | some m =>
+        simp only [Option.elim, List.take_left' hlen, List.drop_left' hlen, hr, run_bind_eq, ex_bind]
+        exact ih m _ L E _ (by simpa [spongeCost] using hlk m)
+    | note x =>
+      rw [skelRun.eq_5]
+      simp only [skelWith.eq_6]
+      exact ih () _ L E g (by simpa [spongeCost] using hlk ())
+
 /-! ## Fiat–Shamir with a prover that hashes and grinds -/
 
 /-- **Fiat–Shamir with a prover that hashes and grinds.** From the capacity `a₀` and the table
@@ -635,45 +713,55 @@ theorem qc_liftC_bind {γ : Type} (c : Coins γ) (k : γ → Comp α) {Q : ℕ}
   | pure x => exact hk x
   | query n k' ih => exact ⟨Nat.zero_le _, fun i => ih i⟩
 
-/-- **Fiat–Shamir keeps zero knowledge, for a prover that hashes and grinds.** Suppose `sim`
-approaches the run on rates alone within `δ` for every game after it with at most `QD` calls:
-the interactive protocol with uniform challenges, the prover's calls on the permutation. Then the
-non-interactive proof, followed by `D`, approaches `sim` followed by uniform capacities, the
-sponge's edges built from them, and `D` answered from those edges first. The error is that of
-`fiat_shamir_sponge`, plus `δ`. -/
-theorem fiat_shamir_zk (t : Talk α) (D : List Event → Comp β) {f : β → ℚ}
-    (hf : ∀ b, 0 ≤ f b ∧ f b ≤ 1) {Qp Ls QD : ℕ}
-    (hp : Free.QueryCostAtMost callCost t Qp) (hl : Free.QueryCostAtMost spongeCost t Ls)
+/-- **Fiat–Shamir keeps zero knowledge, for a prover that hashes and grinds.** The prover draws
+its coins by `W`. Suppose `sim` approaches the run on rates alone within `δ` for every game after
+it with at most `QD` calls: the interactive protocol with uniform challenges, the prover's calls on
+the permutation. Then the non-interactive proof, followed by `D`, approaches `sim` followed by
+uniform capacities, the sponge's edges built from them, and `D` answered from those edges first.
+The error is that of `fiat_shamir_sponge`, averaged over the prover's coins, plus `δ`. -/
+theorem fiat_shamir_zk {Ω : Type} (W : Coins Ω) (t : Ω → Talk α) (D : List Event → Comp β)
+    {f : β → ℚ} (hf : ∀ b, 0 ≤ f b ∧ f b ≤ 1) {Qp Ls QD : ℕ}
+    (hp : ∀ ω, Free.QueryCostAtMost callCost (t ω) Qp)
+    (hl : ∀ ω, Free.QueryCostAtMost spongeCost (t ω) Ls)
     (hD : ∀ τ, Free.QueryCostAtMost permutationCallCost (D τ) QD)
     (a₀ : Half) (E₀ : Edges) (hE₀ : Inj E₀) {NE L N : ℕ}
     (hNE : E₀.length + Qp ≤ NE) (hL : Ls ≤ L) (hN : NE + QD ≤ N) (hNL : N + L < stateCount)
     (sim : Comp (List Event × List Step)) {δ : ℚ}
     (hsim : ∀ K : List Event × List Step → Comp β,
       (∀ p, Free.QueryCostAtMost permutationCallCost (K p) QD) →
-      |Ex (((skelRun t [] >>= K).interp lazyPermutation).run E₀) (fun p => f p.1)
+      |Ex W (fun ω => Ex (((skelRun (t ω) [] >>= K).interp lazyPermutation).run E₀)
+          (fun p => f p.1))
         - Ex (((sim >>= K).interp lazyPermutation).run E₀) (fun p => f p.1)| ≤ δ) :
-    |Ex (((realRun t a₀ [] >>= D).interp lazyPermutation).run E₀) (fun p => f p.1)
+    |Ex W (fun ω => Ex (((realRun (t ω) a₀ [] >>= D).interp lazyPermutation).run E₀)
+        (fun p => f p.1))
       - Ex (((sim >>= fun p => liftC (statesC p.2.length) >>= fun us =>
           withEdges (stepEdges a₀ p.2 us).2 (D p.1)).interp lazyPermutation).run E₀)
           (fun p => f p.1)|
-      ≤ Ex (((skelRun t []).interp lazyPermutation).run E₀)
-          (fun p => ind (BlockHit a₀ p.1.2 [] p.2))
+      ≤ Ex W (fun ω => Ex (((skelRun (t ω) []).interp lazyPermutation).run E₀)
+          (fun p => ind (BlockHit a₀ p.1.2 [] p.2)))
         + L * (2 * NE + L) / (P : ℚ) ^ 8
         + (Ls * ((NE + L) / stateCount) + (Qp + QD) * (L / ((stateCount : ℚ) - N))) + δ := by
-  have h1 := fiat_shamir_sponge t D hf hp hl hD a₀ E₀ hE₀ hNE hL hN hNL
-  rw [run_bind_eq (idealRun t a₀ [] []), ex_bind,
-    ex_ideal_factor (fun τ H E => Ex (((withEdges H (D τ)).interp lazyPermutation).run E)
-      fun q => f q.1)] at h1
-  simp only [List.append_nil] at h1
-  have h2 := hsim (fun p => liftC (statesC p.2.length) >>= fun us =>
-      withEdges (stepEdges a₀ p.2 us).2 (D p.1))
-    fun p => qc_liftC_bind _ _ fun us => qc_withEdges _ _ _ (hD p.1)
-  rw [run_bind_eq (skelRun t []), ex_bind] at h2
-  simp only [ex_run_liftC_bind] at h2
-  calc _ ≤ _ := abs_sub_le _ (Ex (((skelRun t []).interp lazyPermutation).run E₀)
-        fun p => Ex (statesC p.1.2.length) fun us =>
-          Ex (((withEdges (stepEdges a₀ p.1.2 us).2 (D p.1.1)).interp lazyPermutation).run p.2)
-            (fun q => f q.1)) _
-    _ ≤ _ := add_le_add h1 h2
+  set K₀ : List Event × List Step → Comp β := fun p => liftC (statesC p.2.length) >>= fun us =>
+    withEdges (stepEdges a₀ p.2 us).2 (D p.1)
+  have h1 : ∀ ω, |Ex (((realRun (t ω) a₀ [] >>= D).interp lazyPermutation).run E₀) (fun p => f p.1)
+      - Ex (((skelRun (t ω) [] >>= K₀).interp lazyPermutation).run E₀) (fun p => f p.1)|
+      ≤ Ex (((skelRun (t ω) []).interp lazyPermutation).run E₀)
+          (fun p => ind (BlockHit a₀ p.1.2 [] p.2))
+        + L * (2 * NE + L) / (P : ℚ) ^ 8
+        + (Ls * ((NE + L) / stateCount) + (Qp + QD) * (L / ((stateCount : ℚ) - N))) := by
+    intro ω
+    have h := fiat_shamir_sponge (t ω) D hf (hp ω) (hl ω) hD a₀ E₀ hE₀ hNE hL hN hNL
+    rw [run_bind_eq (idealRun (t ω) a₀ [] []), ex_bind,
+      ex_ideal_factor (fun τ H E => Ex (((withEdges H (D τ)).interp lazyPermutation).run E)
+        fun q => f q.1)] at h
+    simp only [List.append_nil] at h
+    rw [run_bind_eq (skelRun (t ω) []), ex_bind]
+    simpa only [K₀, ex_run_liftC_bind] using h
+  have h2 := hsim K₀ fun p => qc_liftC_bind _ _ fun us => qc_withEdges _ _ _ (hD p.1)
+  have h3 := abs_ex_sub_le W h1
+  simp only [ex_add_const] at h3
+  calc _ ≤ _ := abs_sub_le _ (Ex W fun ω =>
+        Ex (((skelRun (t ω) [] >>= K₀).interp lazyPermutation).run E₀) (fun p => f p.1)) _
+    _ ≤ _ := add_le_add h3 h2
 
 end LeanVM.Hiding
