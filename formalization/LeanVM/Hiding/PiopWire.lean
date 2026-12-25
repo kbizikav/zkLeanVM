@@ -84,6 +84,44 @@ def argument {s : Piop.Shape} (v : Piop.View s) : Seg ArgDraws :=
 
 end Seg
 
+theorem same_rounds (d bits : ℕ) : ∀ (ts ts' : List (List EF)) (target target' : EF),
+    ts.length = ts'.length → Same (Seg.rounds d bits ts target) (Seg.rounds d bits ts' target')
+  | [], [], _, _, _ => Same.refl _
+  | _ :: ts, _ :: ts', _, _, h => (same_send _ _ _).bind fun _ => (Same.refl _).bind fun _ =>
+      (Same.refl _).bind fun _ => (same_rounds d bits ts ts' _ _ (by simpa using h)).bind fun _ =>
+        Same.refl _
+
+theorem same_line {n d : ℕ} (m m' : Line.Coins n d EF) : Same (Seg.line m) (Seg.line m') :=
+  (same_send _ _ _).bind fun _ => (Same.refl _).bind fun _ => (same_send _ _ _).bind fun _ =>
+    Same.refl _
+
+theorem same_batch {n d : ℕ} (m m' : Batch.View n d) : Same (Seg.batch m) (Seg.batch m') :=
+  (Same.refl _).bind fun _ => (Same.refl _).bind fun _ => (same_send _ _ _).bind fun _ =>
+    (same_rounds _ _ _ _ _ _ (by simp)).bind fun _ => Same.refl _
+
+theorem same_layer {n : ℕ} (m m' : Batch.View n 3 × Line.Coins 4 2 EF) :
+    Same (Seg.layer m) (Seg.layer m') :=
+  (Same.refl _).bind fun _ => (Same.refl _).bind fun _ => (same_batch _ _).bind fun _ =>
+    (same_line _ _).bind fun _ => (Same.refl _).bind fun _ => Same.refl _
+
+theorem same_seq {α : Type} : ∀ (ss ss' : List (Seg α)), List.Forall₂ Same ss ss' →
+    Same (Seg.seq ss) (Seg.seq ss')
+  | [], [], _ => Same.refl _
+  | _ :: ss, _ :: ss', .cons h hs => h.bind fun _ => (same_seq ss ss' hs).bind fun _ => Same.refl _
+
+theorem same_argument {s : Piop.Shape} (v v' : Piop.View s) :
+    Same (Seg.argument v) (Seg.argument v') := by
+  unfold Seg.argument
+  refine (same_line _ _).bind fun _ => (Same.refl _).bind fun _ => ?_
+  refine (same_seq _ _ ?_).bind fun _ => ?_
+  · simp only [List.forall₂_map_left_iff, List.forall₂_map_right_iff]
+    exact List.forall₂_same.mpr fun i _ => same_layer _ _
+  refine (same_seq _ _ ?_).bind fun _ => ?_
+  · rw [List.forall₂_iff_get]
+    exact ⟨by simp, fun i _ _ => by simp only [List.get_eq_getElem, List.getElem_map]; exact same_send _ _ _⟩
+  exact (Same.refl _).bind fun _ => (same_batch _ _).bind fun _ => (same_line _ _).bind fun _ =>
+    (Same.refl _).bind fun _ => (Same.refl _).bind fun _ => (Same.refl _).bind fun _ => Same.refl _
+
 end LeanVM.Hiding
 
 namespace LeanVM.Hiding

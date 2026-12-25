@@ -190,4 +190,37 @@ theorem full_whir (v : Disclosure c) (d : Draws c) (rho : OOD c) (start : Relati
   refine (full_reveal _ _ _).bind' (fun _ => rfl) fun _ => ?_
   exact (full_rounds _ _ _ _).bind' (fun _ => rfl) fun _ => full_ret _
 
+theorem same_reveal (trees : List ℕ) (n : ℕ) (js js' : List ℕ) :
+    Same (Seg.reveal trees n js) (Seg.reveal trees n js') := ⟨rfl, rfl⟩
+
+theorem same_opening {n : ℕ} (bits : ℕ) (target target' : EF) (m m' : Batch.View n (zkWhirEll - 1)) :
+    Same (Seg.opening bits target m) (Seg.opening bits target' m') :=
+  (same_send _ _ _).bind fun _ => (Same.refl _).bind fun _ =>
+    (same_rounds _ _ _ _ _ _ (by simp)).bind fun _ => Same.refl _
+
+theorem same_switch (v v' : Disclosure c) (d d' : Draws c) (rho rho' : OOD c)
+    (start start' : Relation) (i : Switch c) :
+    Same (Seg.switch v d rho start i) (Seg.switch v' d' rho' start' i) := by
+  unfold Seg.switch
+  exact (Same.refl _).bind fun _ => (Same.refl _).bind fun _ => (Same.refl _).bind fun _ =>
+    (same_send _ _ _).bind fun _ => (Same.refl _).bind fun _ => (Same.refl _).bind fun _ =>
+    (same_reveal _ _ _ _).bind fun _ => (Same.refl _).bind fun _ => (Same.refl _).bind fun _ =>
+    (same_opening _ _ _ _ _).bind fun _ => Same.refl _
+
+theorem same_whir (v v' : Disclosure c) (d d' : Draws c) (rho rho' : OOD c)
+    (start start' : Relation) : Same (Seg.whir v d rho start) (Seg.whir v' d' rho' start') := by
+  unfold Seg.whir
+  refine (Same.refl _).bind fun _ => (Same.refl _).bind fun _ => (Same.refl _).bind fun _ =>
+    (same_opening _ _ _ _ _).bind fun _ => (same_seq _ _ ?_).bind fun _ => ?_
+  · simp only [List.forall₂_map_left_iff, List.forall₂_map_right_iff]
+    exact List.forall₂_same.mpr fun i _ => same_switch _ _ _ _ _ _ _ _ _
+  refine (Same.refl _).bind fun _ => (Same.refl _).bind fun _ => (same_send _ _ _).bind fun _ =>
+    (Same.refl _).bind fun _ => (same_send _ _ _).bind fun _ => (same_seq _ _ ?_).bind fun _ => ?_
+  · rw [List.forall₂_iff_get]
+    exact ⟨by simp, fun i _ _ => by simp only [List.get_eq_getElem, List.getElem_ofFn]; exact same_send _ _ _⟩
+  exact (Same.refl _).bind fun _ => (Same.refl _).bind fun _ => (same_reveal _ _ _ _).bind fun _ =>
+    (Same.refl _).bind fun _ => (Same.refl _).bind fun _ => (Same.refl _).bind fun _ =>
+    (Same.refl _).bind fun _ => (same_reveal _ _ _ _).bind fun _ =>
+    (same_rounds _ _ _ _ _ _ (by simp)).bind fun _ => Same.refl _
+
 end LeanVM.Hiding

@@ -155,6 +155,25 @@ theorem causal_guard {s : Seg α} (hs : Full s) (ok : Bool) :
   · exact causal_nil s.pat
   · exact hs.1
 
+/-! ## Segments that draw alike -/
+
+/-- Two segments on one schedule that read the same from the challenges, whatever they send. -/
+def Same {α : Type} (s t : Seg α) : Prop := s.pat = t.pat ∧ s.val = t.val
+
+theorem Same.refl {α : Type} (s : Seg α) : Same s s := ⟨rfl, rfl⟩
+
+theorem Same.bind {α β : Type} {s s' : Seg α} {f f' : α → Seg β} (hs : Same s s')
+    (hf : ∀ a, Same (f a) (f' a)) : Same (s.bind f) (s'.bind f') := by
+  obtain ⟨hp, hv⟩ := hs
+  refine ⟨?_, ?_⟩
+  · simp only [Seg.bind, hp, hv, (hf _).1]
+  · funext R; simp only [Seg.bind, hp, hv, (hf _).2]
+
+theorem same_act {x x' : Move} (h : x.cost = x'.cost) : Same (Seg.act x) (Seg.act x') :=
+  ⟨by simp [Seg.act, h], rfl⟩
+
+theorem same_send (n : ℕ) (m m' : List F) : Same (Seg.send n m) (Seg.send n m') := ⟨rfl, rfl⟩
+
 /-! ## Rows put into the trees of a line of moves -/
 
 /-- `rows` as a tree of height `h` holds them: `2 ^ h` rows of `w` elements. -/

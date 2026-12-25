@@ -64,6 +64,19 @@ theorem causal_step (dims : List F) (v : ZeroKnowledge.View s c) (d : Draws c) (
   refine causal_bind (full_argument _) (fun _ => rfl) fun _ => ?_
   exact causal_guard ((full_whir _ _ _ _).bind' (fun _ => rfl) fun _ => full_ret _) _
 
+theorem same_guard {α : Type} {t t' : Seg α} {ok ok' : Bool} (h : Same t t') :
+    Same (Seg.guard ok t) (Seg.guard ok' t') := h
+
+/-- **The proof's schedule and what it reads do not depend on what it sends.** -/
+theorem same_step (dims : List F) (v v' : ZeroKnowledge.View s c) (d d' : Draws c)
+    (rho rho' : OOD c) (start start' : Relation) :
+    Same (Seg.step dims v d rho start) (Seg.step dims v' d' rho' start') := by
+  unfold Seg.step
+  refine (same_send _ _ _).bind fun _ => (Same.refl _).bind fun _ => (Same.refl _).bind fun _ =>
+    (Same.refl _).bind fun _ => (Same.refl _).bind fun _ => (Same.refl _).bind fun _ =>
+    (Same.refl _).bind fun _ => (same_argument _ _).bind fun _ => ?_
+  exact same_guard ((same_whir _ _ _ _ _ _ _ _).bind fun _ => Same.refl _)
+
 /-- A list read as a vector, zeros past its end. -/
 def vecOf {α : Type} [Zero α] (l : List α) (n : ℕ) : Vec n α := fun j => l.getD j 0
 
