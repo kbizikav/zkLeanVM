@@ -12,7 +12,10 @@ public import LeanVM.Hiding.StepRates
 The prover's coins are those of the algebraic model (`Security.real`): pad cells and the
 opening's coins, drawn uniformly, with the salts of its trees. On each line of challenges it
 sends the algebraic model's view on the coins those challenges are (`publicOf`, `tapeOf`), in the
-verifier's order (`Seg.step`), and commits trees whose opened rows are the view's.
+verifier's order (`Seg.step`), and commits trees whose opened rows are the view's. The algebraic
+simulation then holds on each line of challenges but the exceptional tapes, whose chance the
+proof's fresh rates bound (`step_bad`), and the sponge, the salted trees and the leading block
+add theirs (`step_zk`).
 -/
 
 namespace LeanVM.Hiding
@@ -135,17 +138,6 @@ theorem avg_zero : avg (fun x : EF => if x = 0 then (1 : ℚ) else 0) = 1 / (P :
   unfold avg
   rw [Finset.sum_ite_eq' Finset.univ (0 : EF) fun _ => (1 : ℚ)]
   simp [card_EF]
-
-theorem Seg.mean_add {α : Type} (t : Seg α) (f g : α → ℚ) :
-    t.mean (fun a => f a + g a) = t.mean f + t.mean g := by
-  unfold Seg.mean avgList
-  exact Whir.avg_add _ _
-
-theorem Seg.mean_sum {α ι : Type} [Fintype ι] (t : Seg α) (f : ι → α → ℚ) :
-    t.mean (fun a => ∑ i, f i a) = ∑ i, t.mean (f i) := by
-  unfold Seg.mean avgList avg
-  rw [Finset.sum_comm]
-  simp only [Finset.sum_div]
 
 open Classical in
 /-- **The tape is exceptional with chance at most `error s c`**: on the proof's fresh rates, the

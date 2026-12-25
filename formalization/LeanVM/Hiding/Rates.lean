@@ -154,6 +154,17 @@ theorem mean_draw (h : Half → ℚ) : draw.mean h = avg h := by
 
 theorem mean_const (s : Seg α) (c : ℚ) : s.mean (fun _ => c) = c := avgList_const _ c
 
+theorem mean_add (t : Seg α) (f g : α → ℚ) :
+    t.mean (fun a => f a + g a) = t.mean f + t.mean g := by
+  unfold mean avgList
+  exact Whir.avg_add _ _
+
+theorem mean_sum {ι : Type} [Fintype ι] (t : Seg α) (f : ι → α → ℚ) :
+    t.mean (fun a => ∑ i, f i a) = ∑ i, t.mean (f i) := by
+  unfold mean avgList avg
+  rw [Finset.sum_comm]
+  simp only [Finset.sum_div]
+
 theorem mean_mono (s : Seg α) {h h' : α → ℚ} (hh : ∀ a, h a ≤ h' a) : s.mean h ≤ s.mean h' :=
   avgList_mono _ fun _ _ => hh _
 
