@@ -189,6 +189,105 @@ theorem stepH_eq (ω : ProverCoins s c) (R : List Half) :
     exact Seg.mv_bind_rows_ret (same_whirH _ _ _ _ _ _ _ _ _ _ _ _)
       (whirH_eq (w.table cells) (startAt (c := c) (some (stm, pc))) b e o r m blind sd.whir _ hW)
 
+/-- **The honest proof's moves are fixed by the challenges before them**, on the proof's
+schedule. -/
+theorem causal_stepReal (ω : ProverCoins s c) :
+    Causal (stepPat s c program shape dims) (stepReal program shape dims w (stepRows w) ω) := by
+  have h := causal_stepH program shape dims w ω
+  rwa [(same_stepH program shape dims w ω silentView (drawsOf silentDraws.whir) (rhoOf silentDraws.whir)
+      (startOf (publicOf program shape silentDraws) (tapeOf silentDraws) silentView.1)).1,
+    show (Seg.stepH program shape dims w ω).mv = stepReal program shape dims w (stepRows w) ω from
+      funext (stepH_eq program shape dims w ω)] at h
+
+/-- **Each leaf the proof opens holds, in the honest prover's tree, the row the view reads
+there.** -/
+theorem stepRows_view (ω : ProverCoins s c) (R : List Half) (t j : ℕ)
+    (h : (t, j) ∈ reveals ((stepSeg s c program shape dims (stepView program shape dims w ω R)
+      (readOf s c program shape dims R)).mv R)) :
+    stepRows w ω (readOf s c program shape dims R) t j =
+      viewRows (stepView program shape dims w ω R) (readOf s c program shape dims R) t j := by
+  have hr := revealsBy_step (c := c) dims (stepView program shape dims w ω R) _ _ _ R (t, j) h
+  change _ ∧ AtPos ((stepSeg s c program shape dims (stepView program shape dims w ω R)
+    (readOf s c program shape dims R)).val R).whir (t, j) at hr
+  rw [(stepSeg_same _ _ _ _ _ _ _).2] at hr
+  change _ ∧ AtPos (readOf s c program shape dims R).whir (t, j) at hr
+  obtain ⟨hsome, hpos⟩ := hr
+  obtain ⟨cells, b, e, o, r, m, blind⟩ := ω
+  unfold stepView at hsome ⊢
+  generalize readOf s c program shape dims R = sd at hsome hpos ⊢
+  dsimp only at hsome ⊢
+  rcases hcl : (publicOf (c := c) program shape sd).claim (tapeOf (c := c) sd)
+      (execution (tapeOf (c := c) sd) (publicOf (c := c) program shape sd) w cells) with _ | ⟨stm, pc⟩
+  · simp [realView, hcl] at hsome
+  · simp only [realView, hcl]
+    exact honestRows_view _ _ _ _ _ _ _ _ _ _ _ sd hpos
+
+/-- The honest prover: the honest proof on its coins, as a tree of moves. -/
+def honestProver (ω : ProverCoins s c) : Tr :=
+  build (stepPat s c program shape dims) (Seg.stepH program shape dims w ω).mv
+
+theorem honestProver_eq :
+    honestProver (c := c) program shape dims w = stepProver program shape dims w (stepRows w) :=
+  funext fun ω => congrArg (build _) (funext (stepH_eq program shape dims w ω))
+
+/-- **The honest prover is zero knowledge**: `step_zk` holds of it on its completeness (`ok`)
+alone. -/
+theorem step_zk_honest {β : Type} (D : List Event → Comp β) {f : β → ℚ} (hf : ∀ b, 0 ≤ f b ∧ f b ≤ 1)
+    {M QD NE N : ℕ} (hD : ∀ τ, Free.QueryCostAtMost permutationCallCost (D τ) QD)
+    (a₀ r₀ : Half) (E₀ : Edges) (hE₀ : Inj E₀)
+    (height : 0 < s.height) (folds : ∀ i : Round c, 0 < (c.oracle i.val).fold)
+    (fits : Opening.Fits c)
+    (ok : ∀ sd, ZeroKnowledge.Good (tapeOf (s := s) (c := c) sd) →
+      Valid (tapeOf sd) (publicOf (c := c) program shape sd) w)
+    (hfit : ShapesFit M (stepTrees c true))
+    (hsealed : 0 < s.sealed) (hdeg : 1 < s.degree) (hcols : 0 < s.columns)
+    (hNE : E₀.length + costOfShapes (stepTrees c true) ≤ NE) (hN : NE + QD ≤ N)
+    (hNL : N + costS (stepPat s c program shape dims) < stateCount)
+    (hM : N + (M + 1) < stateCount) :
+    |Ex (uniformC (ProverCoins s c)) (fun ω => Ex (saltsOf (stepTrees c true)) fun σss =>
+        Ex (((realRun (schedTalk r₀ (honestProver program shape dims w) ω σss) a₀ [] >>= D).interp
+          lazyPermutation).run E₀) (fun p => f p.1))
+      - Ex (((stepSim (c := c) program shape dims r₀ >>= fun p =>
+          liftC (statesC p.2.length) >>= fun us =>
+          withEdges (stepEdges a₀ p.2 us).2 (D p.1)).interp lazyPermutation).run E₀) (fun p => f p.1)|
+      ≤ Ex (uniformC (ProverCoins s c)) (fun ω => Ex (saltsOf (stepTrees c true)) fun σss =>
+          Ex (((skelRun (schedTalk r₀ (honestProver program shape dims w) ω σss) []).interp
+            lazyPermutation).run E₀) (fun p => ind (BlockHit a₀ p.1.2 [] p.2)))
+        + stepError (s := s) (c := c) program shape dims M QD NE N := by
+  rw [honestProver_eq]
+  exact step_zk program shape dims w (stepRows w) D hf hD a₀ r₀ E₀ hE₀ height folds fits ok
+    (causal_stepReal program shape dims w) (fun ω R _ => stepRows_view program shape dims w ω R) hfit
+    hsealed hdeg hcols hNE hN hNL hM
+
+/-- **The honest prover is zero knowledge from a uniform starting capacity**: `step_zk_fresh`
+holds of it on its completeness (`ok`) alone. -/
+theorem step_zk_fresh_honest {β : Type} (D : List Event → Comp β) {f : β → ℚ}
+    (hf : ∀ b, 0 ≤ f b ∧ f b ≤ 1)
+    {M QD NE N : ℕ} (hD : ∀ τ, Free.QueryCostAtMost permutationCallCost (D τ) QD)
+    (r₀ : Half) (E₀ : Edges) (hE₀ : Inj E₀)
+    (height : 0 < s.height) (folds : ∀ i : Round c, 0 < (c.oracle i.val).fold)
+    (fits : Opening.Fits c)
+    (ok : ∀ sd, ZeroKnowledge.Good (tapeOf (s := s) (c := c) sd) →
+      Valid (tapeOf sd) (publicOf (c := c) program shape sd) w)
+    (hfit : ShapesFit M (stepTrees c true))
+    (hsealed : 0 < s.sealed) (hdeg : 1 < s.degree) (hcols : 0 < s.columns)
+    (hNE : E₀.length + costOfShapes (stepTrees c true) ≤ NE) (hN : NE + QD ≤ N)
+    (hNL : N + costS (stepPat s c program shape dims) < stateCount)
+    (hM : N + (M + 1) < stateCount) :
+    Ex anyState (fun u =>
+      |Ex (uniformC (ProverCoins s c)) (fun ω => Ex (saltsOf (stepTrees c true)) fun σss =>
+          Ex (((realRun (schedTalk r₀ (honestProver program shape dims w) ω σss) (capS u) []
+            >>= D).interp lazyPermutation).run E₀) (fun p => f p.1))
+        - Ex (((stepSim (c := c) program shape dims r₀ >>= fun p =>
+            liftC (statesC p.2.length) >>= fun us =>
+            withEdges (stepEdges (capS u) p.2 us).2 (D p.1)).interp lazyPermutation).run E₀)
+            (fun p => f p.1)|)
+      ≤ NE / (P : ℚ) ^ 8 + stepError (s := s) (c := c) program shape dims M QD NE N := by
+  rw [honestProver_eq]
+  exact step_zk_fresh program shape dims w (stepRows w) D hf hD r₀ E₀ hE₀ height folds fits ok
+    (causal_stepReal program shape dims w) (fun ω R _ => stepRows_view program shape dims w ω R) hfit
+    hsealed hdeg hcols hNE hN hNL hM
+
 end
 
 end LeanVM.Hiding
