@@ -194,6 +194,113 @@ theorem switchH_eq (W : WhirDraws) (point : Vec (Base.finalVars c) EF) (i : Swit
     simp only [drawsOf, Fin.val_succ, Nat.add_one_ne_zero, ite_false, Nat.add_sub_cancel, vecOf]
     rw [hcur]; rfl
 
+section
+variable {W W' : WhirDraws} (p p' : Vec (Base.finalVars c) EF)
+  (h : Upto (2 * c.nRounds + 1) (drawsOf (c := c) W') (drawsOf W) (rhoOf W') (rhoOf W))
+  (hα : W'.alpha = W.alpha)
+include h hα
+
+theorem realD_relation :
+    relation (drawsOf (c := c) W') (rhoOf W') (startF W'.alpha) (realD T startF b e o r m blind W' p').pre =
+      relation (drawsOf W) (rhoOf W) (startF W.alpha) (realD T startF b e o r m blind W p).pre := by
+  simp only [realD, real_pre, hα]
+  exact relationH_agree _ T b e o r h
+
+theorem realD_blindClaim :
+    (realD T startF b e o r m blind W' p').blindClaim = (realD T startF b e o r m blind W p).blindClaim := by
+  have := realD_relation T startF b e o r m blind p p' h hα
+  simp only [realD, disclose, Opening.real, Base.real] at this ⊢
+  rw [this]
+
+theorem realD_secret :
+    secret (drawsOf (c := c) W') (honest (drawsOf W') (rhoOf W') (startF W'.alpha) T) b e o r m =
+      secret (drawsOf W) (honest (drawsOf W) (rhoOf W) (startF W.alpha) T) b e o r m := by
+  rw [hα]; exact secretH_agree _ T b e o r m h
+
+variable (hg : W'.gamma = W.gamma)
+include hg
+
+theorem realD_message :
+    (realD T startF b e o r m blind W' p').message = (realD T startF b e o r m blind W p).message ∧
+      (realD T startF b e o r m blind W' p').reveals = (realD T startF b e o r m blind W p).reveals := by
+  have := realD_secret T startF b e o r m h hα
+  have hg' : (drawsOf (c := c) W').gamma = (drawsOf (c := c) W).gamma := hg
+  simp only [realD, disclose, Opening.real, Base.real] at this ⊢
+  rw [this, hg']
+  exact ⟨rfl, rfl⟩
+
+theorem realD_messageClaim :
+    messageClaim (realD T startF b e o r m blind W' p') (drawsOf (c := c) W') (rhoOf W') (startF W'.alpha) =
+      messageClaim (realD T startF b e o r m blind W p) (drawsOf W) (rhoOf W) (startF W.alpha) := by
+  have hg' : (drawsOf (c := c) W').gamma = (drawsOf (c := c) W).gamma := hg
+  unfold messageClaim
+  rw [realD_relation T startF b e o r m blind p p' h hα, realD_blindClaim T startF b e o r m blind p p' h hα,
+    (realD_message T startF b e o r m blind p p' h hα hg).2, hg']
+
+end
+
+/-- The honest tail of round `xs.length` of the last sumcheck, on the relation `rel` and the
+revealed table `T`. -/
+def finalTail (rel : Relation) (T' : List EF) (xs : List EF) : List EF :=
+  if h : xs.length < Base.finalVars c then
+    List.ofFn (Batch.product (Base.finalVars c) rel T' (fun i : Fin (Base.finalVars c) => xs.getD i.val 0)
+      ⟨xs.length, h⟩)
+  else []
+
+/-- **The honest opening** after the table's tree, the point of the real disclosure `point`
+read from nothing: the last sumcheck reads it as it runs. -/
+def Seg.whirH : Seg WhirDraws :=
+  let n := c.nRounds
+  let last := c.oracle n
+  (act .dup).bind fun _ => ef.bind fun alpha =>
+  let d₀ := drawsOf (c := c) (partialW alpha (0, []) [])
+  (commitH (honestRows d₀ T b e o r m blind 1) (5 * groupSize c 0) c.maskLogDomain).bind fun _ =>
+  (openingH (c.rounds.getD 0 default).foldingPowBits (startF alpha).target (c.oracle 0).vars (startF alpha)
+    (table d₀ T 0) (r 0)).bind fun first =>
+  (seqH (switchH T startF b e o r m blind alpha first) (List.finRange n) []).bind fun switches =>
+  let W₁ := partialW alpha first switches
+  let rows₁ := honestRows (drawsOf (c := c) W₁) T b e o r m blind
+  (commitH (rows₁ (2 * n + 2)) 5 last.logHeight).bind fun _ =>
+  (commitH (rows₁ (2 * n + 3)) (5 * (sources c).length) c.maskLogDomain).bind fun _ =>
+  (sendEFs 1 [(realD T startF b e o r m blind W₁ 0).blindClaim]).bind fun _ => ef.bind fun gamma =>
+  let W₂ : WhirDraws := ⟨alpha, first, switches, gamma, [], 0, [], []⟩
+  let V₂ := realD T startF b e o r m blind W₂ 0
+  (sendEFs (2 ^ Base.finalVars c + last.randomness) V₂.message).bind fun _ =>
+  (seq (List.ofFn fun mk : Mask c =>
+    sendEFs (((sources c).get mk).length + c.maskQueries) (V₂.reveals mk))).bind fun _ =>
+  (grind (c.rounds.getD n default).queryPowBits).bind fun _ =>
+  (indices last.logHeight last.randomness).bind fun positions =>
+  (reveal [2 * n, 2 * n + 2] last.randomness positions).bind fun _ =>
+  (act .dup).bind fun _ => ef.bind fun combination => (act .dup).bind fun _ =>
+  (indices c.maskLogDomain c.maskQueries).bind fun maskPositions =>
+  (reveal ((List.range (n + 1)).map (2 * · + 1) ++ [2 * n + 3]) c.maskQueries maskPositions).bind
+    fun _ =>
+  let s' := blind + (drawsOf (c := c) W₂).gamma • secret (drawsOf W₂) (honest (drawsOf W₂) (rhoOf W₂) (startF alpha) T) b e o r m
+  (roundsH 2 0 (finalTail (c := c) (relation (drawsOf W₂) (rhoOf W₂) (startF alpha) V₂.pre) (List.ofFn s'.1))
+    (Base.finalVars c) [] (messageClaim V₂ (drawsOf W₂) (rhoOf W₂) (startF alpha))).bind fun finalPoint =>
+  ret ⟨alpha, first, switches, gamma, positions, combination, maskPositions, finalPoint⟩
+
+theorem same_whirH (v : Disclosure c) (d : Draws c) (rho : OOD c) (start : Relation) :
+    Same (Seg.whirH T startF b e o r m blind) (Seg.whir v d rho start) := by
+  unfold Seg.whirH Seg.whir
+  dsimp only
+  refine (Same.refl _).bind fun _ => (Same.refl _).bind fun alpha => (same_commitH _ _ _).bind fun _ =>
+    (same_openingH _ _ _ _ _ _ _ _).bind fun first => ?_
+  refine (same_seqH (g := Seg.switch v d rho start)
+    (fun acc i => same_switchH T startF b e o r m blind alpha first acc i v d rho start)
+    (List.finRange c.nRounds) []).bind fun _ => ?_
+  refine (same_commitH _ _ _).bind fun _ => (same_commitH _ _ _).bind fun _ =>
+      (same_send _ _ _).bind fun _ => (Same.refl _).bind fun _ => (same_send _ _ _).bind fun _ => ?_
+  refine (same_seq _ _ ?_).bind fun _ => (Same.refl _).bind fun _ => (Same.refl _).bind fun _ =>
+    (Same.refl _).bind fun _ => (Same.refl _).bind fun _ => (Same.refl _).bind fun _ =>
+    (Same.refl _).bind fun _ => (Same.refl _).bind fun _ => (Same.refl _).bind fun _ => ?_
+  · rw [List.forall₂_iff_get]
+    exact ⟨by simp, fun i _ _ => by simp only [List.get_eq_getElem, List.getElem_ofFn]; exact same_send _ _ _⟩
+  have hs := fun tail target => same_roundsH 2 0 tail (List.ofFn fun j => List.ofFn (v.finalRounds j)) [] target
+    (messageClaim v d rho start)
+  simp only [List.length_ofFn] at hs
+  exact (hs _ _).bind fun _ => Same.refl _
+
 end
 
 end LeanVM.Hiding
