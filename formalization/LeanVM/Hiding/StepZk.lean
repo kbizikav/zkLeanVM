@@ -95,7 +95,7 @@ variable (s c) (program : Piop.Instance) (shape : program.shape = s) (dims : Lis
 
 /-- The proof on the view `v`, the challenges `sd`. -/
 def stepSeg (v : ZeroKnowledge.View s c) (sd : StepDraws) : Seg StepDraws :=
-  Seg.step dims v (drawsOf sd) (rhoOf sd)
+  Seg.step dims v (drawsOf sd.whir) (rhoOf sd.whir)
     (startOf (publicOf (c := c) program shape sd) (tapeOf sd) v.1)
 
 /-- The proof's schedule. -/
@@ -148,8 +148,8 @@ theorem step_bad (hsealed : 0 < s.sealed) (hdeg : 1 < s.degree) (hcols : 0 < s.c
       (fun us => stepBad (c := c) program shape dims (reads (stepPat s c program shape dims) r₀ us))
       ≤ ZeroKnowledge.error s c := by
   have hf : fresh false (stepPat s c program shape dims) ≠ none := by
-    obtain ⟨o, ho, -⟩ := fr_step hsealed hdeg hcols dims silentView (drawsOf (c := c) silentDraws)
-      (rhoOf silentDraws) (startOf (publicOf (c := c) program shape silentDraws)
+    obtain ⟨o, ho, -⟩ := fr_step hsealed hdeg hcols dims silentView (drawsOf (c := c) silentDraws.whir)
+      (rhoOf silentDraws.whir) (startOf (publicOf (c := c) program shape silentDraws)
         (tapeOf silentDraws) silentView.1) false
     unfold stepPat stepSeg
     rw [ho]

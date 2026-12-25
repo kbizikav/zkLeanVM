@@ -89,20 +89,20 @@ def tapeOf (sd : StepDraws) : Tape s c :=
     | .inr ⟨i, j⟩ => ((sd.whir.switches.getD i.val ([], [], 0, 0, [])).1).getD j.val 0)
 
 /-- The OOD points. -/
-def rhoOf (sd : StepDraws) : OOD c := fun i j => ((sd.whir.switches.getD i.val ([], [], 0, 0, [])).1).getD j.val 0
+def rhoOf (w : WhirDraws) : OOD c := fun i j => ((w.switches.getD i.val ([], [], 0, 0, [])).1).getD j.val 0
 
 /-- The opening's challenges. -/
-def drawsOf (sd : StepDraws) : Draws c where
+def drawsOf (w : WhirDraws) : Draws c where
   positions :=
     { oracle := fun i => if i.val < c.nRounds
-        then vecOf ((sd.whir.switches.getD i.val ([], [], 0, 0, [])).2.1) _ else vecOf sd.whir.positions _
-      masks := vecOf sd.whir.maskPositions _ }
-  eps := fun i => if i.val = 0 then sd.whir.first.1
-    else (sd.whir.switches.getD (i.val - 1) ([], [], 0, 0, [])).2.2.2.1
-  gammas := fun i => vecOf (if i.val = 0 then sd.whir.first.2
-    else (sd.whir.switches.getD (i.val - 1) ([], [], 0, 0, [])).2.2.2.2) _
-  nu := fun i => (sd.whir.switches.getD i.val ([], [], 0, 0, [])).2.2.1
-  gamma := sd.whir.gamma
+        then vecOf ((w.switches.getD i.val ([], [], 0, 0, [])).2.1) _ else vecOf w.positions _
+      masks := vecOf w.maskPositions _ }
+  eps := fun i => if i.val = 0 then w.first.1
+    else (w.switches.getD (i.val - 1) ([], [], 0, 0, [])).2.2.2.1
+  gammas := fun i => vecOf (if i.val = 0 then w.first.2
+    else (w.switches.getD (i.val - 1) ([], [], 0, 0, [])).2.2.2.2) _
+  nu := fun i => (w.switches.getD i.val ([], [], 0, 0, [])).2.2.1
+  gamma := w.gamma
 
 /-- The argument's challenges. -/
 def piopOf (sd : StepDraws) : Piop.Draws s where
@@ -120,7 +120,7 @@ def piopOf (sd : StepDraws) : Piop.Draws s where
 /-- The algebraic model's public coins for the instance `program`. -/
 def publicOf (program : Piop.Instance) (shape : program.shape = s) (sd : StepDraws) :
     Public s c :=
-  ⟨program, shape, piopOf sd, sd.whir.alpha, drawsOf sd, vecOf sd.whir.finalPoint _⟩
+  ⟨program, shape, piopOf sd, sd.whir.alpha, drawsOf sd.whir, vecOf sd.whir.finalPoint _⟩
 
 /-- The row of slot `k` at the first slot whose position `js k` is the leaf `j`; no row at a leaf
 no slot reads. -/
@@ -135,7 +135,7 @@ challenges `sd` read: the oracles' opened rows, the masks' rows by group, the fr
 the blinds' rows, each extension element as its five base coordinates. -/
 def viewRows (v : ZeroKnowledge.View s c) (sd : StepDraws) (t : ℕ) : ℕ → List F :=
   let o := v.2.getD silent
-  let p := (drawsOf (c := c) sd).positions
+  let p := (drawsOf (c := c) sd.whir).positions
   let n := c.nRounds
   let mask (m : ℕ) (k : Fin c.maskQueries) : EF :=
     if h : m < (sources c).length then o.masks ⟨m, h⟩ k else 0
