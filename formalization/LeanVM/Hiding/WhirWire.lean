@@ -13,7 +13,7 @@ only those opened. The trees are, in order, the table's (place 0, committed befo
 first masks' (1), then for each switch the next oracle's (2 i + 2) and its masks' (2 i + 3), and
 last the fresh code's (2 n + 2) and the blinds' (2 n + 3); so oracle `i` is at `2 i` and the
 masks of group `g` at `2 g + 1`. Each sumcheck's constants are restored from the relation the
-verifier holds there, and the leaves opened are read, from all the challenges `d` and `rho`.
+verifier holds there, computed from all the challenges `d` and `rho`.
 -/
 
 namespace LeanVM.Hiding
@@ -71,7 +71,7 @@ def Seg.switch (v : Disclosure c) (d : Draws c) (rho : OOD c) (start : Relation)
   (sendEFs params.oodSamples (List.ofFn (v.pre.answers i))).bind fun _ =>
   (grind params.queryPowBits).bind fun _ =>
   (indices old.logHeight old.randomness).bind fun idx =>
-  (reveal [2 * i.val] old.randomness (List.ofFn (d.positions.oracle i.castSucc))).bind fun _ =>
+  (reveal [2 * i.val] old.randomness idx).bind fun _ =>
   (act .dup).bind fun _ => ef.bind fun nu =>
   (opening (c.rounds.getD (i.val + 1) default).foldingPowBits
     (switchRel d rho v.pre (relAfter d rho start v.pre i.val) i).target (v.pre.batches i.succ)).bind
@@ -112,11 +112,10 @@ def Seg.whir (v : Disclosure c) (d : Draws c) (rho : OOD c) (start : Relation)
     sendEFs (((sources c).get m).length + c.maskQueries) (v.reveals m))).bind fun _ =>
   (grind (c.rounds.getD n default).queryPowBits).bind fun _ =>
   (indices last.logHeight last.randomness).bind fun positions =>
-  (reveal [2 * n, 2 * n + 2] last.randomness (List.ofFn (d.positions.oracle (Fin.last _)))).bind fun _ =>
+  (reveal [2 * n, 2 * n + 2] last.randomness positions).bind fun _ =>
   (act .dup).bind fun _ => ef.bind fun combination => (act .dup).bind fun _ =>
   (indices c.maskLogDomain c.maskQueries).bind fun maskPositions =>
-  (reveal ((List.range (n + 1)).map (2 * · + 1) ++ [2 * n + 3]) c.maskQueries
-    (List.ofFn d.positions.masks)).bind
+  (reveal ((List.range (n + 1)).map (2 * · + 1) ++ [2 * n + 3]) c.maskQueries maskPositions).bind
     fun _ =>
   (rounds 2 0 (List.ofFn fun j => List.ofFn (v.finalRounds j)) (messageClaim v d rho start)).bind
     fun finalPoint =>
