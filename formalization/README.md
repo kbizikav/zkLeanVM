@@ -19,7 +19,7 @@ Limitations:
 - The terminal theorem ties the Node execution to the submitted proof and the prover's hash queries (`Extracted`), and `execution_trees` proves that execution trees exist. Neither says that extraction is efficient.
 - The four Poseidon assumptions in `execution_trees` / `pr_not_coversAll` are unproved for concrete Poseidon.
 - The sample Step programs accept any 8-element statement; application-specific meaning comes from supplying your own `StepPrograms`.
-- The zero-knowledge theorem is about the honest prover written in Lean. That the Rust prover computes what it does is not proved, and the prover's RNG and surrounding recursive proofs are not covered ([`ZeroKnowledge.md`](ZeroKnowledge.md)).
+- The zero-knowledge theorem is about the honest prover written in Lean. That the Rust prover computes what it does is not proved, and the prover's RNG is not covered ([`ZeroKnowledge.md`](ZeroKnowledge.md)).
 
 ## Trusted definitions and assumptions
 

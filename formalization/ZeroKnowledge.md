@@ -102,6 +102,8 @@ The Rust prover was compared with the Lean definitions by reading the code, not 
 
 When there are pads, `ZkProver` refuses any other transcript write and any sumcheck outside `ZkProver::sumcheck`, so a new protocol step cannot send a plain value without failing.
 
+The lift and terminal proofs that wrap a Step proof are computed from it and public data alone, so they reveal nothing more: a distinguisher of `step_zk` can compute them itself, counting their permutation calls among its queries.
+
 Not covered by the Lean proofs:
 - that the Rust prover computes what the honest prover `Seg.stepH` does, beyond the comparison above, and that it is complete (`Valid`)
 - a starting capacity that the table already holds inputs of, beyond the term `step_zk` leaves for it
@@ -109,7 +111,6 @@ Not covered by the Lean proofs:
 - prover RNG (modeled as ideal randomness; Rust uses `rand::rng()`, and draws each tree's salts from a ChaCha seed)
 - implementation bugs and timing side channels
 - malicious verifier challenges
-- recursive proofs wrapping the Step
 - public data (program, public inputs, dimensions)
 
 ## Running checks
