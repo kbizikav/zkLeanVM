@@ -298,10 +298,11 @@ theorem noReveals_argument {s : Piop.Shape} (v : Piop.View s) : NoReveals (Seg.a
     obtain ⟨x, -, rfl⟩ := hs
     exact noReveals_sendEFs _ _
 
-/-- **The proof opens each tree only at the positions it reads for it.** -/
+/-- **The proof opens each tree only at the positions it reads for it**, and only when the view
+holds an opening. -/
 theorem revealsBy_step {s : Piop.Shape} (dims : List F) (v : ZeroKnowledge.View s c) (d : Draws c)
     (rho : OOD c) (start : Relation) :
-    RevealsBy (Seg.step dims v d rho start) fun sd x => AtPos (c := c) sd.whir x := by
+    RevealsBy (Seg.step dims v d rho start) fun sd x => v.2.isSome ∧ AtPos (c := c) sd.whir x := by
   unfold Seg.step
   refine RevealsBy.skip (noReveals_send _ _) fun _ => RevealsBy.skip (noReveals_commit _ _) fun _ =>
     RevealsBy.skip (noReveals_efs _) fun _ => RevealsBy.skip (noReveals_act (by simp)) fun _ =>
@@ -310,7 +311,8 @@ theorem revealsBy_step {s : Piop.Shape} (dims : List F) (v : ZeroKnowledge.View 
   intro R x hx
   simp only [Seg.guard] at hx
   split at hx
-  · exact ((revealsBy_whir _ _ _ _).bind (fun _ => (noReveals_ret _).revealsBy _) fun _ _ _ h => h) R x hx
+  · next h => exact ⟨h, ((revealsBy_whir _ _ _ _).bind (fun _ => (noReveals_ret _).revealsBy _)
+      fun _ _ _ h => h) R x hx⟩
   · simp [reveals] at hx
 
 /-! ## The rows a view opens are the honest rows -/
@@ -330,9 +332,6 @@ variable (d : Draws c) (rho : OOD c) (start : Relation) (point : Vec (Base.final
 
 theorem real_pre : (disclose d rho start point (Opening.real d rho start V b e o r m blind)).pre =
     beforeBase d rho V b e o r := rfl
-
-theorem real_masks : (disclose d rho start point (Opening.real d rho start V b e o r m blind)).masks =
-    Base.maskRows d.positions (secret d V b e o r m) := rfl
 
 theorem real_fresh : (disclose d rho start point (Opening.real d rho start V b e o r m blind)).fresh =
     Base.lastRows d.positions blind := rfl
