@@ -301,6 +301,196 @@ theorem same_whirH (v : Disclosure c) (d : Draws c) (rho : OOD c) (start : Relat
   simp only [List.length_ofFn] at hs
   exact (hs _ _).bind fun _ => Same.refl _
 
+theorem seq_val_length {α : Type} : ∀ (ss : List (Seg α)) (R : List Half), ((Seg.seq ss).val R).length = ss.length
+  | [], _ => rfl
+  | _ :: ss, R => by
+    simp only [Seg.seq, Seg.val_bind, Seg.ret, List.length_cons, seq_val_length ss]
+
+theorem hasTrees_seq_nil {α : Type} : ∀ (ss : List (Seg α)), (∀ s ∈ ss, HasTrees s []) → HasTrees (Seg.seq ss) []
+  | [], _ => hasTrees_ret _
+  | s :: ss, h => (h s (by simp)).skip fun _ =>
+      (hasTrees_seq_nil ss fun s hs => h s (by simp [hs])).skip fun _ => hasTrees_ret _
+
+/-- The real opening on the challenges `W`, its point read from them. -/
+abbrev whirOf (W : WhirDraws) : Seg WhirDraws :=
+  Seg.whir (realD T startF b e o r m blind W (vecOf W.finalPoint _)) (drawsOf (c := c) W) (rhoOf W)
+    (startF W.alpha)
+
+/-- **The honest opening moves as the opening on the real disclosure**, with the rows of its
+trees put in, wherever it reads what the whole opening `W` read. -/
+theorem whirH_eq (W : WhirDraws) (R : List Half) (hW : W = (whirOf T startF b e o r m blind W).val R) :
+    (Seg.whirH T startF b e o r m blind).mv R =
+      withRows (honestRows (drawsOf W) T b e o r m blind) 1 ((whirOf T startF b e o r m blind W).mv R) := by
+  unfold whirOf Seg.whir at hW
+  unfold whirOf Seg.whirH Seg.whir
+  refine Seg.mv_bind_rows_skip (Same.refl _) (hasTrees_act (x := .dup) id) rfl ?_
+  rw [Seg.val_bind] at hW
+  generalize List.drop _ R = R at hW ⊢
+  refine Seg.mv_bind_rows_skip (Same.refl _) hasTrees_ef rfl ?_
+  rw [Seg.val_bind] at hW
+  generalize Seg.ef.val _ = alpha at hW ⊢
+  generalize List.drop _ R = R at hW ⊢
+  have hα : W.alpha = alpha := by conv_lhs => rw [hW]
+                                  rfl
+  subst hα
+  refine Seg.mv_bind_rows (same_commitH _ _ _) (hasTrees_commit _ _)
+    (commitH_eq _ _ (honestRows_agree _ _ _ _ _ _ _ (by omega) fun j hj => absurd hj (by omega)) _) ?_
+  rw [Seg.val_bind] at hW
+  generalize List.drop _ R = R at hW ⊢
+  simp only [List.length_singleton]
+  -- the first batch
+  refine Seg.mv_bind_rows (same_openingH _ _ _ _ _ _ _ _) (hasTrees_opening _ _ _) ?_ ?_
+  · rw [withRows_of_trees _ _ _ (hasTrees_opening _ _ _ _)]
+    have hw : weights (drawsOf (c := c) W) (rhoOf W) (startF W.alpha) 0 = startF W.alpha := by
+      simp only [weights, Fin.cases_zero]
+    have ht := table_agree T (d := drawsOf (c := c) (partialW W.alpha (0, []) [])) (d' := drawsOf (c := c) W)
+      (n := 0) fun j hj => absurd hj (by omega)
+    refine openingH_eq _ _ _ _ _ _ ((realD T startF b e o r m blind W (vecOf W.finalPoint _)).pre.batches 0)
+      (E := (drawsOf (c := c) W).eps 0) (P := ordinaryTails (drawsOf W) (rhoOf W) (startF W.alpha) T 0)
+      ?_ fun j k => ?_
+    · simp only [drawsOf, Fin.val_zero, ite_true]
+      conv_lhs => rw [hW]
+      rfl
+    · simp only [ordinaryTails, Fin.val_zero, hw, ht]
+      congr 1
+      funext l
+      simp only [drawsOf, Fin.val_zero, ite_true, vecOf]
+      conv_lhs => rw [hW]
+      rfl
+  rw [Seg.val_bind] at hW
+  generalize (Seg.opening _ _ _).val _ = first at hW ⊢
+  generalize List.drop _ R = R at hW ⊢
+  have hf : W.first = first := by conv_lhs => rw [hW]
+                                  rfl
+  subst hf
+  -- the code switches
+  set V := realD T startF b e o r m blind W (vecOf W.finalPoint (Base.finalVars c)) with hV
+  set G := Seg.seq ((List.finRange c.nRounds).map (Seg.switch V (drawsOf (c := c) W) (rhoOf W) (startF W.alpha)))
+    with hG
+  have hS : W.switches = G.val (R.take (draws G.pat)) := by
+    conv_lhs => rw [hW]
+    rfl
+  have hlen : W.switches.length = c.nRounds := by rw [hS, hG, seq_val_length]; simp
+  have hs := hasTrees_seq ((List.finRange c.nRounds).map (Seg.switch V (drawsOf (c := c) W) (rhoOf W) (startF W.alpha)))
+    ((List.finRange c.nRounds).map fun i => switchTrees c i.val) (by
+      simp only [List.forall₂_map_left_iff, List.forall₂_map_right_iff]
+      exact List.forall₂_same.mpr fun i _ => hasTrees_switch _ _ _ _ i)
+  refine Seg.mv_bind_rows (same_seqH (g := Seg.switch V (drawsOf (c := c) W) (rhoOf W) (startF W.alpha))
+    (fun acc i => same_switchH T startF b e o r m blind W.alpha W.first acc i _ _ _ _) _ _) hs ?_ ?_
+  · have := seqH_eq (fun acc i => same_switchH T startF b e o r m blind W.alpha W.first acc i V
+      (drawsOf (c := c) W) (rhoOf W) (startF W.alpha)) (A := honestRows (drawsOf W) T b e o r m blind)
+      (k₀ := 2) (m := 2) ([], [], 0, 0, [])
+      (fun acc i sw => acc = W.switches.take i.val ∧ W.switches.getD i.val ([], [], 0, 0, []) = sw)
+      (fun i => ⟨_, hasTrees_switch _ _ _ _ i, rfl⟩) (fun acc i R' ⟨hacc, hsw⟩ => by
+        subst hacc
+        rw [List.length_take, min_eq_left (by omega), show 2 + 2 * i.val = 2 * i.val + 2 by ring]
+        exact switchH_eq T startF b e o r m blind W _ i R' (by omega) hsw) (List.finRange c.nRounds) []
+      (R.take (draws G.pat)) fun k hk => ?_
+    · simpa using this
+    · rw [← hG, ← hS]
+      simp at hk ⊢
+  rw [Seg.val_bind] at hW
+  rw [← hS] at hW ⊢
+  generalize List.drop _ R = R at hW ⊢
+  have hoff : 1 + 1 + ([] : List Shape).length +
+      ((List.finRange c.nRounds).map fun i => switchTrees c i.val).flatten.length = 2 * c.nRounds + 2 := by
+    simp [switchTrees, List.length_flatten, Function.comp_def]; ring
+  rw [hoff]
+  -- the base case: the challenges so far hold every stage
+  have U1 : Upto (2 * c.nRounds + 1) (drawsOf (c := c) (partialW W.alpha W.first W.switches)) (drawsOf W)
+      (rhoOf (partialW W.alpha W.first W.switches)) (rhoOf W) :=
+    ⟨fun _ _ => ⟨rfl, rfl⟩, fun j _ => ⟨rfl, by simp [drawsOf, partialW], rfl⟩⟩
+  refine Seg.mv_bind_rows (same_commitH _ _ _) (hasTrees_commit _ _)
+    (commitH_eq _ _ (honestRows_agree _ _ _ _ _ _ _ (by omega) fun j _ => rfl) _) ?_
+  rw [Seg.val_bind] at hW
+  generalize List.drop _ R = R at hW ⊢
+  simp only [List.length_singleton]
+  refine Seg.mv_bind_rows (same_commitH _ _ _) (hasTrees_commit _ _)
+    (commitH_eq _ _ (honestRows_agree _ _ _ _ _ _ _ (by omega) fun j _ => rfl) _) ?_
+  rw [Seg.val_bind] at hW
+  generalize List.drop _ R = R at hW ⊢
+  simp only [List.length_singleton]
+  rw [realD_blindClaim T startF b e o r m blind (vecOf W.finalPoint _) 0 U1 rfl]
+  refine Seg.mv_bind_rows_skip (Same.refl _) (hasTrees_send _ _) rfl ?_
+  rw [Seg.val_bind] at hW
+  simp only [Seg.sendEFs] at hW ⊢
+  generalize List.drop _ R = R at hW ⊢
+  refine Seg.mv_bind_rows_skip (Same.refl _) hasTrees_ef rfl ?_
+  rw [Seg.val_bind] at hW
+  generalize Seg.ef.val _ = gamma at hW ⊢
+  generalize List.drop _ R = R at hW ⊢
+  have hg : W.gamma = gamma := by conv_lhs => rw [hW]
+                                  rfl
+  subst hg
+  have hm := realD_message T startF b e o r m blind (vecOf W.finalPoint _) 0 (W' := ⟨W.alpha, W.first, W.switches,
+    W.gamma, [], 0, [], []⟩) U1 rfl rfl
+  rw [hm.1, hm.2]
+  refine Seg.mv_bind_rows_skip (Same.refl _) (hasTrees_send _ _) rfl ?_
+  rw [Seg.val_bind] at hW
+  generalize List.drop _ R = R at hW ⊢
+  refine Seg.mv_bind_rows_skip (Same.refl _) (hasTrees_seq_nil _ fun s hs => ?_) rfl ?_
+  · simp only [List.mem_ofFn] at hs
+    obtain ⟨_, rfl⟩ := hs
+    exact hasTrees_send _ _
+  rw [Seg.val_bind] at hW
+  generalize List.drop _ R = R at hW ⊢
+  refine Seg.mv_bind_rows_skip (Same.refl _) (hasTrees_grind _) rfl ?_
+  rw [Seg.val_bind] at hW
+  generalize List.drop _ R = R at hW ⊢
+  refine Seg.mv_bind_rows_skip (Same.refl _) (hasTrees_indices _ _) rfl ?_
+  rw [Seg.val_bind] at hW
+  generalize (Seg.indices _ _).val _ = positions at hW ⊢
+  generalize List.drop _ R = R at hW ⊢
+  refine Seg.mv_bind_rows_skip (Same.refl _) (hasTrees_reveal _ _ _) rfl ?_
+  rw [Seg.val_bind] at hW
+  generalize List.drop _ R = R at hW ⊢
+  refine Seg.mv_bind_rows_skip (Same.refl _) (hasTrees_act (x := .dup) id) rfl ?_
+  rw [Seg.val_bind] at hW
+  generalize List.drop _ R = R at hW ⊢
+  refine Seg.mv_bind_rows_skip (Same.refl _) hasTrees_ef rfl ?_
+  rw [Seg.val_bind] at hW
+  generalize Seg.ef.val _ = combination at hW ⊢
+  generalize List.drop _ R = R at hW ⊢
+  refine Seg.mv_bind_rows_skip (Same.refl _) (hasTrees_act (x := .dup) id) rfl ?_
+  rw [Seg.val_bind] at hW
+  generalize List.drop _ R = R at hW ⊢
+  refine Seg.mv_bind_rows_skip (Same.refl _) (hasTrees_indices _ _) rfl ?_
+  rw [Seg.val_bind] at hW
+  generalize (Seg.indices _ _).val _ = maskPositions at hW ⊢
+  generalize List.drop _ R = R at hW ⊢
+  refine Seg.mv_bind_rows_skip (Same.refl _) (hasTrees_reveal _ _ _) rfl ?_
+  rw [Seg.val_bind] at hW
+  generalize List.drop _ R = R at hW ⊢
+  -- the last sumcheck
+  set W₂ : WhirDraws := ⟨W.alpha, W.first, W.switches, W.gamma, [], 0, [], []⟩ with hW₂
+  have hmc := realD_messageClaim T startF b e o r m blind (vecOf W.finalPoint _) 0 (W' := W₂) U1 rfl rfl
+  have hrel := realD_relation T startF b e o r m blind (vecOf W.finalPoint _) 0 (W' := W₂) U1 rfl
+  have hsec := realD_secret T startF b e o r m (W' := W₂) U1 rfl
+  have hgam : (drawsOf (c := c) W₂).gamma = (drawsOf (c := c) W).gamma := rfl
+  rw [hmc, hrel, hsec, hgam]
+  have hs := fun tail target => same_roundsH 2 0 tail (List.ofFn fun j => List.ofFn (V.finalRounds j)) [] target
+    (messageClaim V (drawsOf (c := c) W) (rhoOf W) (startF W.alpha))
+  simp only [List.length_ofFn] at hs
+  refine Seg.mv_bind_rows_ret (hs _ _) ?_
+  rw [withRows_of_trees _ _ _ (hasTrees_rounds _ _ _ _ _)]
+  have hr := roundsH_eq 2 0 (finalTail (c := c) (relation (drawsOf W) (rhoOf W) (startF W.alpha) V.pre)
+    (List.ofFn (blind + (drawsOf (c := c) W).gamma •
+      secret (drawsOf W) (honest (drawsOf W) (rhoOf W) (startF W.alpha) T) b e o r m).1))
+    (List.ofFn fun j => List.ofFn (V.finalRounds j)) [] (messageClaim V (drawsOf (c := c) W) (rhoOf W) (startF W.alpha))
+  simp only [List.length_ofFn] at hr
+  refine hr _ fun j hj => ?_
+  have hfp : W.finalPoint = (Seg.rounds 2 0 (List.ofFn fun j => List.ofFn (V.finalRounds j))
+      (messageClaim V (drawsOf (c := c) W) (rhoOf W) (startF W.alpha))).val
+      (R.take (draws (Seg.rounds 2 0 (List.ofFn fun j => List.ofFn (V.finalRounds j))
+        (messageClaim V (drawsOf (c := c) W) (rhoOf W) (startF W.alpha))).pat)) := by
+    conv_lhs => rw [hW]
+    rfl
+  rw [← hfp]
+  have hlen : W.finalPoint.length = Base.finalVars c := by rw [hfp, rounds_val_length, List.length_ofFn]
+  have hj' : (W.finalPoint.take j).length = j := by simp; omega
+  simp only [List.nil_append, finalTail, hj', hj, dite_true, List.getElem_ofFn, product_take]
+  rfl
+
 end
 
 end LeanVM.Hiding
