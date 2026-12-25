@@ -5,6 +5,7 @@ import Results.Terminal
 import Results.Recursion
 import Results.Application
 import Results.ZeroKnowledge
+import Results.ProofZk
 
 /-!
 # The axioms the main theorems depend on
@@ -33,3 +34,6 @@ fails otherwise. Axioms are inherited, so this covers every lemma they use.
 
 /-- info: 'Results.step_sample_zk' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms Results.step_sample_zk
+
+/-- info: 'Results.step_proof_zk' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms Results.step_proof_zk
