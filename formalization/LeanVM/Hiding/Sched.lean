@@ -8,7 +8,7 @@ public import LeanVM.Hiding.Unopened
 # A prover on a fixed schedule
 
 The proof's shape is public: where the challenges are drawn and how many sponge steps each move
-takes. A prover on such a schedule chooses each move from the challenges drawn so far, so its
+takes. A prover on such a schedule is a tree of moves that draws where the schedule draws, so its
 challenges are the rates at fixed positions of the states, whatever it sends.
 -/
 
@@ -70,51 +70,36 @@ def reads : List Slot → Half → List PoseidonState → List Half
   | .draw :: pat, r, us => r :: reads pat r us
   | .act c :: pat, r, us => reads pat (lastRate r (us.take c)) (us.drop c)
 
-variable (A : List Half → ℕ → Option Move)
+/-- A tree of moves follows a schedule: its moves take the steps of their slots, and it draws where
+the schedule draws, whatever it is given; it may stop early. -/
+def Follows : Tr → List Slot → Prop
+  | .done, _ => True
+  | .move x k, .act c :: pat => x.cost = c ∧ Follows k pat
+  | .draw k, .draw :: pat => ∀ r, Follows (k r) pat
+  | _, _ => False
 
-/-- The prover on the schedule: at its `i`-th move, `A Rs i`, given the challenges `Rs` drawn so
-far; none stops it. -/
-def sched : List Slot → List Half → ℕ → Tr
-  | [], _, _ => .done
-  | .draw :: pat, Rs, i => .draw fun r => sched pat (Rs ++ [r]) i
-  | .act _ :: pat, Rs, i =>
-    match A Rs i with
-    | none => .done
-    | some x => .move x (sched pat Rs (i + 1))
+/-- Its moves, the challenges `R` given in order. -/
+def flat : Tr → List Half → List Move
+  | .done, _ => []
+  | .move x k, R => x :: flat k R
+  | .draw k, R => flat (k (R.headD default)) R.tail
 
-/-- Its moves, the challenges `R` given. -/
-def schedD : List Slot → List Half → List Half → ℕ → List Move
-  | [], _, _, _ => []
-  | .draw :: pat, Rs, R, i => schedD pat (Rs ++ [R.headD default]) R.tail i
-  | .act _ :: pat, Rs, R, i =>
-    match A Rs i with
-    | none => []
-    | some x => x :: schedD pat Rs R (i + 1)
-
-/-- Each move takes the steps of its slot. -/
-def Costs : List Slot → List Half → ℕ → Prop
-  | [], _, _ => True
-  | .draw :: pat, Rs, i => ∀ r, Costs pat (Rs ++ [r]) i
-  | .act c :: pat, Rs, i => (∀ x, A Rs i = some x → x.cost = c) ∧ Costs pat Rs (i + 1)
-
-/-- **A prover on a schedule draws the rates at fixed positions.** -/
-theorem straight_sched : ∀ (pat : List Slot) (Rs : List Half) (i : ℕ) (r : Half)
-    (us : List PoseidonState), Costs A pat Rs i → costS pat ≤ us.length →
-    straight (sched A pat Rs i) r us = schedD A pat Rs (reads pat r us) i
-  | [], _, _, _, _, _, _ => rfl
-  | .draw :: pat, Rs, i, r, us, hc, hl => by
-    simp only [sched, straight, reads, schedD, List.headD_cons, List.tail_cons]
-    exact straight_sched pat _ i r us (hc r) (by simpa [costS, Slot.cost] using hl)
-  | .act c :: pat, Rs, i, r, us, hc, hl => by
-    simp only [sched, reads, schedD]
-    cases hA : A Rs i with
-    | none => rfl
-    | some x =>
-      have hx := hc.1 x hA
-      simp only [costS, List.map_cons, Slot.cost, List.sum_cons] at hl
-      simp only [straight, after_cost x r us (by omega), hx]
-      exact congrArg (x :: ·) (straight_sched pat Rs (i + 1) _ _ hc.2
-        (by rw [List.length_drop]; simp only [costS]; omega))
+/-- **A tree on a schedule draws the rates at fixed positions.** -/
+theorem straight_follows : ∀ (tr : Tr) (pat : List Slot) (r : Half) (us : List PoseidonState),
+    Follows tr pat → costS pat ≤ us.length → straight tr r us = flat tr (reads pat r us)
+  | .done, _, _, _, _, _ => rfl
+  | .move x k, .act c :: pat, r, us, ⟨hx, hk⟩, hl => by
+    simp only [costS, List.map_cons, Slot.cost, List.sum_cons] at hl
+    simp only [straight, flat, reads, after_cost x r us (by omega), hx]
+    exact congrArg (x :: ·) (straight_follows k pat _ _ hk
+      (by rw [List.length_drop]; simp only [costS]; omega))
+  | .draw k, .draw :: pat, r, us, hk, hl => by
+    simp only [straight, flat, reads, List.headD_cons, List.tail_cons]
+    exact straight_follows (k r) pat r us (hk r) (by simpa [costS, Slot.cost] using hl)
+  | .move _ _, [], _, _, h, _ => absurd h id
+  | .move _ _, .draw :: _, _, _, h, _ => absurd h id
+  | .draw _, [], _, _, h, _ => absurd h id
+  | .draw _, .act _ :: _, _, _, h, _ => absurd h id
 
 /-! ## Lines of moves that differ only where nothing is opened -/
 

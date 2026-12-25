@@ -178,25 +178,21 @@ theorem pc_stepM_call {M : ℕ} (x : Move) (s : Store) (hx : Fits M [x]) :
       (pc_bind (pc_liftT hq) fun _ => pc_bind (pc_absorbT _) fun _ => pc_pure _)
   | reveal i j => exact pc_mono (by simp [callCost]) (pc_bind (pc_cmdT _) fun _ => pc_pure s)
 
-variable (A : List Half → ℕ → Option Move)
-
-/-- **The sponge's steps of a prover on a schedule** are at most the schedule's. -/
-theorem pc_sched_sponge : ∀ (pat : List Slot) (Rs : List Half) (i : ℕ) (s : Store),
-    Costs A pat Rs i → PC spongeCost (exec s (sched A pat Rs i)) (costS pat)
-  | [], _, _, _, _ => fun _ => trivial
-  | .draw :: pat, Rs, i, s, hc => by
-    have := pc_bind (cost := spongeCost) pc_get fun r => pc_sched_sponge pat (Rs ++ [r]) i s (hc r)
-    show PC _ (get >>= fun r => exec s (sched A pat (Rs ++ [r]) i)) _
-    simpa [costS, Slot.cost] using this
-  | .act c :: pat, Rs, i, s, hc => by
-    simp only [sched]
-    cases hA : A Rs i with
-    | none => exact fun _ => trivial
-    | some x =>
-      have := pc_bind (pc_stepM_sponge x s) fun s' => pc_sched_sponge pat Rs (i + 1) s' hc.2
-      rw [hc.1 x hA] at this
-      show PC _ (stepM x s >>= fun s' => exec s' (sched A pat Rs (i + 1))) _
-      simpa [costS, Slot.cost] using this
+/-- **The sponge's steps of a tree on a schedule** are at most the schedule's. -/
+theorem pc_follows_sponge : ∀ (tr : Tr) (pat : List Slot) (s : Store),
+    Follows tr pat → PC spongeCost (exec s tr) (costS pat)
+  | .done, _, _, _ => fun _ => trivial
+  | .draw k, .draw :: pat, s, hk => by
+    have := pc_bind (cost := spongeCost) pc_get fun r => pc_follows_sponge (k r) pat s (hk r)
+    simpa [exec, costS, Slot.cost] using this
+  | .move x k, .act c :: pat, s, ⟨hx, hk⟩ => by
+    have := pc_bind (pc_stepM_sponge x s) fun s' => pc_follows_sponge k pat s' hk
+    rw [hx] at this
+    simpa [exec, costS, Slot.cost] using this
+  | .move _ _, [], _, h => absurd h id
+  | .move _ _, .draw :: _, _, h => absurd h id
+  | .draw _, [], _, h => absurd h id
+  | .draw _, .act _ :: _, _, h => absurd h id
 
 theorem costL_cons (x : Move) (ms : List Move) : costL (x :: ms) = callsOf x + costL ms := by
   cases x <;> simp [costL, callsOf]
@@ -205,32 +201,22 @@ theorem fits_cons {M : ℕ} {x : Move} {ms : List Move} (h : Fits M (x :: ms)) :
     Fits M [x] ∧ Fits M ms := by
   cases x <;> simp_all [Fits]
 
-/-- **The prover's own calls on a schedule** are at most those of its moves on every draw. -/
-theorem pc_sched_call {M : ℕ} : ∀ (pat : List Slot) (Rs : List Half) (i : ℕ) (s : Store) (Q : ℕ),
-    (∀ R, Fits M (schedD A pat Rs R i) ∧ costL (schedD A pat Rs R i) ≤ Q) →
-    PC callCost (exec s (sched A pat Rs i)) Q
-  | [], _, _, _, _, _ => fun _ => trivial
-  | .draw :: pat, Rs, i, s, Q, h => by
-    have := pc_bind (cost := callCost) pc_get fun r => pc_sched_call pat (Rs ++ [r]) i s Q
-      fun R => by simpa [schedD] using h (r :: R)
-    show PC _ (get >>= fun r => exec s (sched A pat (Rs ++ [r]) i)) _
-    simpa using this
-  | .act c :: pat, Rs, i, s, Q, h => by
-    simp only [sched]
-    cases hA : A Rs i with
-    | none => exact fun _ => trivial
-    | some x =>
-      have hx : ∀ R, Fits M (x :: schedD A pat Rs R (i + 1)) ∧
-          callsOf x + costL (schedD A pat Rs R (i + 1)) ≤ Q := fun R => by
-        have := h R
-        simp only [schedD, hA, costL_cons] at this
-        exact this
-      have hfx := (fits_cons (hx []).1).1
-      show PC _ (stepM x s >>= fun s' => exec s' (sched A pat Rs (i + 1))) _
-      refine pc_mono ?_ (pc_bind (pc_stepM_call x s hfx) fun s' =>
-        pc_sched_call pat Rs (i + 1) s' (Q - callsOf x) fun R =>
-          ⟨(fits_cons (hx R).1).2, by have := (hx R).2; omega⟩)
-      have := (hx []).2
-      omega
+/-- **The prover's own calls** are at most those of its moves on every draw. -/
+theorem pc_flat_call {M : ℕ} : ∀ (tr : Tr) (s : Store) (Q : ℕ),
+    (∀ R, Fits M (flat tr R) ∧ costL (flat tr R) ≤ Q) → PC callCost (exec s tr) Q
+  | .done, _, _, _ => fun _ => trivial
+  | .draw k, s, Q, h => by
+    have := pc_bind (cost := callCost) pc_get fun r => pc_flat_call (k r) s Q
+      fun R => by simpa [flat] using h (r :: R)
+    simpa [exec] using this
+  | .move x k, s, Q, h => by
+    have hx : ∀ R, Fits M (x :: flat k R) ∧ callsOf x + costL (flat k R) ≤ Q := fun R => by
+      simpa only [flat, costL_cons] using h R
+    have hfx := (fits_cons (hx []).1).1
+    refine pc_mono ?_ (pc_bind (pc_stepM_call x s hfx) fun s' =>
+      pc_flat_call k s' (Q - callsOf x) fun R =>
+        ⟨(fits_cons (hx R).1).2, by have := (hx R).2; omega⟩)
+    have := (hx []).2
+    omega
 
 end LeanVM.Hiding

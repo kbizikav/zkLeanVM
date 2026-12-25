@@ -139,13 +139,13 @@ theorem abs_ex_sub_le_may' {γ : Type} (c : Coins γ) {f g b : γ → ℚ}
 
 section
 variable {Ω Ωs Vw : Type} (W : Coins Ω) (Ws : Coins Ωs) (S : Coins (List (List (List F))))
-  (pat : List Slot) (r₀ : Half) (A : Ω → List Half → ℕ → Option Move)
+  (pat : List Slot) (r₀ : Half) (pr : Ω → Tr)
   (view : Ω → List Half → Vw) (simView : Ωs → List Half → Vw)
   (wire : List Half → Vw → List Move)
 
 /-- The prover with the coins `ω` and the salts `σss`. -/
 def schedTalk (ω : Ω) (σss : List (List (List F))) : Talk (Unit × Half) :=
-  (exec (σss, []) (sched (A ω) pat [] 0)).run r₀
+  (exec (σss, []) (pr ω)).run r₀
 
 /-- The simulator on rates: uniform states, the simulated view on their challenges, its moves
 with every unopened digest uniform. -/
@@ -156,11 +156,11 @@ noncomputable def schedSim (L : ℕ) : Comp (List Event × List Step) :=
 /-- **The simulator approaches the prover on rates**, followed by any game `K`. -/
 theorem sched_sim {f : β → ℚ} (hf : ∀ b, 0 ≤ f b ∧ f b ≤ 1) (bad : List Half → ℚ)
     {M L LV QD Qp N : ℕ} {ε : ℚ} (E₀ : Edges) (hE₀ : Inj E₀)
-    (hcost : ∀ ω, Costs (A ω) pat [] 0) (hL : costS pat ≤ L)
-    (hmoves : ∀ ω R, Fits M (schedD (A ω) pat [] R 0) ∧ costL (schedD (A ω) pat [] R 0) ≤ Qp ∧
-      leavesOf (schedD (A ω) pat [] R 0) ≤ LV)
-    (hagree : ∀ ω R, Agree 0 (schedD (A ω) pat [] R 0) (wire R (view ω R)))
-    (hS : ∀ ω R, ∃ T, S = allSalts (schedD (A ω) pat [] R 0) >>= fun a => T >>= fun b => pure (a ++ b))
+    (hcost : ∀ ω, Follows (pr ω) pat) (hL : costS pat ≤ L)
+    (hmoves : ∀ ω R, Fits M (flat (pr ω) R) ∧ costL (flat (pr ω) R) ≤ Qp ∧
+      leavesOf (flat (pr ω) R) ≤ LV)
+    (hagree : ∀ ω R, Agree 0 (flat (pr ω) R) (wire R (view ω R)))
+    (hS : ∀ ω R, ∃ T, S = allSalts (flat (pr ω) R) >>= fun a => T >>= fun b => pure (a ++ b))
     (hSs : ∀ ωs R, ∃ T,
       S = allSalts (wire R (simView ωs R)) >>= fun a => T >>= fun b => pure (a ++ b))
     (hview : ∀ R (g : Vw → ℚ), (∀ v, 0 ≤ g v ∧ g v ≤ 1) →
@@ -169,7 +169,7 @@ theorem sched_sim {f : β → ℚ} (hf : ∀ b, 0 ≤ f b ∧ f b ≤ 1) (bad : 
     (hN : E₀.length + Qp + QD ≤ N) (hM : N + (M + 1) < stateCount)
     (K : List Event × List Step → Comp β) (hK : ∀ p, (K p).QueryCostAtMost permutationCallCost QD) :
     |Ex W (fun ω => Ex S fun σss =>
-        Ex (((skelRun (schedTalk pat r₀ A ω σss) [] >>= K).interp lazyPermutation).run E₀)
+        Ex (((skelRun (schedTalk r₀ pr ω σss) [] >>= K).interp lazyPermutation).run E₀)
           (fun p => f p.1))
       - Ex (((schedSim Ws S pat r₀ simView wire L >>= K).interp lazyPermutation).run E₀)
           (fun p => f p.1)|
@@ -179,22 +179,22 @@ theorem sched_sim {f : β → ℚ} (hf : ∀ b, 0 ≤ f b ∧ f b ≤ 1) (bad : 
       Ex (((skelWith ((execH (a, []) (wire (reads pat r₀ us) v)).run r₀) [] us >>= K).interp
         lazyPermutation).run E₀) (fun p => f p.1) with hGdef
   have hG : ∀ us v, 0 ≤ G us v ∧ G us v ≤ 1 := fun us v => ex_unit _ fun _ => ex_unit _ fun p => hf p.1
-  set ms := fun ω us => schedD (A ω) pat [] (reads pat r₀ us) 0
+  set ms := fun ω us => flat (pr ω) (reads pat r₀ us)
   set real : List PoseidonState → Ω → ℚ := fun us ω => Ex (allSalts (ms ω us)) fun a =>
     Ex (((skelWith ((execL (a, []) (ms ω us)).run r₀) [] us >>= K).interp lazyPermutation).run E₀)
       (fun p => f p.1) with hrealdef
-  have hl : ∀ ω σss, Free.QueryCostAtMost spongeCost (schedTalk pat r₀ A ω σss) L :=
-    fun ω σss => fqc_mono spongeCost hL (pc_sched_sponge (A ω) pat [] 0 _ (hcost ω) r₀)
+  have hl : ∀ ω σss, Free.QueryCostAtMost spongeCost (schedTalk r₀ pr ω σss) L :=
+    fun ω σss => fqc_mono spongeCost hL (pc_follows_sponge (pr ω) pat _ (hcost ω) r₀)
   have hreal : (Ex W fun ω => Ex S fun σss =>
-      Ex (((skelRun (schedTalk pat r₀ A ω σss) [] >>= K).interp lazyPermutation).run E₀)
+      Ex (((skelRun (schedTalk r₀ pr ω σss) [] >>= K).interp lazyPermutation).run E₀)
         (fun p => f p.1)) = Ex (statesC L) fun us => Ex W (real us) := by
     have hω : ∀ ω, (Ex S fun σss =>
-        Ex (((skelRun (schedTalk pat r₀ A ω σss) [] >>= K).interp lazyPermutation).run E₀)
+        Ex (((skelRun (schedTalk r₀ pr ω σss) [] >>= K).interp lazyPermutation).run E₀)
           (fun p => f p.1)) = Ex (statesC L) fun us => real us ω := by
       intro ω
-      have e1 : ∀ σss, Ex (((skelRun (schedTalk pat r₀ A ω σss) [] >>= K).interp
+      have e1 : ∀ σss, Ex (((skelRun (schedTalk r₀ pr ω σss) [] >>= K).interp
           lazyPermutation).run E₀) (fun p => f p.1) = Ex (statesC L) fun us =>
-            Ex (((skelWith (schedTalk pat r₀ A ω σss) [] us >>= K).interp lazyPermutation).run E₀)
+            Ex (((skelWith (schedTalk r₀ pr ω σss) [] us >>= K).interp lazyPermutation).run E₀)
               (fun p => f p.1) := by
         intro σss
         rw [ex_run_bind, ex_skel_states _ [] L E₀ _ (hl ω σss)]
@@ -203,9 +203,9 @@ theorem sched_sim {f : β → ℚ} (hf : ∀ b, 0 ≤ f b ∧ f b ≤ 1) (bad : 
       rw [ex_comm S]
       refine ex_congr_may _ fun us hus => ?_
       have hlen := may_statesC_length _ _ hus
-      have e : ∀ σss, skelWith (schedTalk pat r₀ A ω σss) [] us
+      have e : ∀ σss, skelWith (schedTalk r₀ pr ω σss) [] us
           = skelWith ((execL (σss, []) (ms ω us)).run r₀) [] us := fun σss => by
-        rw [schedTalk, skelWith_straight, straight_sched _ pat [] 0 r₀ us (hcost ω) (by omega)]
+        rw [schedTalk, skelWith_straight, straight_follows _ pat r₀ us (hcost ω) (by omega)]
       simp only [e]
       obtain ⟨T, hT⟩ := hS ω (reads pat r₀ us)
       exact ex_salts_prefix S T (ms ω us) hT
@@ -266,11 +266,11 @@ theorem sched_zk (D : List Event → Comp β) {f : β → ℚ} (hf : ∀ b, 0 �
     (bad : List Half → ℚ) {M L LV QD Qp NE N : ℕ} {ε : ℚ}
     (hD : ∀ τ, Free.QueryCostAtMost permutationCallCost (D τ) QD) (a₀ : Half) (E₀ : Edges)
     (hE₀ : Inj E₀)
-    (hcost : ∀ ω, Costs (A ω) pat [] 0) (hL : costS pat ≤ L)
-    (hmoves : ∀ ω R, Fits M (schedD (A ω) pat [] R 0) ∧ costL (schedD (A ω) pat [] R 0) ≤ Qp ∧
-      leavesOf (schedD (A ω) pat [] R 0) ≤ LV)
-    (hagree : ∀ ω R, Agree 0 (schedD (A ω) pat [] R 0) (wire R (view ω R)))
-    (hS : ∀ ω R, ∃ T, S = allSalts (schedD (A ω) pat [] R 0) >>= fun a => T >>= fun b => pure (a ++ b))
+    (hcost : ∀ ω, Follows (pr ω) pat) (hL : costS pat ≤ L)
+    (hmoves : ∀ ω R, Fits M (flat (pr ω) R) ∧ costL (flat (pr ω) R) ≤ Qp ∧
+      leavesOf (flat (pr ω) R) ≤ LV)
+    (hagree : ∀ ω R, Agree 0 (flat (pr ω) R) (wire R (view ω R)))
+    (hS : ∀ ω R, ∃ T, S = allSalts (flat (pr ω) R) >>= fun a => T >>= fun b => pure (a ++ b))
     (hSs : ∀ ωs R, ∃ T,
       S = allSalts (wire R (simView ωs R)) >>= fun a => T >>= fun b => pure (a ++ b))
     (hview : ∀ R (g : Vw → ℚ), (∀ v, 0 ≤ g v ∧ g v ≤ 1) →
@@ -279,12 +279,12 @@ theorem sched_zk (D : List Event → Comp β) {f : β → ℚ} (hf : ∀ b, 0 �
     (hNE : E₀.length + Qp ≤ NE) (hN : NE + QD ≤ N) (hNL : N + L < stateCount)
     (hM : N + (M + 1) < stateCount) :
     |Ex W (fun ω => Ex S fun σss =>
-        Ex (((realRun (schedTalk pat r₀ A ω σss) a₀ [] >>= D).interp lazyPermutation).run E₀)
+        Ex (((realRun (schedTalk r₀ pr ω σss) a₀ [] >>= D).interp lazyPermutation).run E₀)
           (fun p => f p.1))
       - Ex (((schedSim Ws S pat r₀ simView wire L >>= fun p => liftC (statesC p.2.length) >>= fun us =>
           withEdges (stepEdges a₀ p.2 us).2 (D p.1)).interp lazyPermutation).run E₀) (fun p => f p.1)|
       ≤ Ex W (fun ω => Ex S fun σss =>
-          Ex (((skelRun (schedTalk pat r₀ A ω σss) []).interp lazyPermutation).run E₀)
+          Ex (((skelRun (schedTalk r₀ pr ω σss) []).interp lazyPermutation).run E₀)
             (fun p => ind (BlockHit a₀ p.1.2 [] p.2)))
         + L * (2 * NE + L) / (P : ℚ) ^ 8
         + (L * ((NE + L) / stateCount) + (Qp + QD) * (L / ((stateCount : ℚ) - N)))
@@ -293,13 +293,13 @@ theorem sched_zk (D : List Event → Comp β) {f : β → ℚ} (hf : ∀ b, 0 �
       Ex (W >>= fun ω => S >>= fun σss => pure (ω, σss)) F = Ex W fun ω => Ex S fun σss => F (ω, σss) :=
     fun F => by simp only [ex_bind, ex_pure']
   have h := fiat_shamir_zk (W >>= fun ω => S >>= fun σss => pure (ω, σss))
-    (fun ωσ => schedTalk pat r₀ A ωσ.1 ωσ.2) D hf (Qp := Qp) (Ls := L) (QD := QD)
-    (fun ωσ => pc_sched_call (A ωσ.1) pat [] 0 _ Qp (fun R => ⟨(hmoves ωσ.1 R).1, (hmoves ωσ.1 R).2.1⟩) r₀)
-    (fun ωσ => fqc_mono spongeCost hL (pc_sched_sponge (A ωσ.1) pat [] 0 _ (hcost ωσ.1) r₀))
+    (fun ωσ => schedTalk r₀ pr ωσ.1 ωσ.2) D hf (Qp := Qp) (Ls := L) (QD := QD)
+    (fun ωσ => pc_flat_call (pr ωσ.1) _ Qp (fun R => ⟨(hmoves ωσ.1 R).1, (hmoves ωσ.1 R).2.1⟩) r₀)
+    (fun ωσ => fqc_mono spongeCost hL (pc_follows_sponge (pr ωσ.1) pat _ (hcost ωσ.1) r₀))
     hD a₀ E₀ hE₀ hNE le_rfl hN hNL (schedSim Ws S pat r₀ simView wire L)
     (δ := LV * shownBound ((1 / (P : ℚ)) ^ 4) M (Qp + QD) N + ε) fun K hK => by
       rw [hW]
-      exact sched_sim W Ws S pat r₀ A view simView wire hf bad E₀ hE₀ hcost hL hmoves hagree hS hSs
+      exact sched_sim W Ws S pat r₀ pr view simView wire hf bad E₀ hE₀ hcost hL hmoves hagree hS hSs
         hview hbad (by omega) hM K hK
   rw [hW, hW] at h
   exact h
