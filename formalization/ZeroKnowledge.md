@@ -1,10 +1,14 @@
-# Zero-knowledge simulation proof (masked Step)
+# Zero knowledge of the Step proof
 
-[`Results.step_algebraic_zk`](Results/AlgebraicZk.lean) and [`Results.step_sample_zk`](Results/ZeroKnowledge.lean) prove statistical simulation of the **field elements** in a masked Step proof for the Step reader's [dimensions](Guest/Reader.lean) and [WHIR config](Guest/Parameters.lean), with statistical distance `< 2^-121`.
+[`Results.step_proof_zk`](Results/ProofZk.lean) proves, in the random-permutation model, that the Step proof the verifier reads can be simulated from the public data alone, for the Step reader's [dimensions](Guest/Reader.lean) and [WHIR config](Guest/Parameters.lean). It covers the masked field elements, the salted Merkle trees and Fiat–Shamir together. The prover is the honest one written in Lean, and the theorem assumes only that it is complete (`Valid`). The error is `NE / P^8` plus `stepError`.
 
-Hashes, Merkle paths, Fiat–Shamir, the prover's RNG, and surrounding recursive proofs are excluded from that result ([Scope and gaps](#scope-and-gaps)), so `2^-121` is not a full-proof ZK security bound for the Rust prover. In the random-permutation model, [salted leaves](#salted-leaves) hide their rows and [Fiat–Shamir](#fiat-shamir) keeps zero knowledge; [the whole proof](#the-whole-proof) combines the three for any prover with the properties it states.
+The proof has three parts: the [algebraic simulation](#algebraic-simulation) of the field elements, [salted leaves](#salted-leaves) and [Fiat–Shamir](#fiat-shamir). [The whole proof](#the-whole-proof) joins them. [Scope and gaps](#scope-and-gaps) lists what it leaves out.
 
-## Experiment definitions
+## Algebraic simulation
+
+[`algebraic_zk`](LeanVM/ZeroKnowledge/Security.lean) proves that the field elements of a masked proof can be simulated without the witness, for uniform verifier challenges. Its error is `error s c`, below `2^-121` for the Step ([`step_error_lt`](Guest/StepZeroKnowledge.lean)).
+
+### Experiment definitions
 
 Review [`LeanVM/ZeroKnowledge/Security.lean`](LeanVM/ZeroKnowledge/Security.lean): `Public`, `Prover`, `Valid`, `real`, `simulator`, and `View`.
 
@@ -19,9 +23,9 @@ All other verifier challenges and query positions may be fixed arbitrarily (repe
 - **`simulator`**: takes only public inputs, the tape, and fresh coins (no witness, table, or pads). It samples execution messages, derives the opening claims the way the verifier does, and samples a consistent opening.
 - **Distinguisher**: any function `test : Tape → View → ℚ` valued in `[0, 1]`, unbounded in computation. It sees the tape, execution messages, and full [opening disclosure](LeanVM/ZeroKnowledge/Disclosure.lean) (opened rows, OOD answers, sumcheck messages, blind claim, final coefficients, mask polynomials, blinding rows). On rejected execution messages, both experiments output `(pre, none)`.
 
-### `Valid` hypothesis
+#### `Valid` hypothesis
 
-Both theorems assume `Valid` for every tape outside the exceptional set: whenever the verifier accepts the execution messages and proceeds to opening,
+`algebraic_zk` and `step_proof_zk` assume `Valid` for every tape outside the exceptional set: whenever the verifier accepts the execution messages and proceeds to opening,
 - the table has the configured length and claim dimensions satisfy `PadClaim.fits`,
 - the opening claims hold on the table after pad corrections, and the pads satisfy [`ZkHoldsW`](LeanVM/Fs/Zk.lean).
 
@@ -31,7 +35,7 @@ For the prover's pad layout, instantiate `Prover.table := Piop.stack data unused
 
 The Lean proof does not verify that every Rust execution satisfies `Valid`, that proving succeeds, or that a prover cannot abort and retry after seeing challenges.
 
-## Proof outline
+### Proof outline
 
 1. **Uniform pads** ([`PadRank.lean`](LeanVM/ZeroKnowledge/PadRank.lean)): each pad evaluates 8 random base-field cells at the shared 3-coordinate point. Outside the exceptional set, a 4-dimensional subspace containing `1` multiplied by a non-base element spans the prime-degree-5 extension, so each pad is uniform and distinct pads are independent.
 2. **Uniform execution messages** ([`Messages.lean`](LeanVM/ZeroKnowledge/Messages.lean), [`Piop.lean`](LeanVM/ZeroKnowledge/Piop.lean)): sealed values, lines, and masked sumchecks (without constant coefficients) are jointly uniform. [`Ledger.lean`](LeanVM/ZeroKnowledge/Ledger.lean) reconstructs constant coefficients and runs [`zkArgumentP`](LeanVM/Fs/CodeZk.lean) with independent challenges instead of hashing.
@@ -44,12 +48,9 @@ For any tape outside the exceptional set, `real` and `simulator` induce identica
 (3 + (1 + 1/P)^2) / P^4 + (21 + 4) / P^5  ≈ 1.94073 × 10^-37
 ```
 
-## Sampler and cost
+### Sampler and cost
 
-[`sample`](LeanVM/ZeroKnowledge/Sampler.lean) produces `(tape, view)` from a fixed bit string:
-- Tape: 140 base-field elements; simulator: 36,060 base-field elements ([`Tape.lean`](LeanVM/ZeroKnowledge/Tape.lean) proves each element is consumed exactly once).
-- [`Bits.lean`](LeanVM/ZeroKnowledge/Bits.lean) reduces one 176-bit word modulo `P` per element, for `36,200 × 176 = 6,371,200` bits total, with bias `≤ P / 2^176` per word.
-- [`step_sample_zk`](Results/ZeroKnowledge.lean) includes that reduction bias and stays `< 2^-121`.
+[`sample`](LeanVM/ZeroKnowledge/Sampler.lean) runs the simulator on a fixed bit string, which gives the tape and the simulator's coins ([`Tape.lean`](LeanVM/ZeroKnowledge/Tape.lean) proves each element is consumed exactly once). [`Bits.lean`](LeanVM/ZeroKnowledge/Bits.lean) reduces one 176-bit word modulo `P` per element, with bias `≤ P / 2^176` per word, and `sample_zk` adds that bias to the simulation's error.
 
 Running time is not formalized in Lean; from inspecting the code:
 - Ledger checking performs one multilinear evaluation linear in the public bytecode length; the remaining loops follow the public schedule and never allocate the `2^25`-element private table.
@@ -117,11 +118,11 @@ Run from `formalization/`:
 
 ```sh
 ./check-all.sh lean
-lake build Results.ZeroKnowledge
+lake build Results.ProofZk
 lake env lean --run cli/ZeroKnowledgeCheck.lean
 ```
 
-`./check-all.sh guest` also runs the last two commands. [`cli/ZeroKnowledgeCheck.lean`](cli/ZeroKnowledgeCheck.lean) runs `sample` on fixed input with synthetic bytecode of length `2^21` (matching the theorem's shape, no Rust vectors) and checks:
+`./check-all.sh guest` also runs the last two commands. [`cli/ZeroKnowledgeCheck.lean`](cli/ZeroKnowledgeCheck.lean) runs `sample` on fixed input with synthetic bytecode of length `2^21` (matching the Step's shape, no Rust vectors) and checks:
 - output length: 10,240 base-field + 6,200 extension-field elements (41,240 base elements total),
 - final opening equations with both repeated and distinct query positions,
 - that rejected execution messages yield no opening.

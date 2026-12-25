@@ -1,7 +1,7 @@
 module
 
-public import Results.ZeroKnowledge
-public meta import Results.ZeroKnowledge
+public import Guest.StepZeroKnowledge
+public meta import Guest.StepZeroKnowledge
 
 @[expose] public section
 

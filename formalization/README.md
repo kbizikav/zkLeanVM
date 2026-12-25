@@ -1,6 +1,6 @@
 # Lean 4 proofs for zkLeanVM
 
-Formalization of zkLeanVM's terminal verifier, recursive proof chain (Node / Lift / Step), Solidity terminal verifier model, and an algebraic zero-knowledge simulation proof for the masked Step field messages.
+Formalization of zkLeanVM's terminal verifier, recursive proof chain (Node / Lift / Step), Solidity terminal verifier model, and zero knowledge of the masked Step proof in the random-permutation model.
 
 ## Main theorems
 
@@ -11,17 +11,15 @@ Formalization of zkLeanVM's terminal verifier, recursive proof chain (Node / Lif
 | `execution_trees_40`, `execution_trees` | [`Results/Recursion.lean`](Results/Recursion.lean) | For a prover that logs its Poseidon calls, acceptance without a complete `ExecutionTree` (Node, both Lifts, and both finite trees of Steps) has probability `≤ nodeError 23 17 8 Q` (or `< 2^-61` at `Q = 2^40`) plus the four terms in [Poseidon assumptions](#poseidon-assumptions). |
 | `pr_not_coversAll` | [`Results/Application.lean`](Results/Application.lean) | Same bound packaged as `CoversAll C acc`: a single `Ideal` execution family covering every accepted statement. |
 | `Guest.specOf`, `Guest.spec` | [`Guest/NodeChain.lean`](Guest/NodeChain.lean), [`Guest/Programs.lean`](Guest/Programs.lean) | Valid executions of the compiled Node, Lift, and Step programs make their child-proof checks, record reads, and claim reductions at the expected sites. `Guest.spec` instantiates this for the sample Step 0 / Step 1 pair. |
-| `step_algebraic_zk` | [`Results/AlgebraicZk.lean`](Results/AlgebraicZk.lean) | Under independent uniform verifier challenges and true opening claims, the field elements of a masked Step proof can be simulated without the witness within statistical distance `< 2^-121`. |
-| `step_sample_zk` | [`Results/ZeroKnowledge.lean`](Results/ZeroKnowledge.lean) | Same `< 2^-121` bound for the concrete sampler over 6,371,200 random bits (including the verifier's challenges and modular-reduction bias). |
 | `step_proof_zk` | [`Results/ProofZk.lean`](Results/ProofZk.lean) | In the random-permutation model, the honest prover's whole Step proof, salted Merkle trees and Fiat–Shamir included, can be simulated from the public data alone, assuming only that the prover is complete. The error is `NE / P^8` plus `stepError`. |
 
-[`Results/Axioms.lean`](Results/Axioms.lean) enforces at build time that the main entry points (`returned_implies_verifyTerminal`, `terminal_knowledge_soundness_40`, `execution_trees_40`, `pr_not_coversAll`, `Guest.spec`, `step_algebraic_zk`, `step_sample_zk`, `step_proof_zk`) depend only on Lean's standard axioms (`propext`, `Classical.choice`, `Quot.sound`). [`tools/escape-scan.py`](tools/escape-scan.py) rejects `sorry`, `native_decide`, and similar kernel bypasses.
+[`Results/Axioms.lean`](Results/Axioms.lean) enforces at build time that the main entry points (`returned_implies_verifyTerminal`, `terminal_knowledge_soundness_40`, `execution_trees_40`, `pr_not_coversAll`, `Guest.spec`, `step_proof_zk`) depend only on Lean's standard axioms (`propext`, `Classical.choice`, `Quot.sound`). [`tools/escape-scan.py`](tools/escape-scan.py) rejects `sorry`, `native_decide`, and similar kernel bypasses.
 
 Limitations:
 - The terminal theorem ties the Node execution to the submitted proof and the prover's hash queries (`Extracted`), and `execution_trees` proves that execution trees exist. Neither says that extraction is efficient.
 - The four Poseidon assumptions in `execution_trees` / `pr_not_coversAll` are unproved for concrete Poseidon.
 - The sample Step programs accept any 8-element statement; application-specific meaning comes from supplying your own `StepPrograms`.
-- The zero-knowledge theorems cover field elements only, not Merkle roots/paths, Fiat–Shamir, the prover's RNG, or surrounding recursive proofs ([`ZeroKnowledge.md`](ZeroKnowledge.md)).
+- The zero-knowledge theorem is about the honest prover written in Lean. That the Rust prover computes what it does is not proved, and the prover's RNG and surrounding recursive proofs are not covered ([`ZeroKnowledge.md`](ZeroKnowledge.md)).
 
 ## Trusted definitions and assumptions
 

@@ -20,7 +20,7 @@ satisfies `f` as often as the simulator's, which sees only the public data, up t
 `stepError`. The starting capacity is drawn independently of the table, as a fresh answer of the
 permutation is. `Valid` (`ok`) is the prover's completeness. `stepError` adds the sponge's terms,
 `shownBound` per salted leaf and the algebraic simulation's error, below `2^-121` for the Step
-(`step_algebraic_zk`). -/
+(`step_error_lt`). -/
 theorem step_proof_zk (program : Piop.Instance) (shape : program.shape = stepShape) (dims : List F)
     (w : Prover stepShape) {β : Type} (D : List Event → Comp β) {f : β → ℚ}
     (hf : ∀ b, 0 ≤ f b ∧ f b ≤ 1)

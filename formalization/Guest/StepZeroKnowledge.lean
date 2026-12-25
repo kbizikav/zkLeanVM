@@ -33,18 +33,4 @@ theorem step_fits : Opening.Fits stepConfig := by
 theorem step_error_lt : LeanVM.ZeroKnowledge.error stepShape stepConfig < 1 / 2 ^ 121 := by
   decide +kernel
 
-/-- Base-field elements for the verifier tape and for the simulator, and the total number
-of random bits. -/
-theorem step_randomness :
-    (Block.challenges stepShape stepConfig).width = 140 ∧
-    (Block.coins stepShape stepConfig).width = 36060 ∧
-    (Block.joint stepShape stepConfig).width * Bits.width = 6371200 := by decide +kernel
-
-/-- The reduction bias applies to every random word, including the verifier's draws. -/
-theorem step_sample_error_lt :
-    LeanVM.ZeroKnowledge.error stepShape stepConfig +
-      (Block.joint stepShape stepConfig).width * Bits.bias < 1 / 2 ^ 121 := by
-  simp only [Block.joint, Block.prod, step_randomness.1, step_randomness.2.1]
-  decide +kernel
-
 end Guest.Reader
