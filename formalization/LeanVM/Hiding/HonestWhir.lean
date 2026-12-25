@@ -491,6 +491,39 @@ theorem whirH_eq (W : WhirDraws) (R : List Half) (hW : W = (whirOf T startF b e 
   simp only [List.nil_append, finalTail, hj', hj, dite_true, List.getElem_ofFn, product_take]
   rfl
 
+/-! ## The honest opening's moves are fixed by the challenges before them -/
+
+theorem full_commitH (rows : ℕ → List F) (width height : ℕ) : Full (Seg.commitH rows width height) :=
+  full_act _
+
+theorem openingH_pat {n : ℕ} (bits : ℕ) (target : EF) (m' : ℕ) (rel : Relation) (T' : List EF)
+    (r' : Batch.Coins n (zkWhirEll - 1) EF) :
+    (Seg.openingH bits target m' rel T' r').pat = (Seg.opening bits 0 (0 : Batch.View n (zkWhirEll - 1))).pat :=
+  (same_openingH _ _ _ _ _ _ _ _).1
+
+theorem reveal_pat (trees : List ℕ) (n : ℕ) (js : List ℕ) :
+    (Seg.reveal trees n js).pat = (Seg.reveal trees n []).pat := rfl
+
+theorem full_switchH (alpha : EF) (first : EF × List EF) (prev : List SwitchDraws) (i : Switch c) :
+    Full (Seg.switchH T startF b e o r m blind alpha first prev i) := by
+  unfold Seg.switchH
+  refine (full_commitH _ _ _).bind' (fun _ => rfl) fun _ => ?_
+  refine (full_commitH _ _ _).bind' (fun _ => rfl) fun _ => ?_
+  refine (full_efs _).bind' (fun _ => by simp only [Seg.bind, Seg.ret, openingH_pat, sendEFs_pat, reveal_pat])
+    fun _ => ?_
+  refine (full_sendEFs _ _).bind' (fun _ => by simp only [Seg.bind, Seg.ret, openingH_pat, reveal_pat])
+    fun _ => ?_
+  refine (full_grind _).bind' (fun _ => by simp only [Seg.bind, Seg.ret, openingH_pat, reveal_pat])
+    fun _ => ?_
+  refine (full_indices _ _).bind' (fun _ => by simp only [Seg.bind, Seg.ret, openingH_pat, reveal_pat])
+    fun _ => ?_
+  refine (full_reveal _ _ _).bind' (fun _ => by simp only [Seg.bind, Seg.ret, openingH_pat])
+    fun _ => ?_
+  refine (full_act _).bind' (fun _ => by simp only [Seg.bind, Seg.ret, openingH_pat])
+    fun _ => ?_
+  refine full_ef.bind' (fun _ => by simp only [Seg.bind, Seg.ret, openingH_pat]) fun _ => ?_
+  exact (full_openingH _ _ _ _ _ _).bind' (fun _ => rfl) fun _ => full_ret _
+
 end
 
 end LeanVM.Hiding

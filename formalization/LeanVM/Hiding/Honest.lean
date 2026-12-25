@@ -226,6 +226,55 @@ theorem argumentH_eq (w : Piop.Input s) (pd : Piop.Coins s EF) (sd : StepDraws) 
   refine Seg.mv_bind_same (same_lineH _ _ _) (lineH_eq _ _ 0 ?_) rfl
   simp only [lines_tapeOf_last, hv, (same_seq_layer _).1, (same_sealed _).1, line_pat, batch_pat]
 
+theorem same_argumentH (w : Piop.Input s) (pd : Piop.Coins s EF) (v : Piop.View s) :
+    Same (Seg.argumentH w pd) (Seg.argument v) := by
+  unfold Seg.argumentH Seg.argument
+  refine (same_lineH _ _ _).bind fun _ => (Same.refl _).bind fun _ => ?_
+  refine (same_seq _ _ ?_).bind fun _ => ?_
+  · simp only [List.forall₂_map_left_iff, List.forall₂_map_right_iff]
+    exact List.forall₂_same.mpr fun i _ => same_layerH _ _ _
+  refine (same_seq _ _ ?_).bind fun _ => ?_
+  · rw [List.forall₂_iff_get]
+    exact ⟨by simp, fun i _ _ => by simp only [List.get_eq_getElem, List.getElem_map]; exact same_send _ _ _⟩
+  exact (Same.refl _).bind fun _ => (same_batchH _ _ _).bind fun _ => (same_lineH _ _ _).bind fun _ =>
+    (Same.refl _).bind fun _ => (Same.refl _).bind fun _ => (Same.refl _).bind fun _ => Same.refl _
+
+theorem full_lineH {n d : ℕ} (v : Line.Input n d) (r : Line.Coins n d EF) : Full (Seg.lineH v r) :=
+  (full_sendEFs _ _).bind' (fun _ => rfl) fun _ => full_ef.bind' (fun _ => rfl) fun _ =>
+    (full_sendEFs _ _).bind' (fun _ => rfl) fun _ => full_ret _
+
+theorem batchRest_pat {n d : ℕ} (m m' : Batch.View n d) (eps eps' : EF) :
+    (Seg.batchRest m eps).pat = (Seg.batchRest m' eps').pat := by
+  simp only [Seg.batchRest, Seg.bind, Seg.ret, (same_rounds d 0 (List.ofFn fun j => List.ofFn (m.1 j))
+    (List.ofFn fun j => List.ofFn (m'.1 j)) m.2 m'.2 (by simp)).1]
+  rfl
+
+theorem full_batchH {n d : ℕ} (v : Batch.Input n d) (r : Batch.Coins n d EF) : Full (Seg.batchH v r) :=
+  (full_act _).bind' (fun _ => rfl) fun _ => full_ef.bind' (fun _ => batchRest_pat _ _ _ _) fun _ =>
+    (full_sendEFs _ _).bind' (fun _ => rfl) fun _ => (full_rounds _ _ _ _).bind' (fun _ => rfl)
+      fun _ => full_ret _
+
+theorem full_layerH {n : ℕ} (v : Batch.Input n 3 × Line.Input 4 2)
+    (r : Batch.Coins n 3 EF × Line.Coins 4 2 EF) : Full (Seg.layerH v r) :=
+  (full_act _).bind' (fun _ => rfl) fun _ => full_ef.bind' (fun _ => rfl) fun _ =>
+    (full_batchH _ _).bind' (fun _ => rfl) fun _ => (full_lineH _ _).bind' (fun _ => rfl) fun _ =>
+      full_ef.bind' (fun _ => rfl) fun _ => full_ret _
+
+theorem full_argumentH (w : Piop.Input s) (pd : Piop.Coins s EF) : Full (Seg.argumentH w pd) := by
+  unfold Seg.argumentH
+  refine (full_lineH _ _).bind' (fun _ => rfl) fun _ => ?_
+  refine (full_efs _).bind' (fun _ => rfl) fun _ => ?_
+  refine (full_seq _ ?_).bind' (fun _ => rfl) fun _ => ?_
+  · simp only [List.mem_map]; rintro _ ⟨i, -, rfl⟩; exact full_layerH _ _
+  refine (full_seq _ ?_).bind' (fun _ => rfl) fun _ => ?_
+  · simp only [List.mem_map]; rintro _ ⟨x, -, rfl⟩; exact full_sendEFs _ _
+  refine full_ef.bind' (fun _ => rfl) fun _ => ?_
+  refine (full_batchH _ _).bind' (fun _ => rfl) fun _ => ?_
+  refine (full_lineH _ _).bind' (fun _ => rfl) fun _ => ?_
+  refine (full_efs _).bind' (fun _ => rfl) fun _ => ?_
+  refine (full_act _).bind' (fun _ => rfl) fun _ => ?_
+  exact full_ef.bind' (fun _ => rfl) fun _ => full_ret _
+
 /-! ## The opening -/
 
 /-- Sumcheck rounds whose `j`-th tail is `tail` of the `j` challenges read before it, after the
@@ -300,6 +349,25 @@ theorem sendEFs_pat (n : ℕ) (xs : List EF) : (Seg.sendEFs n xs).pat = (Seg.sen
 theorem same_rounds_ofFn {n : ℕ} (d bits : ℕ) (f : Fin n → List EF) (target : EF) :
     Same (Seg.rounds d bits (List.ofFn f) target) (Seg.rounds d bits (List.replicate n []) 0) :=
   same_rounds _ _ _ _ _ _ (by simp)
+
+theorem roundsH_pat (d bits : ℕ) (tail : List EF → List EF) (k : ℕ) (xs : List EF) (target : EF) :
+    (Seg.roundsH d bits tail k xs target).pat = (Seg.rounds d bits (List.replicate k []) 0).pat := by
+  have := (same_roundsH d bits tail (List.replicate k []) xs target 0).1
+  rwa [List.length_replicate] at this
+
+theorem full_roundsH (d bits : ℕ) (tail : List EF → List EF) : ∀ (k : ℕ) (xs : List EF) (target : EF),
+    Full (Seg.roundsH d bits tail k xs target)
+  | 0, _, _ => full_ret _
+  | k + 1, xs, target => (full_sendEFs _ _).bind' (fun _ => rfl) fun _ =>
+      (full_grind _).bind' (fun _ => rfl) fun _ =>
+      full_ef.bind' (fun _ => by simp only [Seg.bind, roundsH_pat, Seg.ret]) fun _ =>
+        (full_roundsH d bits tail k _ _).bind' (fun _ => rfl) fun _ => full_ret _
+
+theorem full_openingH {n : ℕ} (bits : ℕ) (target : EF) (m : ℕ) (rel : Relation) (T : List EF)
+    (r : Batch.Coins n (zkWhirEll - 1) EF) : Full (Seg.openingH bits target m rel T r) :=
+  (full_sendEFs _ _).bind' (fun _ => rfl) fun _ =>
+    full_ef.bind' (fun _ => by simp only [Seg.bind, roundsH_pat, Seg.ret]) fun _ =>
+      (full_roundsH _ _ _ _ _ _).bind' (fun _ => rfl) fun _ => full_ret _
 
 theorem openingH_eq {n : ℕ} (bits : ℕ) (target : EF) (m : ℕ) (rel : Relation) (T : List EF)
     (r : Batch.Coins n (zkWhirEll - 1) EF) (m₀ : Batch.View n (zkWhirEll - 1)) {R : List Half}
