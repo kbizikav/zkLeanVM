@@ -1,6 +1,7 @@
 module
 
-public import LeanVM.Hiding.StepWire
+public import LeanVM.Hiding.StepTrees
+public import LeanVM.Hiding.Stages
 
 @[expose] public section
 
@@ -328,5 +329,46 @@ theorem openingH_eq {n : ℕ} (bits : ℕ) (target : EF) (m : ℕ) (rel : Relati
   simp only [List.nil_append, openingTail, hj', hj, dite_true, List.getElem_ofFn, Batch.sent, hP,
     product_take]
   rfl
+
+/-! ## Rows put in as the trees are committed -/
+
+theorem withRows_append (A : ℕ → ℕ → List F) : ∀ (k : ℕ) (ms ms' : List Move),
+    withRows A k (ms ++ ms') = withRows A k ms ++ withRows A (k + (trees ms).length) ms'
+  | _, [], _ => rfl
+  | k, .commit .. :: ms, ms' => by
+    simp only [List.cons_append, withRows, trees, List.length_cons, withRows_append A (k + 1) ms ms']
+    rw [Nat.add_assoc, Nat.add_comm 1]
+  | k, .send _ :: ms, ms' => by simp only [List.cons_append, withRows, trees, withRows_append A k ms ms']
+  | k, .dup :: ms, ms' => by simp only [List.cons_append, withRows, trees, withRows_append A k ms ms']
+  | k, .grind _ :: ms, ms' => by simp only [List.cons_append, withRows, trees, withRows_append A k ms ms']
+  | k, .reveal .. :: ms, ms' => by simp only [List.cons_append, withRows, trees, withRows_append A k ms ms']
+
+theorem withRows_of_trees (A : ℕ → ℕ → List F) : ∀ (k : ℕ) (ms : List Move), trees ms = [] →
+    withRows A k ms = ms
+  | _, [], _ => rfl
+  | _, .commit .. :: _, h => by simp [trees] at h
+  | k, .send _ :: ms, h => by simp only [withRows, withRows_of_trees A k ms h]
+  | k, .dup :: ms, h => by simp only [withRows, withRows_of_trees A k ms h]
+  | k, .grind _ :: ms, h => by simp only [withRows, withRows_of_trees A k ms h]
+  | k, .reveal .. :: ms, h => by simp only [withRows, withRows_of_trees A k ms h]
+
+/-- `Seg.mv_bind_same` with the rows of the second's trees put in, from tree `k` on. -/
+theorem Seg.mv_bind_rows {s t : Seg α} {f g : α → Seg β} {ts : List Shape} (hst : Same s t)
+    (ht : HasTrees t ts) {A : ℕ → ℕ → List F} {k : ℕ} {R : List Half}
+    (h1 : s.mv (R.take (draws t.pat)) = withRows A k (t.mv (R.take (draws t.pat))))
+    (h2 : (f (t.val (R.take (draws t.pat)))).mv (R.drop (draws t.pat)) =
+      withRows A (k + ts.length) ((g (t.val (R.take (draws t.pat)))).mv (R.drop (draws t.pat)))) :
+    (s.bind f).mv R = withRows A k ((t.bind g).mv R) := by
+  obtain ⟨hp, hv⟩ := hst
+  rw [Seg.mv_bind, Seg.mv_bind, hp, hv, h1, h2, withRows_append, ht]
+
+/-- `Seg.mv_bind_rows` after a segment with no trees that moves alike. -/
+theorem Seg.mv_bind_rows_skip {s t : Seg α} {f g : α → Seg β} (hst : Same s t) (ht : HasTrees t [])
+    {A : ℕ → ℕ → List F} {k : ℕ} {R : List Half}
+    (h1 : s.mv (R.take (draws t.pat)) = t.mv (R.take (draws t.pat)))
+    (h2 : (f (t.val (R.take (draws t.pat)))).mv (R.drop (draws t.pat)) =
+      withRows A k ((g (t.val (R.take (draws t.pat)))).mv (R.drop (draws t.pat)))) :
+    (s.bind f).mv R = withRows A k ((t.bind g).mv R) :=
+  Seg.mv_bind_rows hst ht (by rw [h1, withRows_of_trees _ _ _ (ht _)]) (by simpa using h2)
 
 end LeanVM.Hiding

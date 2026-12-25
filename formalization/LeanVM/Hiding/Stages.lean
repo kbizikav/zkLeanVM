@@ -181,4 +181,100 @@ theorem secretH_agree {d d' : Draws c} {rho rho' : OOD c} (start : Relation) (t 
   congr 1
   funext x; simp only [foldedTable, Fin.val_last, ht]
 
+/-- **Two choices of what the opening reads agree on its first `k` stages** when they agree on
+the batches and the switches those stages read. -/
+theorem upto_drawsOf {w w' : WhirDraws} {k : ℕ} (hf : w.first = w'.first)
+    (hb : ∀ j, 2 * (j + 1) < k →
+      (w.switches.getD j ([], [], 0, 0, [])).2.2.2 = (w'.switches.getD j ([], [], 0, 0, [])).2.2.2)
+    (hs : ∀ j, 2 * j + 1 < k →
+      (w.switches.getD j ([], [], 0, 0, [])).1 = (w'.switches.getD j ([], [], 0, 0, [])).1 ∧
+      (w.switches.getD j ([], [], 0, 0, [])).2.1 = (w'.switches.getD j ([], [], 0, 0, [])).2.1 ∧
+      (w.switches.getD j ([], [], 0, 0, [])).2.2.1 = (w'.switches.getD j ([], [], 0, 0, [])).2.2.1) :
+    Upto k (drawsOf (c := c) w) (drawsOf w') (rhoOf w) (rhoOf w') := by
+  refine ⟨fun j hj => ?_, fun j hj => ?_⟩
+  · by_cases h0 : j.val = 0
+    · simp only [drawsOf, h0, ite_true, hf, and_self]
+    · have := hb (j.val - 1) (by omega)
+      simp only [drawsOf, h0, ite_false] at this ⊢
+      exact ⟨congrArg (·.1) this, by rw [congrArg (·.2) this]⟩
+  · obtain ⟨h1, h2, h3⟩ := hs j.val hj
+    refine ⟨by simp only [drawsOf, h3], by simp only [drawsOf, Fin.val_castSucc, j.isLt, ite_true, h2], ?_⟩
+    funext x; simp only [rhoOf, h1]
+
+/-! ## Which masks each mask tree holds -/
+
+theorem flatten_getElem {α : Type} : ∀ (L : List (List α)) (k l : ℕ) (hk : k < L.length)
+    (hl : l < (L[k]'hk).length),
+    ∃ h : ((L.take k).map List.length).sum + l < L.flatten.length,
+      L.flatten[((L.take k).map List.length).sum + l]'h = (L[k]'hk)[l]'hl
+  | [], _, _, hk, _ => absurd hk (by simp)
+  | x :: L, 0, l, _, hl => ⟨by simp at hl ⊢; omega, by
+      simp only [List.getElem_cons_zero, List.flatten_cons, List.take_zero, List.map_nil, List.sum_nil,
+        Nat.zero_add]
+      exact List.getElem_append_left _⟩
+  | x :: L, k + 1, l, hk, hl => by
+    obtain ⟨h, e⟩ := flatten_getElem L k l (by simpa using hk) (by simpa using hl)
+    refine ⟨by simp at h ⊢; omega, ?_⟩
+    simp only [List.take_succ_cons, List.map_cons, List.sum_cons, List.flatten_cons]
+    rw [List.getElem_append_right (by omega)]
+    simpa [Nat.add_assoc] using e
+
+/-- The masks by group: the first batch's, then each switch's and its next batch's. -/
+def maskGroups (c : WhirConfig) : List (List (Source c)) :=
+  List.ofFn (Source.batch 0) :: (List.finRange c.nRounds).map fun i =>
+    Source.switch i :: List.ofFn (Source.batch i.succ)
+
+theorem sources_eq (c : WhirConfig) : sources c = (maskGroups c).flatten := by
+  simp [sources, maskGroups, List.flatMap]
+
+theorem groupStart_eq (c : WhirConfig) : ∀ g, g ≤ c.nRounds + 1 →
+    groupStart c g = (((maskGroups c).take g).map List.length).sum
+  | 0, _ => by simp [groupStart]
+  | g + 1, hg => by
+    have ih := groupStart_eq c g (by omega)
+    have hlen : g < (maskGroups c).length := by simp [maskGroups]; omega
+    rw [List.take_add_one, List.map_append, List.sum_append, ← ih, List.getElem?_eq_getElem hlen]
+    simp only [groupStart, List.range_succ, List.map_append, List.sum_append, List.map_cons, List.map_nil,
+      List.sum_cons, List.sum_nil, add_zero, Option.toList_some]
+    congr 1
+    rcases g with _ | g
+    · simp only [groupSize, maskGroups, ite_true, List.getElem_cons_zero, List.length_ofFn]; rfl
+    · simp [groupSize, maskGroups, Nat.add_comm]
+
+/-- **A mask tree holds no mask of a later switch**: the masks of group `g` read the folds of the
+rounds before `g` only. -/
+theorem maskMessage_group {d d' : Draws c} (b : Initial c) (e : Later c) (o : OOD c) (r : BatchCoins c)
+    {g l : ℕ} (hg : g ≤ c.nRounds) (hl : l < groupSize c g)
+    (h : ∀ j : Round c, j.val < g → d.gammas j = d'.gammas j) :
+    ∃ hm : groupStart c g + l < (sources c).length,
+      maskMessage d b e o r ((sources c).get ⟨_, hm⟩) = maskMessage d' b e o r ((sources c).get ⟨_, hm⟩) := by
+  have hk : g < (maskGroups c).length := by simp [maskGroups]; omega
+  have hl' : l < ((maskGroups c)[g]'hk).length := by
+    rcases g with _ | g
+    · simp only [maskGroups, List.getElem_cons_zero, List.length_ofFn]; exact hl
+    · simp [maskGroups, groupSize] at hl ⊢; omega
+  obtain ⟨hlt, he⟩ := flatten_getElem _ g l hk hl'
+  rw [← groupStart_eq c g (by omega), ← sources_eq] at hlt
+  refine ⟨hlt, ?_⟩
+  have he' : (sources c).get ⟨groupStart c g + l, hlt⟩ = ((maskGroups c)[g]'hk)[l]'hl' := by
+    simp only [List.get_eq_getElem]
+    rw [← he]; simp only [sources_eq, groupStart_eq c g (by omega)]
+  rw [he']
+  rcases g with _ | g
+  · rw [show ((maskGroups c)[0]'hk)[l]'hl' = Source.batch 0 ⟨l, by simpa [groupSize] using hl⟩ by
+      simp only [maskGroups, List.getElem_cons_zero, List.getElem_ofFn]]
+    rfl
+  · rcases l with _ | l
+    · rw [show ((maskGroups c)[g + 1]'hk)[0]'hl' = Source.switch ⟨g, by omega⟩ by
+        simp only [maskGroups, List.getElem_cons_succ, List.getElem_map, List.getElem_cons_zero]
+        congr 1; simp]
+      simp only [maskMessage]
+      rw [h _ (by simp)]
+    · rw [show ((maskGroups c)[g + 1]'hk)[l + 1]'hl' =
+          Source.batch (Fin.succ ⟨g, by omega⟩) ⟨l, by
+            simp only [groupSize, Nat.add_one_ne_zero, ite_false] at hl; simp only [Fin.val_succ]; omega⟩ by
+        simp only [maskGroups, List.getElem_cons_succ, List.getElem_map, List.getElem_ofFn]
+        congr 1; simp]
+      rfl
+
 end LeanVM.Hiding
