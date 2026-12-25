@@ -19,13 +19,6 @@ open LeanVMStatement LeanVMStatement.Rpm LeanVMStatement.Verifier LeanVM.Fs Lean
 
 variable {α β : Type}
 
-theorem Seg.mv_bind (s : Seg α) (f : α → Seg β) (R : List Half) :
-    (s.bind f).mv R = s.mv (R.take (draws s.pat)) ++
-      (f (s.val (R.take (draws s.pat)))).mv (R.drop (draws s.pat)) := rfl
-
-theorem Seg.val_bind (s : Seg α) (f : α → Seg β) (R : List Half) :
-    (s.bind f).val R = (f (s.val (R.take (draws s.pat)))).val (R.drop (draws s.pat)) := rfl
-
 /-- Two continuations that make the same moves on what the first segment read. -/
 theorem Seg.mv_bind_congr (s : Seg α) {f g : α → Seg β} {R : List Half}
     (h : (f (s.val (R.take (draws s.pat)))).mv (R.drop (draws s.pat)) =
@@ -49,6 +42,7 @@ def batchRest {n d : ℕ} (m : Batch.View n d) (eps : EF) : Seg (EF × List EF) 
 def batchH {n d : ℕ} (v : Batch.Input n d) (r : Batch.Coins n d EF) : Seg (EF × List EF) :=
   (act .dup).bind fun _ => ef.bind fun eps => batchRest (Batch.sent { v with eps } r) eps
 
+/-- A GKR layer on its inputs and pads, its challenges read as it runs. -/
 def layerH {n : ℕ} (v : Batch.Input n 3 × Line.Input 4 2) (r : Batch.Coins n 3 EF × Line.Coins 4 2 EF) :
     Seg LayerDraws :=
   (act .dup).bind fun _ => ef.bind fun alpha => (batchH v.1 r.1).bind fun ep =>
@@ -148,7 +142,6 @@ def Seg.argumentH (w : Piop.Input s) (pd : Piop.Coins s EF) : Seg ArgDraws :=
   (lineH w.columns pd.2.2.2.2).bind fun last =>
   (efs 3).bind fun memory => (act .dup).bind fun _ => ef.bind fun eta =>
   ret ⟨top, topPoint, ls, alpha, ep.1, ep.2, last, memory, eta⟩
-
 
 /-- The layers of a shape on one choice of their messages. -/
 def layersRef (n : ℕ) : Seg (List Seg.LayerDraws) :=

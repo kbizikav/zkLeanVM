@@ -106,7 +106,6 @@ theorem reveals_append : ∀ ms ms' : List Move, reveals (ms ++ ms') = reveals m
   | .grind _ :: ms, ms' => by simp only [List.cons_append, reveals, reveals_append ms ms']
   | .commit .. :: ms, ms' => by simp only [List.cons_append, reveals, reveals_append ms ms']
 
-
 variable {α β : Type}
 
 /-- Every leaf the segment opens satisfies `Q` on what it reads. -/

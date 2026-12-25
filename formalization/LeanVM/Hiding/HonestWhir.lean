@@ -247,8 +247,7 @@ def finalTail (rel : Relation) (T' : List EF) (xs : List EF) : List EF :=
       ⟨xs.length, h⟩)
   else []
 
-/-- **The honest opening** after the table's tree, the point of the real disclosure `point`
-read from nothing: the last sumcheck reads it as it runs. -/
+/-- **The honest opening** after the table's tree; the last sumcheck reads its point as it runs. -/
 def Seg.whirH : Seg WhirDraws :=
   let n := c.nRounds
   let last := c.oracle n

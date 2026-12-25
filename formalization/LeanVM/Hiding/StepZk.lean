@@ -60,6 +60,12 @@ def realView (a : Tape s c) (p : Public s c) (w : Prover s) (ω : ProverCoins s 
       (Opening.real p.draws (oodPoints a) start
         (honest p.draws (oodPoints a) start (w.table cells)) b e o r m blind)))
 
+theorem realView_fst (a : Tape s c) (p : Public s c) (w : Prover s) (ω : ProverCoins s c) :
+    (realView a p w ω).1 = execution a p w ω.1 := by
+  obtain ⟨cells, b, e, o, r, m, blind⟩ := ω
+  simp only [realView]
+  split <;> rfl
+
 theorem avg_realView (a : Tape s c) (p : Public s c) (w : Prover s)
     (g : ZeroKnowledge.View s c → ℚ) : avg (fun ω => g (realView a p w ω)) = real a p w g := by
   rw [avg_prod]

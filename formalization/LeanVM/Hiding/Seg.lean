@@ -65,6 +65,13 @@ theorem full_act (x : Move) : Full (Seg.act x) :=
 theorem full_draw : Full Seg.draw := ⟨fun _ _ => rfl, fun _ => rfl⟩
 
 /-- **Segments in turn fill the schedule** when the second's schedule is fixed. -/
+theorem Seg.mv_bind (s : Seg α) (f : α → Seg β) (R : List Half) :
+    (s.bind f).mv R = s.mv (R.take (draws s.pat)) ++
+      (f (s.val (R.take (draws s.pat)))).mv (R.drop (draws s.pat)) := rfl
+
+theorem Seg.val_bind (s : Seg α) (f : α → Seg β) (R : List Half) :
+    (s.bind f).val R = (f (s.val (R.take (draws s.pat)))).val (R.drop (draws s.pat)) := rfl
+
 theorem Full.bind {s : Seg α} {f : α → Seg β} {p : List Slot} (hs : Full s)
     (hp : ∀ a, (f a).pat = p) (hf : ∀ a, Full (f a)) : Full (s.bind f) := by
   have hc := causal_append (p₂ := p) s.pat s.mv (fun R₁ R₂ => (f (s.val R₁)).mv R₂) hs.1 hs.2

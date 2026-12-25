@@ -54,20 +54,12 @@ def Seg.stepH : ProverCoins s c → Seg StepDraws
     guard cl.isSome ((whirH (w.table cells) (startAt (c := c) cl) b e o r m blind).bind fun wd =>
       ret ⟨zeta, gamma, beta, arg, wd⟩)
 
-theorem same_stepH (ω : ProverCoins s c) (v : ZeroKnowledge.View s c) (d : Draws c) (rho : OOD c)
-    (start : Relation) : Same (Seg.stepH program shape dims w ω) (Seg.step dims v d rho start) := by
-  obtain ⟨cells, b, e, o, r, m, blind⟩ := ω
-  unfold Seg.stepH Seg.step
-  exact (Same.refl _).bind fun _ => (same_commitH _ _ _).bind fun _ => (Same.refl _).bind fun _ =>
-    (Same.refl _).bind fun _ => (Same.refl _).bind fun _ => (Same.refl _).bind fun _ =>
-    (Same.refl _).bind fun _ => (same_argumentH _ _ _).bind fun _ =>
-    same_guard ((same_whirH _ _ _ _ _ _ _ _ _ _ _ _).bind fun _ => Same.refl _)
-
-/-- **The honest proof's moves are fixed by the challenges before them.** -/
-theorem causal_stepH (ω : ProverCoins s c) :
-    Causal (Seg.stepH program shape dims w ω).pat (Seg.stepH program shape dims w ω).mv := by
-  refine (?_ : _ ∧ Same (Seg.stepH program shape dims w ω) (Seg.step dims (silentView (s := s) (c := c))
-    (drawsOf (c := c) silentDraws.whir) 0 ⟨0, [], [], []⟩)).1
+/-- **The honest proof's moves are fixed by the challenges before them**, and it reads them as
+the proof does. -/
+theorem causal_stepH (ω : ProverCoins s c) (v : ZeroKnowledge.View s c) (d : Draws c) (rho : OOD c)
+    (start : Relation) :
+    Causal (Seg.stepH program shape dims w ω).pat (Seg.stepH program shape dims w ω).mv ∧
+      Same (Seg.stepH program shape dims w ω) (Seg.step dims v d rho start) := by
   obtain ⟨cells, b, e, o, r, m, blind⟩ := ω
   unfold Seg.stepH Seg.step
   refine causal_bind_like ⟨full_send _ _, Same.refl _⟩ (fun _ => ?_) fun _ => rfl
@@ -80,12 +72,6 @@ theorem causal_stepH (ω : ProverCoins s c) :
   refine causal_bind_like ⟨full_argumentH _ _, same_argumentH _ _ _⟩ (fun _ => ?_) fun _ => rfl
   exact ⟨causal_guard ((full_whirH _ _ _ _ _ _ _ _).bind' (fun _ => rfl) fun _ => full_ret _) _,
     same_guard ((same_whirH _ _ _ _ _ _ _ _ _ _ _ _).bind fun _ => Same.refl _)⟩
-
-theorem realView_fst (a : Tape s c) (p : Public s c) (ω : ProverCoins s c) :
-    (realView a p w ω).1 = execution a p w ω.1 := by
-  obtain ⟨cells, b, e, o, r, m, blind⟩ := ω
-  simp only [realView]
-  split <;> rfl
 
 /-- **The honest proof moves as the view's proof**, its trees holding `stepRows`. -/
 theorem stepH_eq (ω : ProverCoins s c) (R : List Half) :
@@ -179,11 +165,10 @@ theorem stepH_eq (ω : ProverCoins s c) (R : List Half) :
 schedule. -/
 theorem causal_stepReal (ω : ProverCoins s c) :
     Causal (stepPat s c program shape dims) (stepReal program shape dims w (stepRows w) ω) := by
-  have h := causal_stepH program shape dims w ω
-  rwa [(same_stepH program shape dims w ω silentView (drawsOf silentDraws.whir) (rhoOf silentDraws.whir)
-      (startOf (publicOf program shape silentDraws) (tapeOf silentDraws) silentView.1)).1,
-    show (Seg.stepH program shape dims w ω).mv = stepReal program shape dims w (stepRows w) ω from
-      funext (stepH_eq program shape dims w ω)] at h
+  obtain ⟨h, hp, -⟩ := causal_stepH program shape dims w ω silentView (drawsOf silentDraws.whir)
+    (rhoOf silentDraws.whir) (startOf (publicOf program shape silentDraws) (tapeOf silentDraws) silentView.1)
+  rwa [hp, show (Seg.stepH program shape dims w ω).mv = stepReal program shape dims w (stepRows w) ω from
+    funext (stepH_eq program shape dims w ω)] at h
 
 /-- **Each leaf the proof opens holds, in the honest prover's tree, the row the view reads
 there.** -/
