@@ -80,7 +80,7 @@ The model's proof of work returns the smallest nonce that works, and the prover 
 
 [`LeanVM.Hiding.step_zk`](LeanVM/Hiding/StepZk.lean) proves zero knowledge of the proof the verifier reads, in the random-permutation model. The prover is a tree of moves in the verifier's order (`zkBodyP`, `zkArgumentP`, `verifyZkWhirP`): messages, duplexes, challenges read from the rate, proof of work, Merkle trees of salted rows, and openings ([`StepWire.lean`](LeanVM/Hiding/StepWire.lean)). Its messages are the algebraic model's view on the challenges it reads. The simulator draws uniform states, simulates the view on the challenges their rates give, and sends the moves that view fixes, its trees holding the rows the view opens (`viewRows`) and no others.
 
-The prover is any one that is complete (`Valid`), whose moves depend only on the challenges before them (`hcausal`), and whose trees hold the rows `viewRows` reads from the view at the leaves it opens (`hrows`). The error (`stepError`) adds up:
+The prover is any one that is complete (`Valid`), whose moves depend only on the challenges before them (`hcausal`), and whose trees hold the rows `viewRows` reads from the view at the leaves it opens (`hrows`). The honest prover has the last two properties: [`step_zk_honest`](LeanVM/Hiding/HonestStep.lean) and `step_zk_fresh_honest` need only its completeness. It computes each message and tree from the coins and the challenges read before it (`Seg.stepH`), and its trees hold the rows of the opening's real disclosure (`honestRows`). The error (`stepError`) adds up:
 - the algebraic simulation's error ([`step_bad`](LeanVM/Hiding/StepZk.lean)): each challenge is read from a rate no challenge read before, so the tape is uniform. This needs sealed values, an AIR degree above one, and columns, which the Step has;
 - `shownBound` per leaf of the salted trees;
 - the sponge's terms in `1/P^8` and `1/P^16`;
@@ -102,7 +102,7 @@ The Rust prover was compared with the Lean definitions by reading the code, not 
 When there are pads, `ZkProver` refuses any other transcript write and any sumcheck outside `ZkProver::sumcheck`, so a new protocol step cannot send a plain value without failing.
 
 Not covered by the Lean proofs:
-- that a model of the Rust prover has the properties [the whole proof](#the-whole-proof) states of the prover (`Valid`, `hcausal`, `hrows`)
+- that the Rust prover computes what the honest prover `Seg.stepH` does, beyond the comparison above, and that it is complete (`Valid`)
 - a starting capacity that the table already holds inputs of, beyond the term `step_zk` leaves for it
 - byte serialization of the proof
 - prover RNG (modeled as ideal randomness; Rust uses `rand::rng()`, and draws each tree's salts from a ChaCha seed)

@@ -113,8 +113,6 @@ theorem layerH_eq {n : ℕ} (v : Batch.Input n 3 × Line.Input 4 2)
   refine Seg.mv_bind_same (same_lineH _ _ _) (lineH_eq _ _ 0 ?_) rfl
   rw [ht]; simp only [Seg.layer, Seg.val_bind, batch_pat, batch_val, line_pat, line_val]; rfl
 
-theorem layer_pat {n : ℕ} (m : Batch.View n 3 × Line.Coins 4 2 EF) :
-    (Seg.layer m).pat = (Seg.layer (n := n) 0).pat := (same_layer _ _).1
 theorem layer_val {n : ℕ} (m : Batch.View n 3 × Line.Coins 4 2 EF) :
     (Seg.layer m).val = (Seg.layer (n := n) 0).val := (same_layer _ _).2
 
@@ -151,10 +149,6 @@ def Seg.argumentH (w : Piop.Input s) (pd : Piop.Coins s EF) : Seg ArgDraws :=
   (efs 3).bind fun memory => (act .dup).bind fun _ => ef.bind fun eta =>
   ret ⟨top, topPoint, ls, alpha, ep.1, ep.2, last, memory, eta⟩
 
-theorem argument_pat (v : Piop.View s) : (Seg.argument v).pat = (Seg.argument (s := s) 0).pat :=
-  (same_argument _ _).1
-theorem argument_val (v : Piop.View s) : (Seg.argument v).val = (Seg.argument (s := s) 0).val :=
-  (same_argument _ _).2
 
 /-- The layers of a shape on one choice of their messages. -/
 def layersRef (n : ℕ) : Seg (List Seg.LayerDraws) :=

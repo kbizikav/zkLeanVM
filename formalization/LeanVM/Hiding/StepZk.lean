@@ -84,11 +84,15 @@ def silentView : ZeroKnowledge.View s c :=
 def silentDraws : StepDraws :=
   ⟨[], 0, [], ⟨0, [], [], 0, 0, [], 0, [], 0⟩, ⟨0, (0, []), [], 0, [], 0, [], []⟩⟩
 
+/-- The opening's first relation on its multiplier `alpha`, if the argument's claim `cl` is one. -/
+def startAt (cl : Option (List SparseStatement × PadClaim)) (alpha : EF) : Relation :=
+  match cl with
+  | none => ⟨0, [], [], []⟩
+  | some (stm, pc) => Whir.startRel stm (some pc) c.numVariables alpha
+
 /-- The opening's first relation, if the argument is accepted. -/
 def startOf (p : Public s c) (a : Tape s c) (pre : Piop.View s) : Relation :=
-  match p.claim a pre with
-  | none => ⟨0, [], [], []⟩
-  | some (stm, pc) => Whir.startRel stm (some pc) c.numVariables p.alpha
+  startAt (c := c) (p.claim a pre) p.alpha
 
 section
 variable (s c) (program : Piop.Instance) (shape : program.shape = s) (dims : List F)

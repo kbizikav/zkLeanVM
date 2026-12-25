@@ -321,20 +321,12 @@ theorem maskRows_at (P : Positions c) (sec : Base.Secret c) (i : Mask c) (k : Fi
     Base.maskRows P sec i k = maskAt sec.2.2.1 sec.2.2.2 i (P.masks k) := by
   simp only [maskAt, i.isLt, dite_true]; rfl
 
-theorem lastRows_at (P : Positions c) (sec : Base.Secret c) (k : Fin (Base.lastOracle c).randomness) :
-    Base.lastRows P sec k = codeAt (size (Base.lastOracle c))
-      (fun x => evalMultilinearByEvals (List.ofFn sec.1) (expandFromUnivariate x (Base.finalVars c)))
-      sec.2.1 (domPt (Base.lastOracle c).logHeight (P.oracle (Fin.last _) k)) := rfl
-
 section
 variable (d : Draws c) (rho : OOD c) (start : Relation) (point : Vec (Base.finalVars c) EF) (V : Input c)
   (b : Initial c) (e : Later c) (o : OOD c) (r : BatchCoins c) (m : MaskRows c) (blind : Base.Secret c)
 
 theorem real_pre : (disclose d rho start point (Opening.real d rho start V b e o r m blind)).pre =
     beforeBase d rho V b e o r := rfl
-
-theorem real_fresh : (disclose d rho start point (Opening.real d rho start V b e o r m blind)).fresh =
-    Base.lastRows d.positions blind := rfl
 
 theorem real_blinds : (disclose d rho start point (Opening.real d rho start V b e o r m blind)).blinds =
     Base.maskRows d.positions blind := rfl

@@ -542,6 +542,14 @@ theorem FullLike.bind {α β : Type} {s t : Seg α} {f g : α → Seg β} (hs : 
   refine ⟨hfs.bind' (fun a => ?_) fun a => (hf a).1, Same.bind (s := s) ⟨hp, hv⟩ fun a => (hf a).2⟩
   rw [(hf a).2.1, hg a, hp, hv, ← (hf _).2.1]
 
+theorem causal_bind_like {α β : Type} {s t : Seg α} {f g : α → Seg β} (hs : FullLike s t)
+    (hf : ∀ a, Causal (f a).pat (f a).mv ∧ Same (f a) (g a))
+    (hg : ∀ a, (g a).pat = (g (t.val (List.replicate (draws t.pat) default))).pat) :
+    Causal (s.bind f).pat (s.bind f).mv ∧ Same (s.bind f) (t.bind g) := by
+  obtain ⟨hfs, hp, hv⟩ := hs
+  refine ⟨causal_bind hfs (fun a => ?_) fun a => (hf a).1, Same.bind (s := s) ⟨hp, hv⟩ fun a => (hf a).2⟩
+  rw [(hf a).2.1, hg a, hp, hv, ← (hf _).2.1]
+
 theorem fullLike_ret {α : Type} (a : α) : FullLike (Seg.ret a) (Seg.ret a) := ⟨full_ret _, Same.refl _⟩
 
 theorem fullLike_seqH {α ι : Type} {f : List α → ι → Seg α} {g : ι → Seg α} (hs : ∀ acc i, Same (f acc i) (g i))

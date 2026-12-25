@@ -28,12 +28,6 @@ variable {s : Piop.Shape} {c : WhirConfig}
 def headOf (zeta : List EF) (gamma : EF) (beta : List EF) (arg : Seg.ArgDraws) : StepDraws :=
   ⟨zeta, gamma, beta, arg, silentDraws.whir⟩
 
-/-- The opening's first relation on its multiplier `alpha`, from the argument's claim `cl`. -/
-def startAt (cl : Option (List SparseStatement × PadClaim)) (alpha : EF) : Relation :=
-  match cl with
-  | none => ⟨0, [], [], []⟩
-  | some (stm, pc) => Whir.startRel stm (some pc) c.numVariables alpha
-
 section
 variable (program : Piop.Instance) (shape : program.shape = s) (dims : List F) (w : Prover s)
 
@@ -68,14 +62,6 @@ theorem same_stepH (ω : ProverCoins s c) (v : ZeroKnowledge.View s c) (d : Draw
     (Same.refl _).bind fun _ => (Same.refl _).bind fun _ => (Same.refl _).bind fun _ =>
     (Same.refl _).bind fun _ => (same_argumentH _ _ _).bind fun _ =>
     same_guard ((same_whirH _ _ _ _ _ _ _ _ _ _ _ _).bind fun _ => Same.refl _)
-
-theorem causal_bind_like {α β : Type} {s t : Seg α} {f g : α → Seg β} (hs : FullLike s t)
-    (hf : ∀ a, Causal (f a).pat (f a).mv ∧ Same (f a) (g a))
-    (hg : ∀ a, (g a).pat = (g (t.val (List.replicate (draws t.pat) default))).pat) :
-    Causal (s.bind f).pat (s.bind f).mv ∧ Same (s.bind f) (t.bind g) := by
-  obtain ⟨hfs, hp, hv⟩ := hs
-  refine ⟨causal_bind hfs (fun a => ?_) fun a => (hf a).1, Same.bind (s := s) ⟨hp, hv⟩ fun a => (hf a).2⟩
-  rw [(hf a).2.1, hg a, hp, hv, ← (hf _).2.1]
 
 /-- **The honest proof's moves are fixed by the challenges before them.** -/
 theorem causal_stepH (ω : ProverCoins s c) :
@@ -180,7 +166,7 @@ theorem stepH_eq (ω : ProverCoins s c) (R : List Half) :
       simp only [realView, hcl]; rfl
     have hs : startOf (publicOf (c := c) program shape sd) (tapeOf (c := c) sd) (execution (tapeOf (c := c) sd) (publicOf (c := c) program shape sd) w
         (cells, b, e, o, r, m, blind).1) = startAt (c := c) (some (stm, pc)) sd.whir.alpha := by
-      simp only [startOf, hcl]; rfl
+      rw [startOf, ← hcl]; rfl
     rw [hv, hs] at hsd ⊢
     have hW : sd.whir = (whirOf (w.table cells) (startAt (c := c) (some (stm, pc))) b e o r m blind sd.whir).val
         (R.take (draws (whirOf (w.table cells) (startAt (c := c) (some (stm, pc))) b e o r m blind sd.whir).pat)) := by
