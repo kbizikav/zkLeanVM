@@ -116,6 +116,17 @@ theorem shownThen_congr (s₀ : PoseidonState) :
   | [], [], _ :: _, _, _, _, hθ, _ => by simp at hθ
   | _ :: _, _ :: _, [], _, _, _, hθ, _ => by simp at hθ
 
+theorem shownThen_bind (s₀ : PoseidonState) {γ δ : Type} (g : γ → Comp δ) :
+    ∀ (K : List (Half × Option Θ) → Comp γ) (ls : List (Salted Θ × Bool)) (θs : List Θ),
+    shownThen s₀ K ls θs >>= g = shownThen s₀ (fun ds => K ds >>= g) ls θs
+  | K, (l, b) :: ls, θ :: θs => by
+    simp only [shownThen, bind_assoc]
+    congr 1
+    funext y
+    exact shownThen_bind s₀ g _ ls θs
+  | _, [], _ => rfl
+  | _, _ :: _, [] => rfl
+
 theorem hiddenThen_bind (s₀ : PoseidonState) :
     ∀ {γ : Type} (K : List (Half × Option Θ) → Comp γ) (ls : List (Salted Θ × Bool)) (θs : List Θ),
     hiddenThen s₀ K ls θs = hiddenThen s₀ pure ls θs >>= K
@@ -523,42 +534,44 @@ theorem qc_levelsC (height : ℕ) (ds : List (List F)) :
   have := qc_levelsC_bind height ds pure (B := 0) fun _ => trivial
   rwa [bind_pure, Nat.add_zero] at this
 
-theorem ex_afterTree {ms : List Move} {N : ℕ} {b : ℚ} (hb : 0 ≤ b)
+variable {β : Type}
+
+theorem ex_afterTree {ms : List Move} {N QK : ℕ} {b : ℚ} (hb : 0 ≤ b) {f : β → ℚ}
     (ih : ∀ (ts : List Tree) (r : Half) (h : List Event) (us : List PoseidonState) (E : Edges)
-      (f : List Event × List Step → ℚ), (∀ p, 0 ≤ f p ∧ f p ≤ 1) → Inj E →
-      E.length + costL ms ≤ N →
-      |Ex (allSalts ms) (fun σss => Ex (((skelWith ((execL (σss, ts) ms).run r) h us).interp
+      (K : List Event × List Step → Comp β), (∀ p, (K p).QueryCostAtMost permutationCallCost QK) →
+      Inj E → E.length + costL ms + QK ≤ N →
+      |Ex (allSalts ms) (fun σss => Ex (((skelWith ((execL (σss, ts) ms).run r) h us >>= K).interp
           lazyPermutation).run E) (fun p => f p.1))
-        - Ex (allSalts ms) (fun σss => Ex (((skelWith ((execH (σss, ts) ms).run r) h us).interp
+        - Ex (allSalts ms) (fun σss => Ex (((skelWith ((execH (σss, ts) ms).run r) h us >>= K).interp
           lazyPermutation).run E) (fun p => f p.1))| ≤ b)
     (ts : List Tree) (root : List F) (h : List Event) (us : List PoseidonState) (E : Edges)
-    (f : List Event × List Step → ℚ) (hf : ∀ p, 0 ≤ f p ∧ f p ≤ 1) (hi : Inj E)
-    (hE : E.length + costL ms ≤ N) :
-    |Ex (allSalts ms) (fun σss => Ex (((afterTree (execL · ms) (σss, ts) root h us).interp
+    (K : List Event × List Step → Comp β) (hK : ∀ p, (K p).QueryCostAtMost permutationCallCost QK)
+    (hi : Inj E) (hE : E.length + costL ms + QK ≤ N) :
+    |Ex (allSalts ms) (fun σss => Ex (((afterTree (execL · ms) (σss, ts) root h us >>= K).interp
         lazyPermutation).run E) (fun p => f p.1))
-      - Ex (allSalts ms) (fun σss => Ex (((afterTree (execH · ms) (σss, ts) root h us).interp
+      - Ex (allSalts ms) (fun σss => Ex (((afterTree (execH · ms) (σss, ts) root h us >>= K).interp
         lazyPermutation).run E) (fun p => f p.1))| ≤ b := by
   cases us with
   | nil =>
-    show |Ex _ (fun _ => Ex (((pure (h, []) : Comp _).interp lazyPermutation).run E) _)
-      - Ex _ (fun _ => Ex (((pure (h, []) : Comp _).interp lazyPermutation).run E) _)| ≤ b
-    rw [sub_self, abs_zero]
+    simp only [afterTree, pure_bind, sub_self, abs_zero]
     exact hb
   | cons v us =>
-    simp only [afterTree, ex_run_map]
-    exact ih ts (rateS v) _ us E (fun q => f (q.1, [(toHalf (pad8 root), rateS v, true)] ++ q.2))
-      (fun _ => hf _) hi hE
+    simp only [afterTree, bind_assoc, pure_bind]
+    exact ih ts (rateS v) _ us E (fun q => K (q.1, [(toHalf (pad8 root), rateS v, true)] ++ q.2))
+      (fun _ => hK _) hi hE
 
 /-- **Unopened leaves may have uniform digests.** On a line of moves whose trees are salted by at
-least four elements, the run, after drawing the salts, and the run whose unopened digests are the
-rates of uniform states differ by at most `shownBound` per leaf. -/
-theorem ex_unopened {M Qmax N : ℕ} (hN : N + (M + 1) < stateCount) :
+least four elements, the run followed by any computation `K`, after drawing the salts, and the run
+whose unopened digests are the rates of uniform states differ by at most `shownBound` per leaf. -/
+theorem ex_unopened {M Qmax N QK : ℕ} (hN : N + (M + 1) < stateCount) {f : β → ℚ}
+    (hf : ∀ b, 0 ≤ f b ∧ f b ≤ 1) :
     ∀ (ms : List Move) (ts : List Tree) (r : Half) (h : List Event) (us : List PoseidonState)
-      (E : Edges) (f : List Event × List Step → ℚ), (∀ p, 0 ≤ f p ∧ f p ≤ 1) → Fits M ms →
-      costL ms ≤ Qmax → Inj E → E.length + costL ms ≤ N →
-      |Ex (allSalts ms) (fun σss => Ex (((skelWith ((execL (σss, ts) ms).run r) h us).interp
+      (E : Edges) (K : List Event × List Step → Comp β),
+      (∀ p, (K p).QueryCostAtMost permutationCallCost QK) → Fits M ms →
+      costL ms + QK ≤ Qmax → Inj E → E.length + costL ms + QK ≤ N →
+      |Ex (allSalts ms) (fun σss => Ex (((skelWith ((execL (σss, ts) ms).run r) h us >>= K).interp
           lazyPermutation).run E) (fun p => f p.1))
-        - Ex (allSalts ms) (fun σss => Ex (((skelWith ((execH (σss, ts) ms).run r) h us).interp
+        - Ex (allSalts ms) (fun σss => Ex (((skelWith ((execH (σss, ts) ms).run r) h us >>= K).interp
           lazyPermutation).run E) (fun p => f p.1))|
         ≤ leavesOf ms * shownBound ((1 / (P : ℚ)) ^ 4) M Qmax N := by
   have hε : (0 : ℚ) ≤ (1 / (P : ℚ)) ^ 4 := by positivity
@@ -566,12 +579,12 @@ theorem ex_unopened {M Qmax N : ℕ} (hN : N + (M + 1) < stateCount) :
   intro ms
   induction ms with
   | nil =>
-    intro ts r h us E f _ _ _ _ _
-    rw [ex_runs_congr _ (A := fun σss => skelWith ((execH (σss, ts) []).run r) h us)
-      (B := fun σss => skelWith ((execL (σss, ts) []).run r) h us) (fun _ => rfl)]
+    intro ts r h us E K _ _ _ _ _
+    rw [ex_runs_congr _ (A := fun σss => skelWith ((execH (σss, ts) []).run r) h us >>= K)
+      (B := fun σss => skelWith ((execL (σss, ts) []).run r) h us >>= K) (fun _ => rfl)]
     simp only [sub_self, abs_zero, leavesOf, Nat.cast_zero, zero_mul, le_refl]
   | cons x ms ih =>
-    intro ts r h us E f hf hfit hQ hi hE
+    intro ts r h us E K hK hfit hQ hi hE
     by_cases hx : x.IsTree
     · cases x with
       | commit rows k n height =>
@@ -598,83 +611,71 @@ theorem ex_unopened {M Qmax N : ℕ} (hN : N + (M + 1) < stateCount) :
           obtain ⟨r', hr'⟩ := List.mem_map.mp (List.of_mem_zip hl).1
           rw [← hr'.2]
           exact ex_saltedRow_first hk r' (hr r' hr'.1) _ z
+        set ls := (rows.map (saltedRow k n)).zip (opened ts.length rows.length ms)
+        set s₀ := startState (8 * (n + 1))
+        set TL := fun σss ds => treeThen (execL · ms) σss ts rows height h us ds >>= K
         rw [ex_allSalts_commit, ex_allSalts_commit]
         have hA : ∀ σs, May (saltsC (rows.map (saltedRow k n))) σs →
             (Ex (allSalts ms) fun σss => Ex (((skelWith ((execL (σs :: σss, ts)
-              (.commit rows k n height :: ms)).run r) h us).interp lazyPermutation).run E)
+              (.commit rows k n height :: ms)).run r) h us >>= K).interp lazyPermutation).run E)
                 (fun p => f p.1))
-            = Ex (allSalts ms) fun σss => Ex (((shownThen (startState (8 * (n + 1)))
-                (treeThen (execL · ms) σss ts rows height h us)
-                ((rows.map (saltedRow k n)).zip (opened ts.length rows.length ms)) σs).interp
-                  lazyPermutation).run E) (fun p => f p.1) := fun σs hσs =>
-          ex_runs_congr _ (fun σss => execL_commit σss ts r h us hr hσs) E _
+            = Ex (allSalts ms) fun σss =>
+                Ex (((shownThen s₀ (TL σss) ls σs).interp lazyPermutation).run E) (fun p => f p.1) :=
+          fun σs hσs => ex_runs_congr _ (fun σss => by
+            rw [execL_commit σss ts r h us hr hσs, shownThen_bind]) E _
         rw [ex_congr_may _ hA]
-        simp only [execH_commit]
+        simp only [execH_commit, bind_assoc]
         refine (abs_sub_le _ (Ex (saltsC (rows.map (saltedRow k n))) fun σs =>
-          Ex (allSalts ms) fun σss => Ex (((hiddenThen (startState (8 * (n + 1)))
-            (treeThen (execL · ms) σss ts rows height h us)
-            ((rows.map (saltedRow k n)).zip (opened ts.length rows.length ms)) σs).interp
-              lazyPermutation).run E) (fun p => f p.1)) _).trans ?_
-        have hK : ∀ σss, May (allSalts ms) σss → ∀ ds,
-            (treeThen (execL · ms) σss ts rows height h us ds).QueryCostAtMost permutationCallCost
-              (2 ^ height + costL ms) := by
+          Ex (allSalts ms) fun σss =>
+            Ex (((hiddenThen s₀ (TL σss) ls σs).interp lazyPermutation).run E) (fun p => f p.1))
+          _).trans ?_
+        have hKt : ∀ σss, May (allSalts ms) σss → ∀ ds,
+            (TL σss ds).QueryCostAtMost permutationCallCost (2 ^ height + costL ms + QK) := by
           intro σss hσss ds
-          refine qc_levelsC_bind height _ _ fun lv => ?_
+          refine qc_bind _ _ (qc_levelsC_bind height _ _ fun lv => ?_) hK
           cases us with
           | nil => exact True.intro
           | cons v us => exact qc_map _ _ (qc_execL ms σss _ _ _ _ hfit' hσss)
-        have h1 : |(Ex (saltsC (rows.map (saltedRow k n))) fun σs =>
-              Ex (allSalts ms) fun σss => Ex (((shownThen (startState (8 * (n + 1)))
-                (treeThen (execL · ms) σss ts rows height h us)
-                ((rows.map (saltedRow k n)).zip (opened ts.length rows.length ms)) σs).interp
-                  lazyPermutation).run E) (fun p => f p.1))
-            - (Ex (saltsC (rows.map (saltedRow k n))) fun σs =>
-              Ex (allSalts ms) fun σss => Ex (((hiddenThen (startState (8 * (n + 1)))
-                (treeThen (execL · ms) σss ts rows height h us)
-                ((rows.map (saltedRow k n)).zip (opened ts.length rows.length ms)) σs).interp
-                  lazyPermutation).run E) (fun p => f p.1))|
+        have h1 : |(Ex (saltsC (rows.map (saltedRow k n))) fun σs => Ex (allSalts ms) fun σss =>
+              Ex (((shownThen s₀ (TL σss) ls σs).interp lazyPermutation).run E) (fun p => f p.1))
+            - (Ex (saltsC (rows.map (saltedRow k n))) fun σs => Ex (allSalts ms) fun σss =>
+              Ex (((hiddenThen s₀ (TL σss) ls σs).interp lazyPermutation).run E) (fun p => f p.1))|
             ≤ rows.length * shownBound ((1 / (P : ℚ)) ^ 4) M Qmax N := by
           rw [ex_comm (saltsC _), ex_comm (saltsC _)]
           refine abs_ex_sub_le_may _ fun σss hσss => ?_
-          have e := ex_shown (startState (8 * (n + 1))) (m := n) (Q := 2 ^ height + costL ms)
-            (N := N) hε hf _ (treeThen (execL · ms) σss ts rows height h us) E hm hsalt
-            (hK σss hσss) hi (by rw [hls]; omega) (by omega)
+          have e := ex_shown s₀ (m := n) (Q := 2 ^ height + costL ms + QK) (N := N) hε hf ls
+            (TL σss) E hm hsalt (hKt σss hσss) hi (by rw [hls]; omega) (by omega)
           rw [hfst, hls] at e
           refine e.trans (mul_le_mul_of_nonneg_left (shownBound_mono hε hnM ?_ (by omega))
             (Nat.cast_nonneg _))
           omega
-        have h2 : |(Ex (saltsC (rows.map (saltedRow k n))) fun σs =>
-              Ex (allSalts ms) fun σss => Ex (((hiddenThen (startState (8 * (n + 1)))
-                (treeThen (execL · ms) σss ts rows height h us)
-                ((rows.map (saltedRow k n)).zip (opened ts.length rows.length ms)) σs).interp
-                  lazyPermutation).run E) (fun p => f p.1))
-            - (Ex (saltsC (rows.map (saltedRow k n))) fun σs =>
-              Ex (allSalts ms) fun σss => Ex (((hiddenThen (startState (8 * (n + 1))) pure
-                ((rows.map (saltedRow k n)).zip (opened ts.length rows.length ms)) σs
-                  >>= treeThen (execH · ms) σss ts rows height h us).interp
+        have h2 : |(Ex (saltsC (rows.map (saltedRow k n))) fun σs => Ex (allSalts ms) fun σss =>
+              Ex (((hiddenThen s₀ (TL σss) ls σs).interp lazyPermutation).run E) (fun p => f p.1))
+            - (Ex (saltsC (rows.map (saltedRow k n))) fun σs => Ex (allSalts ms) fun σss =>
+              Ex (((hiddenThen s₀ pure ls σs >>= fun ds =>
+                treeThen (execH · ms) σss ts rows height h us ds >>= K).interp
                   lazyPermutation).run E) (fun p => f p.1))|
             ≤ leavesOf ms * shownBound ((1 / (P : ℚ)) ^ 4) M Qmax N := by
           refine abs_ex_sub_le_of _ fun σs => ?_
-          rw [ex_runs_congr _ (fun σss => hiddenThen_bind (startState (8 * (n + 1)))
-            (treeThen (execL · ms) σss ts rows height h us) _ σs)]
+          rw [ex_runs_congr _ (fun σss => hiddenThen_bind s₀ (TL σss) ls σs)]
           simp only [ex_run_bind]
           rw [ex_comm (allSalts ms), ex_comm (allSalts ms)]
           refine abs_ex_sub_le_may _ fun p hp => ?_
-          have hq1 := qc_hiddenThen (startState (8 * (n + 1))) _ σs pure hm (Q := 0)
-            (fun _ => trivial)
+          have hq1 := qc_hiddenThen s₀ ls σs pure hm (Q := 0) (fun _ => trivial)
           rw [hls, Nat.add_zero, hL] at hq1
           have hl1 := runs_length _ hq1 hp
           have hi1 := runs_inj _ hq1 hp hi (by omega)
-          simp only [treeThen, ex_run_bind]
+          simp only [TL, treeThen, bind_assoc, ex_run_bind]
           rw [ex_comm (allSalts ms), ex_comm (allSalts ms)]
           refine abs_ex_sub_le_may _ fun p2 hp2 => ?_
           have hq2 := qc_levelsC height (p.1.map fun d => List.ofFn d.1)
           rw [hT] at hq2
           have hl2 := runs_length _ hq2 hp2
           have hi2 := runs_inj _ hq2 hp2 hi1 (by omega)
+          simp only [← ex_run_bind]
           exact ex_afterTree (mul_nonneg (Nat.cast_nonneg _) hB)
-            (fun ts r h us E f hf hi hE => ih ts r h us E f hf hfit' (by omega) hi hE)
-            _ _ h us p2.2 f hf hi2 (by omega)
+            (fun ts r h us E K hK hi hE => ih ts r h us E K hK hfit' (by omega) hi hE)
+            _ _ h us p2.2 K hK hi2 (by omega)
         refine (add_le_add h1 h2).trans (le_of_eq ?_)
         simp only [leavesOf, Nat.cast_add]
         ring
@@ -699,16 +700,17 @@ theorem ex_unopened {M Qmax N : ℕ} (hN : N + (M + 1) < stateCount) :
         show skelWith ((stepH ms _ _ >>= fun s' => execH s' ms).run r) h us = _
         rw [stepH_stepM hx, stepM_moveP hx, bind_assoc]
         simp only [pure_bind]
-      rw [ex_runs_congr _ eL, ex_runs_congr _ eH]
+      simp only [eL, eH]
       rcases moveP_cases hx ts r h us with hs | ⟨h', st, hg⟩
       · obtain ⟨q, hq⟩ := skelWith_stops_eq hs
-        rw [ex_runs_congr _ (fun σss => hq (fun _ => execL (σss, ts) ms)),
-          ex_runs_congr _ (fun σss => hq (fun _ => execH (σss, ts) ms)), sub_self, abs_zero]
+        have e1 : ∀ σss, skelWith ((moveP ts x >>= fun _ => execL (σss, ts) ms).run r) h us >>= K
+            = K q := fun σss => by rw [hq, pure_bind]
+        have e2 : ∀ σss, skelWith ((moveP ts x >>= fun _ => execH (σss, ts) ms).run r) h us >>= K
+            = K q := fun σss => by rw [hq, pure_bind]
+        rw [ex_runs_congr _ e1, ex_runs_congr _ e2, sub_self, abs_zero]
         exact mul_nonneg (Nat.cast_nonneg _) hB
-      · rw [ex_runs_congr _ (fun σss => skelWith_goes_eq (f := fun _ => execL (σss, ts) ms) hg),
-          ex_runs_congr _ (fun σss => skelWith_goes_eq (f := fun _ => execH (σss, ts) ms) hg)]
-        simp only [ex_run_map]
-        exact ih ts (after x r us).1 h' (after x r us).2 E (fun q => f (q.1, st ++ q.2))
-          (fun p => hf _) hfit' hQ hi hE
+      · simp only [skelWith_goes_eq hg, bind_assoc, pure_bind]
+        exact ih ts (after x r us).1 h' (after x r us).2 E (fun q => K (q.1, st ++ q.2))
+          (fun _ => hK _) hfit' hQ hi hE
 
 end LeanVM.Hiding
