@@ -225,4 +225,108 @@ theorem argumentH_eq (w : Piop.Input s) (pd : Piop.Coins s EF) (sd : StepDraws) 
   refine Seg.mv_bind_same (same_lineH _ _ _) (lineH_eq _ _ 0 ?_) rfl
   simp only [lines_tapeOf_last, hv, (same_seq_layer _).1, (same_sealed _).1, line_pat, batch_pat]
 
+/-! ## The opening -/
+
+/-- Sumcheck rounds whose `j`-th tail is `tail` of the `j` challenges read before it, after the
+challenges `xs`. -/
+def Seg.roundsH (d bits : ℕ) (tail : List EF → List EF) : ℕ → List EF → EF → Seg (List EF)
+  | 0, _, _ => ret []
+  | k + 1, xs, target =>
+    let coeffs := Batch.restore target (tail xs)
+    (sendEFs (d + 1) coeffs).bind fun _ => (grind bits).bind fun _ => ef.bind fun x =>
+      (roundsH d bits tail k (xs ++ [x]) (evalUnivariate coeffs x)).bind fun rest => ret (x :: rest)
+
+theorem same_roundsH (d bits : ℕ) (tail : List EF → List EF) : ∀ (ts : List (List EF)) (xs : List EF)
+    (target target' : EF), Same (Seg.roundsH d bits tail ts.length xs target) (Seg.rounds d bits ts target')
+  | [], _, _, _ => Same.refl _
+  | _ :: ts, xs, _, _ => (same_send _ _ _).bind fun _ => (Same.refl _).bind fun _ =>
+      (Same.refl _).bind fun x => (same_roundsH d bits tail ts (xs ++ [x]) _ _).bind fun _ => Same.refl _
+
+/-- **Rounds whose tails read only the challenges before them move as the rounds on all the
+tails.** -/
+theorem roundsH_eq (d bits : ℕ) (tail : List EF → List EF) : ∀ (ts : List (List EF)) (xs : List EF)
+    (target : EF) (R : List Half),
+    (∀ j (h : j < ts.length), tail (xs ++ ((Seg.rounds d bits ts target).val R).take j) = ts[j]) →
+    (Seg.roundsH d bits tail ts.length xs target).mv R = (Seg.rounds d bits ts target).mv R
+  | [], _, _, _, _ => rfl
+  | t :: ts, xs, target, R, h => by
+    have h0 : tail xs = t := by have := h 0 (by simp); rwa [List.take_zero, List.append_nil] at this
+    simp only [List.length_cons, Seg.roundsH, Seg.rounds, h0]
+    refine Seg.mv_bind_congr _ (Seg.mv_bind_congr _ (Seg.mv_bind_congr _ ?_))
+    refine Seg.mv_bind_same (same_roundsH _ _ _ _ _ _ _) (roundsH_eq d bits tail ts _ _ _ fun j hj => ?_) rfl
+    have := h (j + 1) (by simp; omega)
+    simp only [Seg.rounds, Seg.val_bind, Seg.ret, List.take_succ_cons, List.getElem_cons_succ] at this
+    simpa [List.append_assoc] using this
+
+/-- **An honest round's tail reads only the challenges before it.** -/
+theorem plain_prefix (g : List EF → EF) : ∀ {n : ℕ} (bound : List EF) (xs ys : Vec n EF) (k : Fin n),
+    (∀ i : Fin n, i.val < k.val → xs i = ys i) → Batch.plain g bound xs k = Batch.plain g bound ys k
+  | 0, _, _, _, k, _ => k.elim0
+  | n + 1, bound, xs, ys, k, h => by
+    revert h
+    refine Fin.cases (fun _ => rfl) (fun k h => ?_) k
+    simp only [Batch.plain, Fin.cons_succ]
+    rw [h 0 (by simp)]
+    exact plain_prefix g _ _ _ k fun i hi => h i.succ (by simpa using hi)
+
+theorem product_take (m : ℕ) (rel : Relation) (T : List EF) (xs : List EF) {n j : ℕ} (hj : j < n) :
+    Batch.product m rel T (fun i : Fin n => (xs.take j).getD i.val 0) ⟨j, hj⟩ =
+      Batch.product m rel T (fun i : Fin n => xs.getD i.val 0) ⟨j, hj⟩ :=
+  plain_prefix _ _ _ _ _ fun i hi => by simp [List.getD_eq_getElem?_getD, hi]
+
+theorem rounds_val_length (d bits : ℕ) : ∀ (ts : List (List EF)) (target : EF) (R : List Half),
+    ((Seg.rounds d bits ts target).val R).length = ts.length
+  | [], _, _ => rfl
+  | _ :: ts, _, _ => by
+    simp only [Seg.rounds, Seg.val_bind, Seg.ret, List.length_cons, rounds_val_length d bits ts]
+
+/-- The honest tail of round `xs.length` of a masked batch on the product sumcheck of `rel` and
+`T`, its multiplier `eps` and its masks `r`. -/
+def openingTail {n : ℕ} (m : ℕ) (rel : Relation) (T : List EF) (eps : EF)
+    (r : Batch.Coins n (zkWhirEll - 1) EF) (xs : List EF) : List EF :=
+  if h : xs.length < n then List.ofFn fun k => eps * Batch.product m rel T (fun i => xs.getD i.val 0)
+    ⟨xs.length, h⟩ k + 2 ^ (n - 1 - xs.length) * r.1 ⟨xs.length, h⟩ k else []
+
+/-- A masked batch of the opening on the honest product sumcheck (`Opening.honest`). -/
+def Seg.openingH {n : ℕ} (bits : ℕ) (target : EF) (m : ℕ) (rel : Relation) (T : List EF)
+    (r : Batch.Coins n (zkWhirEll - 1) EF) : Seg (EF × List EF) :=
+  (sendEFs 1 [Batch.total r]).bind fun _ => ef.bind fun eps =>
+    (roundsH (zkWhirEll - 1) bits (openingTail m rel T eps r) n [] (eps * target + Batch.total r)).bind
+      fun xs => ret (eps, xs)
+
+theorem sendEFs_pat (n : ℕ) (xs : List EF) : (Seg.sendEFs n xs).pat = (Seg.sendEFs n []).pat := rfl
+
+theorem same_rounds_ofFn {n : ℕ} (d bits : ℕ) (f : Fin n → List EF) (target : EF) :
+    Same (Seg.rounds d bits (List.ofFn f) target) (Seg.rounds d bits (List.replicate n []) 0) :=
+  same_rounds _ _ _ _ _ _ (by simp)
+
+theorem openingH_eq {n : ℕ} (bits : ℕ) (target : EF) (m : ℕ) (rel : Relation) (T : List EF)
+    (r : Batch.Coins n (zkWhirEll - 1) EF) (m₀ : Batch.View n (zkWhirEll - 1)) {R : List Half}
+    {E : EF} {P : Batch.Tails n (zkWhirEll - 1) EF} (hE : E = ((Seg.opening bits target m₀).val R).1)
+    (hP : ∀ j k, P j k = Batch.product m rel T
+      (fun i => ((Seg.opening bits target m₀).val R).2.getD i.val 0) j k) :
+    (Seg.openingH bits target m rel T r).mv R =
+      (Seg.opening bits target (Batch.sent ⟨0, E, P⟩ r)).mv R := by
+  have hm : (Batch.sent ⟨0, E, P⟩ r).2 = Batch.total r := by
+    simp only [Batch.sent, mul_zero, zero_add]
+  unfold Seg.openingH Seg.opening
+  simp only [hm]
+  have hs := fun x target' => same_roundsH (zkWhirEll - 1) bits (openingTail m rel T x r)
+    (List.ofFn fun j => List.ofFn ((Batch.sent ⟨0, E, P⟩ r).1 j)) [] (x * target + Batch.total r) target'
+  simp only [List.length_ofFn] at hs
+  refine Seg.mv_bind_congr _ (Seg.mv_bind_congr _ (Seg.mv_bind_same (hs _ _) ?_ rfl))
+  have := fun x => roundsH_eq (zkWhirEll - 1) bits (openingTail m rel T x r)
+    (List.ofFn fun j => List.ofFn ((Batch.sent ⟨0, E, P⟩ r).1 j)) []
+  simp only [List.length_ofFn] at this
+  refine this _ _ _ fun j hj => ?_
+  simp only [Seg.opening, Seg.val_bind, Seg.ret, (same_rounds_ofFn _ _ _ _).1, (same_rounds_ofFn _ _ _ _).2,
+    sendEFs_pat] at hE hP ⊢
+  generalize hx : ((Seg.rounds (zkWhirEll - 1) bits (List.replicate n []) 0).val _) = xs at hE hP ⊢
+  have hlen : xs.length = n := by rw [← hx, rounds_val_length, List.length_replicate]
+  subst hE
+  have hj' : (List.take j xs).length = j := by simp; omega
+  simp only [List.nil_append, openingTail, hj', hj, dite_true, List.getElem_ofFn, Batch.sent, hP,
+    product_take]
+  rfl
+
 end LeanVM.Hiding
