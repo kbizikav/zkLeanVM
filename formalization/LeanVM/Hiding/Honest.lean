@@ -371,4 +371,54 @@ theorem Seg.mv_bind_rows_skip {s t : Seg α} {f g : α → Seg β} (hst : Same s
     (s.bind f).mv R = withRows A k ((t.bind g).mv R) :=
   Seg.mv_bind_rows hst ht (by rw [h1, withRows_of_trees _ _ _ (ht _)]) (by simpa using h2)
 
+/-! ## Segments in turn, each on what those before it read -/
+
+/-- Segments in turn, the one at `i` chosen by what those before it read. -/
+def Seg.seqH {ι : Type} (f : List α → ι → Seg α) : List ι → List α → Seg (List α)
+  | [], _ => ret []
+  | i :: is, acc => (f acc i).bind fun a => (seqH f is (acc ++ [a])).bind fun as => ret (a :: as)
+
+theorem same_seqH {ι : Type} {f : List α → ι → Seg α} {g : ι → Seg α} (hf : ∀ acc i, Same (f acc i) (g i)) :
+    ∀ (is : List ι) (acc : List α), Same (Seg.seqH f is acc) (Seg.seq (is.map g))
+  | [], _ => Same.refl _
+  | _ :: is, _ => (hf _ _).bind fun _ => (same_seqH hf is _).bind fun _ => Same.refl _
+
+/-- `Seg.mv_bind_rows` before a value only. -/
+theorem Seg.mv_bind_rows_ret {γ δ : Type} {s t : Seg α} {f : α → γ} {g : α → δ} (hst : Same s t)
+    {A : ℕ → ℕ → List F} {k : ℕ} {R : List Half}
+    (h1 : s.mv (R.take (draws t.pat)) = withRows A k (t.mv (R.take (draws t.pat)))) :
+    (s.bind fun a => ret (f a)).mv R = withRows A k ((t.bind fun a => ret (g a)).mv R) := by
+  obtain ⟨hp, -⟩ := hst
+  rw [Seg.mv_bind, Seg.mv_bind, hp, h1]
+  simp only [Seg.ret, List.append_nil]
+
+theorem seq_val_cons (t : Seg α) (ts : List (Seg α)) (R : List Half) :
+    (Seg.seq (t :: ts)).val R =
+      t.val (R.take (draws t.pat)) :: (Seg.seq ts).val ((R.drop (draws t.pat)).take (draws (Seg.seq ts).pat)) := rfl
+
+/-- **Segments in turn, each on what those before it read, move as the segments on what the
+whole read**, with the rows of their trees put in: each of `m` trees, from tree `k₀` on. -/
+theorem seqH_eq {ι : Type} {f : List α → ι → Seg α} {g : ι → Seg α} (hf : ∀ acc i, Same (f acc i) (g i))
+    {A : ℕ → ℕ → List F} {k₀ m : ℕ} (d₀ : α) (P : List α → ι → α → Prop)
+    (ht : ∀ i, ∃ ts, HasTrees (g i) ts ∧ ts.length = m)
+    (h : ∀ acc i R, P acc i ((g i).val R) → (f acc i).mv R = withRows A (k₀ + m * acc.length) ((g i).mv R)) :
+    ∀ (is : List ι) (acc : List α) (R : List Half),
+      (∀ k (hk : k < is.length), P (acc ++ ((Seg.seq (is.map g)).val R).take k) is[k]
+        (((Seg.seq (is.map g)).val R).getD k d₀)) →
+      (Seg.seqH f is acc).mv R = withRows A (k₀ + m * acc.length) ((Seg.seq (is.map g)).mv R)
+  | [], _, _, _ => rfl
+  | i :: is, acc, R, hP => by
+    obtain ⟨ts, hts, hlen⟩ := ht i
+    have h0 := hP 0 (by simp)
+    simp only [List.map_cons, seq_val_cons, List.take_zero, List.append_nil, List.getD_cons_zero] at h0
+    refine Seg.mv_bind_rows (hf acc i) hts (h _ _ _ h0) ?_
+    refine Seg.mv_bind_rows_ret (same_seqH hf is _) ?_
+    rw [hlen, show k₀ + m * acc.length + m = k₀ + m * (acc ++ [(g i).val (R.take (draws (g i).pat))]).length by
+      simp [Nat.mul_add, Nat.add_assoc]]
+    refine seqH_eq hf d₀ P ht h is _ _ fun k hk => ?_
+    have := hP (k + 1) (by simp; omega)
+    simp only [List.map_cons, seq_val_cons, List.take_succ_cons, List.getElem_cons_succ,
+      List.getD_cons_succ] at this
+    simpa [List.append_assoc] using this
+
 end LeanVM.Hiding
