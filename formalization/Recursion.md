@@ -2,53 +2,37 @@
 
 [Back to the README](README.md) · [Compiled programs](Guest.md) · [Proof guide](ProofGuide.md)
 
-The terminal verifier gives us a valid Node execution with two true claims. Each Node
-execution checks two Lift proofs, and each Lift checks a Step proof, which may check more Step
-proofs, and so on. We would like to know that behind every proof checked along the way there is
-a valid execution. This page explains when that is true.
+The terminal verifier gives a valid Node execution with two true claims. Each Node execution checks two Lift proofs, each Lift checks a Step proof, and each Step may check further Step proofs. This document describes when every checked proof in the chain corresponds to a valid execution.
 
-The results here show that the executions exist. They do not give an efficient way to find
-them.
+All results here are existential: they prove that valid executions exist, not that they can be extracted efficiently.
 
-## The part without probabilities
+## Deterministic layer
 
-[`Programs`](LeanVM/Chain/Tree.lean) describes the chain of programs: the Node, the Lift and
-the two Step programs, their rules, and what an execution reads (`Verified` for a checked
-proof, `Reads` for a record, `Reduced` for a claim reduction). `Programs.Spec` says what a
-valid execution of each program does with what it reads. [`Guest.spec`](Guest/Programs.lean)
-proves `Spec` for the compiled programs.
+[`Programs`](LeanVM/Chain/Tree.lean) specifies the program chain (Node, Lift, and both Step programs), their rules, and what an execution observes (`Verified` for a checked proof, `Reads` for a record read, and `Reduced` for a claim reduction). `Programs.Spec` states how a valid execution uses those observations; [`Guest.spec`](Guest/Programs.lean) proves `Spec` for the compiled programs.
 
-[`Programs.Ideal E rank`](LeanVM/Chain/Tree.lean) collects four assumptions about a set `E`
-of executions:
+[`Programs.Ideal E rank`](LeanVM/Chain/Tree.lean) bundles four closure conditions on a set `E` of executions:
 
-| Field | What it requires for every execution in `E` |
+| Field | Requirement for every execution in `E` |
 | --- | --- |
-| `layer` | If it checked a proof whose claim is true, then `E` contains a valid execution of the child program with a smaller rank. |
-| `reduced` | If it reduced some claims to one claim and that claim is true, then the original claims are true. |
-| `hashStep_inj`, `hashLeaf_inj` | If two executions in `E` read records with the same hash, the records are equal. |
+| `layer` | If it checks a proof with a true claim, then `E` contains a valid execution of the child program with strictly smaller rank. |
+| `reduced` | If it reduces claims to a single true claim, then the original claims are true. |
+| `hashStep_inj`, `hashLeaf_inj` | If two executions in `E` read records with the same hash, those records are equal. |
 
-Given such a set, [`chain_sound`](LeanVM/Chain/Tree.lean) shows that the statement of any
-Node execution in `E` with true claims satisfies both Step rules. The rank makes the induction
-work and rules out cycles.
+Given such a set, [`chain_sound`](LeanVM/Chain/Tree.lean) proves that the statement of any Node execution in `E` with true claims satisfies both Step rules. The rank drives induction and rules out cycles.
 
-An application needs a single set `E` that works for every statement it has accepted. Having a
-separate set for each statement is not enough, because the union of two such sets need not
-satisfy `Ideal`.
+An application needs one set `E` covering all statements it accepts. Separate sets per statement do not suffice, because `Ideal` is not closed under unions.
 
-These definitions describe what the terminal verifier gives and what the recursion produces:
+The definitions below connect the terminal verifier's output to the recursive result:
 
 | Definition | Meaning |
 | --- | --- |
-| [`NodeEvidence C e st`](LeanVM/Chain/Node.lean) | `e` is a valid Node execution for statement `st`, and both of its claims are true. |
-| [`NodeWitness`](LeanVM/Chain/Node.lean) | The same, and `e` has the claims and public inputs of the submitted proof. |
-| [`ExecutionTree N b`](Guest/ExecutionTree.lean) | A Node witness for `b`, both of its Lift executions, and a finite tree of Step executions below each Lift, with every claim true. |
+| [`NodeEvidence C e st`](LeanVM/Chain/Node.lean) | `e` is a valid Node execution for statement `st` with both claims true. |
+| [`NodeWitness`](LeanVM/Chain/Node.lean) | Same, plus `e` matches the claims and public inputs of the submitted proof. |
+| [`ExecutionTree N b`](Guest/ExecutionTree.lean) | A Node witness for `b`, both of its Lift executions, and a finite tree of Step executions beneath each Lift, with all claims true. |
 
 ## The recursion theorem
 
-[`Results.execution_trees`](Results/Recursion.lean) is about the same terminal game as the
-terminal theorem. The prover is a [`TracedProver`](Guest/Node/Traced.lean), which keeps a
-list of every call it makes to Poseidon, newest first. For the Lift and Step parameters and
-the six claim-reduction keys of the compiled programs, the theorem says:
+[`Results.execution_trees`](Results/Recursion.lean) uses the same terminal game as the terminal theorem, except that the prover is a [`TracedProver`](Guest/Node/Traced.lean) recording every Poseidon call it makes (newest first). For the checked Lift and Step parameters and the six claim-reduction keys of the compiled programs:
 
 ```text
 Pr[accepted and no ExecutionTree]
@@ -59,44 +43,22 @@ Pr[accepted and no ExecutionTree]
 
 At `Q = 2^40`, `execution_trees_40` replaces the first term with `2^-61`.
 
-The next three terms are defined in [`FixedLog.lean`](LeanVM/Chain/FixedLog.lean). Each one
-is an event about the list of calls alone:
+The middle three terms are defined in [`FixedLog.lean`](LeanVM/Chain/FixedLog.lean) purely as events on the Poseidon call log:
 
-| Term | The list of calls contains |
+| Term | Event in the call log |
 | --- | --- |
-| `ReaderFault` | An accepting run of the Lift or Step verifier, while no commitment made earlier in the list opens to a valid execution. |
-| `ReductionFault` | A claim reduction, under one of the six keys, from a false claim to a true claim. |
-| `CollisionFault` | Sponge calls for two different records that end in the same hash. |
+| `ReaderFault` | An accepting run of the Lift or Step verifier with no earlier commitment in the log opening to a valid execution. |
+| `ReductionFault` | A claim reduction under one of the six keys that maps a false claim to a true claim. |
+| `CollisionFault` | Sponge calls for two distinct records that yield the same hash. |
 
-These three are the named assumptions about Poseidon. Lean does not prove that they are
-unlikely for the real Poseidon. It does prove that if Poseidon were a random permutation, the
-three together would have probability at most `logError(q)` for `q` calls
-(`Protocol.pr_local_fault`). The proof goes through `Protocol.no_local_fault`, which shows
-that none of the three can happen on a log that is good for a random permutation.
+These three are the named Poseidon assumptions. They are unproved for concrete Poseidon, though Lean proves that under a random permutation their combined probability over `q` calls is at most `logError(q)` (`Protocol.pr_local_fault`, via `Protocol.no_local_fault`, which rules out all three on any log that is good for a random permutation).
 
-`Unlogged` means that a valid Node execution exists, but for each one the list is missing some
-of the calls needed to check it (`LoggedCalls`). A prover can compute Poseidon without
-recording the call, so this term is an assumption about the prover, not about Poseidon. It
-also covers the case where the verifier code inside the guest does not make the same calls as
-the standalone verifier. For example, if a capacity compiled into a program differed from the
-one the verifier derives, the list would not contain the verifier's run.
+`Unlogged` holds when a valid Node execution exists, yet the log omits calls needed to check every such execution (`LoggedCalls`). Because a prover can evaluate Poseidon outside the logged interface, this is an assumption about the prover rather than Poseidon. It also covers mismatches between the in-guest verifier and the standalone verifier: for instance, if a compiled capacity differed from the capacity derived by the verifier, the log would not contain the verifier's run.
 
-The theorem assumes nothing about the depth of the trees and does not assume they are acyclic.
-Each child is found in a strictly shorter part of the list, and this ranks the executions.
-[`LoggedCalls.tree_of_safe`](Guest/ExecutionTree.lean) is the step without probabilities:
-with none of the three faults and all calls logged, the tree exists.
+Neither bounded depth nor acyclicity is assumed; each child execution comes from a strictly shorter prefix of the call log, which provides the rank. [`LoggedCalls.tree_of_safe`](Guest/ExecutionTree.lean) handles the deterministic step: when none of the three faults occur and all calls are logged, the execution tree exists.
 
 ## For an application
 
-[`Results.pr_not_coversAll`](Results/Application.lean) gives the same bound for any chain of
-programs whose claims are read as statements about bytecode tables. The starting executions
-(the roots) and the list of calls can be any functions of the outcome, and there can be many
-roots. The conclusion, `CoversAll C acc`, is a single set of executions that satisfies `Ideal`
-and contains a Node execution with true claims for every accepted statement. This is what an
-application needs in order to use `chain_sound` for all of its statements at once.
+[`Results.pr_not_coversAll`](Results/Application.lean) gives the same bound for any chain of programs whose claims refer to bytecode tables, allowing arbitrary functions of the outcome for the root executions and call log (including multiple roots). Its conclusion, `CoversAll C acc`, provides a single `Ideal` execution set containing a valid Node execution with true claims for every accepted statement, which is what an application needs to invoke `chain_sound` across all accepted statements at once.
 
-The set is `Protocol.seenFrom`: the roots, plus every execution that a commitment in the list
-opens to. If the roots are the executions found by the terminal extractor, then any hash
-collision among the records they read can be found from the prover's own output.
-[`Protocol.ideal_of_safe`](LeanVM/Chain/FixedLog.lean) is the step without probabilities. It
-needs no fault and `CallsLogged`, which is the general form of `LoggedCalls`.
+That set is `Protocol.seenFrom`: the roots plus every execution opened by a commitment in the log. When the roots come from the terminal extractor, any hash collision among the records they read can be recovered from the prover's own output. [`Protocol.ideal_of_safe`](LeanVM/Chain/FixedLog.lean) is the deterministic step, assuming no faults and `CallsLogged` (the general form of `LoggedCalls`).
