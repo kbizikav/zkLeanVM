@@ -286,13 +286,45 @@ theorem shapesFit_step {M : ℕ} (h : ShapesFit M (stepTrees c true)) (ok : Bool
       simp only [stepTrees, Bool.false_eq_true, ite_false, List.mem_singleton] at ht; simp [stepTrees, ht])
   · exact h
 
+/-- The prover with the coins `ω`, on the proof's schedule. -/
+def stepProver (ω : ProverCoins s c) : Tr :=
+  build (stepPat s c program shape dims) (stepReal program shape dims w rowsReal ω)
+
+/-- The simulator on rates, from the rate `r₀`: the simulated view's moves on uniform states. -/
+noncomputable def stepSim (r₀ : Half) : Comp (List Event × List Step) :=
+  schedSim (uniformC (ZeroKnowledge.Coins s c)) (saltsOf (stepTrees c true))
+    (stepPat s c program shape dims) r₀ (stepSimView program shape dims)
+    (stepWire program shape dims rowsView) (costS (stepPat s c program shape dims))
+
+/-- The error of `step_zk` but for the leading block: the sponge's, `NE` bounding the table and
+`N` the table with the distinguisher's calls; the salted trees', `M` bounding their leaves'
+blocks; and the algebraic simulation's. -/
+noncomputable def stepError (M QD NE N : ℕ) : ℚ :=
+  let L := costS (stepPat s c program shape dims)
+  let Qp := costOfShapes (stepTrees c true)
+  L * (2 * NE + L) / (P : ℚ) ^ 8 + (L * ((NE + L) / stateCount) + (Qp + QD) * (L / ((stateCount : ℚ) - N)))
+    + (leavesOfShapes (stepTrees c true) * shownBound ((1 / (P : ℚ)) ^ 4) M (Qp + QD) N
+      + ZeroKnowledge.error s c)
+
+theorem stepProver_moves (hcausal : ∀ ω, Causal (stepPat s c program shape dims)
+      (stepReal program shape dims w rowsReal ω)) {M : ℕ} (hfit : ShapesFit M (stepTrees c true))
+    (ω : ProverCoins s c) (R : List Half) (hR : R.length = draws (stepPat s c program shape dims)) :
+    Fits M (flat (stepProver program shape dims w rowsReal ω) R) ∧
+      costL (flat (stepProver program shape dims w rowsReal ω) R) ≤ costOfShapes (stepTrees c true) ∧
+      leavesOf (flat (stepProver program shape dims w rowsReal ω) R) ≤
+        leavesOfShapes (stepTrees c true) := by
+  rw [stepProver, (build_spec _ _ (hcausal ω)).2 R hR, stepReal, stepMoves]
+  refine ⟨fits_withRows _ _ _ (by rw [trees_stepMoves]; exact shapesFit_step hfit _), ?_, ?_⟩
+  · rw [costL_withRows, trees_stepMoves]; exact shapes_le _
+  · rw [leavesOf_withRows, trees_stepMoves]; exact shapes_le _
+
 /-- **The masked proof is zero knowledge**: from the capacity `a₀` and the table `E₀`, the proof
 followed by any distinguisher `D` that calls the permutation at most `QD` times is as likely to
 satisfy `f` as the simulator's, which sees only the public data, followed by uniform capacities,
 the sponge's edges built from them, and `D` answered from those edges first. The prover is any
-whose moves are fixed by the challenges before them (`hcausal`) and whose trees open the view's
-rows (`hrows`); the error adds to the algebraic simulation's (`error s c`, on the proof's fresh
-rates) what the sponge, the salted trees and the prover's own first block leak. -/
+complete one (`ok`) whose moves are fixed by the challenges before them (`hcausal`) and whose
+trees open the view's rows (`hrows`). The error is `stepError` and the chance that the table at the
+end of the prover's run holds an input of the sponge's leading block. -/
 theorem step_zk {β : Type} (D : List Event → Comp β) {f : β → ℚ} (hf : ∀ b, 0 ≤ f b ∧ f b ≤ 1)
     {M QD NE N : ℕ} (hD : ∀ τ, Free.QueryCostAtMost permutationCallCost (D τ) QD)
     (a₀ r₀ : Half) (E₀ : Edges) (hE₀ : Inj E₀)
@@ -312,37 +344,66 @@ theorem step_zk {β : Type} (D : List Event → Comp β) {f : β → ℚ} (hf : 
     (hNL : N + costS (stepPat s c program shape dims) < stateCount)
     (hM : N + (M + 1) < stateCount) :
     |Ex (uniformC (ProverCoins s c)) (fun ω => Ex (saltsOf (stepTrees c true)) fun σss =>
-        Ex (((realRun (schedTalk r₀ (fun ω => build (stepPat s c program shape dims)
-          (stepReal program shape dims w rowsReal ω)) ω σss) a₀ [] >>= D).interp lazyPermutation).run E₀)
-          (fun p => f p.1))
-      - Ex (((schedSim (uniformC (ZeroKnowledge.Coins s c)) (saltsOf (stepTrees c true))
-          (stepPat s c program shape dims) r₀ (stepSimView program shape dims)
-          (stepWire program shape dims rowsView) (costS (stepPat s c program shape dims)) >>= fun p =>
+        Ex (((realRun (schedTalk r₀ (stepProver program shape dims w rowsReal) ω σss) a₀ [] >>= D).interp
+          lazyPermutation).run E₀) (fun p => f p.1))
+      - Ex (((stepSim program shape dims rowsView r₀ >>= fun p =>
           liftC (statesC p.2.length) >>= fun us =>
           withEdges (stepEdges a₀ p.2 us).2 (D p.1)).interp lazyPermutation).run E₀) (fun p => f p.1)|
       ≤ Ex (uniformC (ProverCoins s c)) (fun ω => Ex (saltsOf (stepTrees c true)) fun σss =>
-          Ex (((skelRun (schedTalk r₀ (fun ω => build (stepPat s c program shape dims)
-            (stepReal program shape dims w rowsReal ω)) ω σss) []).interp lazyPermutation).run E₀)
-            (fun p => ind (BlockHit a₀ p.1.2 [] p.2)))
-        + costS (stepPat s c program shape dims) *
-            (2 * NE + costS (stepPat s c program shape dims)) / (P : ℚ) ^ 8
-        + (costS (stepPat s c program shape dims) * ((NE + costS (stepPat s c program shape dims)) /
-            stateCount) + (costOfShapes (stepTrees c true) + QD) *
-            (costS (stepPat s c program shape dims) / ((stateCount : ℚ) - N)))
-        + (leavesOfShapes (stepTrees c true) * shownBound ((1 / (P : ℚ)) ^ 4) M
-            (costOfShapes (stepTrees c true) + QD) N + ZeroKnowledge.error s c) := by
+          Ex (((skelRun (schedTalk r₀ (stepProver program shape dims w rowsReal) ω σss) []).interp
+            lazyPermutation).run E₀) (fun p => ind (BlockHit a₀ p.1.2 [] p.2)))
+        + stepError (s := s) (c := c) program shape dims M QD NE N := by
   have hb := fun ω => build_spec _ _ (hcausal ω)
-  refine sched_zk _ _ _ _ r₀ _ _ _ _ D hf (stepBad (c := c) program shape dims) hD a₀ E₀ hE₀
-    (fun ω => (hb ω).1) le_rfl (fun ω R hR => ?_) (fun ω R hR => ?_) (fun ω R hR => ?_)
+  refine (sched_zk (uniformC (ProverCoins s c)) (uniformC (ZeroKnowledge.Coins s c))
+    (saltsOf (stepTrees c true)) (stepPat s c program shape dims) r₀
+    (stepProver program shape dims w rowsReal) (stepView program shape dims w)
+    (stepSimView program shape dims) (stepWire program shape dims rowsView) D hf (stepBad (c := c) program shape dims) hD a₀ E₀ hE₀
+    (fun ω => (hb ω).1) le_rfl (stepProver_moves program shape dims w rowsReal hcausal hfit)
+    (fun ω R hR => ?_) (fun ω R hR => ?_)
     (fun ωs R _ => salts_stepMoves _ _ _ _ _ _) (fun R _ g hg => step_view _ _ _ _ height folds fits ok R g hg)
-    (step_bad program shape dims hsealed hdeg hcols r₀) hNE hN hNL hM
-  · rw [(hb ω).2 R hR, stepReal, stepMoves]
-    refine ⟨fits_withRows _ _ _ (by rw [trees_stepMoves]; exact shapesFit_step hfit _), ?_, ?_⟩
-    · rw [costL_withRows, trees_stepMoves]; exact shapes_le _
-    · rw [leavesOf_withRows, trees_stepMoves]; exact shapes_le _
-  · rw [(hb ω).2 R hR, stepReal, stepWire, stepMoves, stepMoves]
+    (step_bad program shape dims hsealed hdeg hcols r₀) hNE hN hNL hM).trans (le_of_eq ?_)
+  · rw [stepProver, (hb ω).2 R hR, stepReal, stepWire, stepMoves, stepMoves]
     exact agree_withRows _ _ _ _ (hrows ω R hR)
-  · rw [(hb ω).2 R hR]; exact salts_stepMoves _ _ _ _ _ _
+  · rw [stepProver, (hb ω).2 R hR]; exact salts_stepMoves _ _ _ _ _ _
+  · simp only [stepError]
+    ring
+
+/-- **Zero knowledge from a uniform starting capacity**: averaged over a starting capacity drawn
+independently of the table, as a fresh answer of the permutation is, the proof and the
+simulator differ by at most `NE / P^8` beyond `stepError`. -/
+theorem step_zk_fresh {β : Type} (D : List Event → Comp β) {f : β → ℚ} (hf : ∀ b, 0 ≤ f b ∧ f b ≤ 1)
+    {M QD NE N : ℕ} (hD : ∀ τ, Free.QueryCostAtMost permutationCallCost (D τ) QD)
+    (r₀ : Half) (E₀ : Edges) (hE₀ : Inj E₀)
+    (height : 0 < s.height) (folds : ∀ i : Round c, 0 < (c.oracle i.val).fold)
+    (fits : Opening.Fits c)
+    (ok : ∀ sd, ZeroKnowledge.Good (tapeOf (s := s) (c := c) sd) →
+      Valid (tapeOf sd) (publicOf (c := c) program shape sd) (w sd))
+    (hcausal : ∀ ω, Causal (stepPat s c program shape dims) (stepReal program shape dims w rowsReal ω))
+    (hrows : ∀ ω R, R.length = draws (stepPat s c program shape dims) → ∀ t j,
+      (t, j) ∈ reveals ((stepSeg s c program shape dims (stepView program shape dims w ω R)
+        (readOf s c program shape dims R)).mv R) →
+      (rowsReal ω (readOf s c program shape dims R) t).getD j [] =
+        (rowsView (stepView program shape dims w ω R) (readOf s c program shape dims R) t).getD j [])
+    (hfit : ShapesFit M (stepTrees c true))
+    (hsealed : 0 < s.sealed) (hdeg : 1 < s.degree) (hcols : 0 < s.columns)
+    (hNE : E₀.length + costOfShapes (stepTrees c true) ≤ NE) (hN : NE + QD ≤ N)
+    (hNL : N + costS (stepPat s c program shape dims) < stateCount)
+    (hM : N + (M + 1) < stateCount) :
+    Ex anyState (fun u =>
+      |Ex (uniformC (ProverCoins s c)) (fun ω => Ex (saltsOf (stepTrees c true)) fun σss =>
+          Ex (((realRun (schedTalk r₀ (stepProver program shape dims w rowsReal) ω σss) (capS u) []
+            >>= D).interp lazyPermutation).run E₀) (fun p => f p.1))
+        - Ex (((stepSim program shape dims rowsView r₀ >>= fun p =>
+            liftC (statesC p.2.length) >>= fun us =>
+            withEdges (stepEdges (capS u) p.2 us).2 (D p.1)).interp lazyPermutation).run E₀)
+            (fun p => f p.1)|)
+      ≤ NE / (P : ℚ) ^ 8 + stepError (s := s) (c := c) program shape dims M QD NE N := by
+  refine (ex_mono anyState fun u => step_zk program shape dims w rowsReal rowsView D hf hD (capS u)
+    r₀ E₀ hE₀ height folds fits ok hcausal hrows hfit hsealed hdeg hcols hNE hN hNL hM).trans ?_
+  rw [ex_add_const]
+  exact add_le_add (ex_blockHit _ _ _ r₀ _ E₀ (fun ω => (build_spec _ _ (hcausal ω)).1) le_rfl
+    (fun ω R hR => ⟨(stepProver_moves program shape dims w rowsReal hcausal hfit ω R hR).1,
+      (stepProver_moves program shape dims w rowsReal hcausal hfit ω R hR).2.1⟩) hNE) le_rfl
 
 end
 

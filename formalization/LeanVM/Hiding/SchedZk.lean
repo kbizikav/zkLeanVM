@@ -303,6 +303,34 @@ theorem sched_zk (D : List Event → Comp β) {f : β → ℚ} (hf : ∀ b, 0 �
         hview hbad (by omega) hM K hK
   rw [hW, hW] at h
   exact h
+
+/-- **A uniform starting capacity misses the table**: drawn independently of the prover's run,
+the capacity `a₀` starts an input of the table at its end with chance at most `NE / P^8`. -/
+theorem ex_blockHit {Qp NE M L : ℕ} (E₀ : Edges) (hcost : ∀ ω, Follows (pr ω) pat)
+    (hL : costS pat ≤ L) (hmoves : ∀ ω R, R.length = draws pat → Fits M (flat (pr ω) R) ∧
+      costL (flat (pr ω) R) ≤ Qp) (hNE : E₀.length + Qp ≤ NE) :
+    Ex anyState (fun u => Ex W fun ω => Ex S fun σss =>
+      Ex (((skelRun (schedTalk r₀ pr ω σss) []).interp lazyPermutation).run E₀)
+        (fun p => ind (BlockHit (capS u) p.1.2 [] p.2))) ≤ NE / (P : ℚ) ^ 8 := by
+  rw [ex_comm]
+  refine (ex_mono W fun ω => ?_).trans (le_of_eq (ex_const W _))
+  rw [ex_comm]
+  refine (ex_mono S fun σss => ?_).trans (le_of_eq (ex_const S _))
+  rw [ex_comm]
+  refine (ex_mono_may _ fun p hr => ?_).trans (le_of_eq (ex_const _ _))
+  obtain ⟨-, -, hE⟩ := runs_skel _ [] E₀ p.1 p.2 Qp L
+    (pc_flat_call (pr ω) pat _ Qp (hcost ω) (fun R hR => hmoves ω R hR) r₀)
+    (fqc_mono spongeCost hL (pc_follows_sponge (pr ω) pat _ (hcost ω) r₀)) hr
+  refine (ex_mono anyState fun u => ind_mono (q := capS u ∈ p.2.map (capS ∘ Prod.fst))
+    fun ⟨c, _, h⟩ => ?_).trans ((ex_cap_mem _).trans ?_)
+  · rw [List.length_map]
+    have hP : (0 : ℚ) < P := by unfold P; norm_num
+    have : (0 : ℚ) < (P : ℚ) ^ 8 := by positivity
+    exact div_le_div_of_nonneg_right (by exact_mod_cast hE.trans hNE) this.le
+  · rcases h with h | h
+    · obtain ⟨e, he, hx⟩ := List.mem_map.mp h
+      exact List.mem_map.mpr ⟨e, he, by simp [Function.comp, hx, capS, mkState]⟩
+    · simp at h
 end
 
 end LeanVM.Hiding
